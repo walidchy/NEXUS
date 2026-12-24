@@ -1,4 +1,5 @@
 import json
+from itertools import pairwise
 
 import pytest
 from hypothesis import given, settings
@@ -61,7 +62,7 @@ def test_the_export_can_be_checked_by_someone_else() -> None:
     _, trail = filled()
     rows = [json.loads(line) for line in trail.export()]
     assert [row["seq"] for row in rows] == [1, 2, 3, 4, 5, 6]
-    assert all(after["previous"] == before["digest"] for before, after in zip(rows, rows[1:], strict=False))
+    assert all(after["previous"] == before["digest"] for before, after in pairwise(rows))
 
 
 def test_reading_goes_backwards_in_pages() -> None:

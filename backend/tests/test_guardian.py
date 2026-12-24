@@ -1,6 +1,5 @@
 """Nothing runs without the right permission, whoever or whatever asks."""
 
-import os
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -200,7 +199,7 @@ def test_places_that_are_off_limits(home: Path, path: str) -> None:
 def test_a_link_cannot_lead_outside(home: Path, tmp_path: Path) -> None:
     secret = tmp_path / "outside"
     secret.mkdir()
-    os.symlink(secret, home / "Documents" / "innocent")
+    (home / "Documents" / "innocent").symlink_to(secret)
     with pytest.raises(Forbidden):
         Places([], home).resolve("~/Documents/innocent/file.txt")
 

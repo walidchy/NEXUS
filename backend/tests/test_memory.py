@@ -89,7 +89,7 @@ async def test_care(nexus: Nexus) -> None:
     assert (edited["content"], edited["importance"], edited["pinned"]) == ("Tea is on the shelf", 0.9, True)
     assert nexus.memory.recall("shelf")
     assert json.loads(nexus.memory.export())[0]["content"] == "Tea is on the shelf"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="(?i)secret|password|key"):
         nexus.memory.edit(saved["id"], content="token=abcdef123456")
     assert nexus.memory.remove(saved["id"])
     assert nexus.memory.recall("shelf") == []

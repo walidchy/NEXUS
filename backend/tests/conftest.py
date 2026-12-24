@@ -2,7 +2,7 @@ import asyncio
 import shutil
 import socket
 import sys
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import pytest
@@ -74,7 +74,7 @@ def port() -> int:
 
 
 @pytest.fixture
-def shop(tmp_path: Path, nexus: Nexus) -> Iterator[str]:
+def shop(tmp_path: Path, nexus: Nexus) -> str:
     """A project whose backend and frontend are real, tiny web servers."""
     folder = tmp_path / "code" / "shop"
     (folder / "api").mkdir(parents=True)
@@ -87,7 +87,7 @@ def shop(tmp_path: Path, nexus: Nexus) -> Iterator[str]:
     for role in ("backend", "frontend"):
         number = free_port()
         nexus.projects.edit_task("shop", role, [sys.executable, "server.py", str(number)], str(folder), number)
-    yield "shop"
+    return "shop"
 
 
 Drive = Callable[..., "asyncio.Future[Plan]"]
