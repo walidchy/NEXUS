@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -89,9 +90,8 @@ def test_next_time_moves_to_the_following_day() -> None:
     assert next_time(nine, local(25, 10)) == local(28, 9)  # the weekend is skipped
 
 
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Windows cannot change the time zone of one program")
 def test_next_time_keeps_the_wall_clock_when_clocks_change(monkeypatch: pytest.MonkeyPatch) -> None:
-    import time
-
     monkeypatch.setenv("TZ", "Europe/Paris")
     time.tzset()
     try:
