@@ -1,0 +1,185 @@
+"""Automations as graphs: what may start them, what they do, and in which order."""
+
+import fnmatch
+from datetime import datetime, timedelta
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from nexus.domain.language.types import Schedule, Threshold
+
+MIN_INTERVAL = timedelta(seconds=30)
+# A computer that was asleep at nine still gets its nine o'clock run, unless it is much later.
+GRACE = timedelta(hours=1)
+
+
+class _Config(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Manual(_Config):
+    kind: Literal["manual"] = "manual"
+
+
+class FileChange(_Config):
+    kind: Literal["file_change"] = "file_change"
+    folder: str = Field(min_length=1, max_length=1000)
+    pattern: str = Field(default="*", max_length=100)
+
+    def matches(self, name: str) -> bool:
+        return fnmatch.fnmatch(name.casefold(), self.pattern.casefold())
+
+
+class SystemEvent(_Config):
+    kind: Literal["event"] = "event"
+    event: Literal["program_stopped", "plan_failed", "nexus_started"]
+
+
+Starter = Annotated[Manual | Schedule | Threshold | FileChange | SystemEvent, Field(discriminator="kind")]
+
+
+class TriggerNode(_Config):
+    starts: Starter
+
+
+class CommandNode(_Config):
+    command: str = Field(min_length=1, max_length=500)
+    retries: int = Field(default=0, ge=0, le=5)
+    timeout_seconds: int = Field(default=600, ge=5, le=6 * 3600)
+    on_failure: Literal["stop", "continue"] = "stop"
+
+
+class ConditionNode(_Config):
+    reading: Literal["cpu", "memory", "disk", "battery"]
+    above: bool = True
+    value: float = Field(ge=0, le=100)
+
+    def holds(self, reading: float | None) -> bool:
+        if reading is None:
+            return False
+        return reading > self.value if self.above else reading < self.value
+
+
+class BriefingNode(_Config):
+    language: Literal["en", "fr", "ary"] = "en"
+
+
+class NotifyNode(_Config):
+    text: str = Field(min_length=1, max_length=300)
+
+
+CONFIGS: dict[str, type[_Config]] = {
+    "trigger": TriggerNode,
+    "command": CommandNode,
+    "condition": ConditionNode,
+    "briefing": BriefingNode,
+    "notify": NotifyNode,
+}
+
+
+class Node(BaseModel):
+    key: str = Field(pattern=r"^[a-z0-9_-]{1,24}$")
+    kind: Literal["trigger", "command", "condition", "briefing", "notify"]
+    label: str = Field(default="", max_length=160)
+    config: dict[str, object] = Field(default_factory=dict)
+    # "check", or "check:yes" and "check:no" after a condition.
+    after: list[str] = Field(default_factory=list, max_length=12)
+    x: float = 0
+    y: float = 0
+
+    @property
+    def settings(self) -> _Config:
+        return CONFIGS[self.kind].model_validate(self.config)
+
+    @model_validator(mode="after")
+    def _known_config(self) -> "Node":
+        CONFIGS[self.kind].model_validate(self.config)
+        return self
+
+
+class Workflow(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    summary: str = Field(default="", max_length=500)
+    nodes: list[Node] = Field(min_length=1, max_length=40)
+
+    @model_validator(mode="after")
+    def _is_a_graph(self) -> "Workflow":
+        keys = [node.key for node in self.nodes]
+        if len(set(keys)) != len(keys):
+            raise ValueError("Two nodes have the same key.")
+        kinds = {node.key: node.kind for node in self.nodes}
+        if "trigger" not in kinds.values():
+            raise ValueError("An automation needs something that starts it.")
+        for node in self.nodes:
+            if node.kind == "trigger" and node.after:
+                raise ValueError("A trigger cannot follow another node.")
+            if node.kind != "trigger" and not node.after:
+                raise ValueError(f"“{node.label or node.key}” is not connected to anything.")
+            for link in node.after:
+                source, _, branch = link.partition(":")
+                if source not in kinds:
+                    raise ValueError(f"“{node.label or node.key}” follows a node that does not exist.")
+                if bool(branch) != (kinds[source] == "condition") or branch not in {
+                    "",
+                    "yes",
+                    "no",
+                }:
+                    raise ValueError("Only a condition has a yes and a no branch.")
+        self.ordered()
+        return self
+
+    def ordered(self) -> list[Node]:
+        """Every node after the ones it follows. Raises if the graph has a loop."""
+        remaining = {node.key: {link.partition(":")[0] for link in node.after} for node in self.nodes}
+        by_key = {node.key: node for node in self.nodes}
+        result: list[Node] = []
+        while remaining:
+            free = [key for key, needs in remaining.items() if not needs & remaining.keys()]
+            if not free:
+                raise ValueError("The nodes follow each other in a circle.")
+            for key in free:
+                del remaining[key]
+                result.append(by_key[key])
+        return result
+
+    def starters(self) -> list[tuple[str, Starter]]:
+        return [
+            (node.key, TriggerNode.model_validate(node.config).starts) for node in self.nodes if node.kind == "trigger"
+        ]
+
+
+def next_time(schedule: Schedule, after: datetime) -> datetime | None:
+    """The first run strictly after `after`, in the user's local time.
+
+    Local wall-clock times are resolved day by day, so nine o'clock stays nine o'clock when the
+    clocks change.
+    """
+    if schedule.every_minutes:
+        return after + timedelta(minutes=schedule.every_minutes)
+    if not schedule.at or not schedule.days:
+        return None
+    local = after.astimezone()
+    for ahead in range(8):
+        day = (local + timedelta(days=ahead)).date()
+        if day.weekday() not in schedule.days:
+            continue
+        for moment in sorted(schedule.at):
+            hour, minute = (int(part) for part in moment.split(":"))
+            candidate = datetime(day.year, day.month, day.day, hour, minute).astimezone()
+            if candidate > local:
+                return candidate
+    return None
+
+
+def describe(schedule: Schedule) -> str:
+    if schedule.every_minutes:
+        hours, minutes = divmod(schedule.every_minutes, 60)
+        return f"Every {hours} h" if hours and not minutes else f"Every {schedule.every_minutes} minutes"
+    names = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+    if len(schedule.days) == 7:
+        days = "Every day"
+    elif schedule.days == (0, 1, 2, 3, 4):
+        days = "Every weekday"
+    else:
+        days = "Every " + ", ".join(names[day] for day in schedule.days)
+    return f"{days} at {', '.join(schedule.at)}"
