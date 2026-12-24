@@ -1,0 +1,118 @@
+import { motion } from 'motion/react'
+import { FileText, Mic, Plus, Trash2 } from 'lucide-react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { CommandBar } from '@/components/CommandBar'
+import { PlanCard } from '@/components/PlanCard'
+import { Button, cx, Empty, IconButton } from '@/components/ui'
+import { api } from '@/lib/api'
+import { place, time, when } from '@/lib/format'
+import type { Message, Passage } from '@/lib/types'
+import { attempt, open, openChat, order, useStore } from '@/state/store'
+
+/** The words that matched, marked inside the passage. */
+export function Marked({ text, words }: { text: string; words: string[] }) {
+  if (!words.length) return text
+  const pattern = new RegExp(`(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi')
+  return text.split(pattern).map((part, index) => (index % 2 ? <mark key={index} className="rounded-sm bg-cyan/20 px-0.5 text-ink">{part}</mark> : <Fragment key={index}>{part}</Fragment>))
+}
+
+export function Source({ passage, number }: { passage: Passage; number?: number }) {
+  const [shown, setShown] = useState(false)
+  const where = passage.page ? `page ${passage.page}` : passage.first_line ? `line ${passage.first_line}` : ''
+  return (
+    <li className="rounded-xl border border-line bg-graphite">
+      <button type="button" aria-expanded={shown} onClick={() => setShown(!shown)} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px]">
+        {number === undefined ? <FileText size={14} className="shrink-0 text-faint" aria-hidden /> : <span className="num grid size-5 shrink-0 place-items-center rounded-md bg-raised">{number}</span>}
+        <span className="min-w-0 flex-1 truncate">{passage.title}{passage.heading && passage.heading !== passage.title && <span className="text-faint">, {passage.heading.split(' › ').at(-1)}</span>}</span>
+        {where && <span className="shrink-0 text-faint">{where}</span>}
+      </button>
+      {shown && (
+        <div className="border-t border-line px-3 py-2.5">
+          <p className="selectable text-sm whitespace-pre-line text-soft"><Marked {...passage.excerpt} /></p>
+          <p className="num selectable mt-2 truncate text-faint" title={passage.path}>{place(passage.path)}</p>
+        </div>
+      )}
+    </li>
+  )
+}
+
+function Line({ message, picked, onPick }: { message: Message; picked: string | null; onPick: (step: string | null) => void }) {
+  const plan = useStore((state) => (message.data.plan ? state.plans[message.data.plan] : undefined))
+  const { suggestion, sources, automation, by } = message.data
+  if (message.role === 'user')
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[80%] rounded-2xl rounded-br-md bg-raised px-4 py-2.5">
+          <p className="selectable text-[15px] whitespace-pre-line">{message.text}</p>
+          <p className="mt-0.5 flex items-center justify-end gap-1.5 text-[12px] text-faint">{message.channel === 'voice' && <Mic size={12} aria-label="Spoken" />}{time(message.created_at)}</p>
+        </div>
+      </div>
+    )
+  return (
+    <div className="max-w-[88%]">
+      <p className="selectable text-[15px] leading-relaxed whitespace-pre-line">{message.text}</p>
+      {by && <p className="mt-1 text-[13px] text-faint">Written by {by}</p>}
+      {suggestion && <Button className="mt-2.5" onClick={() => void order(suggestion)}>Yes, {suggestion}</Button>}
+      {automation && <Button className="mt-2.5" onClick={() => open('automations', 'new')}>Review the automation</Button>}
+      {sources && sources.length > 0 && <ul className="mt-3 grid gap-1.5">{sources.map((source, index) => <Source key={source.id} passage={source} number={index + 1} />)}</ul>}
+      {plan && <PlanCard plan={plan} picked={picked} onPick={onPick} className="mt-3 max-h-[460px] rounded-2xl border border-line bg-graphite" />}
+    </div>
+  )
+}
+
+export default function Conversation() {
+  const { chats, chat, messages, piece } = useStore((state) => state)
+  const [picked, setPicked] = useState<string | null>(null)
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'end' })
+  }, [messages.length, piece])
+  const remove = async (id: string): Promise<void> => {
+    await attempt(api.remove(`/conversations/${id}`))
+    useStore.setState((state) => ({ chats: state.chats.filter((other) => other.id !== id) }))
+    if (id === chat) await openChat(null)
+  }
+  return (
+    <section className="flex h-full min-w-0 flex-1" aria-label="Conversation">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-line bg-graphite/60 max-lg:hidden">
+        <div className="flex items-center justify-between px-4 pt-5 pb-2">
+          <h1 className="wide text-lg font-medium">Conversations</h1>
+          <IconButton icon={Plus} label="New conversation" onClick={() => void openChat(null)} />
+        </div>
+        <ul className="quiet-scroll flex-1 px-2 pb-3">
+          {chats.length === 0 && <li className="px-2 py-3 text-sm text-soft">Your conversations stay on this computer.</li>}
+          {chats.map((item) => (
+            <li key={item.id} className={cx('group relative rounded-xl', item.id === chat ? 'bg-raised' : 'hover:bg-raised/60')}>
+              <button type="button" onClick={() => void openChat(item.id)} aria-current={item.id === chat ? 'true' : undefined} className="block w-full px-3 py-2 pr-9 text-left">
+                <span className="block truncate text-sm">{item.title}</span>
+                <span className="text-[12.5px] text-faint">{when(item.updated_at)}</span>
+              </button>
+              <IconButton icon={Trash2} size={14} label={`Delete “${item.title}”`} onClick={() => void remove(item.id)} className="absolute top-2 right-1.5 size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="quiet-scroll min-h-0 flex-1">
+          <div className="mx-auto flex min-h-full max-w-3xl flex-col gap-5 px-6 pt-8 pb-6">
+            {messages.length === 0 && !piece && (
+              <div className="grid flex-1 place-items-center">
+                <Empty title="Say what you need" action={['Prepare my project', 'Which process is using port 3000?', 'Find my invoices'].map((text) => <Button key={text} onClick={() => void order(text)}>{text}</Button>)}>
+                  In English, French or Darija. NEXUS shows its plan first and asks before it changes anything.
+                </Empty>
+              </div>
+            )}
+            {messages.map((message) => (
+              <motion.div key={message.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24 }}>
+                <Line message={message} picked={picked} onPick={setPicked} />
+              </motion.div>
+            ))}
+            {piece && <p className="selectable max-w-[88%] text-[15px] leading-relaxed whitespace-pre-line">{piece}<span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-cyan" aria-hidden /></p>}
+            <div ref={end} />
+          </div>
+        </div>
+        <div className="mx-auto w-full max-w-3xl px-6 pb-6"><CommandBar /></div>
+      </div>
+    </section>
+  )
+}
