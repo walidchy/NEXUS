@@ -1,0 +1,389 @@
+"""Optional parts, downloaded only when the user asks. Each file is checked against a known digest."""
+
+import asyncio
+import contextlib
+import hashlib
+import platform
+import shutil
+import sys
+import tarfile
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from pydantic import BaseModel
+
+from nexus.application.bus import Bus
+
+_LLAMA = "https://github.com/ggml-org/llama.cpp/releases/download/b12939/"
+_SPEECH = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+_HUB = "https://huggingface.co/unsloth/"
+
+
+@dataclass(frozen=True, slots=True)
+class Part:
+    """One file from a fixed address. `folder` is where it lives under the models folder."""
+
+    id: str
+    url: str
+    sha256: str
+    bytes: int
+    folder: str
+    # An archive is unpacked. `keep` drops files that are not needed.
+    unpack: bool = False
+    drop: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Pack:
+    """What the user sees: a choice with a size and a licence."""
+
+    id: str
+    kind: Literal["mind", "ears", "voice"]
+    name: str
+    detail: str
+    licence: str
+    parts: tuple[str, ...]
+    language: str = ""
+
+
+def _engine() -> Part | None:
+    machine = platform.machine().lower()
+    if sys.platform == "win32" and machine in {"amd64", "x86_64"}:
+        return Part(
+            "engine",
+            _LLAMA + "llama-b12939-bin-win-cpu-x64.zip",
+            "68a6b1fa1c3ed2ee6e0944fb2b377b6f751c6f6942d45d12ba186773332978be",
+            25586205,
+            "engine",
+            unpack=True,
+        )
+    if sys.platform == "linux" and machine in {"amd64", "x86_64"}:
+        return Part(
+            "engine",
+            _LLAMA + "llama-b12939-bin-ubuntu-x64.tar.gz",
+            "eebe8be35ecdb31d4c34ee1c80bcc3e8b197c5373874a37818e170d60679cdd6",
+            23748482,
+            "engine",
+            unpack=True,
+        )
+    if sys.platform == "darwin" and machine == "arm64":
+        return Part(
+            "engine",
+            _LLAMA + "llama-b12939-bin-macos-arm64.tar.gz",
+            "040040768b96fb282c6529b8df45d4b09e63bfb94e895d550c2ef1bf3143a917",
+            17064534,
+            "engine",
+            unpack=True,
+        )
+    return None
+
+
+_PARTS = [
+    Part(
+        "qwen-0.8b",
+        _HUB + "Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf",
+        "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+        532517120,
+        "mind",
+    ),
+    Part(
+        "qwen-2b",
+        _HUB + "Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
+        "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+        1280835840,
+        "mind",
+    ),
+    Part(
+        "qwen-4b",
+        _HUB + "Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
+        "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+        2741000000,
+        "mind",
+    ),
+    Part(
+        "whisper-base",
+        _SPEECH + "asr-models/sherpa-onnx-whisper-base.tar.bz2",
+        "911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de",
+        207557382,
+        "ears",
+        unpack=True,
+        drop=("base-decoder.onnx", "base-encoder.onnx", "test_wavs"),
+    ),
+    Part(
+        "silero-vad",
+        _SPEECH + "asr-models/silero_vad.onnx",
+        "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+        643854,
+        "ears",
+    ),
+    Part(
+        "en-northern",
+        _SPEECH + "tts-models/vits-piper-en_GB-northern_english_male-medium.tar.bz2",
+        "2bb2c1e709f58c11f17c693b3b38f500e110e7f54f2651774ec48b8d41f12c55",
+        67210490,
+        "voices/en-northern",
+        unpack=True,
+    ),
+    Part(
+        "en-lj",
+        _SPEECH + "tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2",
+        "3dfb4b759d8be032a4903a9538d128b0fda2a06ab1de6cbc2d93a97e2dd83dba",
+        67169893,
+        "voices/en-lj",
+        unpack=True,
+    ),
+    Part(
+        "fr-siwis",
+        _SPEECH + "tts-models/vits-piper-fr_FR-siwis-medium.tar.bz2",
+        "375909aa30842b3a4efa10b1beb1d761af792960ae6873b4d53889f96c66195b",
+        67207459,
+        "voices/fr-siwis",
+        unpack=True,
+    ),
+]
+if _found := _engine():
+    _PARTS.append(_found)
+PARTS = {part.id: part for part in _PARTS}
+
+PACKS = {
+    pack.id: pack
+    for pack in (
+        Pack(
+            "mind-small",
+            "mind",
+            "Light",
+            "Qwen 3.5 0.8B. Answers fast on any computer.",
+            "Apache-2.0",
+            ("engine", "qwen-0.8b"),
+        ),
+        Pack(
+            "mind-medium",
+            "mind",
+            "Balanced",
+            "Qwen 3.5 2B. A good fit for 8 to 16 GB of memory.",
+            "Apache-2.0",
+            ("engine", "qwen-2b"),
+        ),
+        Pack(
+            "mind-large",
+            "mind",
+            "Thorough",
+            "Qwen 3.5 4B. Better answers, slower, needs 16 GB.",
+            "Apache-2.0",
+            ("engine", "qwen-4b"),
+        ),
+        Pack(
+            "ears",
+            "ears",
+            "Hearing",
+            "Whisper base. Understands English, French and more.",
+            "MIT",
+            ("whisper-base", "silero-vad"),
+        ),
+        Pack(
+            "en-northern",
+            "voice",
+            "Northern",
+            "English, a man from the north of England.",
+            "CC BY-SA 4.0",
+            ("en-northern",),
+            "en",
+        ),
+        Pack("en-lj", "voice", "LJ", "English, an American woman.", "Public domain", ("en-lj",), "en"),
+        Pack("fr-siwis", "voice", "Siwis", "French, a woman.", "CC BY 4.0", ("fr-siwis",), "fr"),
+    )
+}
+
+
+class DownloadState(BaseModel):
+    pack: str
+    state: Literal["absent", "downloading", "unpacking", "ready", "failed"]
+    done: int = 0
+    total: int = 0
+    error: str | None = None
+
+
+class Downloads:
+    def __init__(self, folder: Path, bus: Bus, client: httpx.AsyncClient | None = None) -> None:
+        self.folder, self._bus, self._client = folder, bus, client
+        self._running: dict[str, asyncio.Task[None]] = {}
+        self._states: dict[str, DownloadState] = {}
+
+    # -- what is here -------------------------------------------------------------------------
+
+    def path(self, part: str) -> Path:
+        """The file or folder of a part, whether it is installed or not."""
+        found = PARTS[part]
+        return self.folder / found.folder / (found.id if found.unpack else found.url.rsplit("/", 1)[1])
+
+    def has(self, part: str) -> bool:
+        return (
+            part in PARTS and (self.path(part) / ".complete").is_file()
+            if part in PARTS and PARTS[part].unpack
+            else part in PARTS and self.path(part).is_file()
+        )
+
+    def ready(self, pack: str) -> bool:
+        return pack in PACKS and all(self.has(part) for part in PACKS[pack].parts)
+
+    def listing(self) -> list[dict[str, object]]:
+        rows = []
+        for pack in PACKS.values():
+            if any(part not in PARTS for part in pack.parts):
+                continue  # this computer has no build of the engine
+            missing = sum(PARTS[part].bytes for part in pack.parts if not self.has(part))
+            state = self._states.get(pack.id)
+            if state is None or state.state == "ready":
+                state = DownloadState(pack=pack.id, state="ready" if missing == 0 else "absent")
+            rows.append(
+                {
+                    "id": pack.id,
+                    "kind": pack.kind,
+                    "name": pack.name,
+                    "detail": pack.detail,
+                    "licence": pack.licence,
+                    "language": pack.language,
+                    "bytes": sum(PARTS[part].bytes for part in pack.parts),
+                    "missing": missing,
+                    **state.model_dump(exclude={"pack"}),
+                }
+            )
+        return rows
+
+    # -- getting it ---------------------------------------------------------------------------
+
+    def start(self, pack: str) -> DownloadState:
+        if pack not in PACKS or any(part not in PARTS for part in PACKS[pack].parts):
+            raise KeyError(pack)
+        if pack not in self._running or self._running[pack].done():
+            self._states[pack] = DownloadState(pack=pack, state="downloading")
+            self._running[pack] = asyncio.create_task(self._install(pack), name=f"download {pack}")
+        return self._states[pack]
+
+    async def cancel(self, pack: str) -> None:
+        task = self._running.pop(pack, None)
+        if task and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        self._states.pop(pack, None)
+        self._bus.publish("downloads.changed", {"pack": pack})
+
+    async def remove(self, pack: str) -> None:
+        """Delete what only this pack uses. The engine stays while another model needs it."""
+        await self.cancel(pack)
+        others = {part for other in PACKS.values() if other.id != pack and self.ready(other.id) for part in other.parts}
+        for part in PACKS[pack].parts:
+            if part not in others:
+                path = self.path(part)
+                await asyncio.to_thread(shutil.rmtree if path.is_dir() else _unlink, path)
+        self._bus.publish("downloads.changed", {"pack": pack})
+
+    async def _install(self, pack: str) -> None:
+        state = self._states[pack]
+        parts = [PARTS[part] for part in PACKS[pack].parts if not self.has(part)]
+        state.total = sum(part.bytes for part in parts)
+        try:
+            free = shutil.disk_usage(self._existing_parent()).free
+            if free < state.total * 2.2:
+                raise OSError(f"Not enough space: {state.total * 2.2 / 1e9:.1f} GB are needed.")
+            for part in parts:
+                await self._get(part, state)
+            state.state = "ready"
+        except asyncio.CancelledError:
+            raise
+        except httpx.HTTPError:
+            state.state, state.error = (
+                "failed",
+                "The download stopped. Check the connection and try again.",
+            )
+        except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as error:
+            state.state, state.error = "failed", str(error)
+        self._bus.publish("downloads.progress", state)
+        self._bus.publish("downloads.changed", {"pack": pack})
+
+    def _existing_parent(self) -> Path:
+        folder = self.folder
+        while not folder.exists():
+            folder = folder.parent
+        return folder
+
+    async def _get(self, part: Part, state: DownloadState) -> None:
+        target = self.path(part.id)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(target.name + ".part")
+        begun = partial.stat().st_size if partial.is_file() else 0
+        client = self._client or httpx.AsyncClient(timeout=httpx.Timeout(60, connect=15), follow_redirects=True)
+        base = state.done
+        try:
+            # A cut connection continues where it stopped.
+            headers = {"Range": f"bytes={begun}-"} if begun else {}
+            async with client.stream("GET", part.url, headers=headers) as answer:
+                if answer.status_code == 416:
+                    begun = 0
+                    partial.unlink(missing_ok=True)
+                    raise httpx.HTTPStatusError("restart", request=answer.request, response=answer)
+                answer.raise_for_status()
+                if answer.status_code != 206:
+                    begun = 0
+                state.done, shown = base + begun, 0.0
+                with partial.open("ab" if begun else "wb") as file:
+                    async for block in answer.aiter_bytes(1 << 18):
+                        await asyncio.to_thread(file.write, block)
+                        state.done += len(block)
+                        if state.done - shown > state.total / 200:
+                            shown = state.done
+                            self._bus.publish("downloads.progress", state)
+        finally:
+            if self._client is None:
+                await client.aclose()
+        if await asyncio.to_thread(_digest, partial) != part.sha256:
+            partial.unlink(missing_ok=True)
+            raise ValueError("The file is not the expected one, so it was removed.")
+        if part.unpack:
+            state.state = "unpacking"
+            self._bus.publish("downloads.progress", state)
+            await asyncio.to_thread(_unpack, partial, target, part)
+            partial.unlink()
+            state.state = "downloading"
+        else:
+            partial.replace(target)
+        state.done = base + part.bytes
+
+
+def _unlink(path: Path) -> None:
+    path.unlink(missing_ok=True)
+
+
+def _digest(path: Path) -> str:
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def _unpack(archive: Path, target: Path, part: Part) -> None:
+    """Into a temporary folder first, so a failure never leaves half an installation."""
+    staging = target.with_name(target.name + ".new")
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True)
+    if part.url.endswith(".zip"):
+        with zipfile.ZipFile(archive) as bundle:
+            for name in bundle.namelist():
+                if not (staging / name).resolve().is_relative_to(staging.resolve()):
+                    raise ValueError("The archive holds a path outside its folder.")
+            bundle.extractall(staging)  # noqa: S202 - every path was checked above
+    else:
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(staging, filter="data")
+    # Archives often hold one folder. Lift its content up.
+    inner = list(staging.iterdir())
+    source = inner[0] if len(inner) == 1 and inner[0].is_dir() else staging
+    for name in part.drop:
+        dropped = source / name
+        shutil.rmtree(dropped) if dropped.is_dir() else dropped.unlink(missing_ok=True)
+    (source / ".complete").touch()
+    shutil.rmtree(target, ignore_errors=True)
+    source.replace(target)
+    shutil.rmtree(staging, ignore_errors=True)
