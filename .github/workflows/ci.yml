@@ -40,6 +40,23 @@ jobs:
           mypy nexus
       - name: Tests
         run: pytest
+
+  hands:
+    name: Operating a real Windows program
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[windows,dev]"
+      - run: pytest tests/test_windows_desktop.py -v
         env:
           NEXUS_DESKTOP_TESTS: '1'
 
@@ -103,6 +120,6 @@ jobs:
           retention-days: 7
 
   installer:
-    needs: [service, window]
+    needs: [service, hands, window]
     if: github.event_name == 'push'
     uses: ./.github/workflows/installer.yml

@@ -3,9 +3,12 @@
 import contextlib
 import ctypes
 import os
+import queue
 import sys
 import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import Future
 from ctypes import wintypes
 from pathlib import PureWindowsPath
 from typing import Any
@@ -36,6 +39,7 @@ _ROLES = {
     50031: "splitbutton",
 }
 _NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN = 30005, 30003, 30001, 30010, 30019, 30022
+_PATIENCE = 15.0
 _INVOKE, _TOGGLE, _SELECT, _EXPAND = 10000, 10015, 10010, 10005
 _VK = {
     "enter": 0x0D,
@@ -103,27 +107,65 @@ def _key(vk: int = 0, scan: int = 0, flags: int = 0) -> _Input:
     return _Input(1, _Union(key=_Key(vk, scan, flags, 0, None)))
 
 
-class WindowsHands(Hands):
-    def __init__(self) -> None:
-        # COM objects belong to the thread that made them. Tools run in worker threads.
-        self._local = threading.local()
-        with contextlib.suppress(AttributeError, OSError):
-            user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+class _Automation:
+    """One thread for everything about UI Automation, because its objects belong to a thread.
 
-    def _automation(self) -> tuple[Any, Any]:
-        if not hasattr(self._local, "automation"):
+    An application that hangs also hangs whoever asks it something. The caller then gives up, this
+    thread is left behind, and the next request starts a new one.
+    """
+
+    def __init__(self) -> None:
+        self._work: queue.SimpleQueue[tuple[Callable[[], Any], Future[Any]]] | None = None
+        self.elements: dict[int, Any] = {}
+        self.client: Any = None
+        self.types: Any = None
+
+    def __call__[T](self, work: Callable[[], T]) -> T:
+        if self._work is None:
+            self._work = queue.SimpleQueue()
+            threading.Thread(target=self._serve, args=(self._work,), name="ui automation", daemon=True).start()
+        answer: Future[T] = Future()
+        self._work.put((work, answer))
+        try:
+            return answer.result(_PATIENCE)
+        except TimeoutError:
+            self._work = None
+            raise HandsError("This application does not answer.") from None
+
+    def _serve(self, work: "queue.SimpleQueue[tuple[Callable[[], Any], Future[Any]]]") -> None:
+        try:
+            # Clients of UI Automation belong in the multithreaded apartment. comtypes reads this on import.
+            sys.coinit_flags = 0  # type: ignore[attr-defined]
             import comtypes
             import comtypes.client
 
-            comtypes.CoInitialize()
+            comtypes.CoInitializeEx(0)
             comtypes.client.GetModule("UIAutomationCore.dll")
             from comtypes.gen import UIAutomationClient as types
 
-            self._local.types = types
-            self._local.automation = comtypes.client.CreateObject(
+            self.types = types
+            self.client = comtypes.client.CreateObject(
                 "{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=types.IUIAutomation
             )
-        return self._local.automation, self._local.types
+            problem = None
+        except Exception as error:
+            problem = error
+        while work is self._work:
+            task, answer = work.get()
+            if problem is not None:
+                answer.set_exception(HandsError(f"Windows does not describe its controls: {problem}"))
+                continue
+            try:
+                answer.set_result(task())
+            except BaseException as error:
+                answer.set_exception(error)
+
+
+class WindowsHands(Hands):
+    def __init__(self) -> None:
+        self._automation = _Automation()
+        with contextlib.suppress(AttributeError, OSError):
+            user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
 
     # -- windows ------------------------------------------------------------------------------
 
@@ -189,15 +231,18 @@ class WindowsHands(Hands):
     # -- controls -----------------------------------------------------------------------------
 
     def controls(self, window: int) -> list[Control]:
-        """Every named control in one request. The elements stay in this thread for `press`."""
         self._exists(window)
-        automation, types = self._automation()
+        return self._automation(lambda: self._controls(window))
+
+    def _controls(self, window: int) -> list[Control]:
+        """Every named control in one request. The elements are kept for `press` and `write`."""
+        automation, types = self._automation.client, self._automation.types
         cache = automation.CreateCacheRequest()
         for property_id in (_NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN):
             cache.AddProperty(property_id)
         root = automation.ElementFromHandle(window)
         elements = root.FindAllBuildCache(types.TreeScope_Descendants, automation.ControlViewCondition, cache)
-        self._local.elements = {}
+        self._automation.elements = {}
         found = []
         for index in range(min(elements.Length, 4000)):
             element = elements.GetElement(index)
@@ -205,7 +250,7 @@ class WindowsHands(Hands):
             if role is None or element.CachedIsOffscreen:
                 continue
             area = element.CachedBoundingRectangle
-            self._local.elements[index] = element
+            self._automation.elements[index] = element
             found.append(
                 Control(
                     index,
@@ -222,19 +267,8 @@ class WindowsHands(Hands):
         return found
 
     def press(self, window: int, control: Control) -> None:
-        element = getattr(self._local, "elements", {}).get(control.id)
-        _, types = self._automation()
-        for pattern_id, interface, method in (
-            (_INVOKE, "IUIAutomationInvokePattern", "Invoke"),
-            (_TOGGLE, "IUIAutomationTogglePattern", "Toggle"),
-            (_SELECT, "IUIAutomationSelectionItemPattern", "Select"),
-            (_EXPAND, "IUIAutomationExpandCollapsePattern", "Expand"),
-        ):
-            with contextlib.suppress(Exception):
-                pattern = element.GetCurrentPattern(pattern_id) if element else None
-                if pattern:
-                    getattr(pattern.QueryInterface(getattr(types, interface)), method)()
-                    return
+        if self._automation(lambda: self._activate(control)):
+            return
         # Some controls only react to a real click.
         self._front(window)
         x, y = control.center
@@ -246,12 +280,28 @@ class WindowsHands(Hands):
             ]
         )
 
+    def _activate(self, control: Control) -> bool:
+        """Press through the accessibility layer, which works even when something covers the control."""
+        element, types = self._automation.elements.get(control.id), self._automation.types
+        for pattern_id, interface, method in (
+            (_INVOKE, "IUIAutomationInvokePattern", "Invoke"),
+            (_TOGGLE, "IUIAutomationTogglePattern", "Toggle"),
+            (_SELECT, "IUIAutomationSelectionItemPattern", "Select"),
+            (_EXPAND, "IUIAutomationExpandCollapsePattern", "Expand"),
+        ):
+            with contextlib.suppress(Exception):
+                pattern = element.GetCurrentPattern(pattern_id) if element else None
+                if pattern:
+                    getattr(pattern.QueryInterface(getattr(types, interface)), method)()
+                    return True
+        return False
+
     def write(self, window: int, text: str, control: Control | None) -> None:
         self._front(window)
         if control is not None:
-            element = getattr(self._local, "elements", {}).get(control.id)
+            element = self._automation.elements.get(control.id)
             if element:
-                element.SetFocus()
+                self._automation(element.SetFocus)
                 time.sleep(0.05)
         events = []
         for unit in memoryview(text.encode("utf-16-le")).cast("H"):

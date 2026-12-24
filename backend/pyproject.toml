@@ -57,6 +57,9 @@ addopts = "-q --strict-markers"
 markers = [
     "postgres: needs a PostgreSQL installation on this machine",
 ]
+# A test that hangs says where, on every thread, instead of using up the time of the job.
+faulthandler_timeout = 90
+faulthandler_exit_on_timeout = true
 filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
 
 [tool.ruff]
