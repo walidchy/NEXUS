@@ -1,0 +1,100 @@
+import { motion } from 'motion/react'
+import { ArrowRight, Check, Download, FolderOpen } from 'lucide-react'
+import { type SubmitEvent, useState } from 'react'
+import { Button, cx, INPUT } from '@/components/ui'
+import { Core } from '@/core/Core'
+import { api, inTauri } from '@/lib/api'
+import { bytes, plural } from '@/lib/format'
+import { shell } from '@/lib/shell'
+import type { Download as Pack, Project } from '@/lib/types'
+import { useLoad } from '@/lib/use'
+import { attempt, change, useStore } from '@/state/store'
+
+/** The first minutes: a name, the folder with the code, and the optional parts. Each can be skipped. */
+export function Welcome() {
+  const [step, setStep] = useState(0)
+  const [name, setName] = useState('')
+  const [path, setPath] = useState('')
+  const [found, setFound] = useState<Project[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const version = useStore((state) => state.changes.downloads)
+  const live = useStore((state) => state.downloads)
+  const [packs] = useLoad(() => api.get<Pack[]>('/downloads'), 'welcome', version)
+  const end = (): void => useStore.setState({ firstRun: false })
+  const next = (): void => (step === 2 ? end() : setStep(step + 1))
+
+  const look = async (folder: string): Promise<void> => {
+    setBusy(true)
+    setPath(folder)
+    setFound((await attempt(api.post<Project[]>('/projects/scan', { path: folder }))) ?? null)
+    setBusy(false)
+  }
+  const get = async (pack: Pack): Promise<void> => {
+    await attempt(api.post(`/downloads/${pack.id}`))
+    if (pack.kind === 'mind') await change({ model: { provider: 'local', name: pack.id } })
+  }
+  const offered = packs.state === 'ready' ? packs.data.filter((pack) => pack.kind !== 'mind' || pack.id === 'mind-medium') : []
+
+  return (
+    <div className="relative h-full overflow-hidden">
+      <div className="absolute inset-0 max-md:opacity-30 md:left-[38%]"><Core phase={step === 1 && busy ? 'executing' : 'idle'} labels={false} /></div>
+      <div className="relative flex h-full max-w-xl flex-col justify-center px-12 max-md:px-6">
+        <ol className="mb-8 flex gap-1.5" aria-label={`Step ${step + 1} of 3`}>{[0, 1, 2].map((index) => <li key={index} className={cx('h-0.5 w-10 rounded-full transition-colors duration-500', index <= step ? 'bg-cyan' : 'bg-line-strong')} />)}</ol>
+        <motion.div key={step} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}>
+          {step === 0 && (
+            <form onSubmit={(event: SubmitEvent) => { event.preventDefault(); void change({ interface: { name: name.trim() } }).then(next) }}>
+              <h1 className="wide text-[44px] leading-[1.05] font-medium tracking-[-0.025em] text-balance">Your computer, one sentence away</h1>
+              <p className="mt-4 max-w-md text-[17px] text-soft">Say what you need. NEXUS shows its plan, asks before it changes anything, and checks that it worked.</p>
+              <div className="mt-8 flex max-w-sm gap-2">
+                <input value={name} autoFocus onChange={(event) => setName(event.target.value)} maxLength={40} placeholder="Your name" aria-label="Your name" className={cx(INPUT, 'h-11')} />
+                <Button type="submit" tone="main" className="h-11" icon={ArrowRight}>Begin</Button>
+              </div>
+              <p className="mt-4 text-[13px] text-faint">No account. Everything stays on this computer.</p>
+            </form>
+          )}
+          {step === 1 && (
+            <>
+              <h1 className="wide text-[34px] leading-tight font-medium tracking-[-0.02em]">Where is your work?</h1>
+              <p className="mt-3 max-w-md text-soft">NEXUS reads the manifests of your projects to learn how to start them. It runs nothing.</p>
+              <form className="mt-7 flex max-w-md gap-2" onSubmit={(event: SubmitEvent) => { event.preventDefault(); if (path.trim()) void look(path.trim()) }}>
+                <input value={path} autoFocus onChange={(event) => setPath(event.target.value)} placeholder={navigator.userAgent.includes('Windows') ? 'C:\\Users\\you\\code' : '~/code'} aria-label="Folder with your projects" spellCheck={false} className={cx(INPUT, 'h-11')} />
+                {inTauri && <Button className="h-11" icon={FolderOpen} onClick={() => void shell.pickFolder().then((folder) => (folder ? look(folder) : undefined))}>Browse</Button>}
+                <Button type="submit" className="h-11" disabled={busy || !path.trim()}>{busy ? 'Looking' : 'Look'}</Button>
+              </form>
+              {found && (
+                <div className="mt-5 max-w-md">
+                  <p className="text-sm">{found.length ? `${plural(found.length, 'project')} found` : 'No project here. Try the folder above it.'}</p>
+                  <ul className="quiet-scroll mt-2 max-h-40">{found.map((project) => <li key={project.id} className="flex justify-between gap-4 border-t border-line py-1.5 text-sm"><span className="truncate">{project.name}</span><span className="truncate text-[13px] text-faint">{project.stack.slice(0, 3).join(', ')}</span></li>)}</ul>
+                </div>
+              )}
+              <div className="mt-8 flex gap-2"><Button tone={found?.length ? 'main' : 'plain'} className="h-11" onClick={next}>{found?.length ? 'Continue' : 'Skip this'}</Button></div>
+            </>
+          )}
+          {step === 2 && (
+            <>
+              <h1 className="wide text-[34px] leading-tight font-medium tracking-[-0.02em]">Give it a voice</h1>
+              <p className="mt-3 max-w-md text-soft">All optional, all local. NEXUS works without them, and you can get them later in Settings.</p>
+              <ul className="mt-6 max-w-md">
+                {offered.map((pack) => {
+                  const { state, done, total } = { ...pack, ...live[pack.id] }
+                  const busyPack = state === 'downloading' || state === 'unpacking'
+                  return (
+                    <li key={pack.id} className="flex items-center gap-4 border-t border-line py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium">{pack.kind === 'mind' ? 'A language model' : pack.name}</p>
+                        <p className="text-[13px] text-soft">{pack.detail}</p>
+                        {busyPack && <div className="mt-2 h-1 overflow-hidden rounded-full bg-line"><div className="h-full origin-left bg-cyan transition-transform" style={{ transform: `scaleX(${total ? done / total : 0})` }} /></div>}
+                      </div>
+                      {state === 'ready' ? <Check size={18} className="text-cyan" aria-label="Installed" /> : <Button small icon={Download} disabled={busyPack} onClick={() => void get(pack)}>{busyPack ? (state === 'unpacking' ? 'Unpacking' : `${Math.round((done / Math.max(1, total)) * 100)}%`) : bytes(pack.missing)}</Button>}
+                    </li>
+                  )
+                })}
+              </ul>
+              <div className="mt-7"><Button tone="main" className="h-11" icon={ArrowRight} onClick={end}>Open the command center</Button></div>
+            </>
+          )}
+        </motion.div>
+      </div>
+    </div>
+  )
+}
