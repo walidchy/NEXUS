@@ -1,0 +1,365 @@
+/** What the service sends. Kept beside `backend/nexus/api`, which is the source of truth. */
+
+export const PHASES = [
+  'idle', 'listening', 'understanding', 'planning', 'awaiting_approval', 'executing', 'verifying', 'completed', 'failed',
+] as const
+export type Phase = (typeof PHASES)[number]
+export type Risk = 'read_only' | 'low' | 'sensitive' | 'destructive' | 'prohibited'
+export type StepState =
+  | 'pending' | 'waiting' | 'running' | 'verifying' | 'done' | 'already' | 'failed' | 'refused' | 'blocked' | 'cancelled' | 'undone'
+export type PlanState = 'planned' | 'waiting' | 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
+export type Choice = 'once' | 'hour' | 'always' | 'refuse'
+export type Language = 'en' | 'fr' | 'ary'
+
+export interface Evidence { ok: boolean; label: string; detail: string; took_ms: number }
+
+export interface Step {
+  id: string
+  tool: string
+  title: string
+  needs: string[]
+  risk: Risk
+  scope_label: string
+  fingerprint: string
+  decision: 'allow' | 'ask' | 'deny'
+  reason: string
+  rememberable: boolean
+  allowed: boolean
+  state: StepState
+  attempts: number
+  summary: string
+  error: string | null
+  hint: string | null
+  evidence: Evidence[]
+  undoable: boolean
+  started_at: string | null
+  finished_at: string | null
+}
+
+export interface Plan {
+  id: string
+  conversation: string
+  request: string
+  language: Language
+  origin: { channel: 'typed' | 'voice' | 'automation'; by: 'grammar' | 'model'; automation: string | null }
+  state: PlanState
+  steps: Step[]
+  unclear: Unclear[]
+  reply: string
+  created_at: string
+  finished_at: string | null
+}
+
+export interface Unclear {
+  source: string
+  reason: string
+  options: { kind: string; id: string; label: string }[]
+  detail: string
+}
+
+export interface Passage {
+  id: number
+  path: string
+  title: string
+  heading: string
+  page: number | null
+  first_line: number | null
+  last_line: number | null
+  excerpt: { text: string; words: string[] }
+}
+
+export interface Message {
+  id: string
+  conversation: string
+  role: 'user' | 'nexus'
+  text: string
+  language: Language
+  channel: 'typed' | 'voice'
+  data: {
+    plan?: string
+    unclear?: Unclear[]
+    suggestion?: string
+    sources?: Passage[]
+    by?: string
+    automation?: { name: string; command: string; trigger: Starter }
+  }
+  created_at: string
+}
+
+export interface Reply { conversation: string; message: Message; plan: Plan | null; phase: Phase }
+
+export interface Vitals {
+  at: number
+  cpu: number
+  cores?: number[]
+  memory: number
+  memory_used: number
+  memory_total: number
+  swap: number
+  disk: number
+  disk_free: number
+  disk_total: number
+  sent: number
+  received: number
+  battery: number | null
+  charging: boolean | null
+  battery_minutes: number | null
+  uptime: number
+  processes: number
+}
+
+export interface Process {
+  pid: number
+  name: string
+  cpu: number
+  memory: number
+  memory_bytes: number
+  user: string | null
+  started_at: number
+  count: number
+}
+
+export interface Port { port: number; address: string; pid: number | null; process: string | null; started_by_nexus: string | null }
+
+export interface Run {
+  id: string
+  project: string
+  role: string
+  label: string
+  command: string
+  pid: number
+  port: number | null
+  state: 'running' | 'exited'
+  exit_code: number | null
+  started_at: string
+}
+
+export interface Task { role: string; title: string; argv: string[]; folder: string; port: number | null; source: string }
+
+export interface Project {
+  id: string
+  name: string
+  path: string
+  summary: string
+  stack: string[]
+  tasks: Task[]
+  needs: { service: string; port: number | null; source: string }[]
+  git: { branch: string | null; changes: number; last_commit: string | null; last_commit_at: string | null }
+  exists: boolean
+}
+
+export type Starter =
+  | { kind: 'manual' }
+  | { kind: 'schedule'; days?: number[]; at?: string[]; every_minutes?: number | null }
+  | { kind: 'threshold'; metric: Reading; above?: boolean; value: number; hold_seconds?: number }
+  | { kind: 'file_change'; folder: string; pattern?: string }
+  | { kind: 'event'; event: 'program_stopped' | 'plan_failed' | 'nexus_started' }
+export type Reading = 'cpu' | 'memory' | 'disk' | 'battery'
+export type NodeKind = 'trigger' | 'command' | 'condition' | 'briefing' | 'notify'
+
+export interface WorkflowNode {
+  key: string
+  kind: NodeKind
+  label: string
+  config: Record<string, unknown>
+  after: string[]
+  x: number
+  y: number
+}
+
+export interface Workflow { name: string; summary: string; nodes: WorkflowNode[] }
+
+export interface Automation extends Workflow {
+  id: string
+  enabled: boolean
+  when: string[]
+  next_run: string | null
+  running: boolean
+}
+
+export interface AutomationRun {
+  id: string
+  automation: string
+  cause: string
+  state: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
+  nodes: Record<string, { state: string; text?: string; error?: string }>
+  error: string | null
+  started_at: string
+  finished_at: string | null
+}
+
+export interface Review {
+  steps: { node: string; title: string; tool: string; risk: Risk; scope: string; fingerprint: string }[]
+  problems: string[]
+}
+
+export interface Memory {
+  id: string
+  type: string
+  content: string
+  source: string
+  importance: number
+  pinned: boolean
+  created_at: string
+  used_at: string | null
+  uses?: number
+  expires_at?: string | null
+}
+
+export interface KnowledgeProgress {
+  running: boolean
+  root: string
+  seen: number
+  added: number
+  unchanged: number
+  removed: number
+  skipped: number
+}
+
+export interface Knowledge {
+  roots: { path: string; files: number; exists: boolean }[]
+  passages: number
+  duplicates: number
+  vectors: number
+  progress: KnowledgeProgress
+  documents: { id: number; path: string; title: string; kind: string; size: number; modified: number; duplicate_of: number | null }[]
+}
+
+export interface Permission {
+  id: string
+  tool: string
+  label: string
+  created_at: string
+  expires_at: string | null
+  used_at: string | null
+  uses: number
+}
+
+export interface Guardian {
+  permissions: Permission[]
+  tools: { name: string; risk: Risk; summary: string; enabled: boolean }[]
+  audit: { entries: number }
+}
+
+export interface AuditEntry {
+  seq: number
+  at: string
+  kind: string
+  plan: string | null
+  step: string | null
+  body: Record<string, unknown>
+  previous: string
+  digest: string
+}
+
+export interface AuditCheck { intact: boolean; entries: number; head: string; broken_at: number | null; reason: string | null }
+
+export interface Notice {
+  id: string
+  kind: string
+  title: string
+  body: string
+  data: Record<string, unknown>
+  created_at: string
+  due_at: string | null
+  read_at: string | null
+}
+
+export interface Download {
+  id: string
+  kind: 'mind' | 'ears' | 'voice'
+  name: string
+  detail: string
+  licence: string
+  bytes: number
+  missing: number
+  state: 'absent' | 'downloading' | 'unpacking' | 'ready' | 'failed'
+  done: number
+  total: number
+  error: string | null
+}
+
+export interface Settings {
+  interface: { preset: 'eco' | 'balanced' | 'high'; motion: 'system' | 'full' | 'reduced'; reply_in: 'auto' | Language; name: string }
+  model: { provider: 'none' | 'local' | 'ollama' | 'openai'; url: string; name: string; embedder: string }
+  voice: {
+    microphone: boolean
+    speak: boolean
+    wake_word: boolean
+    device: string
+    speed: number
+    volume: number
+    speaker: string
+  }
+  alerts: { enabled: boolean; cpu: number; memory: number; disk: number; battery: number; hold_seconds: number }
+  retention: { metrics_days: number; conversations_days: number; memories_days: number }
+  editor: string
+  project_roots: string[]
+  file_roots: string[]
+  vision: boolean
+  desktop_control: boolean
+  automations_paused: boolean
+}
+
+export interface Mind {
+  provider: Settings['model']['provider']
+  label: string
+  private: boolean
+  ready: boolean
+  awake: boolean | null
+  key_saved: boolean
+}
+
+export interface VoiceStatus {
+  available: boolean
+  ears: boolean
+  voice: boolean
+  people: { id: string; name: string; kind: 'woman' | 'man'; pitch: number }[]
+}
+
+export interface MachineFacts { host: string; system: string; processor: string; cores: number; threads: number; memory: number }
+
+export interface State {
+  version: string
+  phase: Phase
+  machine: MachineFacts
+  vitals: Vitals
+  plans: Plan[]
+  runs: Run[]
+  settings: Settings
+  mind: Mind
+  voice: VoiceStatus
+  notifications: Notice[]
+  first_run: boolean
+}
+
+export interface Chat { id: string; title: string; updated_at: string; messages: number }
+
+/** Every live event and what it carries. */
+export interface Events {
+  'phase.changed': { phase: Phase; plan?: string }
+  'plan.changed': Plan
+  'plan.finished': Plan
+  'message.added': Message
+  'answer.piece': { conversation: string; text: string }
+  'run.started': Run
+  'run.exited': Run
+  'run.output': { id: string; lines: string[] }
+  'machine.vitals': Vitals
+  'machine.alert': { reading: Reading; value: number }
+  'machine.recovered': { reading: Reading; value: number }
+  notification: Notice
+  'reminders.changed': object
+  'knowledge.progress': KnowledgeProgress
+  'downloads.progress': Pick<Download, 'state' | 'done' | 'total' | 'error'> & { pack: string }
+  'downloads.changed': { pack: string }
+  'automations.changed': object
+  'automation.started': { id: string; run: string; cause: string; name: string }
+  'automation.progress': { run: string; nodes: AutomationRun['nodes']; state: AutomationRun['state'] }
+  'automation.finished': { id: string; run: string; state: AutomationRun['state'] }
+  'settings.changed': Settings
+  'data.restored': object
+  'vision.capture': { active: boolean }
+  'desktop.target': { label: string; left: number; top: number; width: number; height: number }
+}
+export type LiveEvent = { [Type in keyof Events]: { type: Type; at: string; data: Events[Type] } }[keyof Events]
