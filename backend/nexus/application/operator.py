@@ -265,13 +265,10 @@ class Operator:
         plan = await asyncio.to_thread(self._planner.plan, text, chat, language, goals, unclear, origin, approved)
         if not plan.steps:
             return await self._cannot(chat, text, plan.unclear, language)
-        waiting = sum(step.decision == "ask" for step in plan.steps)
+        waiting = any(step.decision == "ask" for step in plan.steps)
         missed = [self._explain(item, language) for item in plan.unclear]
-        opening = (
-            say("working", language)
-            if not waiting
-            else say("needs_you.one" if waiting == 1 else "needs_you.many", language, count=waiting)
-        )
+        # How many depends on what is already so, and that is only known once each step has looked.
+        opening = say("needs_you" if waiting else "working", language)
         message = self._say(
             "nexus",
             chat,

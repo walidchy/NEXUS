@@ -92,15 +92,10 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Les {count} étapes terminées restent en place.",
         "{count} étapes li salaw b9aw kima homa.",
     ),
-    "needs_you.one": (
-        "One step needs your permission.",
-        "Une étape attend ton autorisation.",
-        "Étape we7da katsenna l-idn dyalek.",
-    ),
-    "needs_you.many": (
-        "{count} steps need your permission.",
-        "{count} étapes attendent ton autorisation.",
-        "{count} étapes kaytsennaw l-idn dyalek.",
+    "needs_you": (
+        "I need your permission first.",
+        "Il me faut d'abord ton autorisation.",
+        "Khassni l-idn dyalek lwel.",
     ),
     "working": ("On it.", "Je m'en occupe.", "Khddam 3liha."),
     # What could not be read
