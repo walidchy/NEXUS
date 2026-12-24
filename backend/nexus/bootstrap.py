@@ -1,0 +1,206 @@
+"""Builds the application once. Every part receives what it needs; nothing reaches for a global."""
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from nexus.application.automations import Automations
+from nexus.application.briefing import Briefing
+from nexus.application.bus import Bus
+from nexus.application.knowledge import Knowledge
+from nexus.application.memory import MemoryService
+from nexus.application.monitor import Monitor
+from nexus.application.operator import Operator, project_names
+from nexus.application.planner import Planner
+from nexus.application.reminders import Reminders
+from nexus.application.runner import Runner
+from nexus.infrastructure.database import Database
+from nexus.infrastructure.database.repositories import (
+    Conversations,
+    Metrics,
+    Notifications,
+    Plans,
+    Projects,
+    SettingsTable,
+    Tools,
+)
+from nexus.infrastructure.detect import find_projects, read_project
+from nexus.infrastructure.downloads import Downloads
+from nexus.infrastructure.hands import Hands, current_hands
+from nexus.infrastructure.hosts import Application, Host, current_host
+from nexus.infrastructure.supervisor import Supervisor
+from nexus.infrastructure.vision import Camera, Reader, Vision
+from nexus.providers import LanguageModel, Mind
+from nexus.security import AuditTrail, Policy
+from nexus.security.secrets import SecretStore
+from nexus.settings import Paths, SettingsStore
+from nexus.tools import Registry, Toolbox, build_registry
+from nexus.voice.engine import VoiceEngine
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Nexus:
+    paths: Paths
+    database: Database
+    bus: Bus
+    settings: SettingsStore
+    secrets: SecretStore
+    audit: AuditTrail
+    policy: Policy
+    registry: Registry
+    tools: Tools
+    box: Toolbox
+    projects: Projects
+    conversations: Conversations
+    plans: Plans
+    metrics: Metrics
+    notifications: Notifications
+    supervisor: Supervisor
+    monitor: Monitor
+    memory: MemoryService
+    knowledge: Knowledge
+    reminders: Reminders
+    downloads: Downloads
+    mind: Mind
+    vision: Vision
+    voice: VoiceEngine
+    planner: Planner
+    runner: Runner
+    briefing: Briefing
+    operator: Operator
+    automations: Automations
+    _background: list[asyncio.Task[Any]] = field(default_factory=list)
+
+    async def start(self) -> None:
+        """Close what a crash left open, then begin to watch."""
+        interrupted = self.plans.interrupt_unfinished()
+        self.automations.interrupt_unfinished()
+        if interrupted:
+            self.audit.write("nexus.recovered", {"plans": interrupted})
+        self.memory.tidy(self.settings.current.retention.memories_days)
+        self.monitor.observers.append(self.automations.on_vitals)
+        for work, name in (
+            (self.monitor.watch(), "monitor"),
+            (self.reminders.watch(), "reminders"),
+            (self.automations.watch(), "automations"),
+        ):
+            task = asyncio.create_task(work, name=name)
+            task.add_done_callback(_report)
+            self._background.append(task)
+        asyncio.get_running_loop().run_in_executor(None, self.refresh_applications)
+
+    def refresh_applications(self) -> None:
+        try:
+            self.box.applications[:] = self.box.host.applications()
+        except OSError:
+            log.exception("The list of applications could not be read")
+
+    def scan(self, root: Path) -> list[dict[str, Any]]:
+        """Register every project under a folder. Files are read, nothing is executed."""
+        return [self.projects.save(read_project(path)).model_dump(mode="json") for path in find_projects(root)]
+
+    async def close(self) -> None:
+        for task in self._background:
+            task.cancel()
+        await asyncio.gather(*self._background, return_exceptions=True)
+        await self.automations.close()
+        for plan in self.runner.active:
+            await self.runner.cancel(plan.id)
+        await self.operator.wait()
+        await self.supervisor.stop_all()
+        await self.mind.close()
+        self.database.close()
+
+
+def _report(task: asyncio.Task[Any]) -> None:
+    if not task.cancelled() and task.exception():
+        log.error("%s stopped", task.get_name(), exc_info=task.exception())
+
+
+def build(
+    home: Path | None = None,
+    *,
+    host: Host | None = None,
+    hands: Hands | None = None,
+    model: LanguageModel | None = None,
+    camera: Camera | None = None,
+    reader: Reader | None = None,
+    applications: list[Application] | None = None,
+    in_memory: bool = False,
+) -> Nexus:
+    paths = Paths(home)
+    database = Database(None if in_memory else paths.database)
+    bus = Bus()
+    settings = SettingsStore(SettingsTable(database))
+    secrets = SecretStore()
+    audit, policy, registry = AuditTrail(database), Policy(database), build_registry()
+    tools, projects, conversations = Tools(database), Projects(database), Conversations(database)
+    plans, metrics, notifications = Plans(database), Metrics(database), Notifications(database)
+    tools.sync((tool["name"], tool["risk"], tool["summary"]) for tool in registry.describe())
+    downloads = Downloads(paths.models, bus)
+    mind = Mind(settings, secrets, downloads, model)
+    supervisor = Supervisor(bus)
+    monitor = Monitor(bus, settings, metrics, notifications)
+    aliases: dict[str, list[str]] = {}
+    memory = MemoryService(database, lambda: project_names(projects.all(), aliases))
+    knowledge = Knowledge(database, bus, settings, mind)
+    reminders = Reminders(bus, notifications)
+    vision = Vision(settings, bus, camera, reader)
+    box = Toolbox(
+        bus=bus,
+        host=host or current_host(),
+        supervisor=supervisor,
+        projects=projects,
+        monitor=monitor,
+        memory=memory,
+        knowledge=knowledge,
+        reminders=reminders,
+        settings=settings,
+        mind=mind,
+        vision=vision,
+        hands=hands or current_hands(),
+        applications=applications or [],
+        data_folder=paths.data,
+    )
+    planner = Planner(registry, policy, box)
+    planner.disabled = tools.disabled()
+    runner = Runner(registry, policy, audit, plans, bus, box)
+    briefing = Briefing(box, plans)
+    operator = Operator(box, planner, runner, mind, briefing, conversations, plans, audit, bus)
+    automations = Automations(database, bus, operator, briefing, notifications, audit, settings)
+    voice = VoiceEngine(downloads, settings)
+    return Nexus(
+        paths,
+        database,
+        bus,
+        settings,
+        secrets,
+        audit,
+        policy,
+        registry,
+        tools,
+        box,
+        projects,
+        conversations,
+        plans,
+        metrics,
+        notifications,
+        supervisor,
+        monitor,
+        memory,
+        knowledge,
+        reminders,
+        downloads,
+        mind,
+        vision,
+        voice,
+        planner,
+        runner,
+        briefing,
+        operator,
+        automations,
+    )
