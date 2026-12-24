@@ -33,7 +33,7 @@ function Status() {
   const waiting = plan?.steps.filter((step) => step.state === 'waiting') ?? []
   const asked = waiting[0] && (waiting.length > 1 ? `${waiting[0].title}, and ${waiting.length - 1} more` : waiting[0].title)
   const stuck = phase === 'failed' ? plan?.steps.find((step) => step.state === 'failed')?.title : undefined
-  const line = active?.title ?? asked ?? (stuck && `Stopped at: ${stuck}`) ?? (alive.length ? `${alive.map((run) => run.label).slice(0, 3).join(', ')} ${alive.length === 1 ? 'is' : 'are'} running` : 'Nothing is running for you')
+  const line = active?.title ?? asked ?? (stuck && `Stopped at: ${stuck}`) ?? (alive[0] ? (alive.length > 1 ? `${alive.length} programs are running` : `${alive[0].label} is running`) : 'Nothing is running for you')
   return (
     <div className="pointer-events-none" role="status" aria-live="polite">
       <p className="wide text-[38px] leading-none font-medium tracking-[-0.02em] max-md:text-[28px]">{awake ? 'Yes?' : SAYS[phase]}</p>
@@ -192,9 +192,9 @@ export function Center() {
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: 40, opacity: 0 }}
             transition={{ duration: 0.4, ease: [0.2, 0.8, 0.2, 1] }}
-            className="glass absolute top-16 right-6 bottom-6 flex w-[360px] flex-col justify-start rounded-2xl max-lg:hidden"
+            className="glass absolute top-16 right-6 flex max-h-[calc(100%-88px)] w-[360px] flex-col rounded-2xl max-lg:hidden"
           >
-            <PlanCard plan={plan} picked={picked} onPick={setPicked} onClose={() => void openChat(null)} className="max-h-full" />
+            <PlanCard plan={plan} picked={picked} onPick={setPicked} onClose={() => void openChat(null)} className="min-h-0" />
           </motion.aside>
         )}
       </AnimatePresence>
