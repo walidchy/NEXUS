@@ -24,14 +24,15 @@ const pages: Record<Exclude<Screen, 'center'>, ReturnType<typeof lazy>> = {
 
 /** Escape once steps back. Twice within half a second stops everything. */
 function useKeys(): void {
-  const last = useRef(0)
+  const last = useRef(-Infinity)
   useEffect(() => {
     const press = (event: KeyboardEvent): void => {
       const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement
       if (event.key === 'Escape') {
         const now = performance.now()
-        if (now - last.current < 500) void stopEverything()
-        last.current = now
+        const twice = now - last.current < 500
+        if (twice) void stopEverything()
+        last.current = twice ? -Infinity : now
         hushVoice()
         if (useVoice.getState().mode === 'push') hush()
         else if (useStore.getState().immersive) enterImmersive(false)
