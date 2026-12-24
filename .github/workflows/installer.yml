@@ -60,14 +60,15 @@ jobs:
       - name: Install it and start it
         shell: pwsh
         run: scripts\windows\check-install.ps1
-      - name: Install it over a NEXUS that has been used
-        shell: pwsh
-        run: scripts\windows\check-upgrade.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: NEXUS-installer
           path: |
             desktop/src-tauri/target/release/bundle/nsis/*.exe
             check-install.json
+            check-install.png
           if-no-files-found: error
           retention-days: 30
+      - name: Install it over a NEXUS that has been used
+        shell: pwsh
+        run: scripts\windows\check-upgrade.ps1

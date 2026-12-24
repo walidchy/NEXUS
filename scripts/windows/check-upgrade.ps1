@@ -116,8 +116,16 @@ foreach ($try in 1..60) {
     $question = $texts | Where-Object { $_.Current.Name -match '0\.0\.9' } | Select-Object -First 1
     if ($question) {
       Write-Host "It asks: $($question.Current.Name -replace '\s+', ' ')"
-      $yes = $texts | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $_.Current.AutomationId -eq '1' } | Select-Object -First 1
-      $yes.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+      # The answer has the focus, as it does for a person who presses Enter.
+      $shell = New-Object -ComObject WScript.Shell
+      foreach ($press in 1..5) {
+        $shell.AppActivate($run.Id) | Out-Null
+        Start-Sleep -Milliseconds 400
+        $shell.SendKeys('{ENTER}')
+        Start-Sleep 2
+        $still = [Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', $mine) | Where-Object { $_.Current.Name -match '0\.0\.9' }
+        if (-not $still) { break }
+      }
       break
     }
   }

@@ -41,6 +41,13 @@ $before = (Get-Process -Id $ids -ErrorAction SilentlyContinue | Measure-Object C
 Start-Sleep -Seconds 20
 $processes = Get-Process -Id $ids -ErrorAction SilentlyContinue
 $after = ($processes | Measure-Object CPU -Sum).Sum
+# A picture of what the user sees.
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$picture = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
+[Drawing.Graphics]::FromImage($picture).CopyFromScreen($screen.Location, [Drawing.Point]::Empty, $screen.Size)
+$picture.Save((Join-Path $PWD 'check-install.png'))
+
 $measured = [ordered]@{
   installer_mb = [math]::Round($installer.Length / 1MB, 1)
   installed_mb = [math]::Round((Get-ChildItem $folder -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
