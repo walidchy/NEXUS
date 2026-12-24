@@ -1,0 +1,121 @@
+import asyncio
+import shutil
+import socket
+import sys
+from collections.abc import AsyncIterator, Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from nexus.bootstrap import Nexus, build
+from nexus.domain.plan import Plan, StepState
+from nexus.security import Approval
+from tests.fakes import FakeHands, FakeHost
+
+SERVER = """
+import http.server, sys
+print("starting", flush=True)
+class Quiet(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"hello")
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Quiet).serve_forever()
+"""
+
+
+@pytest.fixture(autouse=True)
+def _no_surprises(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A test never touches the real home folder, keyring or data."""
+    home = tmp_path / "home"
+    for name in ("Documents", "Downloads", "Desktop"):
+        (home / name).mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
+    for name in ("NEXUS_HOME", "NEXUS_TOKEN", "NEXUS_MODEL_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    return tmp_path / "home"
+
+
+@pytest.fixture
+def host() -> FakeHost:
+    return FakeHost()
+
+
+@pytest.fixture
+def hands() -> FakeHands:
+    return FakeHands()
+
+
+@pytest.fixture
+async def nexus(tmp_path: Path, host: FakeHost, hands: FakeHands) -> AsyncIterator[Nexus]:
+    app = build(tmp_path / "data", host=host, hands=hands, applications=host.applications())
+    yield app
+    for plan in app.runner.active:
+        await app.runner.cancel(plan.id)
+    await app.operator.wait()
+    await app.supervisor.stop_all()
+    app.database.close()
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+@pytest.fixture
+def port() -> int:
+    return free_port()
+
+
+@pytest.fixture
+def shop(tmp_path: Path, nexus: Nexus) -> Iterator[str]:
+    """A project whose backend and frontend are real, tiny web servers."""
+    folder = tmp_path / "code" / "shop"
+    (folder / "api").mkdir(parents=True)
+    (folder / "README.md").write_text("# Shop\n\nSells tea.\n")
+    (folder / "server.py").write_text(SERVER)
+    project = nexus.scan(folder.parent)
+    assert project == []  # no manifest yet
+    (folder / "requirements.txt").write_text("flask\n")
+    nexus.scan(folder.parent)
+    for role in ("backend", "frontend"):
+        number = free_port()
+        nexus.projects.edit_task("shop", role, [sys.executable, "server.py", str(number)], str(folder), number)
+    yield "shop"
+
+
+Drive = Callable[..., "asyncio.Future[Plan]"]
+
+
+@pytest.fixture
+def drive(nexus: Nexus) -> Callable[..., object]:
+    """Give an order, answer every question the same way, and return the finished plan."""
+
+    async def go(text: str, choice: str = "once", channel: str = "typed", limit: float = 30) -> Plan:
+        reply = await nexus.operator.submit(text, channel=channel)
+        assert reply.plan is not None, reply.message["text"]
+        id = reply.plan["id"]
+        async with asyncio.timeout(limit):
+            while nexus.operator.busy:
+                plan = nexus.runner.find(id)
+                for step in plan.steps if plan else ():
+                    if step.state is StepState.WAITING:
+                        nexus.runner.answer(id, step.id, Approval(choice=choice, fingerprint=step.fingerprint))
+                await asyncio.sleep(0.01)
+        finished = nexus.plans.get(id)
+        assert finished is not None
+        return finished
+
+    return go
+
+
+needs_postgres = pytest.mark.skipif(
+    not (shutil.which("pg_ctl") or list(Path("/usr/lib/postgresql").glob("*/bin/pg_ctl")) if Path("/usr/lib/postgresql").exists() else shutil.which("pg_ctl")),
+    reason="PostgreSQL is not installed here",
+)

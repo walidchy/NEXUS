@@ -1,0 +1,640 @@
+[
+ {
+  "say": "prepare Sentinel AI",
+  "means": [
+   "prepare project:sentinel-ai"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Prepare my development environment for Sentinel AI.",
+  "means": [
+   "prepare project:sentinel-ai"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "set up canzi and open chrome",
+  "means": [
+   "prepare project:canzi",
+   "open app:google chrome"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "prepare the shop",
+  "means": [
+   "prepare project:canzi"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Is PostgreSQL running?",
+  "means": [
+   "check service:postgresql"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "check postgres",
+  "means": [
+   "check service:postgresql"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "check that the backend of Sentinel is up",
+  "means": [
+   "check task:sentinel-ai:backend"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "start postgres and redis",
+  "means": [
+   "start service:postgresql",
+   "start service:redis"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "start the backend and the frontend of sentinel ai",
+  "means": [
+   "start task:sentinel-ai:backend",
+   "start task:sentinel-ai:frontend"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "restart the backend of canzi",
+  "means": [
+   "restart task:canzi:backend"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "stop everything you started",
+  "means": [
+   "stop everything:everything"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "stop",
+  "means": [
+   "cancel"
+  ]
+ },
+ {
+  "say": "run the tests of Sentinel AI",
+  "means": [
+   "start task:sentinel-ai:tests"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "open Sentinel AI",
+  "means": [
+   "open project:sentinel-ai"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "open devbrain ai in vs code",
+  "means": [
+   "open project:devbrain-ai"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "launch spotify",
+  "means": [
+   "open app:spotify"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "open localhost 3000",
+  "means": [
+   "open address:http://localhost:3000"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "open github.com/walidchy",
+  "means": [
+   "open address:https://github.com/walidchy"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "open my downloads folder",
+  "means": [
+   "open path:downloads"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "open the frontend",
+  "means": [
+   "open task:sentinel-ai:frontend"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Why is my computer slow?",
+  "means": [
+   "report machine:slow"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Which applications consume the most memory?",
+  "means": [
+   "report machine:memory"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "how much RAM is free?",
+  "means": [
+   "report machine:memory"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "what's using my cpu",
+  "means": [
+   "report machine:cpu"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Which process is using port 3000?",
+  "means": [
+   "report port:3000"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Show my system health.",
+  "means": [
+   "report machine:machine"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "check the battery",
+  "means": [
+   "report machine:battery"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Find my notes about statistical inference.",
+  "means": [
+   "find notes about statistical inference"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "find \"exclusion constraint\" in my files",
+  "means": [
+   "find exclusion constraint"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Explain the architecture of this project.",
+  "means": [
+   "ask Explain the architecture of this project"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "what does my report say about permissions?",
+  "means": [
+   "ask what does my report say about permissions"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Nexus, explain the error displayed on my screen.",
+  "means": [
+   "explain"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "remember that postgres runs on port 5433 and redis is off",
+  "means": [
+   "remember postgres runs on port 5433 and redis is off"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "remind me in 20 minutes to check the build and start the tests",
+  "means": [
+   "remind check the build and start the tests"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "create a folder called Reports in documents",
+  "means": [
+   "create path:documents Reports"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "write a note: call the bank",
+  "means": [
+   "create call the bank"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "move ~/Downloads/a.pdf to documents",
+  "means": [
+   "move path:~/Downloads/a.pdf"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "delete ~/Documents/old.txt",
+  "means": [
+   "delete path:~/Documents/old.txt"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "organise my downloads",
+  "means": [
+   "organise path:downloads"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "list my projects",
+  "means": [
+   "list projects"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "undo that",
+  "means": [
+   "undo"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "do it again",
+  "means": [
+   "repeat"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "what did you do yesterday",
+  "means": [
+   "review yesterday"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "good morning",
+  "means": [
+   "greet"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "brief me",
+  "means": [
+   "brief"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "help",
+  "means": [
+   "help"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "click Save",
+  "means": [
+   "control click Save"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "type hello world in the search box",
+  "means": [
+   "control type hello world in the search box"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "scroll down",
+  "means": [
+   "control scroll down"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "switch to Chrome",
+  "means": [
+   "control switch to Chrome"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "could you please open canzi",
+  "means": [
+   "open project:canzi"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "Hey Nexus, start redis",
+  "means": [
+   "start service:redis"
+  ],
+  "in": "en"
+ },
+ {
+  "say": "prépare Sentinel AI",
+  "means": [
+   "prepare project:sentinel-ai"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "démarre redis et postgres",
+  "means": [
+   "start service:redis",
+   "start service:postgresql"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "vérifie que PostgreSQL tourne et démarre le backend de canzi",
+  "means": [
+   "check service:postgresql",
+   "start task:canzi:backend"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "est-ce que PostgreSQL tourne ?",
+  "means": [
+   "check service:postgresql"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "lance les tests de Sentinel AI",
+  "means": [
+   "start task:sentinel-ai:tests"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "ouvre le projet Food Relay",
+  "means": [
+   "open project:food-relay"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "arrête le frontend de Sentinel AI",
+  "means": [
+   "stop task:sentinel-ai:frontend"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "arrête tout",
+  "means": [
+   "stop everything:everything"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "redémarre redis",
+  "means": [
+   "restart service:redis"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "pourquoi mon PC est lent ?",
+  "means": [
+   "report machine:slow"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "combien de mémoire reste-t-il ?",
+  "means": [
+   "report machine:memory"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "qui utilise le port 5432 ?",
+  "means": [
+   "report port:5432"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "explique l'erreur sur mon écran",
+  "means": [
+   "explain"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "retiens que redis est sur le port 6380",
+  "means": [
+   "remember redis est sur le port 6380"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "rappelle-moi dans une heure de pousser le code",
+  "means": [
+   "remind pousser le code"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "range mes téléchargements",
+  "means": [
+   "organise path:downloads"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "liste mes projets",
+  "means": [
+   "list projects"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "clique sur Enregistrer",
+  "means": [
+   "control clique sur Enregistrer"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "écris bonjour",
+  "means": [
+   "control écris bonjour"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "ferme cette fenêtre",
+  "means": [
+   "control ferme cette fenêtre"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "fais le point",
+  "means": [
+   "brief"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "bonjour",
+  "means": [
+   "greet"
+  ]
+ },
+ {
+  "say": "peux-tu ouvrir Spotify s'il te plaît",
+  "means": [
+   "open app:spotify"
+  ],
+  "in": "fr"
+ },
+ {
+  "say": "wejjed liya DevBrain, chouf wach postgres khddam w 7ell l-projet",
+  "means": [
+   "prepare project:devbrain-ai",
+   "check service:postgresql",
+   "open project:devbrain-ai"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "3afak wejjed Sentinel AI",
+  "means": [
+   "prepare project:sentinel-ai"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "demarri l-backend dyal canzi",
+  "means": [
+   "start task:canzi:backend"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "3awed demarri l-backend dyal sentinel",
+  "means": [
+   "restart task:sentinel-ai:backend"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "wach postgres khddam?",
+  "means": [
+   "check service:postgresql"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "7bes kolchi",
+  "means": [
+   "stop everything:everything"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "ch7al f ram dyali?",
+  "means": [
+   "report machine:memory"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "3lach l-pc t9il",
+  "means": [
+   "report machine:slow"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "7ell chrome w fekkerni mn b3d 10 d9ay9 bach nakol",
+  "means": [
+   "open app:google chrome",
+   "remind nakol"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "3qel belli redis khddam f port 6380",
+  "means": [
+   "remember redis khddam f port 6380"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "chno derti lbar7?",
+  "means": [
+   "review lbar7"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "retteb liya downloads",
+  "means": [
+   "organise path:downloads"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "kteb salam",
+  "means": [
+   "control kteb salam"
+  ],
+  "in": "ary"
+ },
+ {
+  "say": "start the backend of Foobar",
+  "means": [
+   "?unknown_target"
+  ]
+ },
+ {
+  "say": "sentinel",
+  "means": [
+   "?no_action"
+  ]
+ },
+ {
+  "say": "",
+  "means": []
+ }
+]

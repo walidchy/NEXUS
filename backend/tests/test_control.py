@@ -1,0 +1,45 @@
+import pytest
+
+from nexus.domain.language.control import SHORTCUTS, read
+
+
+@pytest.mark.parametrize(
+    ("say", "motion", "text", "field"),
+    [
+        ("click Save", "click", "Save", ""),
+        ("click on the Sign in button", "click", "Sign in button", ""),
+        ("clique sur « Enregistrer »", "click", "Enregistrer", ""),
+        ("type hello world", "type", "hello world", ""),
+        ("type \"tea and coffee\" in the search box", "type", "tea and coffee", "search"),
+        ("écris bonjour dans le champ sujet", "type", "bonjour", "sujet"),
+        ("press enter", "press", "enter", ""),
+        ("press ctrl s", "press", "ctrl+s", ""),
+        ("appuie sur entrée", "press", "enter", ""),
+        ("switch to Chrome", "focus", "Chrome", ""),
+        ("minimise", "minimise", "", ""),
+        ("close this window", "close", "", ""),
+        ("read the screen", "read", "", ""),
+    ],
+)
+def test_orders(say: str, motion: str, text: str, field: str) -> None:
+    order = read(say)
+    assert order is not None
+    assert (order.motion, order.text, order.field) == (motion, text, field)
+
+
+@pytest.mark.parametrize(("say", "amount"), [("scroll down", 1), ("scroll up", -1), ("descends d'une page", 3), ("tle3 l lfo9", -1)])
+def test_scrolling(say: str, amount: int) -> None:
+    order = read(say)
+    assert order is not None
+    assert order.amount == amount
+
+
+@pytest.mark.parametrize("say", ["open Chrome", "close Chrome", "what is a click", "prepare Canzi", ""])
+def test_other_sentences_are_left_alone(say: str) -> None:
+    assert read(say) is None
+
+
+def test_no_shortcut_closes_a_program_or_leaves_the_desktop() -> None:
+    assert not SHORTCUTS & {"alt+f4", "ctrl+w", "ctrl+q", "ctrl+alt+delete", "win+r", "win+l", "ctrl+shift+esc"}
+    order = read("press alt f4")
+    assert order is None or order.motion == "click"

@@ -1,0 +1,118 @@
+"""What people say, in three languages, and what NEXUS makes of it."""
+
+import json
+import time
+from pathlib import Path
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from nexus.domain.language import Grammar
+from nexus.domain.language.grammar import Catalogue
+from nexus.domain.language.names import Named
+from nexus.domain.language.text import fold, words
+from nexus.domain.language.types import Kind, Verb
+
+
+def project(id: str, name: str, *aliases: str) -> Named:
+    return Named.of(Kind.PROJECT, id, name, aliases)
+
+
+CATALOGUE = Catalogue(
+    projects=(
+        project("sentinel-ai", "Sentinel AI"),
+        project("devbrain-ai", "DevBrain-AI"),
+        project("canzi", "Canzi", "the shop"),
+        project("food-relay", "Food Relay"),
+        project("lifeos", "LifeOS"),
+    ),
+    apps=(Named.of(Kind.APP, "google chrome", "Google Chrome"), Named.of(Kind.APP, "spotify", "Spotify")),
+    roles={"sentinel-ai": frozenset({"backend", "frontend"}), "canzi": frozenset({"backend"})},
+)
+grammar = Grammar(CATALOGUE)
+
+
+def read(text: str) -> list[str]:
+    found = grammar.read(text)
+    goals = []
+    for goal in found.goals:
+        parts = [goal.verb.value]
+        if goal.target:
+            parts.append(f"{goal.target.kind.value}:{goal.target.id}")
+        if goal.text and goal.verb not in {Verb.EXPLAIN}:
+            parts.append(goal.text)
+        goals.append(" ".join(parts))
+    return goals + [f"?{item.reason}" for item in found.unclear]
+
+
+SENTENCES = json.loads((Path(__file__).parent / "sentences.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("case", SENTENCES, ids=lambda case: case["say"])
+def test_sentences(case: dict[str, object]) -> None:
+    assert read(str(case["say"])) == case["means"]
+
+
+@pytest.mark.parametrize("case", [case for case in SENTENCES if "in" in case], ids=lambda case: case["say"])
+def test_language_of_the_reply(case: dict[str, object]) -> None:
+    assert grammar.read(str(case["say"])).language == case["in"]
+
+
+def test_the_example_of_the_specification() -> None:
+    order = (
+        "JARVIS, prépare mon environnement de développement pour Sentinel AI, vérifie PostgreSQL, "
+        "démarre le backend et ouvre mon projet."
+    )
+    assert read(order) == [
+        "prepare project:sentinel-ai",
+        "check service:postgresql",
+        "start task:sentinel-ai:backend",
+        "open project:sentinel-ai",
+    ]
+
+
+def test_an_unknown_project_is_never_replaced_by_the_current_one() -> None:
+    current = Grammar(Catalogue(projects=CATALOGUE.projects, roles=CATALOGUE.roles, current="sentinel-ai"))
+    found = current.read("stop the backend of Foobar")
+    assert not found.goals
+    assert found.unclear[0].reason == "unknown_target"
+
+
+def test_two_names_that_fit_are_a_question() -> None:
+    twins = Grammar(Catalogue(projects=(project("shop-api", "Shop API"), project("shop-web", "Shop Web"))))
+    found = twins.read("open shop")
+    assert found.unclear[0].reason == "ambiguous"
+    assert {option.id for option in found.unclear[0].options} == {"shop-api", "shop-web"}
+
+
+def test_every_part_that_was_not_read_is_reported() -> None:
+    found = grammar.read("prepare Canzi and juggle three oranges and open Spotify")
+    assert [goal.verb for goal in found.goals] == [Verb.PREPARE, Verb.OPEN]
+    assert "juggle three oranges" in found.unclear[0].source
+
+
+@given(st.text(max_size=200))
+@settings(max_examples=300, deadline=None)
+def test_no_text_breaks_the_grammar(text: str) -> None:
+    found = grammar.read(text)
+    assert found.text == text
+    assert all(goal.verb in Verb for goal in found.goals)
+
+
+@given(st.text(max_size=80))
+def test_folding_twice_changes_nothing(text: str) -> None:
+    assert fold(fold(text)) == fold(text)
+
+
+@given(st.text(max_size=120))
+def test_words_point_back_into_the_sentence(text: str) -> None:
+    straight = text.replace("’", "'").replace("ʼ", "'")
+    assert all(straight[word.start : word.end] == word.text for word in words(text))
+
+
+def test_reading_is_instant() -> None:
+    started = time.perf_counter()
+    for case in SENTENCES:
+        grammar.read(str(case["say"]))
+    assert (time.perf_counter() - started) / len(SENTENCES) < 0.02
