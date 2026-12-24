@@ -290,11 +290,18 @@ class WindowsHands(Hands):
 
 
 def _own_processes() -> set[int]:
-    """This service, the window that started it and their children."""
+    """This service, the window that started it and the pages inside it.
+
+    An application NEXUS opened is its child too, and is exactly what the user wants to operate.
+    """
     own = {os.getpid()}
     with contextlib.suppress(psutil.Error):
         me = psutil.Process()
         parent = me.parent()
         shell = parent if parent and parent.name().lower().startswith("nexus") else me
-        own |= {shell.pid, *(child.pid for child in shell.children(recursive=True))}
+        own.add(shell.pid)
+        for child in shell.children(recursive=True):
+            with contextlib.suppress(psutil.Error):
+                if child.name().lower().startswith(("msedgewebview2", "nexus")):
+                    own.add(child.pid)
     return own
