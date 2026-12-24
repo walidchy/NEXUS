@@ -12,6 +12,10 @@ jobs:
     name: Build, install and start it
     runs-on: windows-2025
     timeout-minutes: 50
+    # In PowerShell a step passes when its last command does. Bash stops at the first one that fails.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -33,19 +37,19 @@ jobs:
           pip install -e "backend[voice,documents,vision,windows]" pyinstaller
           pyinstaller backend/packaging/nexus.spec --noconfirm --distpath backend/packaging/dist --workpath backend/packaging/build
       - name: The packaged service answers
-        shell: pwsh
         run: |
-          $env:NEXUS_HOME = "$env:RUNNER_TEMP\nexus-check"
-          & backend\packaging\dist\nexus-service\nexus-service.exe version
-          & backend\packaging\dist\nexus-service\nexus-service.exe doctor
-          & backend\packaging\dist\nexus-service\nexus-service.exe do --dry-run "why is my computer slow?"
+          export NEXUS_HOME="$RUNNER_TEMP/nexus-check"
+          service=backend/packaging/dist/nexus-service/nexus-service.exe
+          "$service" version
+          "$service" doctor
+          "$service" do --dry-run "why is my computer slow?"
 
       - run: npm ci
         working-directory: desktop
       - name: Check the shell
         working-directory: desktop/src-tauri
         run: |
-          mkdir ../dist -Force | Out-Null
+          mkdir -p ../dist
           cargo fmt --check
           cargo clippy --locked -- -D warnings
           cargo test --locked
@@ -56,6 +60,9 @@ jobs:
       - name: Install it and start it
         shell: pwsh
         run: scripts\windows\check-install.ps1
+      - name: Install it over a NEXUS that has been used
+        shell: pwsh
+        run: scripts\windows\check-upgrade.ps1
       - uses: actions/upload-artifact@v7
         with:
           name: NEXUS-installer

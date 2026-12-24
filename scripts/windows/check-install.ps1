@@ -25,6 +25,10 @@ if ($port.LocalAddress -ne '127.0.0.1') { throw "The service listens on $($port.
 $ready = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
 Write-Host "Listening on $($port.LocalAddress):$($port.LocalPort) after $ready s"
 
+# The data has its own folder, so replacing the program cannot touch it.
+if (-not (Test-Path (Join-Path $env:LOCALAPPDATA 'com.walidchyboub.nexus\nexus.sqlite3'))) { throw 'The data is not where it should be' }
+if (Get-ChildItem $folder -Recurse -Include '*.sqlite3', '*.log') { throw 'Data was written into the folder of the program' }
+
 # The door is closed without the key.
 try { Invoke-WebRequest "http://127.0.0.1:$($port.LocalPort)/api/state" -UseBasicParsing | Out-Null; throw 'open' }
 catch { if ($_.Exception.Response.StatusCode.value__ -ne 401) { throw "Expected 401, got $($_.Exception.Message)" } }
