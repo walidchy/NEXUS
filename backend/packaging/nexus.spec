@@ -17,7 +17,7 @@ hidden = [
     "keyring.backends.macOS",
     "keyring.backends.SecretService",
 ]
-for package in ("sherpa_onnx", "rapidocr_onnxruntime"):
+for package in ("sherpa_onnx", "rapidocr"):
     found = collect_all(package)
     datas += found[0]
     binaries += found[1]

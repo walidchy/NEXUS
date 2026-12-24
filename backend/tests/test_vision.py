@@ -1,0 +1,60 @@
+"""Reading the screen: only when it is allowed and asked, with a visible mark, and offline."""
+
+from typing import Any
+
+import numpy as np
+import pytest
+
+from nexus.application.bus import Bus
+from nexus.bootstrap import Nexus
+from nexus.infrastructure.vision import Line, RapidReader, Vision
+from nexus.tools.base import ToolError
+
+LINES = ("npm run dev", "Error: connect ECONNREFUSED 127.0.0.1:5432", "Impossible de se connecter à la base de données")
+
+
+class StillCamera:
+    def __init__(self) -> None:
+        self.picture, self.taken = np.zeros((240, 1000, 3), dtype=np.uint8), 0
+
+    def capture(self) -> tuple[Any, str | None]:
+        self.taken += 1
+        return self.picture, "Terminal"
+
+
+class FixedReader:
+    def read(self, picture: Any) -> list[Line]:
+        return [Line(text, 40, 60 + index * 34, 400, 20, 0.99) for index, text in enumerate(LINES)]
+
+
+async def test_nothing_is_captured_while_it_is_off(nexus: Nexus) -> None:
+    camera = StillCamera()
+    vision = Vision(nexus.settings, Bus(), camera, FixedReader())
+    with pytest.raises(ToolError, match="off"):
+        await vision.read()
+    assert camera.taken == 0
+
+
+async def test_a_mark_is_shown_for_as_long_as_it_looks(nexus: Nexus) -> None:
+    nexus.settings.update({"vision": True})
+    bus, camera = Bus(), StillCamera()
+    async with bus.subscribe() as events:
+        reading = await Vision(nexus.settings, bus, camera, FixedReader()).read()
+        seen = [events.get_nowait() for _ in range(events.qsize())]
+    assert camera.taken == 1
+    assert "ECONNREFUSED" in reading.text
+    assert [event.data["active"] for event in seen if event.type == "vision.capture"] == [True, False]
+
+
+def test_the_real_reader_reads_a_terminal() -> None:
+    pytest.importorskip("rapidocr")
+    from PIL import Image, ImageDraw, ImageFont
+
+    picture = Image.new("RGB", (1000, 240), (24, 24, 24))
+    pen, font = ImageDraw.Draw(picture), ImageFont.load_default(size=22)
+    for index, line in enumerate(LINES):
+        pen.text((30, 30 + index * 56), line, (225, 225, 225), font=font)
+    text = "\n".join(line.text for line in RapidReader().read(np.asarray(picture)[:, :, ::-1]))
+    assert "ECONNREFUSED" in text
+    assert "5432" in text
+    assert "connecter" in text

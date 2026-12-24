@@ -80,13 +80,13 @@ class RapidReader:
     def read(self, picture: Any) -> list[Line]:
         if self._engine is None:
             try:
-                from rapidocr_onnxruntime import RapidOCR
+                from rapidocr import RapidOCR
             except ImportError as error:
                 raise ToolError("Screen reading is not installed.") from error
-            self._engine = RapidOCR()
-        found, _ = self._engine(picture)
+            self._engine = RapidOCR(params={"Global.log_level": "critical"})
+        found = self._engine(picture)
         lines = []
-        for box, text, confidence in found or []:
+        for box, text, confidence in zip(found.boxes, found.txts, found.scores, strict=True) if found.txts else ():
             xs, ys = [point[0] for point in box], [point[1] for point in box]
             lines.append(
                 Line(
