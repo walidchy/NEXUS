@@ -1,0 +1,80 @@
+"""Linux: desktop entries list the applications, systemd manages services."""
+
+import configparser
+import os
+import shlex
+import shutil
+from pathlib import Path
+from typing import ClassVar
+
+from nexus.infrastructure.hosts.base import Application, Host, HostError
+
+
+class LinuxHost(Host):
+    name = "linux"
+    services: ClassVar[dict[str, tuple[str, ...]]] = {
+        "postgresql": ("postgresql",),
+        "mysql": ("mysql", "mariadb"),
+        "redis": ("redis-server", "redis"),
+        "mongodb": ("mongod", "mongodb"),
+        "docker": ("docker",),
+        "ollama": ("ollama",),
+    }
+
+    async def open_path(self, path: Path) -> None:
+        opener = shutil.which("xdg-open")
+        if opener is None:
+            raise HostError("No file manager is available on this computer.")
+        await self.spawn([opener, str(path)])
+
+    def applications(self) -> list[Application]:
+        data = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+        folders = [
+            Path.home() / ".local/share/applications",
+            *(Path(folder) / "applications" for folder in data),
+        ]
+        found: dict[str, Application] = {}
+        for folder in folders:
+            for entry in sorted(folder.glob("*.desktop")) if folder.is_dir() else ():
+                app = _read_entry(entry)
+                if app:
+                    found.setdefault(app.id, app)
+        return sorted(found.values(), key=lambda app: app.name.casefold())
+
+    async def launch(self, application: Application) -> None:
+        # `%U` and its relatives stand for files to open. There are none here.
+        argv = [part for part in shlex.split(application.path) if not part.startswith("%")]
+        if not argv:
+            raise HostError(f"{application.name} has no command to start.")
+        await self.spawn(argv)
+
+    async def _control(self, verb: str, service: str) -> str:
+        manager = shutil.which("systemctl")
+        problem = f"{service} is not managed by systemd here."
+        if manager and Path("/run/systemd/system").is_dir():
+            for unit in self.services.get(service, ()):
+                code, output = await self.call([manager, "--no-ask-password", verb, unit])
+                if code == 0:
+                    return unit
+                if "not found" not in output.lower() and "not loaded" not in output.lower():
+                    problem = f"The system refused to {verb} {unit}: {output.splitlines()[-1] if output else code}"
+        raise HostError(problem)
+
+    async def start_service(self, service: str) -> str:
+        return await self._control("start", service)
+
+    async def stop_service(self, service: str) -> str:
+        return await self._control("stop", service)
+
+
+def _read_entry(path: Path) -> Application | None:
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        parser.read(path, encoding="utf-8")
+        entry = parser["Desktop Entry"]
+    except (configparser.Error, KeyError, OSError, UnicodeDecodeError):
+        return None
+    if entry.get("Type") != "Application" or entry.get("NoDisplay") == "true" or "Exec" not in entry:
+        return None
+    name = entry.get("Name", path.stem)
+    return Application(name.casefold(), name, entry["Exec"])
