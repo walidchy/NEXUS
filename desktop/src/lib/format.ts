@@ -27,7 +27,8 @@ export function span(seconds: number): string {
 export const took = (from: string | null, to: string | null): string => {
   if (!from) return ''
   const milliseconds = (to ? Date.parse(to) : Date.now()) - Date.parse(from)
-  return milliseconds < 1000 ? `${Math.max(1, Math.round(milliseconds))} ms` : `${(milliseconds / 1000).toFixed(1)} s`
+  if (milliseconds < 1000) return `${Math.max(1, Math.round(milliseconds))} ms`
+  return milliseconds < 60_000 ? `${(milliseconds / 1000).toFixed(1)} s` : span(milliseconds / 1000)
 }
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })

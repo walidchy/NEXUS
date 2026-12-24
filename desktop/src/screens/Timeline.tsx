@@ -64,7 +64,7 @@ export default function Timeline() {
                           {plan.origin.channel === 'voice' && <Mic size={14} className="text-faint" aria-label="Spoken" />}
                           {plan.origin.channel === 'automation' && <Clock3 size={14} className="text-faint" aria-label="Automation" />}
                           <span className="w-24 shrink-0 text-right text-[13px] text-soft">{end.label}</span>
-                          <span className="num w-14 shrink-0 text-right text-faint">{took(plan.created_at, plan.finished_at ?? plan.created_at)}</span>
+                          <span className="num w-16 shrink-0 text-right whitespace-nowrap text-faint">{took(plan.created_at, plan.finished_at ?? plan.created_at)}</span>
                         </button>
                       </li>
                     )

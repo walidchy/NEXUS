@@ -9,7 +9,7 @@ There is a closed list of tools (`backend/nexus/tools`). None of them runs a com
 | Risk | Example | Permission |
 | :-- | :-- | :-- |
 | Reads | which program uses port 3000 | never asks |
-| Opens or starts | open a project, start its backend | once, an hour or always |
+| Easy to undo | open a project, start or stop its backend | once, an hour or always |
 | Changes something | move a file, press a button | once, an hour or always |
 | Cannot be undone | close a program, press “Send” | every single time |
 | Never allowed | change system folders, operate a terminal or a password manager | refused |

@@ -10,6 +10,7 @@ describe('numbers and times', () => {
     expect([span(12), span(90), span(7800), span(200_000)]).toEqual(['12 s', '1 min', '2 h 10 min', '2 d 7 h'])
     expect(took('2026-12-24T20:00:00.000Z', '2026-12-24T20:00:00.443Z')).toBe('443 ms')
     expect(took('2026-12-24T20:00:00.000Z', '2026-12-24T20:00:03.800Z')).toBe('3.8 s')
+    expect(took('2026-12-24T20:00:00.000Z', '2026-12-24T20:10:15.000Z')).toBe('10 min')
     expect(took(null, null)).toBe('')
   })
 

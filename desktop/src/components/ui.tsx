@@ -124,7 +124,7 @@ export function Failure({ message, retry }: { message: string; retry: () => void
 
 export const RISKS: Record<Risk, { label: string; text: string; dot: string }> = {
   read_only: { label: 'Reads', text: 'text-soft', dot: 'bg-faint' },
-  low: { label: 'Opens or starts', text: 'text-cyan', dot: 'bg-cyan' },
+  low: { label: 'Easy to undo', text: 'text-cyan', dot: 'bg-cyan' },
   sensitive: { label: 'Changes something', text: 'text-amber', dot: 'bg-amber' },
   destructive: { label: 'Cannot be undone', text: 'text-red', dot: 'bg-red' },
   prohibited: { label: 'Never allowed', text: 'text-red', dot: 'bg-red' },

@@ -88,7 +88,7 @@ class Policy:
             return Decision(kind="ask", reason="Proposed by the language model")
         if self._valid(tool, scope.key):
             return Decision(kind="allow", reason="You allowed this", rememberable=True)
-        reason = "Opens or starts something" if risk is Risk.LOW else "Changes something"
+        reason = "Opens, starts or stops something" if risk is Risk.LOW else "Changes something"
         return Decision(kind="ask", reason=reason, rememberable=True)
 
     def accept(
