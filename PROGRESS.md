@@ -7,7 +7,7 @@ What works, what does not yet, and what comes next. A line is marked done only w
 | Milestone | State | Shown by |
 | :-- | :-- | :-- |
 | 1. Foundation: service, database, migrations, settings, checks | Done | `test_database.py`, CI |
-| 2. Language: orders in English, French and Darija | Done | `test_language.py`, `test_heard.py`, 200 sentences in `sentences.json` |
+| 2. Language: orders in English, French and Darija | Done | `test_language.py`, `test_heard.py`, 91 sentences in `sentences.json` |
 | 3. Plans, permissions and the sealed log | Done | `test_plans.py`, `test_guardian.py`, `test_audit.py` |
 | 4. Projects, services, programs and files | Done | `test_system.py` starts a real PostgreSQL and a real Redis |
 | 5. Memory and library | Done | `test_memory.py`, `test_files.py` |

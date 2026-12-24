@@ -1,0 +1,114 @@
+<div align="center">
+
+<img src="desktop/public/nexus.svg" width="72" alt="">
+
+# NEXUS
+
+**Say what you want. See the plan. Allow it. It does it, then checks that it worked.**
+
+An assistant that lives on your Windows computer. It understands English, French and Moroccan Darija, and needs no account and no internet.
+
+[**Download for Windows**](https://github.com/walidchy/NEXUS/releases/latest) · [What works today](PROGRESS.md) · [How it is built](docs/ARCHITECTURE.md)
+
+[![CI](https://github.com/walidchy/NEXUS/actions/workflows/ci.yml/badge.svg)](https://github.com/walidchy/NEXUS/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/walidchy/NEXUS?color=3fe0f0&label=release)](https://github.com/walidchy/NEXUS/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8496a1)](LICENSE)
+
+<img src="docs/images/center.webp" alt="The command center after “prepare Sentinel AI and check PostgreSQL”: five steps, each one verified, in 10.3 seconds">
+
+</div>
+
+The picture is a real run. The order was “prepare Sentinel AI and check PostgreSQL”. NEXUS found the project, saw that PostgreSQL was already running, started the backend and the frontend, waited until both answered, and opened the page. Each numbered light is one step of the plan, and it pulls on the core while it works.
+
+## What you can say
+
+| English | Français | Darija |
+| :-- | :-- | :-- |
+| prepare Sentinel AI | prépare Sentinel AI | 3afak wejjed Sentinel AI |
+| is PostgreSQL running? | est-ce que PostgreSQL tourne ? | wach postgres khddam? |
+| why is my computer slow? | pourquoi mon PC est lent ? | 3lach l-pc t9il |
+| organise my downloads | range mes téléchargements | retteb liya downloads |
+| remind me in 20 minutes to check the build | rappelle-moi dans une heure de pousser le code | fekkerni mn b3d 10 d9ay9 bach nakol |
+| what did you do yesterday | fais le point | chno derti lbar7? |
+| stop everything you started | arrête tout | 7bes kolchi |
+
+It also opens applications, finds things inside your files, explains the error on your screen, moves and renames files, runs the tests of a project, remembers what you tell it, clicks and types in other programs, and repeats a job every morning.
+
+## How it works
+
+```mermaid
+flowchart LR
+  you([You]) -->|type or speak| read[Understand]
+  read --> plan[Plan]
+  plan --> guard{Allowed?}
+  guard -->|ask you| you
+  guard -->|yes| act[Act]
+  act --> check[Check]
+  check -->|what was seen| you
+```
+
+- **The rules decide, not a language model.** Orders are read by a grammar, so the same sentence always means the same thing and the answer comes at once.
+- **A model is optional.** It writes text and suggests what an unusual sentence could mean. It cannot run anything, and what it suggests always asks you first.
+- **Nothing is called done until it is checked.** A server is up when it answers. A file is moved when it is found in its new place. Otherwise NEXUS says that it did not finish, and why.
+- **Everything can be read afterwards.** Each step is written to a log that shows if someone changes it.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/permission.webp" alt="A plan that waits for permission"><br><b>It asks first.</b> Once, for an hour, or always. What cannot be undone asks every time.</td>
+<td width="50%"><img src="docs/images/project.webp" alt="A project with its commands and the services it needs"><br><b>It knows your projects.</b> It reads their files to learn how they start. It runs nothing to find out.</td>
+</tr>
+<tr>
+<td><img src="docs/images/history.webp" alt="The history of plans with their results"><br><b>It remembers what it did.</b> Say “undo that” and a file goes back where it was.</td>
+<td><img src="docs/images/machine.webp" alt="Processor, memory, programs and open ports"><br><b>It watches the computer,</b> and tells you which program is in the way.</td>
+</tr>
+</table>
+
+## Install
+
+1. Download [`NEXUS-Setup.exe`](https://github.com/walidchy/NEXUS/releases/latest) and open it.
+2. The installer is not signed yet. If Windows shows “Windows protected your PC”, choose **More info**, then **Run anyway**.
+3. Tell NEXUS your name and where your projects are.
+
+Windows 10 or newer, 64-bit. No administrator rights.
+
+`Ctrl+Alt+Space` opens it over any application, and `Esc` twice stops everything.
+
+**Voice** and the **language model** are separate downloads, inside **Settings**. Hearing uses NVIDIA Parakeet and speech uses Supertonic, both on your computer. Spoken English and French are understood. Darija is understood when you type it, and NEXUS can answer in it aloud.
+
+## Your computer stays yours
+
+- The service listens on this computer only, and refuses every request without the key of the window that started it.
+- The microphone, the screen, automations and control of other programs are off until you turn them on.
+- Sound and screenshots are read in memory and never saved. Keys go to Windows Credential Manager.
+- There is no telemetry. NEXUS goes online only to download a model you choose, or to reach an online model you set up.
+
+The details, and what NEXUS does not protect against, are in [Security](docs/SECURITY.md) and the [threat model](docs/THREAT_MODEL.md).
+
+## Run it from the source
+
+With [Python](https://www.python.org/downloads/) 3.12+ and [Node.js](https://nodejs.org/) 22+, double-click **`Start-NEXUS.bat`**. The first start prepares everything. `Stop-NEXUS.bat` ends it.
+
+In a terminal, without a window:
+
+```console
+$ nexus do "why is my computer slow?"
+$ nexus do --dry-run "prepare Sentinel AI and check PostgreSQL"
+```
+
+## Inside
+
+| Part | Made with |
+| :-- | :-- |
+| Service: understands, plans, asks, acts, checks | Python, FastAPI, SQLAlchemy, SQLite |
+| Window and core | React, TypeScript, Three.js, Tailwind CSS |
+| Windows shell: tray, shortcut, installer | Tauri, Rust |
+| Hearing and speech | sherpa-onnx, Parakeet, Supertonic, Silero |
+| Language model, optional | llama.cpp with Qwen 3.5, Ollama, or any OpenAI-compatible server |
+
+Every push runs the tests on Windows and Linux, uses the window as a person would, operates a real Windows program, then builds the installer, installs it and starts it.
+
+[Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) · [Packaging](docs/PACKAGING.md) · [API](docs/API.md) · [Database](docs/DATABASE.md)
+
+## License
+
+[MIT](LICENSE), by [Walid Chyboub](https://walidchyboub.com). The models have their own licenses, shown before each download.
