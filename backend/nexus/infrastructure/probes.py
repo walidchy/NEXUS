@@ -72,7 +72,7 @@ _GREETINGS: dict[str, Greeting] = {
 async def probe_service(service: str, label: str, port: int | None = None, limit: float = 2.0) -> Evidence:
     started = time.perf_counter()
     port = port or PORTS[service]
-    detail, ok = "", False
+    detail, ok, connected = "", False, False
     try:
         async with asyncio.timeout(limit):
             if service == "ollama":
@@ -81,6 +81,7 @@ async def probe_service(service: str, label: str, port: int | None = None, limit
                 detail, ok = await _docker()
             else:
                 reader, writer = await asyncio.open_connection(HOST, port)
+                connected = True
                 try:
                     known = await _GREETINGS[service](reader, writer)
                 finally:
@@ -88,7 +89,8 @@ async def probe_service(service: str, label: str, port: int | None = None, limit
                 ok = known is not None
                 detail = known or "Something else is using this port"
     except TimeoutError:
-        detail = "No answer in time"
+        # Windows keeps knocking on a closed port for two seconds before it gives up.
+        detail = "No answer in time" if connected else "Nothing is listening"
     except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, httpx.HTTPError):
         detail = "Nothing is listening" if service != "docker" else "The Docker engine is not running"
     where = f" on port {port}" if port else ""
