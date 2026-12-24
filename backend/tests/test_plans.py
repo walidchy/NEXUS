@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 from nexus.bootstrap import Nexus
 from nexus.domain.lifecycle import IllegalTransition, Lifecycle, Phase, transitions
 from nexus.domain.plan import PlanState, Risk, Step, StepState, order
+from nexus.security.policy import Approval, Mismatch
 
 
 def step(id: str, *needs: str) -> Step:
@@ -235,3 +236,37 @@ async def test_a_schedule_becomes_a_draft_and_nothing_runs(nexus: Nexus, shop: s
     assert draft["command"] == "prepare shop"
     assert reply.plan is None
     assert nexus.automations.all() == []
+
+
+# -- allowing before a step's turn --------------------------------------------------------------
+
+
+async def test_a_whole_plan_can_be_allowed_while_it_waits_for_its_first_step(nexus: Nexus, shop: str) -> None:
+    reply = await nexus.operator.submit("prepare shop")
+    assert reply.plan is not None
+    plan = nexus.runner.find(reply.plan["id"])
+    assert plan is not None
+    await asyncio.sleep(0.05)
+    asked = [step for step in plan.steps if step.decision == "ask"]
+    assert {step.state for step in asked} == {StepState.WAITING, StepState.PENDING}
+    for step in asked:
+        nexus.runner.answer(plan.id, step.id, Approval(choice="once", fingerprint=step.fingerprint))
+    await nexus.operator.wait()
+    assert plan.state is PlanState.COMPLETED
+
+
+async def test_an_early_answer_must_fit_the_step(nexus: Nexus, shop: str) -> None:
+    reply = await nexus.operator.submit("prepare shop")
+    assert reply.plan is not None
+    plan = nexus.runner.find(reply.plan["id"])
+    assert plan is not None
+    await asyncio.sleep(0.05)
+    later = next(step for step in plan.steps if step.state is StepState.PENDING and step.decision == "ask")
+    with pytest.raises(Mismatch):
+        nexus.runner.answer(plan.id, later.id, Approval(choice="once", fingerprint="0" * 64))
+    later.risk = Risk.DESTRUCTIVE
+    with pytest.raises(Mismatch, match="when its turn comes"):
+        nexus.runner.answer(plan.id, later.id, Approval(choice="once", fingerprint=later.fingerprint))
+    assert not later.allowed
+    await nexus.runner.cancel(plan.id)
+    await nexus.operator.wait()

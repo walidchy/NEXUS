@@ -81,6 +81,8 @@ class Step(BaseModel):
     decision: Literal["allow", "ask", "deny"] = "ask"
     reason: str = ""
     rememberable: bool = False
+    # The user said yes before the step's turn came.
+    allowed: bool = False
     state: StepState = StepState.PENDING
     attempts: int = 0
     summary: str = ""

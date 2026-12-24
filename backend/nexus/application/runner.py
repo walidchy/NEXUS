@@ -221,6 +221,8 @@ class Runner:
     # -- permission ---------------------------------------------------------------------------
 
     async def _ask(self, plan: Plan, step: Step) -> bool:
+        if step.allowed:
+            return True
         answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._answers[(plan.id, step.id)] = answer
         self._move(plan, step, StepState.WAITING)
@@ -233,12 +235,19 @@ class Runner:
             self._answers.pop((plan.id, step.id), None)
 
     def answer(self, plan_id: str, step_id: str, approval: Approval) -> None:
-        """Called by the interface. Raises `Mismatch` when the answer does not fit the step."""
+        """Called by the interface. Raises `Mismatch` when the answer does not fit the step.
+
+        A step may be allowed before its turn, because the whole plan is on the screen. One that
+        cannot be undone is only ever confirmed when it is about to run.
+        """
         plan = self.find(plan_id)
+        step = next((step for step in plan.steps if step.id == step_id), None) if plan else None
         waiting = self._answers.get((plan_id, step_id))
-        if plan is None or waiting is None or waiting.done():
+        early = step is not None and step.state is StepState.PENDING and step.decision == "ask" and not step.allowed
+        if plan is None or step is None or not (early or (waiting and not waiting.done())):
             raise Mismatch("This step is not waiting for an answer.")
-        step = plan.step(step_id)
+        if early and (step.risk is Risk.DESTRUCTIVE or approval.choice == "refuse"):
+            raise Mismatch("This step is confirmed when its turn comes.")
         scope = Scope(key=step.scope, label=step.scope_label)
         allowed = self._policy.accept(
             approval, step.fingerprint, step.tool, step.risk, scope, rememberable=step.rememberable
@@ -255,7 +264,11 @@ class Runner:
             plan_id,
             step_id,
         )
-        waiting.set_result(allowed)
+        if waiting:
+            waiting.set_result(allowed)
+        else:
+            step.allowed = allowed
+            self._publish(plan)
 
     # -- ending -------------------------------------------------------------------------------
 
