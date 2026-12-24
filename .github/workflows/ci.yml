@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  service:
+    name: Service (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[voice,documents,vision,windows,dev]"
+      - name: Style and types
+        if: runner.os == 'Linux'
+        run: |
+          ruff format --check .
+          ruff check .
+          mypy nexus
+      - name: Tests
+        run: pytest
+        env:
+          NEXUS_DESKTOP_TESTS: '1'
+
+  window:
+    name: Window
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: window
+          path: desktop/dist
+          retention-days: 3
+
+  journeys:
+    name: Journeys through the real window
+    needs: window
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/download-artifact@v8
+        with:
+          name: window
+          path: desktop/dist
+      - run: pip install -e "backend[documents]"
+      - run: npm ci
+        working-directory: desktop
+      - run: npx playwright install --with-deps chromium
+        working-directory: desktop
+      - run: npm run e2e
+        working-directory: desktop
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: journeys
+          path: desktop/test-results
+          retention-days: 7
+
+  installer:
+    needs: [service, window]
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/installer.yml
