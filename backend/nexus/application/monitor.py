@@ -1,0 +1,304 @@
+"""Watches the machine, keeps a short history and raises alerts that do not flicker."""
+
+import asyncio
+import contextlib
+import logging
+from collections import deque
+from collections.abc import Callable
+from datetime import timedelta
+from typing import Any, Literal
+
+from nexus.application.bus import Bus
+from nexus.domain.clock import now, stamp
+from nexus.infrastructure.database.repositories import Metrics, Notifications
+from nexus.infrastructure.machine import Machine, ProcessView, Vitals
+from nexus.settings import SettingsStore
+
+log = logging.getLogger(__name__)
+HISTORY = 600
+# A window is open: once a second. Nobody is looking: every ten seconds is enough for alerts.
+WATCHED, UNWATCHED = 1.0, 10.0
+CLEAR_MARGIN = 5.0
+
+
+class Alarm:
+    """Raised after a reading stays past its limit, cleared once it is well below it again."""
+
+    def __init__(self, hold: float) -> None:
+        self.hold = hold
+        self.since: float | None = None
+        self.raised = False
+
+    def update(self, over: bool, clear: bool, at: float) -> Literal["raised", "cleared"] | None:
+        if self.raised:
+            if clear:
+                self.raised, self.since = False, None
+                return "cleared"
+            return None
+        if not over:
+            self.since = None
+            return None
+        self.since = self.since if self.since is not None else at
+        if at - self.since >= self.hold:
+            self.raised = True
+            return "raised"
+        return None
+
+
+class Monitor:
+    def __init__(
+        self,
+        bus: Bus,
+        settings: SettingsStore,
+        metrics: Metrics,
+        notifications: Notifications,
+        machine: Machine | None = None,
+    ) -> None:
+        self.machine = machine or Machine()
+        self._bus, self._settings, self._metrics, self._notifications = (
+            bus,
+            settings,
+            metrics,
+            notifications,
+        )
+        self.history: deque[Vitals] = deque(maxlen=HISTORY)
+        self._alarms: dict[str, Alarm] = {}
+        self._minute: list[Vitals] = []
+        self._minute_key = ""
+        self.observers: list[Callable[[Vitals], None]] = []
+
+    @property
+    def latest(self) -> Vitals:
+        return self.history[-1] if self.history else self.sample()
+
+    def sample(self) -> Vitals:
+        vitals = self.machine.vitals()
+        self.history.append(vitals)
+        return vitals
+
+    async def watch(self) -> None:
+        while True:
+            try:
+                vitals = await asyncio.to_thread(self.sample)
+                self._bus.publish("machine.vitals", vitals)
+                self._store(vitals)
+                self._check(vitals)
+                for observer in self.observers:
+                    observer(vitals)
+            except Exception:
+                log.exception("A reading of the machine failed")
+            await asyncio.sleep(WATCHED if self._bus.listeners else UNWATCHED)
+
+    def _store(self, vitals: Vitals) -> None:
+        """One averaged row per minute, so a week of history stays small."""
+        key = stamp()[:16]
+        if key != self._minute_key and self._minute:
+            size = len(self._minute)
+
+            def mean(field: str) -> float:
+                return round(sum(getattr(row, field) for row in self._minute) / size, 1)
+
+            self._metrics.add(
+                {
+                    **{field: mean(field) for field in ("cpu", "memory", "disk", "sent", "received")},
+                    "battery": self._minute[-1].battery,
+                }
+            )
+            self._metrics.prune(stamp(now() - timedelta(days=self._settings.current.retention.metrics_days)))
+            self._minute = []
+        self._minute_key = key
+        self._minute.append(vitals)
+
+    def _check(self, vitals: Vitals) -> None:
+        limits = self._settings.current.alerts
+        if not limits.enabled:
+            return
+        readings: list[tuple[str, float | None, float, bool]] = [
+            ("cpu", vitals.cpu, limits.cpu, True),
+            ("memory", vitals.memory, limits.memory, True),
+            ("disk", vitals.disk, limits.disk, True),
+            ("battery", None if vitals.charging else vitals.battery, limits.battery, False),
+        ]
+        for name, value, limit, above in readings:
+            alarm = self._alarms.setdefault(name, Alarm(limits.hold_seconds))
+            alarm.hold = limits.hold_seconds if name in {"cpu", "memory"} else 0
+            if value is None:
+                alarm.raised, alarm.since = False, None
+                continue
+            over = value >= limit if above else value <= limit
+            clear = value < limit - CLEAR_MARGIN if above else value > limit + CLEAR_MARGIN
+            change = alarm.update(over, clear, vitals.at)
+            if change == "raised":
+                self._raise(name, value)
+            elif change == "cleared":
+                self._bus.publish("machine.recovered", {"reading": name, "value": value})
+
+    def _raise(self, name: str, value: float) -> None:
+        titles = {
+            "cpu": f"The processor has been at {value:.0f}% for a while",
+            "memory": f"Memory is at {value:.0f}%",
+            "disk": f"The disk is {value:.0f}% full",
+            "battery": f"The battery is at {value:.0f}%",
+        }
+        body = ""
+        if name in {"cpu", "memory"}:
+            busiest = self.machine.processes(limit=1, by=name)
+            if busiest:
+                share = busiest[0].cpu if name == "cpu" else busiest[0].memory
+                body = f"{busiest[0].name} uses {share:.0f}%."
+        note = self._notifications.add("alert", titles[name], body, {"reading": name, "value": value})
+        self._bus.publish("notification", note)
+        self._bus.publish("machine.alert", {"reading": name, "value": value})
+
+    # -- answers ------------------------------------------------------------------------------
+
+    async def busiest(self, by: str = "cpu", limit: int = 8) -> list[ProcessView]:
+        """Two looks a moment apart: the first one of a process has nothing to compare with."""
+        await asyncio.to_thread(self.machine.processes, 1, by)
+        await asyncio.sleep(0.4)
+        return await asyncio.to_thread(self.machine.processes, limit, by)
+
+    async def diagnose(self, topic: str) -> dict[str, Any]:
+        vitals = await asyncio.to_thread(self.sample)
+        by = "memory" if topic == "memory" else "cpu"
+        top = await self.busiest(by)
+        causes = self._causes(vitals, top) if topic in {"machine", "slow", "cpu", "memory"} else []
+        facts = self._facts(topic, vitals, top, causes)
+        return {
+            "topic": topic,
+            "summary": causes[0]["text"]
+            if causes and topic == "slow"
+            else f"CPU {vitals.cpu:.0f}%, memory {vitals.memory:.0f}%, disk {vitals.disk:.0f}%",
+            "facts": facts,
+            "vitals": vitals.model_dump(),
+            "processes": [row.model_dump() for row in top],
+            "causes": causes,
+        }
+
+    @staticmethod
+    def _causes(vitals: Vitals, top: list[ProcessView]) -> list[dict[str, Any]]:
+        """What can slow a computer down, the strongest reason first."""
+        found: list[tuple[float, str, str]] = []
+        heaviest = max(top, key=lambda row: row.memory, default=None)
+        if vitals.cpu >= 75 and top:
+            found.append(
+                (
+                    vitals.cpu,
+                    "cpu",
+                    f"The processor is at {vitals.cpu:.0f}%, mostly because of {top[0].name} ({top[0].cpu:.0f}%).",
+                )
+            )
+        elif max(vitals.cores, default=0) >= 95 and top:
+            found.append((70, "core", f"One core is full. {top[0].name} probably cannot spread its work."))
+        if vitals.memory >= 85 and heaviest:
+            found.append(
+                (
+                    vitals.memory + (10 if vitals.swap > 40 else 0),
+                    "memory",
+                    f"Memory is {vitals.memory:.0f}% full. {heaviest.name} uses {heaviest.memory_bytes / 1e9:.1f} GB.",
+                )
+            )
+        if vitals.swap >= 50:
+            found.append(
+                (
+                    vitals.swap,
+                    "swap",
+                    f"The system is moving memory to the disk ({vitals.swap:.0f}% of the swap).",
+                )
+            )
+        if vitals.disk >= 92:
+            found.append((vitals.disk - 5, "disk", f"The disk has {vitals.disk_free / 1e9:.0f} GB left."))
+        if vitals.battery is not None and vitals.charging is False and vitals.battery <= 20:
+            found.append((60, "battery", "The battery is low, so the system may be saving power."))
+        found.sort(reverse=True)
+        return [{"kind": kind, "text": text} for _, kind, text in found]
+
+    @staticmethod
+    def _facts(
+        topic: str, vitals: Vitals, top: list[ProcessView], causes: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        gigabytes = 1024**3
+        name = top[0].name if top else "–"
+        hours, minutes = divmod(vitals.uptime // 60, 60)
+        facts: dict[str, dict[str, Any]] = {
+            "cpu": {
+                "key": "fact.cpu",
+                "values": {
+                    "value": f"{vitals.cpu:.0f}",
+                    "name": name,
+                    "share": f"{top[0].cpu if top else 0:.0f}",
+                },
+            },
+            "memory": {
+                "key": "fact.memory",
+                "values": {
+                    "value": f"{vitals.memory:.0f}",
+                    "free": f"{(vitals.memory_total - vitals.memory_used) / gigabytes:.1f}",
+                    "name": name,
+                    "used": f"{(top[0].memory_bytes if top else 0) / gigabytes:.1f}",
+                },
+            },
+            "disk": {
+                "key": "fact.disk",
+                "values": {
+                    "value": f"{vitals.disk:.0f}",
+                    "free": f"{vitals.disk_free / gigabytes:.0f}",
+                },
+            },
+            "network": {
+                "key": "fact.network",
+                "values": {
+                    "down": f"{vitals.received / 1024:.0f}",
+                    "up": f"{vitals.sent / 1024:.0f}",
+                },
+            },
+            "uptime": {"key": "fact.uptime", "values": {"hours": hours, "minutes": minutes}},
+        }
+        if vitals.battery is None:
+            facts["battery"] = {"key": "fact.no_battery", "values": {}}
+        else:
+            key = "fact.battery_charging" if vitals.charging else "fact.battery"
+            facts["battery"] = {"key": key, "values": {"value": f"{vitals.battery:.0f}"}}
+        if topic in facts:
+            return [facts[topic]]
+        if topic == "slow":
+            if not causes:
+                return [
+                    {
+                        "key": "fact.not_slow",
+                        "values": {"cpu": f"{vitals.cpu:.0f}", "memory": f"{vitals.memory:.0f}"},
+                    }
+                ]
+            return [
+                {
+                    "key": f"cause.{cause['kind']}",
+                    "values": {
+                        "value": f"{vitals.cpu:.0f}"
+                        if cause["kind"] in {"cpu", "core"}
+                        else f"{vitals.memory:.0f}"
+                        if cause["kind"] == "memory"
+                        else f"{vitals.swap:.0f}",
+                        "name": (max(top, key=lambda row: row.memory).name if cause["kind"] == "memory" else name)
+                        if top
+                        else "–",
+                        "free": f"{vitals.disk_free / gigabytes:.0f}",
+                    },
+                }
+                for cause in causes[:2]
+            ]
+        if topic == "processes":
+            return [
+                {
+                    "key": "fact.processes",
+                    "values": {
+                        "count": vitals.processes,
+                        "names": ", ".join(row.name for row in top[:3]),
+                    },
+                }
+            ]
+        wanted = ["cpu", "memory", "disk"]
+        return [facts[key] for key in wanted]
+
+    async def close(self) -> None:
+        with contextlib.suppress(Exception):
+            self._store(self.latest)
