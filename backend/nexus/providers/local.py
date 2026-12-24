@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 import psutil
 
+from nexus.infrastructure.leash import Leash, before_start
 from nexus.providers.base import LanguageModel, ModelError, Turn
 from nexus.providers.openai import OpenAICompatible
 
@@ -35,6 +36,7 @@ class LocalModel(LanguageModel):
         self._engine, self._weights, self.label = engine, weights, label
         self._idle, self._clock = idle, clock
         self._process: subprocess.Popen[bytes] | None = None
+        self._leash = Leash()
         self._client: OpenAICompatible | None = None
         self._starting = asyncio.Lock()
         self._used = clock()
@@ -96,7 +98,9 @@ class LocalModel(LanguageModel):
                     env=environment,
                     cwd=self._engine,
                     creationflags=flags,
+                    preexec_fn=before_start(),
                 )
+                self._leash.hold(self._process)
             except OSError as error:
                 raise ModelError(f"The built-in model did not start: {error.strerror or error}.") from error
             await self._loaded(port)
