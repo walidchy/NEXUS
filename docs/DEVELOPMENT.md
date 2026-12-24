@@ -1,0 +1,49 @@
+# Development
+
+## Run it
+
+Python 3.12 or newer and Node.js 22 or newer are enough for the service and the window in a browser. The desktop shell also needs [Rust](https://rustup.rs) and, on Linux, the [libraries of Tauri](https://tauri.app/start/prerequisites/).
+
+```bash
+python -m venv backend/.venv
+backend/.venv/bin/pip install -e "backend[voice,documents,vision,windows,dev]"   # Scripts\pip on Windows
+cd desktop && npm ci
+```
+
+**In a browser**, with changes applied as you save:
+
+```bash
+backend/.venv/bin/nexus serve --dev --port 47800          # prints a key
+cd desktop && npm run dev                                 # http://localhost:1420/#token=KEY&port=47800
+```
+
+**As the desktop application**: `cd desktop && npm run tauri dev`. The shell starts the service of `backend/.venv` by itself.
+
+**On Windows without thinking about it**: `Start-NEXUS.bat`.
+
+Useful on the way: `nexus do "why is my computer slow?"`, `nexus do --dry-run "prepare shop"`, `nexus doctor`, `nexus audit verify`.
+
+## Check it
+
+```bash
+cd backend && ruff format --check . && ruff check . && mypy nexus && pytest
+cd desktop && npm run lint && npm run types && npm test && npm run build && npm run e2e
+cd desktop/src-tauri && cargo fmt --check && cargo clippy -- -D warnings && cargo test
+python scripts/reference.py --check
+```
+
+- `npm run e2e` starts the real service with an empty home folder. Set `NEXUS_PYTHON` to the interpreter that has NEXUS installed.
+- Tests with PostgreSQL and Redis run when these programs are installed, and are skipped otherwise.
+- `NEXUS_TEST_MODELS=<folder>` also runs the speech tests with the real models.
+- `NEXUS_DESKTOP_TESTS=1` lets the Windows tests use the mouse and keyboard.
+- No test calls an outside service.
+
+## Add something
+
+**A sentence.** Add it to `backend/tests/sentences.json` with the goals it should give, see it fail, then teach `domain/language/lexicon.py` or `grammar.py`.
+
+**A tool.** Write a class in `backend/nexus/tools` with parameters, a risk, a scope, `run` and `verify`, and add it to `registry.py`. Give it a title and its facts in `application/say.py`, in the three languages. Teach the planner which goal leads to it. A tool that changes something and has no `verify` does not pass review.
+
+**A table.** Change `tables.py`, write an Alembic migration, then run `python scripts/reference.py`.
+
+**A screen.** Give it its loading, empty and error states, and a line in `e2e/journeys.spec.ts` that checks its accessibility.
