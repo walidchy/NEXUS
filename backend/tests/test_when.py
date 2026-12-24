@@ -31,7 +31,10 @@ def test_schedules(say: str, days: tuple[int, ...], at: str) -> None:
     assert found.trigger == Schedule(days=days, at=(at,))
 
 
-@pytest.mark.parametrize(("say", "minutes"), [("every 15 minutes", 15), ("every hour", 60), ("toutes les 2 heures", 120), ("kol 30 d9i9a", 30)])
+@pytest.mark.parametrize(
+    ("say", "minutes"),
+    [("every 15 minutes", 15), ("every hour", 60), ("toutes les 2 heures", 120), ("kol 30 d9i9a", 30)],
+)
 def test_intervals(say: str, minutes: int) -> None:
     found = find_trigger(words(say))
     assert found is not None
@@ -53,12 +56,17 @@ def test_thresholds(say: str, expected: Threshold) -> None:
     assert found.trigger == expected
 
 
-@pytest.mark.parametrize("say", ["prepare Sentinel AI", "what happens when I click", "open the days folder", "if you can, open Chrome", ""])
+@pytest.mark.parametrize(
+    "say", ["prepare Sentinel AI", "what happens when I click", "open the days folder", "if you can, open Chrome", ""]
+)
 def test_no_trigger_where_there_is_none(say: str) -> None:
     assert find_trigger(words(say)) is None
 
 
-@pytest.mark.parametrize(("say", "minutes"), [("in 20 minutes", 20), ("dans une heure", 60), ("mn b3d 10 d9ay9", 10), ("30s", 0.5), ("1.5 hours", 90)])
+@pytest.mark.parametrize(
+    ("say", "minutes"),
+    [("in 20 minutes", 20), ("dans une heure", 60), ("mn b3d 10 d9ay9", 10), ("30s", 0.5), ("1.5 hours", 90)],
+)
 def test_durations(say: str, minutes: float) -> None:
     found = duration(words(say))
     assert found is not None

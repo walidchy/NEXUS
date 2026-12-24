@@ -10,7 +10,7 @@ from nexus.domain.language.control import SHORTCUTS, read
         ("click on the Sign in button", "click", "Sign in button", ""),
         ("clique sur « Enregistrer »", "click", "Enregistrer", ""),
         ("type hello world", "type", "hello world", ""),
-        ("type \"tea and coffee\" in the search box", "type", "tea and coffee", "search"),
+        ('type "tea and coffee" in the search box', "type", "tea and coffee", "search"),
         ("écris bonjour dans le champ sujet", "type", "bonjour", "sujet"),
         ("press enter", "press", "enter", ""),
         ("press ctrl s", "press", "ctrl+s", ""),
@@ -27,7 +27,9 @@ def test_orders(say: str, motion: str, text: str, field: str) -> None:
     assert (order.motion, order.text, order.field) == (motion, text, field)
 
 
-@pytest.mark.parametrize(("say", "amount"), [("scroll down", 1), ("scroll up", -1), ("descends d'une page", 3), ("tle3 l lfo9", -1)])
+@pytest.mark.parametrize(
+    ("say", "amount"), [("scroll down", 1), ("scroll up", -1), ("descends d'une page", 3), ("tle3 l lfo9", -1)]
+)
 def test_scrolling(say: str, amount: int) -> None:
     order = read(say)
     assert order is not None

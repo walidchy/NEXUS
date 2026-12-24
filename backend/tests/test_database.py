@@ -1,0 +1,126 @@
+import sqlite3
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.autogenerate import compare_metadata
+from alembic.runtime.migration import MigrationContext
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
+
+from nexus.infrastructure.database import Database, RestoreError
+from nexus.infrastructure.database.repositories import Conversations, full_text, raw
+from nexus.infrastructure.database.tables import Base
+
+SPECIFIED = {
+    "conversations", "messages", "memories", "projects", "project_services", "tools", "execution_plans", "execution_steps", "execution_runs",
+    "permissions", "audit_logs", "automations", "automation_nodes", "automation_runs", "documents", "document_chunks", "system_metrics",
+    "notifications", "settings",
+}  # fmt: skip
+
+
+@pytest.fixture
+def database(tmp_path: Path) -> Database:
+    return Database(tmp_path / "nexus.sqlite3")
+
+
+def test_every_table_of_the_specification_exists(database: Database) -> None:
+    assert set(inspect(database.engine).get_table_names()) >= SPECIFIED
+
+
+def test_the_migrations_lead_to_the_tables_in_the_code(database: Database) -> None:
+    def ours(_: object, name: str | None, kind: str, __: bool, ___: object) -> bool:
+        return not (kind == "table" and name is not None and "_search" in name)
+
+    with database.engine.connect() as connection:
+        context = MigrationContext.configure(connection, opts={"include_object": ours})
+        assert compare_metadata(context, Base.metadata) == []
+
+
+def test_down_and_up_again(database: Database) -> None:
+    with database.engine.begin() as connection:
+        command.downgrade(database.config(connection), "base")
+    assert set(inspect(database.engine).get_table_names()) == {"alembic_version"}
+    database.migrate()
+    assert database.revision() == database.head()
+
+
+def test_an_update_makes_a_backup_first(tmp_path: Path) -> None:
+    path = tmp_path / "nexus.sqlite3"
+    Database(path).close()
+    with sqlite3.connect(path) as raw_connection:
+        raw_connection.execute("UPDATE alembic_version SET version_num = '9999'")
+    with pytest.raises(RuntimeError, match="newer version"):
+        Database(path)
+
+
+def test_rows_that_make_no_sense_are_refused(database: Database) -> None:
+    with pytest.raises(IntegrityError), database.session() as session:
+        session.execute(
+            text(
+                "INSERT INTO messages (id, conversation_id, role, text, language, channel, data, created_at) VALUES ('m', 'ghost', 'user', '', 'en', 'typed', '{}', '')"
+            )
+        )
+    with pytest.raises(IntegrityError), database.session() as session:
+        session.execute(
+            text(
+                "INSERT INTO memories (id, type, content, source, importance, pinned, created_at, accessed_at, accesses) VALUES ('m', 'fact', '', '', 7, 0, '', '', 0)"
+            )
+        )
+
+
+def test_removing_a_conversation_removes_its_messages(database: Database) -> None:
+    chats = Conversations(database)
+    chat = chats.open(title="x")
+    chats.add(chat, "user", "hello")
+    assert chats.remove(chat)
+    assert chats.messages(chat) == []
+
+
+def test_a_failed_transaction_leaves_nothing(database: Database) -> None:
+    chats = Conversations(database)
+
+    def failing() -> None:
+        with database.session() as session:
+            session.execute(text("INSERT INTO settings (key, value) VALUES ('a', '{}')"))
+            raise RuntimeError("stop")
+
+    with pytest.raises(RuntimeError):
+        failing()
+    with database.session() as session:
+        assert raw(session, "SELECT * FROM settings") == []
+    assert chats.recent() == []
+
+
+def test_backup_and_restore(database: Database) -> None:
+    chats = Conversations(database)
+    chat = chats.open(title="kept")
+    chats.add(chat, "user", "before")
+    saved = database.backup()
+    chats.add(chat, "user", "after")
+    safety = database.restore(saved.name)
+    assert [message["text"] for message in chats.messages(chat)] == ["before"]
+    database.restore(safety.name)
+    assert [message["text"] for message in chats.messages(chat)] == ["before", "after"]
+
+
+def test_only_a_healthy_backup_is_restored(database: Database, tmp_path: Path) -> None:
+    database.backup()
+    (database.backups / "nexus-broken.sqlite3").write_bytes(b"not a database")
+    for name in ("nexus-broken.sqlite3", "missing.sqlite3", "../nexus.sqlite3"):
+        with pytest.raises(RestoreError):
+            database.restore(name)
+
+
+def test_old_backups_make_room(database: Database) -> None:
+    for _ in range(13):
+        database.backup()
+    assert len(database.list_backups()) == 10
+
+
+@pytest.mark.parametrize("query", ["", '"', "a AND", "NEAR(", "drop table; --", "élan vital", "a*b", "-x", "c++"])
+def test_no_search_text_is_a_syntax_error(database: Database, query: str) -> None:
+    match = full_text(query)
+    if match:
+        with database.session() as session:
+            raw(session, "SELECT rowid FROM memories_search WHERE memories_search MATCH :match", match=match)

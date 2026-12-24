@@ -116,6 +116,10 @@ def drive(nexus: Nexus) -> Callable[..., object]:
 
 
 needs_postgres = pytest.mark.skipif(
-    not (shutil.which("pg_ctl") or list(Path("/usr/lib/postgresql").glob("*/bin/pg_ctl")) if Path("/usr/lib/postgresql").exists() else shutil.which("pg_ctl")),
+    not (
+        shutil.which("pg_ctl") or list(Path("/usr/lib/postgresql").glob("*/bin/pg_ctl"))
+        if Path("/usr/lib/postgresql").exists()
+        else shutil.which("pg_ctl")
+    ),
     reason="PostgreSQL is not installed here",
 )

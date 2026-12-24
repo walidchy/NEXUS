@@ -31,7 +31,13 @@ def policy() -> Policy:
 
 @pytest.mark.parametrize(
     ("risk", "kind"),
-    [(Risk.READ_ONLY, "allow"), (Risk.LOW, "ask"), (Risk.SENSITIVE, "ask"), (Risk.DESTRUCTIVE, "ask"), (Risk.PROHIBITED, "deny")],
+    [
+        (Risk.READ_ONLY, "allow"),
+        (Risk.LOW, "ask"),
+        (Risk.SENSITIVE, "ask"),
+        (Risk.DESTRUCTIVE, "ask"),
+        (Risk.PROHIBITED, "deny"),
+    ],
 )
 def test_first_time(policy: Policy, risk: Risk, kind: str) -> None:
     assert policy.decide("x", risk, SCOPE, TYPED).kind == kind
@@ -91,7 +97,9 @@ def test_an_answer_for_another_step_is_refused(policy: Policy) -> None:
 @pytest.mark.parametrize("risk", [Risk.SENSITIVE, Risk.DESTRUCTIVE])
 def test_a_voice_cannot_allow_a_change(policy: Policy, risk: Risk) -> None:
     with pytest.raises(Mismatch, match="on screen"):
-        policy.accept(Approval(choice="once", fingerprint="f", channel="voice"), "f", "x", risk, SCOPE, rememberable=True)
+        policy.accept(
+            Approval(choice="once", fingerprint="f", channel="voice"), "f", "x", risk, SCOPE, rememberable=True
+        )
 
 
 def test_a_voice_can_refuse_anything(policy: Policy) -> None:
@@ -234,7 +242,9 @@ def test_credentials_are_hidden(text: str) -> None:
         assert secret not in hidden
 
 
-@pytest.mark.parametrize("text", ["the token of my appreciation", "press the key", "port 5432", "prépare Sentinel AI", "sketch-notes"])
+@pytest.mark.parametrize(
+    "text", ["the token of my appreciation", "press the key", "port 5432", "prépare Sentinel AI", "sketch-notes"]
+)
 def test_ordinary_words_stay(text: str) -> None:
     assert not holds_secret(text)
 

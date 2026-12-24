@@ -19,7 +19,9 @@ def test_the_three_versions_use_the_same_values(key: str) -> None:
 
 
 def test_every_fact_a_tool_can_state_has_a_sentence() -> None:
-    used = set(re.findall(r"key=\"((?:fact|cause)\.[\w.]+)\"", SOURCES)) | set(re.findall(r"\"key\": \"((?:fact|cause)\.[\w.]+)\"", SOURCES))
+    used = set(re.findall(r"key=\"((?:fact|cause)\.[\w.]+)\"", SOURCES)) | set(
+        re.findall(r"\"key\": \"((?:fact|cause)\.[\w.]+)\"", SOURCES)
+    )
     assert used
     assert used <= PHRASES.keys()
 

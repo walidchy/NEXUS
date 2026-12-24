@@ -1,0 +1,270 @@
+"""The local service: closed to everyone but its own window."""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.routing import APIRoute
+from starlette.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from nexus.api.app import create_app
+from nexus.api.guard import Guard
+from nexus.api.routes import router
+from nexus.bootstrap import Nexus
+
+TOKEN = "t" * 43
+AUTH = {"authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture
+async def client(nexus: Nexus) -> AsyncIterator[httpx.AsyncClient]:
+    app = create_app(nexus, TOKEN)
+    transport = httpx.ASGITransport(app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:5000", headers=AUTH) as found:
+        yield found
+
+
+ROUTES = [(method, route.path) for route in router.routes if isinstance(route, APIRoute) for method in route.methods]
+
+
+# -- the door ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("method", "path"), ROUTES, ids=lambda value: str(value))
+async def test_every_route_needs_the_token(client: httpx.AsyncClient, method: str, path: str) -> None:
+    for headers in (
+        {"authorization": ""},
+        {"authorization": "Bearer " + "x" * 43},
+        {"authorization": f"Basic {TOKEN}"},
+    ):
+        answer = await client.request(method, "/api" + path.replace("{", "").replace("}", ""), headers=headers, json={})
+        assert answer.status_code == 401, path
+
+
+async def test_health_says_nothing_else(client: httpx.AsyncClient) -> None:
+    answer = await client.get("/health", headers={"authorization": ""})
+    assert answer.json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
+async def test_no_documentation_is_served(client: httpx.AsyncClient, path: str) -> None:
+    assert (await client.get(path)).status_code == 404
+
+
+@pytest.mark.parametrize("name", ["evil.example", "evil.example:5000", "127.0.0.1.evil.example", "0.0.0.0"])
+async def test_another_host_name_is_refused(client: httpx.AsyncClient, name: str) -> None:
+    """DNS rebinding: a page on the web points its own name at this computer."""
+    assert (await client.get("/api/state", headers={"host": name})).status_code == 403
+
+
+@pytest.mark.parametrize("origin", ["https://evil.example", "null", "http://localhost:3000", "http://127.0.0.1:5001"])
+async def test_another_page_is_refused_even_with_the_token(client: httpx.AsyncClient, origin: str) -> None:
+    assert (await client.get("/api/state", headers={"origin": origin})).status_code == 403
+
+
+@pytest.mark.parametrize("origin", ["http://tauri.localhost", "tauri://localhost", "http://127.0.0.1:5000"])
+async def test_the_window_is_allowed(client: httpx.AsyncClient, origin: str) -> None:
+    assert (await client.get("/api/state", headers={"origin": origin})).status_code == 200
+
+
+async def test_a_huge_body_is_refused(client: httpx.AsyncClient) -> None:
+    assert (await client.post("/api/orders", content=b"x" * 2_000_001)).status_code == 413
+
+
+async def test_a_loop_of_orders_is_slowed_down(client: httpx.AsyncClient) -> None:
+    answers = [(await client.post("/api/orders", json={"text": "help"})).status_code for _ in range(14)]
+    assert answers[:10] == [200] * 10
+    assert 429 in answers
+
+
+def test_a_short_token_is_refused() -> None:
+    with pytest.raises(ValueError, match="too short"):
+        Guard("abc")
+
+
+@pytest.mark.parametrize("protocols", [[], ["nexus"], ["nexus", "wrong"], ["other", TOKEN]])
+@pytest.mark.parametrize("path", ["/api/events", "/api/voice"])
+def test_sockets_need_the_token(tmp_path: Path, protocols: list[str], path: str) -> None:
+    from nexus.bootstrap import build
+
+    app = create_app(build(tmp_path / "data"), TOKEN)
+    with (
+        pytest.raises(WebSocketDisconnect),
+        TestClient(app, base_url="http://127.0.0.1").websocket_connect(path, subprotocols=protocols),
+    ):
+        pass
+
+
+def test_a_page_cannot_open_a_socket(tmp_path: Path) -> None:
+    from nexus.bootstrap import build
+
+    app = create_app(build(tmp_path / "data"), TOKEN)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    with (
+        pytest.raises(WebSocketDisconnect),
+        client.websocket_connect(
+            "/api/events", subprotocols=["nexus", TOKEN], headers={"origin": "https://evil.example"}
+        ),
+    ):
+        pass
+
+
+# -- the routes -------------------------------------------------------------------------------
+
+
+async def test_an_order_from_start_to_end(client: httpx.AsyncClient, nexus: Nexus, host) -> None:
+    reply = (await client.post("/api/orders", json={"text": "open Spotify"})).json()
+    plan = reply["plan"]
+    async with asyncio.timeout(5):
+        while (await client.get(f"/api/plans/{plan['id']}")).json()["state"] != "waiting":
+            await asyncio.sleep(0.01)
+    step = plan["steps"][0]
+    where = f"/api/plans/{plan['id']}/steps/{step['id']}/answer"
+    assert (await client.post(where, json={"choice": "once", "fingerprint": "0" * 64})).status_code == 409
+    assert (await client.post(where, json={"choice": "once", "fingerprint": step["fingerprint"]})).status_code == 204
+    await nexus.operator.wait()
+    done = (await client.get(f"/api/plans/{plan['id']}")).json()
+    assert (done["state"], done["reply"]) == ("completed", "Done. Spotify is open.")
+    assert host.opened == ["spotify"]
+    assert (await client.post(where, json={"choice": "once", "fingerprint": step["fingerprint"]})).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{}, {"text": ""}, {"text": "x" * 3000}, {"text": "hi", "sudo": True}, {"text": "hi", "channel": "automation"}],
+)
+async def test_orders_are_typed(client: httpx.AsyncClient, body: dict[str, object]) -> None:
+    assert (await client.post("/api/orders", json=body)).status_code == 422
+
+
+async def test_the_state_of_a_new_installation(client: httpx.AsyncClient) -> None:
+    state = (await client.get("/api/state")).json()
+    assert state["first_run"] is True
+    assert state["phase"] == "idle"
+    assert state["mind"]["label"] == "No language model"
+    assert (
+        state["settings"]["vision"]
+        is state["settings"]["desktop_control"]
+        is state["settings"]["voice"]["microphone"]
+        is False
+    )
+
+
+async def test_projects(client: httpx.AsyncClient, tmp_path: Path) -> None:
+    (tmp_path / "code" / "tea").mkdir(parents=True)
+    (tmp_path / "code" / "tea" / "manage.py").write_text("")
+    assert [
+        row["id"] for row in (await client.post("/api/projects/scan", json={"path": str(tmp_path / "code")})).json()
+    ] == ["tea"]
+    assert (await client.get("/api/projects")).json()[0]["git"]["branch"] is None
+    outside = {"argv": ["python", "x.py"], "folder": str(tmp_path), "port": 1}
+    assert (await client.put("/api/projects/tea/tasks/backend", json=outside)).status_code == 422
+    assert (await client.post("/api/projects/scan", json={"path": "/"})).status_code == 422
+    assert (await client.delete("/api/projects/tea")).status_code == 204
+    assert (tmp_path / "code" / "tea" / "manage.py").exists()
+
+
+@pytest.mark.parametrize("path", ["/", "/no/such/folder", "~"])
+async def test_a_whole_drive_is_not_indexed(client: httpx.AsyncClient, path: str) -> None:
+    assert (await client.post("/api/knowledge/folders", json={"path": path})).status_code == 422
+
+
+async def test_settings(client: httpx.AsyncClient, nexus: Nexus) -> None:
+    changed = (await client.patch("/api/settings", json={"voice": {"speed": 1.2}, "vision": True})).json()
+    assert (changed["voice"]["speed"], changed["voice"]["speak"], changed["vision"]) == (1.2, True, True)
+    for wrong in ({"voice": {"speed": 9}}, {"shell": "bash"}, {"interface": {"preset": "ultra"}}):
+        assert (await client.patch("/api/settings", json=wrong)).status_code == 422
+    assert nexus.settings.current.voice.speed == 1.2
+    assert nexus.audit.read(kind="settings.vision")
+
+
+async def test_a_key_goes_in_and_never_comes_out(client: httpx.AsyncClient) -> None:
+    assert (await client.put("/api/mind/key", json={"key": "sk-very-secret-value"})).json() == {"kept_by_system": False}
+    assert (await client.get("/api/mind")).json()["key_saved"] is True
+    for path in ("/api/state", "/api/settings", "/api/mind", "/api/audit", "/api/guardian"):
+        assert "very-secret" not in (await client.get(path)).text
+
+
+async def test_guardian(client: httpx.AsyncClient, nexus: Nexus, drive) -> None:
+    await drive("open Spotify", choice="always")
+    found = (await client.get("/api/guardian")).json()
+    permission = found["permissions"][0]
+    assert permission["label"] == "Spotify"
+    assert (await client.delete(f"/api/guardian/permissions/{permission['id']}")).status_code == 204
+    assert (await client.put("/api/guardian/tools/app.open", json={"enabled": False})).json() == {
+        "name": "app.open",
+        "enabled": False,
+    }
+    assert nexus.operator.preview("open Spotify").steps[0].decision == "deny"
+    assert (await client.get("/api/audit/verify")).json()["intact"] is True
+    lines = (await client.get("/api/audit/export")).text.strip().splitlines()
+    assert json.loads(lines[-1])["kind"] == "tool.disabled"
+
+
+async def test_the_emergency_stop(client: httpx.AsyncClient, nexus: Nexus) -> None:
+    await client.post("/api/orders", json={"text": "open Spotify"})
+    assert (await client.post("/api/stop")).json() == {"plans": 1, "programs": 0}
+    await nexus.operator.wait()
+    assert nexus.runner.active == []
+
+
+async def test_backup_and_restore(client: httpx.AsyncClient, nexus: Nexus) -> None:
+    name = (await client.post("/api/backups")).json()["name"]
+    await client.patch("/api/settings", json={"interface": {"name": "Walid"}})
+    assert (await client.post(f"/api/backups/{name}/restore")).status_code == 200
+    assert nexus.settings.current.interface.name == ""
+    assert (await client.post("/api/backups/..%2Fnexus.sqlite3/restore")).status_code in {404, 422}
+
+
+async def test_an_automation_over_http(client: httpx.AsyncClient) -> None:
+    nodes = [
+        {"key": "start", "kind": "trigger", "config": {"starts": {"kind": "schedule", "days": [0], "at": ["09:00"]}}},
+        {"key": "a", "kind": "command", "config": {"command": "open Spotify"}, "after": ["start"]},
+    ]
+    saved = (await client.post("/api/automations", json={"name": "Music", "nodes": nodes})).json()
+    assert (saved["enabled"], saved["when"], saved["next_run"]) == (False, ["Every Monday at 09:00"], None)
+    review = (await client.get(f"/api/automations/{saved['id']}/review")).json()
+    enabled = await client.post(
+        f"/api/automations/{saved['id']}/enable", json={"approved": [step["fingerprint"] for step in review["steps"]]}
+    )
+    assert enabled.json()["next_run"] is not None
+    nodes[1]["after"] = ["a"]
+    assert (await client.post("/api/automations", json={"name": "Loop", "nodes": nodes})).status_code == 422
+
+
+async def test_what_does_not_exist(client: httpx.AsyncClient) -> None:
+    for path in ("/api/plans/x", "/api/runs/x/output", "/api/automations/x/review"):
+        assert (await client.get(path)).status_code == 404
+    for path in ("/api/memories/x", "/api/conversations/x", "/api/notifications/x", "/api/projects/x"):
+        assert (await client.delete(path)).status_code == 404
+
+
+async def test_unexpected_errors_do_not_show_their_insides(
+    client: httpx.AsyncClient, nexus: Nexus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(nexus.conversations, "recent", lambda: 1 / 0)
+    transport = httpx.ASGITransport(client._transport.app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1", headers=AUTH) as quiet:
+        answer = await quiet.get("/api/conversations")
+    assert answer.status_code == 500
+    assert "ZeroDivision" not in answer.text
+
+
+def test_events_reach_the_window(tmp_path: Path) -> None:
+    from nexus.bootstrap import build
+    from tests.fakes import FakeHost
+
+    app = create_app(build(tmp_path / "data", host=FakeHost()), TOKEN)
+    with (
+        TestClient(app, base_url="http://127.0.0.1", headers=AUTH) as client,
+        client.websocket_connect("/api/events", subprotocols=["nexus", TOKEN]) as socket,
+    ):
+        client.post("/api/orders", json={"text": "help"})
+        seen = []
+        while "message.added" not in seen or seen.count("message.added") < 2:
+            seen.append(json.loads(socket.receive_text())["type"])
+    assert seen.index("phase.changed") < len(seen)
