@@ -38,6 +38,7 @@ jobs:
           ruff format --check .
           ruff check .
           mypy nexus
+          python ../scripts/reference.py --check
       - name: Tests
         run: pytest
 
@@ -118,6 +119,21 @@ jobs:
           name: journeys
           path: desktop/test-results
           retention-days: 7
+
+  start:
+    name: Start-NEXUS.bat
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: scripts\windows\check-start.ps1
+        shell: pwsh
 
   installer:
     needs: [service, hands, window]
