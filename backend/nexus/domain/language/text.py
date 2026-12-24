@@ -1,0 +1,78 @@
+"""Words with their original position, and one folded spelling to compare them by."""
+
+import re
+import unicodedata
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+# A path, an address, a number with a unit or a plain word. The order matters: the longest
+# reading comes first so `C:\\Users\\me` and `http://localhost:8000` stay whole.
+_TOKEN = re.compile(
+    r"""
+    https?://[^\s"'<>]+
+    | [A-Za-z]:\\[^\s"'<>|]*
+    | (?:~|\.{1,2})?/[^\s"'<>|]*[^\s"'<>|.,;!?]
+    | ~
+    | (?:[A-Za-z0-9-]+\.)+[a-z]{2,}(?:/[^\s"'<>|,;!?]*[^\s"'<>|.,;!?])?(?![^\W_])
+    | \d+(?:[.,:h]\d+)*%?
+    | [^\W_]+(?:[._+\-][^\W_]+)*[+#]*
+    | [,;:!?.]
+    """,
+    re.VERBOSE,
+)
+_QUOTED = re.compile(r"[\"“«]\s*([^\"”»]+?)\s*[\"”»]")
+
+
+@dataclass(frozen=True, slots=True)
+class Word:
+    text: str
+    key: str
+    start: int
+    end: int
+
+    @property
+    def is_break(self) -> bool:
+        return self.key in {",", ";", ".", ":", "!", "?"}
+
+
+def fold(text: str) -> str:
+    """Lower-case, strip accents and unify apostrophes. Folding twice changes nothing."""
+    text = text.replace("’", "'").replace("ʼ", "'").replace("œ", "oe").replace("Œ", "oe")
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    plain = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return unicodedata.normalize("NFKC", plain).casefold()
+
+
+def words(text: str) -> list[Word]:
+    """Split a sentence. French elisions (`l'application`, `d'abord`) become two words."""
+    # The straight apostrophe has the same width, so positions still point into `text`.
+    source = text.replace("’", "'").replace("ʼ", "'")
+    return [Word(match.group(), fold(match.group()), match.start(), match.end()) for match in _TOKEN.finditer(source)]
+
+
+def keys(text: str) -> tuple[str, ...]:
+    """The folded words of a phrase, ready to compare against a sentence."""
+    return tuple(word.key for word in words(text))
+
+
+def find_phrase(haystack: Sequence[str], phrase: Sequence[str], start: int = 0) -> int:
+    """The position of `phrase` inside `haystack`, or -1."""
+    size = len(phrase)
+    if not size:
+        return -1
+    for index in range(start, len(haystack) - size + 1):
+        if tuple(haystack[index : index + size]) == tuple(phrase):
+            return index
+    return -1
+
+
+def quoted(text: str) -> str | None:
+    match = _QUOTED.search(text)
+    return match.group(1).strip() if match else None
+
+
+def original(text: str, span: Sequence[Word]) -> str:
+    """The slice of the sentence that these words cover, with its own spelling."""
+    if not span:
+        return ""
+    return text[span[0].start : span[-1].end].strip(" ,;.!?")

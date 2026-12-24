@@ -1,0 +1,173 @@
+"""Orders for the application in front: click, type, press, scroll, switch window."""
+
+import re
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from nexus.domain.language.text import fold
+
+Motion = Literal["click", "type", "press", "scroll", "focus", "minimise", "maximise", "close", "read"]
+
+
+class Order(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    motion: Motion
+    text: str = ""
+    field: str = ""
+    amount: int = 1
+
+
+_CLICK = r"(?:click(?: on)?|tap|select|clique(?:r)?(?: sur)?|appuie sur le bouton|kliki(?: 3la)?|clicki(?: 3la)?|brek 3la|werrek 3la)"
+_TYPE = r"(?:type|write|enter|tape|écris|ecris|saisis|kteb|tapi)"
+_INTO = r"(?:in|into|in the|dans|f|fi)"
+_PRESS = r"(?:press|hit|appuie sur|presse|werrek)"
+_KEYS = {
+    "enter": "enter",
+    "entree": "enter",
+    "return": "enter",
+    "escape": "esc",
+    "esc": "esc",
+    "echap": "esc",
+    "tab": "tab",
+    "space": "space",
+    "espace": "space",
+    "backspace": "backspace",
+    "retour": "backspace",
+    "delete": "delete",
+    "suppr": "delete",
+    "up": "up",
+    "haut": "up",
+    "down": "down",
+    "bas": "down",
+    "left": "left",
+    "gauche": "left",
+    "right": "right",
+    "droite": "right",
+    "home": "home",
+    "end": "end",
+    "fin": "end",
+    "page down": "pagedown",
+    "page up": "pageup",
+    "page suivante": "pagedown",
+    "page precedente": "pageup",
+    "f5": "f5",
+    "f11": "f11",
+    "f2": "f2",
+    "copy": "ctrl+c",
+    "copie": "ctrl+c",
+    "paste": "ctrl+v",
+    "colle": "ctrl+v",
+    "save": "ctrl+s",
+    "undo": "ctrl+z",
+    "redo": "ctrl+y",
+    "select all": "ctrl+a",
+    "tout selectionner": "ctrl+a",
+    "new tab": "ctrl+t",
+    "nouvel onglet": "ctrl+t",
+    "find": "ctrl+f",
+}
+# Only these combinations may be sent. None of them closes a program or leaves the desktop.
+SHORTCUTS = frozenset(
+    {
+        *_KEYS.values(),
+        "ctrl+n",
+        "ctrl+o",
+        "ctrl+p",
+        "ctrl+x",
+        "ctrl+l",
+        "ctrl+r",
+        "ctrl+tab",
+        "ctrl+shift+tab",
+        "alt+left",
+        "alt+right",
+        "shift+tab",
+        "ctrl+enter",
+        "ctrl+plus",
+        "ctrl+minus",
+        "ctrl+0",
+    }
+)
+
+_SPOKEN: tuple[tuple[Motion, str], ...] = (
+    (
+        "read",
+        r"^(?:read|describe|what(?:'s| is) on) (?:the |my )?(?:screen|window)$|^(?:lis|décris|decris) (?:l'écran|l'ecran|la fenêtre|la fenetre)$|^9ra (?:liya )?l-?ecran$",
+    ),
+    ("scroll", r"^(?:scroll|défile|defile|descends|monte|hbet|tle3)\b(?P<text>.*)$"),
+    ("click", rf"^{_CLICK}\s+(?P<text>.+)$"),
+    ("type", rf"^{_TYPE}\s+(?P<text>.+)$"),
+    ("press", rf"^{_PRESS}\s+(?P<text>.+)$"),
+    (
+        "focus",
+        r"^(?:switch to|go back to|focus(?: on)?|bring up|passe (?:à|a|sur)|reviens (?:à|a|sur)|bascule sur|douz l|rje3 l)\s+(?P<text>.+)$",
+    ),
+    ("minimise", r"^(?:minimi[sz]e|réduis|reduis|sgher)\b(?P<text>.*)$"),
+    ("maximise", r"^(?:maximi[sz]e|agrandis|kebber)\b(?P<text>.*)$"),
+    (
+        "close",
+        r"^(?:close|ferme|sedd)\s+(?P<text>(?:this|the|la|cette|had)\s+(?:window|tab|fenêtre|fenetre|l-fenetre|fenetra))$",
+    ),
+)
+_PATTERNS = tuple((motion, re.compile(pattern, re.IGNORECASE | re.DOTALL)) for motion, pattern in _SPOKEN)
+_ARTICLE = re.compile(r"(?i)^(?:the|on|le|la|les|l'|l-|un|une|a)\s*")
+_THIS = re.compile(r"(?i)^(?:(?:this|the|cette|la|had)\s+)?(?:window|it|fenêtre|fenetre|l-?fenetre|tab)?$")
+
+
+def read(text: str) -> Order | None:
+    """The order in a clause, or `None` when it is not one for the application in front."""
+    clause = text.strip().rstrip(".!")
+    for motion, pattern in _PATTERNS:
+        match = pattern.match(clause)
+        if not match:
+            continue
+        said = (match.groupdict().get("text") or "").strip()
+        if motion == "read":
+            return Order(motion="read")
+        if motion == "scroll":
+            plain = fold(f"{clause}")
+            up = any(word in plain for word in ("up", "monte", "haut", "tle3", "top"))
+            much = any(word in plain for word in ("page", "a lot", "beaucoup", "bezzaf", "bottom", "top", "bas de"))
+            return Order(motion="scroll", amount=(-1 if up else 1) * (3 if much else 1))
+        if motion in {"minimise", "maximise", "close"}:
+            return Order(motion=motion, text="" if _THIS.match(said) else said)
+        if motion == "press":
+            key = _KEYS.get(fold(_ARTICLE.sub("", said))) or _combination(said)
+            return (
+                Order(motion="press", text=key) if key else Order(motion="click", text=_unquote(_ARTICLE.sub("", said)))
+            )
+        if motion == "type":
+            quoted = re.match(rf"^[\"“«]\s*(.+?)\s*[\"”»](?:\s+{_INTO}\s+(?P<field>.+))?$", said, re.DOTALL)
+            if quoted:
+                return Order(motion="type", text=quoted.group(1), field=_field(quoted.group("field")))
+            split = re.match(
+                rf"^(.+?)\s+{_INTO}\s+(?:the |le |la |l')?(.+?(?:box|field|bar|champ|zone|barre)(?: .+)?)$",
+                said,
+                re.IGNORECASE,
+            )
+            if split:
+                return Order(motion="type", text=split.group(1), field=_field(split.group(2)))
+            return Order(motion="type", text=said)
+        return Order(motion=motion, text=_unquote(_ARTICLE.sub("", said)))
+    return None
+
+
+def _unquote(text: str) -> str:
+    return text.strip().strip("\"“”«»'").strip()
+
+
+def _field(text: str | None) -> str:
+    """`the search box` → `search`: the visible name rarely contains the word box."""
+    if not text:
+        return ""
+    cleaned = re.sub(r"(?i)\b(?:the|box|field|bar|champ|zone|barre|de|text|texte|input)\b", " ", text)
+    return _ARTICLE.sub("", " ".join(cleaned.split())) or text.strip()
+
+
+def _combination(said: str) -> str | None:
+    """`control shift tab` → `ctrl+shift+tab`, if it is one of the allowed ones."""
+    parts = [part for part in re.split(r"[\s+\-]+", fold(said)) if part]
+    names = {"control": "ctrl", "ctl": "ctrl", "maj": "shift"}
+    combined = "+".join(names.get(part, part) for part in parts)
+    return combined if combined in SHORTCUTS else None
