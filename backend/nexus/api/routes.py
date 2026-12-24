@@ -74,6 +74,7 @@ class Order(Body):
 
 @router.post("/orders", tags=["assistant"])
 async def order(request: Request, body: Order) -> dict[str, Any]:
+    """Read an order, plan it and begin. The plan goes on after the answer."""
     request.app.state.guard.order()
     reply = await nexus(request).operator.submit(body.text, body.conversation, body.channel)
     return reply.model_dump(mode="json")
@@ -81,6 +82,7 @@ async def order(request: Request, body: Order) -> dict[str, Any]:
 
 @router.post("/orders/preview", tags=["assistant"])
 async def preview(request: Request, body: Order) -> dict[str, Any]:
+    """The plan an order would lead to. Nothing runs."""
     return public(await asyncio.to_thread(nexus(request).operator.preview, body.text))
 
 
@@ -95,16 +97,19 @@ async def emergency_stop(request: Request) -> dict[str, int]:
 
 @router.get("/conversations", tags=["assistant"])
 async def conversations(request: Request) -> list[dict[str, Any]]:
+    """The latest conversations."""
     return nexus(request).conversations.recent()
 
 
 @router.get("/conversations/{id}", tags=["assistant"])
 async def conversation(request: Request, id: str) -> list[dict[str, Any]]:
+    """The messages of one conversation."""
     return nexus(request).conversations.messages(id)
 
 
 @router.delete("/conversations/{id}", tags=["assistant"], status_code=204)
 async def forget_conversation(request: Request, id: str) -> None:
+    """Delete a conversation and its messages."""
     if not nexus(request).conversations.remove(id):
         raise HTTPException(404, "This conversation does not exist any more.")
 
@@ -119,6 +124,7 @@ async def plans(
     before: str | None = None,
     state: str | None = None,
 ) -> list[dict[str, Any]]:
+    """Plans, the newest first."""
     app = nexus(request)
     live = {plan.id: plan for plan in app.runner.active}
     return [public(live.get(plan.id, plan)) for plan in app.plans.recent(limit, before, state)]
@@ -126,12 +132,14 @@ async def plans(
 
 @router.get("/plans/{id}", tags=["plans"])
 async def plan(request: Request, id: str) -> dict[str, Any]:
+    """One plan with its steps and their evidence."""
     app = nexus(request)
     return public(_found(app.runner.find(id) or app.plans.get(id), "plan"))
 
 
 @router.post("/plans/{id}/steps/{step}/answer", tags=["plans"], status_code=204)
 async def answer(request: Request, id: str, step: str, body: Approval) -> None:
+    """Allow or refuse a step. The fingerprint must be the one that was shown."""
     try:
         nexus(request).runner.answer(id, step, body)
     except Mismatch as error:
@@ -140,12 +148,14 @@ async def answer(request: Request, id: str, step: str, body: Approval) -> None:
 
 @router.post("/plans/{id}/cancel", tags=["plans"], status_code=204)
 async def cancel(request: Request, id: str) -> None:
+    """Stop a plan. What is done stays done."""
     if not await nexus(request).runner.cancel(id):
         raise HTTPException(409, "This plan has already ended.")
 
 
 @router.post("/plans/{id}/steps/{step}/undo", tags=["plans"])
 async def undo(request: Request, id: str, step: str) -> dict[str, str]:
+    """Take back a finished step, when its tool can."""
     app = nexus(request)
     found = _found(app.plans.get(id), "plan")
     target = _found(next((item for item in found.steps if item.id == step), None), "step")
@@ -161,6 +171,7 @@ async def undo(request: Request, id: str, step: str) -> dict[str, str]:
 
 @router.get("/machine", tags=["machine"])
 async def machine(request: Request) -> dict[str, Any]:
+    """This computer and its last two minutes."""
     app = nexus(request)
     return {
         "machine": Machine.describe(),
@@ -175,12 +186,14 @@ async def processes(
     by: Literal["cpu", "memory"] = "cpu",
     limit: Annotated[int, Query(ge=1, le=200)] = 40,
 ) -> list[dict[str, Any]]:
+    """Programs, grouped by name."""
     rows = await asyncio.to_thread(nexus(request).monitor.machine.processes, limit, by)
     return [row.model_dump() for row in rows]
 
 
 @router.get("/machine/ports", tags=["machine"])
 async def ports(request: Request) -> list[dict[str, Any]]:
+    """Who listens on which port."""
     app = nexus(request)
     rows = await asyncio.to_thread(app.monitor.machine.ports)
     owned = {
@@ -191,6 +204,7 @@ async def ports(request: Request) -> list[dict[str, Any]]:
 
 @router.get("/machine/history", tags=["machine"])
 async def machine_history(request: Request, since: str) -> list[dict[str, Any]]:
+    """Stored readings since a moment."""
     return nexus(request).metrics.since(since)
 
 
@@ -199,6 +213,7 @@ async def machine_history(request: Request, since: str) -> list[dict[str, Any]]:
 
 @router.get("/projects", tags=["projects"])
 async def projects(request: Request) -> list[dict[str, Any]]:
+    """Known projects with the state of their repository."""
     app = nexus(request)
     found = app.projects.all()
     states = await asyncio.gather(*(asyncio.to_thread(git_state, Path(project.path)) for project in found))
@@ -242,6 +257,7 @@ async def edit_task(
     role: Literal["backend", "frontend", "worker", "tests"],
     body: TaskEdit,
 ) -> dict[str, Any]:
+    """Change how a part of a project is started."""
     app = nexus(request)
     project = _found(app.projects.get(id), "project")
     folder, home = Path(body.folder).resolve(), Path(project.path).resolve()
@@ -261,6 +277,7 @@ async def remove_project(request: Request, id: str) -> None:
 
 @router.get("/runs/{id}/output", tags=["projects"])
 async def output(request: Request, id: str) -> dict[str, Any]:
+    """What a supervised program printed."""
     run = _found(nexus(request).supervisor.get(id), "program")
     return {"run": run.view().model_dump(mode="json"), "lines": list(run.log)}
 
@@ -270,6 +287,7 @@ async def output(request: Request, id: str) -> dict[str, Any]:
 
 @router.get("/knowledge", tags=["knowledge"])
 async def knowledge(request: Request) -> dict[str, Any]:
+    """Indexed folders and their documents."""
     app = nexus(request)
     return {
         **await asyncio.to_thread(app.knowledge.stats),
@@ -279,6 +297,7 @@ async def knowledge(request: Request) -> dict[str, Any]:
 
 @router.post("/knowledge/folders", tags=["knowledge"], status_code=202)
 async def add_folder(request: Request, body: Folder) -> dict[str, Any]:
+    """Allow a folder and begin to read it."""
     app = nexus(request)
     root = Path(body.path).expanduser().resolve()
     if not root.is_dir() or root == Path(root.anchor) or root == Path.home():
@@ -293,6 +312,7 @@ async def add_folder(request: Request, body: Folder) -> dict[str, Any]:
 
 @router.delete("/knowledge/folders", tags=["knowledge"])
 async def remove_folder(request: Request, path: str) -> dict[str, Any]:
+    """Forget a folder and everything read from it."""
     app = nexus(request)
     app.settings.update({"file_roots": [root for root in app.settings.current.file_roots if root != path]})
     await app.knowledge.index()
@@ -301,6 +321,7 @@ async def remove_folder(request: Request, path: str) -> dict[str, Any]:
 
 @router.post("/knowledge/index", tags=["knowledge"], status_code=202)
 async def reindex(request: Request) -> dict[str, Any]:
+    """Read the folders again. Unchanged files are skipped."""
     app = nexus(request)
     _index(app, request)
     return app.knowledge.stats()
@@ -319,6 +340,7 @@ async def search(
     q: Annotated[str, Query(min_length=1, max_length=400)],
     limit: Annotated[int, Query(ge=1, le=30)] = 10,
 ) -> list[dict[str, Any]]:
+    """Passages that match, each with its file and line."""
     return await nexus(request).knowledge.search(q, limit)
 
 
@@ -327,6 +349,7 @@ async def search(
 
 @router.get("/memories", tags=["memory"])
 async def memories(request: Request, q: str = "", type: str | None = None) -> list[dict[str, Any]]:
+    """Memories, the most useful first."""
     return nexus(request).memory.recall(q, limit=200, type=type, touch=False)
 
 
@@ -336,6 +359,7 @@ class NewMemory(Body):
 
 @router.post("/memories", tags=["memory"], status_code=201)
 async def remember(request: Request, body: NewMemory) -> dict[str, Any]:
+    """Keep something. Passwords and keys are refused."""
     try:
         return nexus(request).memory.learn(body.content, source="you")
     except ValueError as error:
@@ -350,6 +374,7 @@ class MemoryEdit(Body):
 
 @router.patch("/memories/{id}", tags=["memory"])
 async def edit_memory(request: Request, id: str, body: MemoryEdit) -> dict[str, Any]:
+    """Correct or pin a memory."""
     try:
         return _found(nexus(request).memory.edit(id, body.content, body.importance, body.pinned), "memory")
     except ValueError as error:
@@ -358,12 +383,14 @@ async def edit_memory(request: Request, id: str, body: MemoryEdit) -> dict[str, 
 
 @router.delete("/memories/{id}", tags=["memory"], status_code=204)
 async def forget(request: Request, id: str) -> None:
+    """Delete a memory."""
     if not nexus(request).memory.remove(id):
         raise HTTPException(404, "This memory does not exist any more.")
 
 
 @router.get("/memories/export", tags=["memory"])
 async def export_memories(request: Request) -> Response:
+    """Every memory as a JSON file."""
     return Response(
         nexus(request).memory.export(),
         media_type="application/json",
@@ -376,16 +403,19 @@ async def export_memories(request: Request) -> Response:
 
 @router.get("/automations", tags=["automations"])
 async def automations(request: Request) -> list[dict[str, Any]]:
+    """All automations with their next run."""
     return nexus(request).automations.all()
 
 
 @router.post("/automations", tags=["automations"], status_code=201)
 async def create_automation(request: Request, body: Workflow) -> dict[str, Any]:
+    """Save a new one. It is off."""
     return nexus(request).automations.save(body)
 
 
 @router.put("/automations/{id}", tags=["automations"])
 async def save_automation(request: Request, id: str, body: Workflow) -> dict[str, Any]:
+    """Change one. It is turned off, because what was allowed has changed."""
     try:
         return nexus(request).automations.save(body, id)
     except AutomationError as error:
@@ -394,12 +424,14 @@ async def save_automation(request: Request, id: str, body: Workflow) -> dict[str
 
 @router.delete("/automations/{id}", tags=["automations"], status_code=204)
 async def remove_automation(request: Request, id: str) -> None:
+    """Delete an automation and its history."""
     if not nexus(request).automations.remove(id):
         raise HTTPException(404, "This automation does not exist any more.")
 
 
 @router.get("/automations/{id}/review", tags=["automations"])
 async def review_automation(request: Request, id: str) -> dict[str, Any]:
+    """Every step it would take, with a fingerprint for each."""
     try:
         return await asyncio.to_thread(nexus(request).automations.review, id)
     except AutomationError as error:
@@ -412,6 +444,7 @@ class Enable(Body):
 
 @router.post("/automations/{id}/enable", tags=["automations"])
 async def enable_automation(request: Request, id: str, body: Enable) -> dict[str, Any]:
+    """Turn it on with exactly the steps that were reviewed."""
     try:
         return nexus(request).automations.enable(id, body.approved)
     except AutomationError as error:
@@ -420,11 +453,13 @@ async def enable_automation(request: Request, id: str, body: Enable) -> dict[str
 
 @router.post("/automations/{id}/disable", tags=["automations"])
 async def disable_automation(request: Request, id: str) -> dict[str, Any]:
+    """Turn it off."""
     return _found(nexus(request).automations.disable(id), "automation")
 
 
 @router.post("/automations/{id}/run", tags=["automations"], status_code=202)
 async def run_automation(request: Request, id: str) -> dict[str, str]:
+    """Run it now."""
     run = nexus(request).automations.start(id, "Started by you")
     if run is None:
         raise HTTPException(409, "This automation is already running.")
@@ -433,12 +468,14 @@ async def run_automation(request: Request, id: str) -> dict[str, str]:
 
 @router.post("/automations/{id}/cancel", tags=["automations"], status_code=204)
 async def cancel_automation(request: Request, id: str) -> None:
+    """Stop the run in progress."""
     if not await nexus(request).automations.cancel(id):
         raise HTTPException(409, "This automation is not running.")
 
 
 @router.get("/automations/{id}/runs", tags=["automations"])
 async def automation_runs(request: Request, id: str) -> list[dict[str, Any]]:
+    """Its last runs."""
     return nexus(request).automations.history(id)
 
 
@@ -447,6 +484,7 @@ async def automation_runs(request: Request, id: str) -> list[dict[str, Any]]:
 
 @router.get("/guardian", tags=["guardian"])
 async def guardian(request: Request) -> dict[str, Any]:
+    """Standing permissions and tools."""
     app = nexus(request)
     disabled = app.planner.disabled
     return {
@@ -458,6 +496,7 @@ async def guardian(request: Request) -> dict[str, Any]:
 
 @router.delete("/guardian/permissions", tags=["guardian"])
 async def revoke_all(request: Request) -> dict[str, int]:
+    """Remove every standing permission."""
     app = nexus(request)
     removed = app.policy.revoke()
     app.audit.write("permission.revoked", {"all": True, "count": removed})
@@ -466,6 +505,7 @@ async def revoke_all(request: Request) -> dict[str, int]:
 
 @router.delete("/guardian/permissions/{id}", tags=["guardian"], status_code=204)
 async def revoke(request: Request, id: str) -> None:
+    """Remove one standing permission."""
     app = nexus(request)
     if not app.policy.revoke(id):
         raise HTTPException(404, "This permission does not exist any more.")
@@ -478,6 +518,7 @@ class Switch(Body):
 
 @router.put("/guardian/tools/{name}", tags=["guardian"])
 async def switch_tool(request: Request, name: str, body: Switch) -> dict[str, Any]:
+    """Turn a tool on or off."""
     app = nexus(request)
     if not app.tools.enable(name, body.enabled):
         raise HTTPException(404, "There is no tool with this name.")
@@ -494,16 +535,19 @@ async def audit(
     plan: str | None = None,
     kind: str | None = None,
 ) -> list[dict[str, Any]]:
+    """Entries of the sealed log, the newest first."""
     return [entry.model_dump() for entry in nexus(request).audit.read(limit, before, plan, kind)]
 
 
 @router.get("/audit/verify", tags=["guardian"])
 async def verify_audit(request: Request) -> dict[str, Any]:
+    """Check that every entry follows the one before it."""
     return (await asyncio.to_thread(nexus(request).audit.verify)).model_dump()
 
 
 @router.get("/audit/export", tags=["guardian"])
 async def export_audit(request: Request) -> StreamingResponse:
+    """The whole log as JSON lines."""
     return StreamingResponse(
         nexus(request).audit.export(),
         media_type="application/x-ndjson",
@@ -516,17 +560,20 @@ async def export_audit(request: Request) -> StreamingResponse:
 
 @router.get("/notifications", tags=["notifications"])
 async def notifications(request: Request) -> dict[str, Any]:
+    """What was shown, and what is still to come."""
     app = nexus(request)
     return {"recent": app.notifications.recent(), "upcoming": app.reminders.upcoming()}
 
 
 @router.post("/notifications/read", tags=["notifications"])
 async def read_notifications(request: Request, id: str | None = None) -> dict[str, int]:
+    """Mark one as read, or all of them."""
     return {"read": nexus(request).notifications.read(id)}
 
 
 @router.delete("/notifications/{id}", tags=["notifications"], status_code=204)
 async def remove_notification(request: Request, id: str) -> None:
+    """Delete a notification or a reminder."""
     if not nexus(request).reminders.remove(id):
         raise HTTPException(404, "This notification does not exist any more.")
 
@@ -536,11 +583,13 @@ async def remove_notification(request: Request, id: str) -> None:
 
 @router.get("/settings", tags=["settings"])
 async def settings(request: Request) -> dict[str, Any]:
+    """The settings."""
     return nexus(request).settings.current.model_dump(mode="json")
 
 
 @router.patch("/settings", tags=["settings"])
 async def change_settings(request: Request, body: dict[str, Any]) -> dict[str, Any]:
+    """Merge a partial change. One wrong value refuses all of it."""
     app = nexus(request)
     before = app.settings.current
     try:
@@ -559,6 +608,7 @@ async def change_settings(request: Request, body: dict[str, Any]) -> dict[str, A
 
 @router.get("/mind", tags=["settings"])
 async def mind(request: Request) -> dict[str, Any]:
+    """Which model is chosen and whether it is ready."""
     return await nexus(request).mind.status()
 
 
@@ -578,6 +628,7 @@ async def save_key(request: Request, body: Key) -> dict[str, bool]:
 
 @router.delete("/mind/key", tags=["settings"], status_code=204)
 async def remove_key(request: Request) -> None:
+    """Delete the key."""
     app = nexus(request)
     app.secrets.remove("model_key")
     await app.mind.reconfigure()
@@ -585,6 +636,7 @@ async def remove_key(request: Request) -> None:
 
 @router.get("/mind/ollama", tags=["settings"])
 async def ollama_models(url: str = "") -> list[str]:
+    """Models an Ollama server has."""
     model = Ollama(url, "")
     try:
         return await model.models()
@@ -596,11 +648,13 @@ async def ollama_models(url: str = "") -> list[str]:
 
 @router.get("/downloads", tags=["settings"])
 async def downloads(request: Request) -> list[dict[str, Any]]:
+    """Optional parts and where they stand."""
     return nexus(request).downloads.listing()
 
 
 @router.post("/downloads/{pack}", tags=["settings"], status_code=202)
 async def download(request: Request, pack: str) -> dict[str, Any]:
+    """Get an optional part. Its digest is checked."""
     app = nexus(request)
     try:
         started = app.downloads.start(pack)
@@ -612,6 +666,7 @@ async def download(request: Request, pack: str) -> dict[str, Any]:
 
 @router.delete("/downloads/{pack}", tags=["settings"], status_code=204)
 async def remove_download(request: Request, pack: str) -> None:
+    """Stop or remove an optional part."""
     try:
         await nexus(request).downloads.remove(pack)
     except KeyError as error:
@@ -620,17 +675,20 @@ async def remove_download(request: Request, pack: str) -> None:
 
 @router.get("/backups", tags=["settings"])
 async def backups(request: Request) -> list[dict[str, Any]]:
+    """Copies of the database."""
     return nexus(request).database.list_backups()
 
 
 @router.post("/backups", tags=["settings"], status_code=201)
 async def create_backup(request: Request) -> dict[str, str]:
+    """Copy the database now."""
     path = await asyncio.to_thread(nexus(request).database.backup)
     return {"name": path.name}
 
 
 @router.post("/backups/{name}/restore", tags=["settings"])
 async def restore_backup(request: Request, name: str) -> dict[str, str]:
+    """Replace the database by a copy."""
     app = nexus(request)
     if app.runner.active:
         raise HTTPException(409, "Wait until the current plan has ended.")
@@ -653,6 +711,7 @@ class Speech(Body):
 
 @router.post("/voice/speak", tags=["voice"])
 async def speak(request: Request, body: Speech) -> Response:
+    """Say a text as a WAV file."""
     try:
         sound = await nexus(request).voice.speak(body.text, body.language)
     except VoiceError as error:

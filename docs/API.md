@@ -1,0 +1,161 @@
+# API
+
+<!-- Written by scripts/reference.py. Change the code, then run it again. -->
+
+The service listens on `127.0.0.1` only, on a free port. Every request needs `Authorization: Bearer <token>`, and a new token is made at every start. Requests from another origin or with another `Host` are refused.
+
+An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 403 (not this origin), 404, 409 (not possible now), 422 (not a valid value) or 429 (too many orders).
+
+## Assistant
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/state` | Everything a window needs when it opens |  |
+| `POST /api/orders` | Read an order, plan it and begin. The plan goes on after the answer | `text` string<br>`conversation`? string or null<br>`channel`? `typed`, `voice` |
+| `POST /api/orders/preview` | The plan an order would lead to. Nothing runs | `text` string<br>`conversation`? string or null<br>`channel`? `typed`, `voice` |
+| `POST /api/stop` | Cancels every plan and stops everything NEXUS started |  |
+| `GET /api/conversations` | The latest conversations |  |
+| `GET /api/conversations/{id}` | The messages of one conversation |  |
+| `DELETE /api/conversations/{id}` | Delete a conversation and its messages |  |
+
+## Plans
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/plans` | Plans, the newest first | `limit` integer<br>`before` string or null<br>`state` string or null |
+| `GET /api/plans/{id}` | One plan with its steps and their evidence |  |
+| `POST /api/plans/{id}/steps/{step}/answer` | Allow or refuse a step. The fingerprint must be the one that was shown | `choice` `once`, `hour`, `always`, `refuse`<br>`fingerprint` string<br>`channel`? `screen`, `voice` |
+| `POST /api/plans/{id}/cancel` | Stop a plan. What is done stays done |  |
+| `POST /api/plans/{id}/steps/{step}/undo` | Take back a finished step, when its tool can |  |
+
+## Machine
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/machine` | This computer and its last two minutes |  |
+| `GET /api/machine/processes` | Programs, grouped by name | `by` `cpu`, `memory`<br>`limit` integer |
+| `GET /api/machine/ports` | Who listens on which port |  |
+| `GET /api/machine/history` | Stored readings since a moment | `since` string |
+
+## Projects
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/projects` | Known projects with the state of their repository |  |
+| `POST /api/projects/scan` | Looks for projects under a folder. Files are read, nothing is executed | `path` string |
+| `PUT /api/projects/{id}/tasks/{role}` | Change how a part of a project is started | `argv` list of string<br>`folder` string<br>`port`? integer or null |
+| `DELETE /api/projects/{id}` | Forgets the project. Its files are not touched |  |
+| `GET /api/runs/{id}/output` | What a supervised program printed |  |
+
+## Knowledge
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/knowledge` | Indexed folders and their documents |  |
+| `POST /api/knowledge/folders` | Allow a folder and begin to read it | `path` string |
+| `DELETE /api/knowledge/folders` | Forget a folder and everything read from it | `path` string |
+| `POST /api/knowledge/index` | Read the folders again. Unchanged files are skipped |  |
+| `GET /api/knowledge/search` | Passages that match, each with its file and line | `q` string<br>`limit` integer |
+
+## Memory
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/memories` | Memories, the most useful first | `q` string<br>`type` string or null |
+| `POST /api/memories` | Keep something. Passwords and keys are refused | `content` string |
+| `PATCH /api/memories/{id}` | Correct or pin a memory | `content`? string or null<br>`importance`? number or null<br>`pinned`? boolean or null |
+| `DELETE /api/memories/{id}` | Delete a memory |  |
+| `GET /api/memories/export` | Every memory as a JSON file |  |
+
+## Automations
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/automations` | All automations with their next run |  |
+| `POST /api/automations` | Save a new one. It is off | `name` string<br>`summary`? string<br>`nodes` list of Node |
+| `PUT /api/automations/{id}` | Change one. It is turned off, because what was allowed has changed | `name` string<br>`summary`? string<br>`nodes` list of Node |
+| `DELETE /api/automations/{id}` | Delete an automation and its history |  |
+| `GET /api/automations/{id}/review` | Every step it would take, with a fingerprint for each |  |
+| `POST /api/automations/{id}/enable` | Turn it on with exactly the steps that were reviewed | `approved` list of string |
+| `POST /api/automations/{id}/disable` | Turn it off |  |
+| `POST /api/automations/{id}/run` | Run it now |  |
+| `POST /api/automations/{id}/cancel` | Stop the run in progress |  |
+| `GET /api/automations/{id}/runs` | Its last runs |  |
+
+## Guardian
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/guardian` | Standing permissions and tools |  |
+| `DELETE /api/guardian/permissions` | Remove every standing permission |  |
+| `DELETE /api/guardian/permissions/{id}` | Remove one standing permission |  |
+| `PUT /api/guardian/tools/{name}` | Turn a tool on or off | `enabled` boolean |
+| `GET /api/audit` | Entries of the sealed log, the newest first | `limit` integer<br>`before` integer or null<br>`plan` string or null<br>`kind` string or null |
+| `GET /api/audit/verify` | Check that every entry follows the one before it |  |
+| `GET /api/audit/export` | The whole log as JSON lines |  |
+
+## Notifications
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/notifications` | What was shown, and what is still to come |  |
+| `POST /api/notifications/read` | Mark one as read, or all of them | `id` string or null |
+| `DELETE /api/notifications/{id}` | Delete a notification or a reminder |  |
+
+## Settings
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/settings` | The settings |  |
+| `PATCH /api/settings` | Merge a partial change. One wrong value refuses all of it | object |
+| `GET /api/mind` | Which model is chosen and whether it is ready |  |
+| `PUT /api/mind/key` | Kept by the system's credential store. It is never sent back | `key` string |
+| `DELETE /api/mind/key` | Delete the key |  |
+| `GET /api/mind/ollama` | Models an Ollama server has | `url` string |
+| `GET /api/downloads` | Optional parts and where they stand |  |
+| `POST /api/downloads/{pack}` | Get an optional part. Its digest is checked |  |
+| `DELETE /api/downloads/{pack}` | Stop or remove an optional part |  |
+| `GET /api/backups` | Copies of the database |  |
+| `POST /api/backups` | Copy the database now |  |
+| `POST /api/backups/{name}/restore` | Replace the database by a copy |  |
+
+## Voice
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `POST /api/voice/speak` | Say a text as a WAV file | `text` string<br>`language`? `en`, `fr`, `ary` |
+
+## Live events
+
+`GET /api/events` is a WebSocket. A browser cannot set a header on it, so the token is the second subprotocol: `new WebSocket(url, ['nexus', token])`. Each message is `{"type", "at", "data"}`.
+
+| Event | Meaning |
+| :-- | :-- |
+| `phase.changed` | The lifecycle moved: `phase`, and the plan that caused it. |
+| `plan.changed` | A step changed. The whole plan is sent, so a window never has to patch one. |
+| `plan.finished` | The plan ended, whatever its end. |
+| `message.added` | Something was said, by the user or by NEXUS. |
+| `answer.piece` | A piece of an answer a model is still writing. |
+| `run.started` | A supervised program started. |
+| `run.output` | Lines a supervised program printed. Secrets are removed. |
+| `run.exited` | A supervised program ended, with its exit code. |
+| `machine.vitals` | One reading a second: processor, memory, disk, network, battery. |
+| `machine.alert` | A reading stayed past its limit. |
+| `machine.recovered` | The reading is back to normal. |
+| `notification` | A reminder, an alert or a briefing for the user. |
+| `reminders.changed` | The list of reminders changed. |
+| `knowledge.progress` | How far the indexing of folders is. |
+| `downloads.progress` | How far a download is. |
+| `downloads.changed` | An optional part was installed or removed. |
+| `automations.changed` | The list of automations changed. |
+| `automation.started` | A run began, and why. |
+| `automation.progress` | The state of each node of a run. |
+| `automation.finished` | A run ended. |
+| `settings.changed` | The new settings. |
+| `data.restored` | A backup was restored. Read everything again. |
+| `vision.capture` | The screen is being read, or no longer is. |
+| `desktop.target` | The rectangle of the control NEXUS is about to use. |
+
+## Microphone
+
+`GET /api/voice` is a WebSocket too. The window sends `{"type": "start", "mode": "push" or "wake"}`, then 16-bit mono sound at 16 kHz as binary messages, then `{"type": "stop"}`. The service answers with `ready`, `speech`, `awake`, `heard`, `nothing` or `error`. What was heard is not carried out by itself: the window sends it to `POST /api/orders` like any other order.
