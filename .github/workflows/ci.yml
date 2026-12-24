@@ -139,3 +139,32 @@ jobs:
     needs: [service, hands, window]
     if: github.event_name == 'push'
     uses: ./.github/workflows/installer.yml
+
+  # A version that is not out yet is published once everything above has passed.
+  publish:
+    needs: [installer, journeys, start]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look for this version on Releases
+        id: release
+        run: |
+          version=$(jq -r .version desktop/package.json)
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          if gh release view "v$version" > /dev/null 2>&1; then echo "new=false"; else echo "new=true"; fi >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        if: steps.release.outputs.new == 'true'
+        with:
+          name: NEXUS-installer
+          path: out
+      - name: Publish the installer with its digest
+        if: steps.release.outputs.new == 'true'
+        run: |
+          cp "$(find out -name '*-setup.exe' | head -1)" NEXUS-Setup.exe
+          sha256sum NEXUS-Setup.exe > NEXUS-Setup.exe.sha256
+          gh release create "${{ steps.release.outputs.tag }}" NEXUS-Setup.exe NEXUS-Setup.exe.sha256 \
+            --target "$GITHUB_SHA" --title "NEXUS ${{ steps.release.outputs.tag }}" --notes-file docs/RELEASE_NOTES.md

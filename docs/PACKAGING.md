@@ -18,9 +18,9 @@ The installer is in `desktop/src-tauri/target/release/bundle/nsis`.
 
 ## Release it
 
-Push a tag such as `v0.1.0`. `release.yml` builds the installer, installs it on a clean Windows, starts it, checks that the service listens on this computer only, refuses a request without a key and ends with its window, measures memory and processor use, and only then publishes it with its SHA-256.
+Raise the version in `desktop/package.json`, `backend/pyproject.toml`, `backend/nexus/__init__.py` and `desktop/src-tauri/Cargo.toml`, write `docs/RELEASE_NOTES.md`, and push to `main`.
 
-Every push to `main` does the same without publishing.
+Every push builds the installer, installs it on a clean Windows and starts it. The checks make sure that the service listens on this computer only, refuses a request without a key and ends with its window. They measure memory and processor use, then install the new version over one that has been used and compare its settings, memory, automations and models. A version that is not on Releases yet is published there, with its SHA-256, only when all of this has passed.
 
 ## What is not inside
 
