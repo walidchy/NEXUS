@@ -60,10 +60,12 @@ _LOANS = frozenset(
         "pdf",
         "port",
         "presse",
+        "processeur",
         "processus",
         "programme",
         "projet",
         "projets",
+        "rappel",
         "recherche",
         "serveur",
         "service",
@@ -78,7 +80,7 @@ _LOANS = frozenset(
         "wifi",
     ]
 )
-_ARTICLE = re.compile(r"^(l|f|b|d|w)[-']")
+_ARTICLE = re.compile(r"^(?:([lfbdw])[-']|(L)-)")
 
 
 def in_arabic_script(text: str) -> str:
@@ -95,7 +97,7 @@ def _word(word: str) -> str:
     plain = word.replace("’", "'")
     head = ""
     if found := _ARTICLE.match(plain):
-        head, plain = _LETTERS[found[1]], plain[2:]
+        head, plain = _LETTERS[(found[1] or found[2]).lower()], plain[2:]
     first_only = plain[:1].isupper() and plain[1:].islower()
     lowered = plain.lower()
     if (
@@ -186,5 +188,35 @@ _OPENERS = frozenset(
         "la",
         "iyeh",
         "ah",
+        "bghiti",
+        "brekt",
+        "chmen",
+        "khassni",
+        "khddamin",
+        "kol",
+        "li",
+        "msa",
+        "nbrek",
+        "nchouf",
+        "ndemarri",
+        "nfekkrek",
+        "njib",
+        "nkebber",
+        "nkteb",
+        "nlanci",
+        "nnsa",
+        "nretteb",
+        "nsayeb",
+        "nscrolli",
+        "nsedd",
+        "nsgher",
+        "nsifet",
+        "nsit",
+        "rettebt",
+        "salam",
+        "tannula",
+        "tketbat",
+        "tsejjel",
+        "zid",
     ]
 )

@@ -2,6 +2,7 @@
 
 import io
 import os
+import re
 import wave
 from collections import deque
 from pathlib import Path
@@ -10,11 +11,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from nexus.application.say import PHRASES
 from nexus.bootstrap import Nexus
 from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.types import Verb
 from nexus.voice import engine
-from nexus.voice.darija import in_arabic_script
+from nexus.voice.darija import _LOANS, in_arabic_script
 from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, spoken, to_wav
 
 
@@ -57,6 +59,14 @@ def test_darija_is_respelled_so_its_digits_are_not_read_as_numbers() -> None:
     # Names, French words and real numbers stay.
     assert in_arabic_script("Sentinel AI khddam f port 5432") == "Sentinel AI خدام ف port 5432"
     assert in_arabic_script("Nsifet facture l corbeille").endswith("corbeille")
+
+
+def test_no_answer_in_darija_opens_with_a_word_the_voice_would_take_for_a_name() -> None:
+    names = {"nexus", "ram", "réseau", "{"}
+    for key, (_, _, darija) in PHRASES.items():
+        for sentence in re.split(r"(?<=[.!?]) ", darija):
+            first = in_arabic_script(sentence).split()[0].strip(".,").lower() if sentence.split() else ""
+            assert not re.match(r"[a-z]", first) or first in names | _LOANS, f"{key}: {sentence}"
 
 
 class FakeDetector:
