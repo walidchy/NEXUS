@@ -73,6 +73,8 @@ Windows 10 or newer, 64-bit. No administrator rights.
 
 `Ctrl+Alt+Space` opens it over any application, and `Esc` twice stops everything.
 
+**To update,** open the new installer over the version you have. Your settings, memory, automations and models stay.
+
 **Voice** and the **language model** are separate downloads, inside **Settings**. Hearing uses NVIDIA Parakeet and speech uses Supertonic, both on your computer. Spoken English and French are understood. Darija is understood when you type it, and NEXUS can answer in it aloud.
 
 ## Your computer stays yours

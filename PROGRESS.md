@@ -15,7 +15,8 @@ What works, what does not yet, and what comes next. A line is marked done only w
 | 7. Automations and briefings | Done | `test_automations.py`, `e2e/journeys.spec.ts` |
 | 8. Voice and screen reading | Done | `test_voice.py`, `test_vision.py` |
 | 9. The window, the core and the immersive view | Done | 27 unit tests, 21 journeys with accessibility checks |
-| 10. Windows: other applications, tray, installer | In progress | `test_windows_desktop.py`, `check-install.ps1` |
+| 10. Windows: other applications, tray, installer | Done | `test_windows_desktop.py`, `check-install.ps1` |
+| 11. Updating in place, with settings, memory, automations and models kept | Done | `check-upgrade.ps1` |
 
 ## 0.2, voice first
 
