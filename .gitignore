@@ -9,8 +9,8 @@ __pycache__/
 .hypothesis/
 .coverage
 htmlcov/
-core/build/
-core/dist/
+backend/packaging/build/
+backend/packaging/dist/
 
 # Desktop
 node_modules/
@@ -32,3 +32,6 @@ desktop/src-tauri/binaries/
 .DS_Store
 .vscode/
 .idea/
+
+# Rust
+target/

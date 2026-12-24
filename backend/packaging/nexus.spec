@@ -1,0 +1,48 @@
+# PyInstaller: the service as one folder, so it starts without unpacking itself every time.
+#
+#   pyinstaller backend/packaging/nexus.spec --distpath backend/packaging/dist --workpath backend/packaging/build
+
+import sys
+from pathlib import Path
+
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+
+here = Path(SPECPATH)
+datas = collect_data_files("nexus", includes=["**/*.py", "**/*.mako", "**/*.sql"], include_py_files=True)
+binaries = []
+hidden = [
+    *collect_submodules("nexus"),
+    *collect_submodules("uvicorn"),
+    "keyring.backends.Windows",
+    "keyring.backends.macOS",
+    "keyring.backends.SecretService",
+]
+for package in ("sherpa_onnx", "rapidocr_onnxruntime"):
+    found = collect_all(package)
+    datas += found[0]
+    binaries += found[1]
+    hidden += found[2]
+if sys.platform == "win32":
+    hidden += collect_submodules("comtypes")
+
+analysis = Analysis(
+    [str(here / "entry.py")],
+    pathex=[str(here.parent)],
+    datas=datas,
+    binaries=binaries,
+    hiddenimports=hidden,
+    # Large libraries that come along with others and are never used.
+    excludes=["tkinter", "matplotlib", "IPython", "pytest", "mypy", "hypothesis", "torch", "pandas", "scipy"],
+)
+program = EXE(
+    PYZ(analysis.pure),
+    analysis.scripts,
+    [],
+    exclude_binaries=True,
+    name="nexus-service",
+    icon=str(here.parents[1] / "desktop" / "src-tauri" / "icons" / "icon.ico"),
+    # The window starts it without a console. Started from a terminal, it still answers there.
+    console=True,
+    upx=False,
+)
+COLLECT(program, analysis.binaries, analysis.datas, name="nexus-service", upx=False)
