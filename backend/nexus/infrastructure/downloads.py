@@ -46,7 +46,6 @@ class Pack:
     detail: str
     licence: str
     parts: tuple[str, ...]
-    language: str = ""
 
 
 def _engine() -> Part | None:
@@ -104,13 +103,13 @@ _PARTS = [
         "mind",
     ),
     Part(
-        "whisper-base",
-        _SPEECH + "asr-models/sherpa-onnx-whisper-base.tar.bz2",
-        "911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de",
-        207557382,
+        "parakeet",
+        _SPEECH + "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+        "daf34ca320386195087cf4a8fe1080b50cc3da2a5648a6a06291f69be5ca18e8",
+        488343609,
         "ears",
         unpack=True,
-        drop=("base-decoder.onnx", "base-encoder.onnx", "test_wavs"),
+        drop=("test_wavs",),
     ),
     Part(
         "silero-vad",
@@ -120,27 +119,11 @@ _PARTS = [
         "ears",
     ),
     Part(
-        "en-northern",
-        _SPEECH + "tts-models/vits-piper-en_GB-northern_english_male-medium.tar.bz2",
-        "2bb2c1e709f58c11f17c693b3b38f500e110e7f54f2651774ec48b8d41f12c55",
-        67210490,
-        "voices/en-northern",
-        unpack=True,
-    ),
-    Part(
-        "en-lj",
-        _SPEECH + "tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2",
-        "3dfb4b759d8be032a4903a9538d128b0fda2a06ab1de6cbc2d93a97e2dd83dba",
-        67169893,
-        "voices/en-lj",
-        unpack=True,
-    ),
-    Part(
-        "fr-siwis",
-        _SPEECH + "tts-models/vits-piper-fr_FR-siwis-medium.tar.bz2",
-        "375909aa30842b3a4efa10b1beb1d761af792960ae6873b4d53889f96c66195b",
-        67207459,
-        "voices/fr-siwis",
+        "supertonic",
+        _SPEECH + "tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+        "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+        128774318,
+        "voice",
         unpack=True,
     ),
 ]
@@ -179,21 +162,18 @@ PACKS = {
             "ears",
             "ears",
             "Hearing",
-            "Whisper base. Understands English, French and more.",
-            "MIT",
-            ("whisper-base", "silero-vad"),
+            "Parakeet 0.6B by NVIDIA. Understands English, French and 23 other European languages.",
+            "CC BY 4.0",
+            ("parakeet", "silero-vad"),
         ),
         Pack(
-            "en-northern",
             "voice",
-            "Northern",
-            "English, a man from the north of England.",
-            "CC BY-SA 4.0",
-            ("en-northern",),
-            "en",
+            "voice",
+            "Speech",
+            "Supertonic 3. Ten voices that speak English, French and Darija.",
+            "OpenRAIL-M",
+            ("supertonic",),
         ),
-        Pack("en-lj", "voice", "LJ", "English, an American woman.", "Public domain", ("en-lj",), "en"),
-        Pack("fr-siwis", "voice", "Siwis", "French, a woman.", "CC BY 4.0", ("fr-siwis",), "fr"),
     )
 }
 
@@ -245,7 +225,6 @@ class Downloads:
                     "name": pack.name,
                     "detail": pack.detail,
                     "licence": pack.licence,
-                    "language": pack.language,
                     "bytes": sum(PARTS[part].bytes for part in pack.parts),
                     "missing": missing,
                     **state.model_dump(exclude={"pack"}),

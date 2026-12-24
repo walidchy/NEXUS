@@ -654,7 +654,7 @@ class Speech(Body):
 @router.post("/voice/speak", tags=["voice"])
 async def speak(request: Request, body: Speech) -> Response:
     try:
-        sound = await nexus(request).voice.speak(body.text, "fr" if body.language == "ary" else body.language)
+        sound = await nexus(request).voice.speak(body.text, body.language)
     except VoiceError as error:
         raise HTTPException(409, str(error)) from error
     return Response(sound, media_type="audio/wav")

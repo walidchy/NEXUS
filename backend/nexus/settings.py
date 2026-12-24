@@ -40,6 +40,9 @@ class ModelChoice(_Section):
     embedder: str = ""
 
 
+Speaker = Literal["vega", "nova", "mira", "lyra", "electra", "castor", "atlas", "orion", "altair", "rigel"]
+
+
 class Voice(_Section):
     microphone: bool = False
     speak: bool = True
@@ -47,8 +50,7 @@ class Voice(_Section):
     device: str = ""
     speed: float = Field(default=1.0, ge=0.6, le=1.8)
     volume: float = Field(default=0.9, ge=0, le=1)
-    english: str = "en-northern"
-    french: str = "fr-siwis"
+    speaker: Speaker = "atlas"
 
 
 class Alerts(_Section):

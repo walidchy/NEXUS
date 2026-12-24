@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-voice = ["sherpa-onnx>=1.12"]
+voice = ["sherpa-onnx>=2.0,<3"]
 documents = ["pypdf>=5"]
 vision = ["mss>=9", "pillow>=10", "rapidocr-onnxruntime>=1.4"]
 windows = ["comtypes>=1.4; sys_platform == 'win32'"]
@@ -51,10 +51,10 @@ packages = ["nexus"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
 markers = [
-    "voice: needs the downloaded speech models",
     "postgres: needs a PostgreSQL installation on this machine",
 ]
 filterwarnings = ["error::pytest.PytestUnraisableExceptionWarning"]
@@ -78,7 +78,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S", "ASYNC"]
+"tests/*" = ["S", "ASYNC", "PT018"]
 
 [tool.mypy]
 python_version = "3.12"

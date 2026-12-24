@@ -1,4 +1,4 @@
-"""Speech in and out with sherpa-onnx: Silero finds the voice, Whisper reads it, Piper answers.
+"""Speech in and out with sherpa-onnx: Silero finds the voice, Parakeet reads it, Supertonic answers.
 
 Sound is handled in memory and dropped. Nothing is written to disk and nothing leaves the computer.
 """
@@ -8,21 +8,52 @@ import io
 import re
 import threading
 import wave
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
 
 import numpy as np
 from rapidfuzz import fuzz
 
+from nexus.domain.language.grammar import language_of
 from nexus.domain.language.lexicon import WAKE_WORDS
 from nexus.domain.language.text import fold
-from nexus.infrastructure.downloads import PACKS, Downloads
-from nexus.settings import SettingsStore
+from nexus.infrastructure.downloads import Downloads
+from nexus.settings import SettingsStore, Speaker
+from nexus.voice.darija import in_arabic_script
 
 RATE = 16_000
 _WINDOW = 512
 _FOLLOW_UP_SECONDS = 8.0
+# The detector needs a moment to notice a voice. Without this margin "Nexus" loses its first letter.
+_BEFORE, _AFTER, _KEPT = RATE * 2 // 5, RATE // 5, RATE * 24
+# More steps sound cleaner and take longer. Five answers in about a sixth of the time it takes to say.
+_STEPS = 5
+
+
+@dataclass(frozen=True, slots=True)
+class Person:
+    """One of the voices in the model. `pitch` was measured on the same sentence, in hertz."""
+
+    id: Speaker
+    name: str
+    kind: Literal["woman", "man"]
+    pitch: int
+
+
+# In the order of the model's own table.
+PEOPLE: tuple[Person, ...] = (
+    Person("vega", "Vega", "woman", 190),
+    Person("nova", "Nova", "woman", 176),
+    Person("mira", "Mira", "woman", 170),
+    Person("lyra", "Lyra", "woman", 200),
+    Person("electra", "Electra", "woman", 168),
+    Person("castor", "Castor", "man", 149),
+    Person("atlas", "Atlas", "man", 89),
+    Person("orion", "Orion", "man", 97),
+    Person("altair", "Altair", "man", 124),
+    Person("rigel", "Rigel", "man", 91),
+)
 
 
 class VoiceError(Exception):
@@ -42,18 +73,22 @@ class VoiceEngine:
     def __init__(self, downloads: Downloads, settings: SettingsStore) -> None:
         self._downloads, self._settings = downloads, settings
         self._recogniser: Any = None
-        self._speakers: dict[str, Any] = {}
+        self._voice: Any = None
+        # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
+        self.reads: Callable[[str], bool] = lambda text: True
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
 
     def status(self) -> dict[str, Any]:
         try:
             import sherpa_onnx  # noqa: F401
         except ImportError:
-            return {"available": False, "ears": False, "voices": []}
+            return {"available": False, "ears": False, "voice": False, "people": []}
         return {
             "available": True,
             "ears": self._downloads.ready("ears"),
-            "voices": [pack.id for pack in PACKS.values() if pack.kind == "voice" and self._downloads.ready(pack.id)],
+            "voice": self._downloads.ready("voice"),
+            "hears": ["en", "fr"],
+            "people": [asdict(person) for person in PEOPLE],
         }
 
     # -- hearing ------------------------------------------------------------------------------
@@ -64,26 +99,26 @@ class VoiceEngine:
                 raise VoiceError("Hearing is not installed. Get it in Settings, under Voice.")
             import sherpa_onnx
 
-            folder = self._downloads.path("whisper-base")
-            self._recogniser = sherpa_onnx.OfflineRecognizer.from_whisper(
-                encoder=str(folder / "base-encoder.int8.onnx"),
-                decoder=str(folder / "base-decoder.int8.onnx"),
-                tokens=str(folder / "base-tokens.txt"),
-                language="",
+            folder = self._downloads.path("parakeet")
+            self._recogniser = sherpa_onnx.OfflineRecognizer.from_transducer(
+                encoder=str(folder / "encoder.int8.onnx"),
+                decoder=str(folder / "decoder.int8.onnx"),
+                joiner=str(folder / "joiner.int8.onnx"),
+                tokens=str(folder / "tokens.txt"),
                 num_threads=2,
+                model_type="nemo_transducer",
             )
         return self._recogniser
 
     def _transcribe(self, samples: np.ndarray) -> Heard:
+        padded = np.concatenate([samples, np.zeros(RATE // 2, np.float32)])  # the last word needs room
         with self._hearing:
             recogniser = self._load_ears()
             stream = recogniser.create_stream()
-            stream.accept_waveform(RATE, samples)
+            stream.accept_waveform(RATE, padded)
             recogniser.decode_stream(stream)
-            result = stream.result
-        text = _clean(result.text)
-        language = str(getattr(result, "lang", "") or "").strip("<|>") or "en"
-        return Heard(text, language, round(len(samples) / RATE, 2))
+            text = _clean(stream.result.text)
+        return Heard(text, language_of(text).value, round(len(samples) / RATE, 2))
 
     async def transcribe(self, samples: np.ndarray) -> Heard:
         return await asyncio.to_thread(self._transcribe, samples)
@@ -104,44 +139,44 @@ class VoiceEngine:
 
     # -- speaking -----------------------------------------------------------------------------
 
-    def _speaker(self, language: str) -> Any:
-        chosen = self._settings.current.voice
-        wanted = chosen.french if language == "fr" else chosen.english
-        ready = [
-            pack.id
-            for pack in PACKS.values()
-            if pack.kind == "voice"
-            and pack.language == ("fr" if language == "fr" else "en")
-            and self._downloads.ready(pack.id)
-        ]
-        voice = wanted if wanted in ready else ready[0] if ready else None
-        if voice is None:
-            raise VoiceError("No voice is installed for this language.")
-        if voice not in self._speakers:
+    def _load_voice(self) -> Any:
+        if self._voice is None:
+            if not self._downloads.ready("voice"):
+                raise VoiceError("Speech is not installed. Get it in Settings, under Voice.")
             import sherpa_onnx
 
-            folder = self._downloads.path(voice)
-            model = next(folder.glob("*.onnx"))
-            self._speakers[voice] = sherpa_onnx.OfflineTts(
+            folder = self._downloads.path("supertonic")
+            self._voice = sherpa_onnx.OfflineTts(
                 sherpa_onnx.OfflineTtsConfig(
                     model=sherpa_onnx.OfflineTtsModelConfig(
-                        vits=sherpa_onnx.OfflineTtsVitsModelConfig(
-                            model=str(model), tokens=str(folder / "tokens.txt"), data_dir=str(folder / "espeak-ng-data")
+                        supertonic=sherpa_onnx.OfflineTtsSupertonicModelConfig(
+                            duration_predictor=str(folder / "duration_predictor.int8.onnx"),
+                            text_encoder=str(folder / "text_encoder.int8.onnx"),
+                            vector_estimator=str(folder / "vector_estimator.int8.onnx"),
+                            vocoder=str(folder / "vocoder.int8.onnx"),
+                            tts_json=str(folder / "tts.json"),
+                            unicode_indexer=str(folder / "unicode_indexer.bin"),
+                            voice_style=str(folder / "voice.bin"),
                         ),
                         num_threads=2,
-                    ),
-                    max_num_sentences=1,
+                    )
                 )
             )
-        return self._speakers[voice]
+        return self._voice
 
     def _speak(self, text: str, language: str) -> bytes:
+        import sherpa_onnx
+
+        chosen = self._settings.current.voice
+        config = sherpa_onnx.GenerationConfig()
+        config.sid = next(index for index, person in enumerate(PEOPLE) if person.id == chosen.speaker)
+        config.speed, config.num_steps = chosen.speed, _STEPS
+        config.extra = {"lang": "ar" if language == "ary" else language}
         with self._speaking:
-            audio = self._speaker(language).generate(
-                spoken(text, language), sid=0, speed=self._settings.current.voice.speed
-            )
-        samples = np.asarray(audio.samples, dtype=np.float32)
-        return to_wav(samples, audio.sample_rate)
+            audio = self._load_voice().generate(spoken(text, language), config)
+        if not audio.samples:
+            raise VoiceError("There is nothing to say.")
+        return to_wav(np.asarray(audio.samples, dtype=np.float32), audio.sample_rate)
 
     async def speak(self, text: str, language: str) -> bytes:
         return await asyncio.to_thread(self._speak, text[:1200], language)
@@ -153,6 +188,9 @@ class Session:
     def __init__(self, engine: VoiceEngine, detector: Any, mode: Literal["push", "wake"]) -> None:
         self._engine, self._detector, self.mode = engine, detector, mode
         self._left = np.zeros(0, dtype=np.float32)
+        # The last seconds, so an utterance can be taken from just before the detector noticed it.
+        self._recent = np.zeros(0, dtype=np.float32)
+        self._heard = 0
         self._speech = False
         self._awake_for = 0.0
 
@@ -166,6 +204,8 @@ class Session:
         for start in range(0, whole, _WINDOW):
             self._detector.accept_waveform(samples[start : start + _WINDOW])
         self._left = samples[whole:]
+        self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
+        self._heard += whole
         speech = bool(self._detector.is_speech_detected())
         change = speech if speech != self._speech else None
         self._speech = speech
@@ -178,62 +218,82 @@ class Session:
 
     def _finished(self) -> Iterator[np.ndarray]:
         while not self._detector.empty():
-            yield np.asarray(self._detector.front.samples, dtype=np.float32)
+            segment = self._detector.front
+            oldest = self._heard - len(self._recent)
+            begin = max(0, segment.start - _BEFORE - oldest)
+            end = max(0, segment.start + len(segment.samples) + _AFTER - oldest)
+            yield self._recent[begin:end].copy()
             self._detector.pop()
 
     async def understand(self, samples: np.ndarray) -> tuple[Heard | None, bool]:
         """The order, and whether the wake word was just said. In wake mode the rest is dropped."""
         heard = await self._engine.transcribe(samples)
-        if not heard.text:
-            return None, False
-        if self.mode == "push":
-            return heard, False
-        order, called = after_wake_word(heard.text)
-        if called and not order:
+        order, call = after_wake_word(heard.text)
+        if call == "yes" and not order:
             self._awake_for = _FOLLOW_UP_SECONDS
             return None, True
-        if called:
-            return Heard(order, heard.language, heard.seconds), True
-        if self._awake_for > 0:
+        if call == "yes" or (call == "maybe" and self._engine.reads(order)):
+            self._awake_for = 0.0
+            return replace(heard, text=order), True
+        if heard.text and (self.mode == "push" or self._awake_for > 0):
             self._awake_for = 0.0
             return heard, False
         return None, False
 
 
-def after_wake_word(text: str) -> tuple[str, bool]:
-    """`Hey, Nexus, open Chrome` → (`open Chrome`, True). Small hearing mistakes are forgiven."""
+# "Nexus" is often written as another word that sounds like it. These count only before a clear order.
+_MAYBE = ("next", "next is", "nex", "nexa", "nixes", "texas")
+
+
+def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
+    """`Hey, Nexus, open Chrome` → (`open Chrome`, yes). Small hearing mistakes are forgiven."""
     pieces = list(re.finditer(r"[^\W_]+", text))
-    for index, piece in enumerate(pieces[:4]):
+    unsure: tuple[str, Literal["no", "maybe", "yes"]] = ("", "no")
+    for index, piece in enumerate(pieces[:3]):
         word = fold(piece.group())
-        # Whisper sometimes writes "next us" or "Nex's" for a name it does not know.
         pair = word + (fold(pieces[index + 1].group()) if index + 1 < len(pieces) else "")
         single = max(fuzz.ratio(word, name) for name in WAKE_WORDS) >= 80
         double = not single and max(fuzz.ratio(pair, name) for name in WAKE_WORDS) >= 83
         if single or double:
-            end = pieces[index + 1].end() if double else piece.end()
-            return text[end:].strip(" ,.!?;:-–"), True
-    return "", False
+            return text[pieces[index + 1].end() if double else piece.end() :].strip(_EDGES), "yes"
+        if index == 0 and word in _MAYBE:
+            skipped = (
+                pieces[1].end() if len(pieces) > 1 and f"{word} {fold(pieces[1].group())}" in _MAYBE else piece.end()
+            )
+            unsure = (text[skipped:].strip(_EDGES), "maybe")
+    return unsure
 
 
-# What Whisper writes when it hears silence, breathing or music.
+_EDGES = " ,.!?;:-–"
+# What a recogniser writes when it hears breathing or music.
 _NOISE = re.compile(
-    r"(?i)^\W*(?:thank you(?: for watching)?|thanks for watching|you|bye|sous-titres.*|merci d'avoir regardé.*|\[.*\]|\(.*\)|♪.*)\W*$"
+    r"(?i)^\W*(?:thank you(?: for watching)?|thanks for watching|you|bye|okay|oh|hm+|merci d'avoir regardé.*|\[.*\]|\(.*\)|♪.*)\W*$"
 )
 
 
+# English words of the trade, as they are written when they are said with a French accent.
+_ACCENT = re.compile(r"(?i)\bfront(?:ant|an|on|and)s?\b")
+
+
 def _clean(text: str) -> str:
-    text = " ".join(text.split())
+    text = _ACCENT.sub("frontend", " ".join(text.split()))
     return "" if not re.search(r"\w", text) or _NOISE.match(text) else text
 
 
 def spoken(text: str, language: str) -> str:
     """Written signs as words, so a voice does not trip over them."""
-    percent = " pour cent" if language == "fr" else " percent"
-    text = re.sub(r"\s?%", percent, text)
-    text = re.sub(r"(\d)\s?(?:GB|Go)\b", r"\1 gigaoctets" if language == "fr" else r"\1 gigabytes", text)
+    french = language != "en"
+    text = re.sub(r"https?://\S+", "un lien" if french else "a link", text)
     text = re.sub(r"\[\d+\]", "", text)
-    text = re.sub(r"https?://\S+", "un lien" if language == "fr" else "a link", text)
-    return re.sub(r"[“”«»*_`#]", "", text).strip()
+    text = re.sub(r"\s?%", " pour cent" if french else " percent", text)
+    text = re.sub(r"(\d)\s?(?:GB|Go)\b", r"\1 gigas" if french else r"\1 gigabytes", text)
+    text = re.sub(r"(\d)\s?(?:MB|Mo)\b", r"\1 mégas" if french else r"\1 megabytes", text)
+    text = re.sub(r"\bPostgreSQL\b", "Postgres", text)
+    # A port is read in pairs: "fifty-four thirty-two". Round ones such as 3000 stay whole.
+    text = re.sub(r"(?i)(\bport\s)(\d\d)(?!00\b)(\d\d)\b", r"\1\2 \3", text)
+    text = re.sub(r"(\d)[.,](\d)", r"\1 virgule \2" if french else r"\1 point \2", text)
+    text = re.sub(r"[“”«»*_`#]", "", text).strip()
+    return in_arabic_script(text) if language == "ary" else text
 
 
 def to_wav(samples: np.ndarray, rate: int) -> bytes:

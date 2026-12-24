@@ -228,7 +228,7 @@ def doctor(home: Home = None) -> None:
             editor is not None,
         ),
         ("Hearing", "installed" if voice["ears"] else "not installed", voice["ears"]),
-        ("Voices", ", ".join(voice["voices"]) or "none", bool(voice["voices"])),
+        ("Speech", "installed" if voice["voice"] else "not installed", bool(voice["voice"])),
         (
             "Language model",
             nexus.mind.model.label if nexus.mind.model else "none, orders still work",
