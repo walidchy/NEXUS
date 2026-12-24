@@ -1,6 +1,7 @@
 //! The local service: started with the window, reached over loopback with a key that changes every
 //! time, and ended by closing its input. If this process dies, the pipe closes and it ends too.
 
+use std::fmt::Write as _;
 use std::{
     env,
     io::{BufRead, BufReader, Read, Write},
@@ -187,7 +188,12 @@ impl Service {
 fn new_token() -> String {
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes).expect("the system has no source of randomness");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    bytes
+        .iter()
+        .fold(String::with_capacity(64), |mut key, byte| {
+            let _ = write!(key, "{byte:02x}");
+            key
+        })
 }
 
 /// The installed service, or the one of a development checkout.

@@ -122,7 +122,7 @@ pub fn run() {
     tauri::Builder::default()
         // A second start brings the first window to the front instead.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            drop(surfaces::open_main(app))
+            drop(surfaces::open_main(app));
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(

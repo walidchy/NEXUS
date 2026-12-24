@@ -6,7 +6,7 @@ authors = ["Walid Chyboub"]
 license = "MIT"
 repository = "https://github.com/walidchy/NEXUS"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.92"
 
 [lib]
 name = "nexus_desktop"
