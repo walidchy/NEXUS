@@ -149,7 +149,7 @@ export function Switch({ on, label, detail, onChange, disabled }: {
 }) {
   const id = useId()
   return (
-    <div className={cx('flex items-start justify-between gap-6 py-3', disabled && 'opacity-50')}>
+    <div className="flex items-start justify-between gap-6 py-3">
       <div className="min-w-0">
         <p id={id} className="text-sm font-medium">{label}</p>
         {detail && <p id={`${id}-d`} className="mt-0.5 max-w-[60ch] text-[13px] text-soft">{detail}</p>}
@@ -163,7 +163,7 @@ export function Switch({ on, label, detail, onChange, disabled }: {
         disabled={disabled}
         onClick={() => onChange(!on)}
         className={cx(
-          'relative mt-0.5 h-6 w-10 shrink-0 rounded-full border transition-colors duration-200',
+          'relative mt-0.5 h-6 w-10 shrink-0 rounded-full border transition-colors duration-200 disabled:opacity-40',
           on ? 'border-transparent bg-cyan' : 'border-line-strong bg-raised',
         )}
       >

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { api, ApiError, connect, forgetConnection, inTauri, socket } from '@/lib/api'
+import { shell } from '@/lib/shell'
 import type {
   Chat, Download, KnowledgeProgress, LiveEvent, MachineFacts, Message, Mind, Notice, Phase, Plan, Reply, Run, Settings, State,
   Vitals, VoiceStatus,
@@ -281,6 +282,10 @@ export function receive(event: LiveEvent): void {
       break
     case 'vision.capture':
       set({ watching: event.data.active })
+      break
+    case 'desktop.target':
+      // The small window hears the same event. Only the main one draws.
+      if (!new URLSearchParams(location.search).has('overlay')) void shell.ring(event.data)
       break
   }
 }

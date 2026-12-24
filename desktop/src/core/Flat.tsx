@@ -3,7 +3,7 @@ import { BANDS, levels } from '@/lib/levels'
 import { LOOKS, onOrbit, POSES, type Rgb } from './pose'
 import type { SceneProps } from './Scene'
 
-const COUNT = 560
+const COUNT = 1150
 const GOLDEN = Math.PI * (3 - Math.sqrt(5))
 const css = ([red, green, blue]: Rgb, alpha: number): string => `rgb(${red * 255} ${green * 255} ${blue * 255} / ${alpha})`
 
@@ -52,8 +52,12 @@ export default function Flat(props: SceneProps) {
         const band = Math.min(BANDS - 1, Math.floor(Math.abs(y) * BANDS))
         const heard = phase === 'listening' ? (levels.heard[band] ?? 0) : 0
         let stand = now.stand + heard
-        let colour: Rgb = [0.3, 0.6, 0.72]
-        let light = 0.22 + z * 0.4 * now.energy
+        // Lit from the upper left in cyan and from the lower right in blue, like the real scene.
+        const key = Math.max(0, -x * 0.5 + y * 0.68 + z * 0.55) ** 2
+        const fill = Math.max(0, x * 0.75 - y * 0.35 + z * 0.4) ** 2
+        const share = key / (key + fill + 0.001)
+        let colour: Rgb = [0.25 + share * 0.05, 0.5 + share * 0.38, 0.92]
+        let light = (0.1 + (key + fill * 0.7) * 1.05 * now.energy) * (0.5 + z * 0.5)
         for (const { at, look } of poles) {
           const near = Math.max(0, (x * at[0] + y * at[1] + z * at[2]) / Math.hypot(...at)) ** 7 * look.pull
           if (near < 0.05) continue
@@ -64,12 +68,12 @@ export default function Flat(props: SceneProps) {
         light += heard * 0.6
         const drift = Math.sin(y * 3 + time * now.flow * 2) * (1 - now.comb) + now.comb * (Math.sin(y * 15) > 0 ? 1 : -1)
         const rise = Math.min(1, stand)
-        const length = size * (0.06 + rise * 0.12)
+        const length = size * (0.085 + rise * 0.12)
         const across = [-z * drift, 0.2 * (1 - now.comb) * Math.cos(turn * 2)] as const
         const dx = across[0] * (1 - rise) + x * rise
         const dy = across[1] * (1 - rise) + y * rise
         pen.strokeStyle = css(colour, Math.min(1, light))
-        pen.lineWidth = 1 + z * 0.6
+        pen.lineWidth = 1 + z
         pen.beginPath()
         pen.moveTo(x * size - dx * length * 0.5, -y * size + dy * length * 0.5)
         pen.lineTo(x * size + dx * length, -y * size - dy * length)

@@ -4,8 +4,7 @@ import { Boundary } from '@/components/Boundary'
 import { Rail, TitleBar, Toasts } from '@/components/Frame'
 import { Loading } from '@/components/ui'
 import { useStill } from '@/lib/motion'
-import { shell } from '@/lib/shell'
-import { hush, hushVoice, listen, toggleEar, useVoice, voiceAnswer } from '@/lib/voice'
+import { hush, hushVoice, listen, useVoice, voiceAnswer } from '@/lib/voice'
 import { Boot, Recovery } from '@/screens/Boot'
 import { Center } from '@/screens/Center'
 import { Welcome } from '@/screens/Welcome'
@@ -84,10 +83,6 @@ export function App() {
       }),
     [],
   )
-  useEffect(() => {
-    const off = shell.on('listen', toggleEar)
-    return () => void off.then((stopListening) => stopListening())
-  }, [])
 
   const Page = screen === 'center' ? null : pages[screen]
   const live = link === 'live'

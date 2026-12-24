@@ -31,6 +31,7 @@ export async function connect(): Promise<Connection> {
     sessionStorage.setItem('nexus', JSON.stringify({ base, token }))
     // The key does not stay in the address bar or the history.
     history.replaceState(null, '', `${location.pathname}${location.search}#/${given.get('screen') ?? ''}`)
+    dispatchEvent(new HashChangeEvent('hashchange'))
   }
   const saved = sessionStorage.getItem('nexus')
   if (!saved) throw new ApiError(401, 'Open NEXUS from its icon, or with the address that `nexus serve` prints.')

@@ -2,7 +2,7 @@ import '@/styles/app.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
-import { Overlay } from './overlay/Overlay'
+import { Overlay, Ring } from './overlay/Overlay'
 
-const overlay = new URLSearchParams(location.search).has('overlay')
-createRoot(document.getElementById('root')!).render(<StrictMode>{overlay ? <Overlay /> : <App />}</StrictMode>)
+const page = new URLSearchParams(location.search)
+createRoot(document.getElementById('root')!).render(<StrictMode>{page.has('ring') ? <Ring /> : page.has('overlay') ? <Overlay /> : <App />}</StrictMode>)

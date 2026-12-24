@@ -11,6 +11,16 @@ export const shell = {
   async close(): Promise<void> {
     if (inTauri) await (await import('@tauri-apps/api/window')).getCurrentWindow().close()
   },
+  async hide(): Promise<void> {
+    if (inTauri) await (await import('@tauri-apps/api/window')).getCurrentWindow().hide()
+  },
+  async openMain(): Promise<void> {
+    if (inTauri) await (await import('@tauri-apps/api/core')).invoke('open_main')
+  },
+  /** Shows, on the screen itself, what NEXUS is about to use. */
+  async ring(target: { left: number; top: number; width: number; height: number }): Promise<void> {
+    if (inTauri) await (await import('@tauri-apps/api/core')).invoke('show_ring', target)
+  },
   async restartService(): Promise<void> {
     if (inTauri) await (await import('@tauri-apps/api/core')).invoke('restart_service')
     else location.reload()
@@ -20,7 +30,7 @@ export const shell = {
     return (await import('@tauri-apps/api/core')).invoke<string | null>('pick_folder')
   },
   /** Something the shell noticed: the global shortcut, for one. */
-  async on(event: 'listen' | 'overlay', act: () => void): Promise<() => void> {
+  async on(event: 'overlay', act: () => void): Promise<() => void> {
     if (!inTauri) return () => undefined
     return (await import('@tauri-apps/api/event')).listen(event, act)
   },
