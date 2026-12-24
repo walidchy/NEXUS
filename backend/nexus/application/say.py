@@ -1,0 +1,388 @@
+"""Everything NEXUS says, in the language it was asked in.
+
+Titles describe a step before it runs, so they are written as orders. Replies describe what was
+verified, so they are written in the past or the present.
+"""
+
+from nexus.domain.language.types import Language
+
+EN, FR, ARY = Language.ENGLISH, Language.FRENCH, Language.DARIJA
+
+PHRASES: dict[str, tuple[str, str, str]] = {
+    # Steps
+    "service.check": ("Check that {name} answers", "Vérifier que {name} répond", "Nchouf wach {name} khddam"),
+    "service.start": ("Start {name}", "Démarrer {name}", "Ndemarri {name}"),
+    "service.stop": ("Stop {name}", "Arrêter {name}", "N7bes {name}"),
+    "task.start": ("Start the {role} of {name}", "Démarrer le {role} de {name}", "Ndemarri l-{role} dyal {name}"),
+    "task.check": ("Check the {role} of {name}", "Vérifier le {role} de {name}", "Nchouf l-{role} dyal {name}"),
+    "task.stop": ("Stop the {role} of {name}", "Arrêter le {role} de {name}", "N7bes l-{role} dyal {name}"),
+    "task.test": ("Run the tests of {name}", "Lancer les tests de {name}", "Nlanci les tests dyal {name}"),
+    "task.stop_all": (
+        "Stop everything NEXUS started",
+        "Arrêter tout ce que NEXUS a démarré",
+        "N7bes kolchi li demarra NEXUS",
+    ),
+    "project.open": ("Open {name} in {app}", "Ouvrir {name} dans {app}", "N7ell {name} f {app}"),
+    "project.status": ("Read the state of {name}", "Lire l'état de {name}", "Nchouf l-7ala dyal {name}"),
+    "app.open": ("Open {name}", "Ouvrir {name}", "N7ell {name}"),
+    "web.open": ("Open {name} in the browser", "Ouvrir {name} dans le navigateur", "N7ell {name} f navigateur"),
+    "folder.open": ("Open the folder {name}", "Ouvrir le dossier {name}", "N7ell dossier {name}"),
+    "process.stop": ("Close {name}", "Fermer {name}", "Nsedd {name}"),
+    "machine.report": ("Read the machine", "Lire l'état de la machine", "Nchouf l-PC"),
+    "files.find": (
+        "Search your files for “{text}”",
+        "Chercher « {text} » dans tes fichiers",
+        "N9elleb 3la “{text}” f les fichiers",
+    ),
+    "files.answer": (
+        "Look for the answer in your files",
+        "Chercher la réponse dans tes fichiers",
+        "N9elleb 3la l-jawab f les fichiers",
+    ),
+    "files.folder": ("Create the folder {name}", "Créer le dossier {name}", "Nsayeb dossier {name}"),
+    "files.note": ("Write a note", "Écrire une note", "Nkteb note"),
+    "files.move": ("Move {name} to {place}", "Déplacer {name} vers {place}", "N7ewwel {name} l {place}"),
+    "files.trash": ("Move {name} to the recycle bin", "Mettre {name} à la corbeille", "Nsifet {name} l corbeille"),
+    "files.organise": (
+        "Sort {count} files in {name}",
+        "Ranger {count} fichiers dans {name}",
+        "Nretteb {count} fichiers f {name}",
+    ),
+    "memory.remember": ("Remember this", "Retenir ceci", "N3qel 3la hadchi"),
+    "memory.forget": ("Forget this", "Oublier ceci", "Nnsa hadchi"),
+    "reminder.set": ("Set a reminder in {delay}", "Créer un rappel dans {delay}", "Nfekkrek mn b3d {delay}"),
+    "machine.port": (
+        "Find who uses port {port}",
+        "Trouver qui utilise le port {port}",
+        "Nchouf chkoun khddam f port {port}",
+    ),
+    "error.explain": ("Read and explain the error", "Lire et expliquer l'erreur", "N9ra l-erreur w nchre7ha"),
+    "desktop.click": ("Press “{name}” in {app}", "Appuyer sur « {name} » dans {app}", "Nbrek 3la “{name}” f {app}"),
+    "desktop.type": ("Type “{text}” in {app}", "Écrire « {text} » dans {app}", "Nkteb “{text}” f {app}"),
+    "desktop.press": ("Press {keys} in {app}", "Appuyer sur {keys} dans {app}", "Nbrek {keys} f {app}"),
+    "desktop.scroll": ("Scroll {app}", "Faire défiler {app}", "Nscrolli {app}"),
+    "desktop.focus": ("Bring {app} to the front", "Mettre {app} au premier plan", "Njib {app} l l-9ddam"),
+    "desktop.minimise": ("Minimise {app}", "Réduire {app}", "Nsgher {app}"),
+    "desktop.maximise": ("Maximise {app}", "Agrandir {app}", "Nkebber {app}"),
+    "desktop.close": ("Close the window of {app}", "Fermer la fenêtre de {app}", "Nsedd l-fenetre dyal {app}"),
+    "desktop.read": ("Read the window of {app}", "Lire la fenêtre de {app}", "N9ra l-fenetre dyal {app}"),
+    # Replies
+    "done": ("Done. {facts}", "C'est fait. {facts}", "Safi. {facts}"),
+    "done_plain": ("Done.", "C'est fait.", "Safi."),
+    "already": (
+        "Everything was already in place. {facts}",
+        "Tout était déjà en place. {facts}",
+        "Kolchi kan deja wajed. {facts}",
+    ),
+    "partly": (
+        "{ok} of {all} steps finished. {problem}",
+        "{ok} étapes sur {all} sont terminées. {problem}",
+        "{ok} mn {all} dyal les étapes salaw. {problem}",
+    ),
+    "failed": (
+        "I could not finish this. {problem}",
+        "Je n'ai pas pu terminer. {problem}",
+        "Ma 9dertch nkemmel. {problem}",
+    ),
+    "refused": ("Nothing was done.", "Rien n'a été fait.", "Ma dert walo."),
+    "cancelled": ("Cancelled. {done}", "Annulé. {done}", "Tannula. {done}"),
+    "cancelled_steps": (
+        "The {count} finished steps stay as they are.",
+        "Les {count} étapes terminées restent en place.",
+        "{count} étapes li salaw b9aw kima homa.",
+    ),
+    "needs_you.one": (
+        "One step needs your permission.",
+        "Une étape attend ton autorisation.",
+        "Étape we7da katsenna l-idn dyalek.",
+    ),
+    "needs_you.many": (
+        "{count} steps need your permission.",
+        "{count} étapes attendent ton autorisation.",
+        "{count} étapes kaytsennaw l-idn dyalek.",
+    ),
+    "working": ("On it.", "Je m'en occupe.", "Khddam 3liha."),
+    # What could not be read
+    "unclear.no_action": (
+        "I don't know what to do with “{source}”.",
+        "Je ne sais pas quoi faire de « {source} ».",
+        "Ma 3reftch chno ndir b “{source}”.",
+    ),
+    "unclear.no_target": (
+        "“{source}” is missing a detail.",
+        "Il manque une précision dans « {source} ».",
+        "Na9sa chi 7aja f “{source}”.",
+    ),
+    "unclear.unknown_target": (
+        "I don't know what “{source}” refers to, so I left it alone.",
+        "Je ne sais pas à quoi correspond « {source} », je n'y ai pas touché.",
+        "Ma 3reftch chno hiya “{source}”, khellitha.",
+    ),
+    "unclear.ambiguous": (
+        "“{source}” could be several things.",
+        "« {source} » peut désigner plusieurs choses.",
+        "“{source}” t9der tkon kter mn 7aja.",
+    ),
+    "unclear.no_project": ("Which project?", "Quel projet ?", "Chmen projet?"),
+    "unclear.impossible": ("{detail}", "{detail}", "{detail}"),
+    # Facts, joined into a reply
+    "fact.service": (
+        "{name} answers on port {port}.",
+        "{name} répond sur le port {port}.",
+        "{name} khddam 3la port {port}.",
+    ),
+    "fact.task": (
+        "The {role} of {name} answers on port {port}.",
+        "Le {role} de {name} répond sur le port {port}.",
+        "L-{role} dyal {name} khddam 3la port {port}.",
+    ),
+    "fact.task_alive": (
+        "The {role} of {name} is running.",
+        "Le {role} de {name} tourne.",
+        "L-{role} dyal {name} khddam.",
+    ),
+    "fact.opened": ("{name} is open.", "{name} est ouvert.", "{name} me7loul."),
+    "fact.stopped": ("{name} has stopped.", "{name} est arrêté.", "{name} tte7bes."),
+    "fact.reminder": ("I will remind you at {time}.", "Je te le rappelle à {time}.", "Ghadi nfekkrek m3a {time}."),
+    "fact.remembered": ("I will remember that.", "C'est noté.", "3qelt 3liha."),
+    "fact.forgotten.one": ("I forgot one thing.", "J'ai oublié un élément.", "Nsit 7aja we7da."),
+    "fact.forgotten.many": ("I forgot {count} things.", "J'ai oublié {count} éléments.", "Nsit {count} dyal l7wayj."),
+    "fact.forgotten.none": ("I had nothing about that.", "Je n'avais rien à ce sujet.", "Ma kan 3ndi walo 3la hadchi."),
+    "fact.plain": ("{text}", "{text}", "{text}"),
+    "fact.clicked": ("I pressed “{name}”.", "J'ai appuyé sur « {name} ».", "Brekt 3la “{name}”."),
+    "fact.typed": ("It is typed.", "C'est écrit.", "Tketbat."),
+    "fact.screen": (
+        "I can use {count} controls in {app}: {names}…",
+        "Je peux utiliser {count} éléments dans {app} : {names}…",
+        "N9der nkhdem b {count} dyal les boutons f {app}: {names}…",
+    ),
+    "fact.project": (
+        "{name} is on {branch} with {changes} uncommitted files, and {running} parts are running.",
+        "{name} est sur {branch} avec {changes} fichiers non validés, et {running} parties tournent.",
+        "{name} f {branch}, fih {changes} fichiers bla commit, w {running} parties khddamin.",
+    ),
+    "fact.found": (
+        "I found {count} passages in {names}.",
+        "J'ai trouvé {count} passages dans {names}.",
+        "L9it {count} passages f {names}.",
+    ),
+    "fact.organised": (
+        "I sorted {count} files in {name}.",
+        "J'ai rangé {count} fichiers dans {name}.",
+        "Rettebt {count} fichiers f {name}.",
+    ),
+    "fact.port": (
+        "{name} uses port {port} (process {pid}).",
+        "{name} utilise le port {port} (processus {pid}).",
+        "{name} khddam f port {port} (processus {pid}).",
+    ),
+    "fact.port_free": (
+        "Nothing uses port {port}.",
+        "Rien n'utilise le port {port}.",
+        "7ta 7aja ma khddama f port {port}.",
+    ),
+    "fact.cpu": (
+        "The processor is at {value}%. {name} uses the most, {share}%.",
+        "Le processeur est à {value} %. {name} en utilise le plus, {share} %.",
+        "Processeur f {value}%. {name} howa li kayakol kter, {share}%.",
+    ),
+    "fact.memory": (
+        "Memory is at {value}%, {free} GB are free. {name} uses the most, {used} GB.",
+        "La mémoire est à {value} %, {free} Go sont libres. {name} en utilise le plus, {used} Go.",
+        "RAM f {value}%, ba9i {free} GB. {name} howa li kayakol kter, {used} GB.",
+    ),
+    "fact.disk": (
+        "The disk is {value}% full, {free} GB are free.",
+        "Le disque est plein à {value} %, {free} Go sont libres.",
+        "Disque 3amer b {value}%, ba9i {free} GB.",
+    ),
+    "fact.network": (
+        "The network receives {down} KB/s and sends {up} KB/s.",
+        "Le réseau reçoit {down} Ko/s et envoie {up} Ko/s.",
+        "Réseau kaydkhel {down} KB/s w kaykhrej {up} KB/s.",
+    ),
+    "fact.uptime": (
+        "The computer has been on for {hours} h {minutes} min.",
+        "L'ordinateur est allumé depuis {hours} h {minutes} min.",
+        "L-PC cha3el hadi {hours} h {minutes} min.",
+    ),
+    "fact.battery": ("The battery is at {value}%.", "La batterie est à {value} %.", "Batterie f {value}%."),
+    "fact.battery_charging": (
+        "The battery is at {value}% and charging.",
+        "La batterie est à {value} % et se recharge.",
+        "Batterie f {value}% w katcharja.",
+    ),
+    "fact.no_battery": (
+        "This computer has no battery.",
+        "Cet ordinateur n'a pas de batterie.",
+        "Had l-PC ma fihch batterie.",
+    ),
+    "fact.processes": (
+        "{count} programs are running. The busiest are {names}.",
+        "{count} programmes tournent. Les plus actifs sont {names}.",
+        "{count} programmes khddamin. Li khddamin kter homa {names}.",
+    ),
+    "fact.not_slow": (
+        "Nothing unusual slows this computer down: processor {cpu}%, memory {memory}%.",
+        "Rien d'anormal ne ralentit cet ordinateur : processeur {cpu} %, mémoire {memory} %.",
+        "Ma kayn walo ghrib li kayt99el l-PC: processeur {cpu}%, RAM {memory}%.",
+    ),
+    "cause.cpu": (
+        "The processor is at {value}%, mostly because of {name}.",
+        "Le processeur est à {value} %, surtout à cause de {name}.",
+        "Processeur f {value}%, kter chi b sbab {name}.",
+    ),
+    "cause.core": (
+        "One processor core is full because of {name}.",
+        "Un cœur du processeur est saturé par {name}.",
+        "Wa7d l-core 3amer b sbab {name}.",
+    ),
+    "cause.memory": (
+        "Memory is {value}% full, and {name} uses the most.",
+        "La mémoire est pleine à {value} %, et {name} en utilise le plus.",
+        "RAM 3amra b {value}%, w {name} kayakol kter.",
+    ),
+    "cause.swap": (
+        "The system is moving memory to the disk, which is slow.",
+        "Le système déplace la mémoire vers le disque, ce qui est lent.",
+        "Système kay7et l-mémoire f disque, w hadchi kayt99el.",
+    ),
+    "cause.disk": (
+        "Only {free} GB are left on the disk.",
+        "Il ne reste que {free} Go sur le disque.",
+        "Ba9i ghir {free} GB f disque.",
+    ),
+    "cause.battery": (
+        "The battery is low, so the system saves power.",
+        "La batterie est faible, donc le système économise l'énergie.",
+        "Batterie 9lila, dakchi 3lach système kay9tased.",
+    ),
+    # Conversation
+    "greet.morning": ("Good morning{name}. {fact}", "Bonjour{name}. {fact}", "Sba7 lkhir{name}. {fact}"),
+    "greet.day": ("Hello{name}. {fact}", "Bonjour{name}. {fact}", "Salam{name}. {fact}"),
+    "greet.evening": ("Good evening{name}. {fact}", "Bonsoir{name}. {fact}", "Msa lkhir{name}. {fact}"),
+    "greet.ready": ("What do you need?", "De quoi as-tu besoin ?", "Chno khassek?"),
+    "brief.projects": (
+        "{count} projects have uncommitted work: {names}.",
+        "{count} projets ont du travail non validé : {names}.",
+        "{count} projats fihom khedma bla commit: {names}.",
+    ),
+    "brief.clean": (
+        "All your projects are committed.",
+        "Tous tes projets sont à jour.",
+        "Ga3 projats dyalek mcommityin.",
+    ),
+    "brief.running": ("Running now: {names}.", "En cours : {names}.", "Khddamin daba: {names}."),
+    "brief.reminders": (
+        "Next reminder at {time}: {text}",
+        "Prochain rappel à {time} : {text}",
+        "Rappel jay m3a {time}: {text}",
+    ),
+    "brief.failed": (
+        "{count} plans did not finish since yesterday.",
+        "{count} plans n'ont pas abouti depuis hier.",
+        "{count} plans ma kemlouch men lbar7.",
+    ),
+    "list.projects": (
+        "You have {count} projects: {names}.",
+        "Tu as {count} projets : {names}.",
+        "3ndek {count} projats: {names}.",
+    ),
+    "list.no_projects": (
+        "I don't know any project yet. Add a folder under Projects.",
+        "Je ne connais encore aucun projet. Ajoute un dossier dans Projects.",
+        "Mazal ma 3reft 7ta projet. Zid dossier f Projects.",
+    ),
+    "list.runs": ("Running now: {names}.", "En cours : {names}.", "Khddamin daba: {names}."),
+    "list.no_runs": ("NEXUS has not started anything.", "NEXUS n'a rien démarré.", "NEXUS ma demarra walo."),
+    "list.automations": (
+        "You have {count} automations: {names}.",
+        "Tu as {count} automatisations : {names}.",
+        "3ndek {count} automations: {names}.",
+    ),
+    "list.none": ("There is nothing to list yet.", "Il n'y a encore rien à lister.", "Mazal ma kayn walo."),
+    "recall.some": ("{items}", "{items}", "{items}"),
+    "recall.none": (
+        "I don't remember anything about that.",
+        "Je n'ai aucun souvenir à ce sujet.",
+        "Ma 3a9elch 3la 7ta 7aja 3la hadchi.",
+    ),
+    "review.some": ("Since yesterday: {items}", "Depuis hier : {items}", "Men lbar7: {items}"),
+    "review.none": (
+        "I have not done anything since yesterday.",
+        "Je n'ai rien fait depuis hier.",
+        "Ma dert walo men lbar7.",
+    ),
+    "chat.no_model": (
+        "I can act without a language model, but not hold a conversation. You can add one in Settings, it stays on this computer.",
+        "Je peux agir sans modèle de langue, mais pas discuter. Tu peux en ajouter un dans Settings, il reste sur cet ordinateur.",
+        "N9der nkhdem bla modèle, walakin ma n9derch ndardech. Zid wa7d f Settings, kayb9a f l-PC dyalek.",
+    ),
+    "help": (
+        "Ask me to prepare a project, start or check a service, open something, search your files, "
+        "watch the machine or do any of it on a schedule. Every step is shown before it runs.",
+        "Demande-moi de préparer un projet, de démarrer ou vérifier un service, d'ouvrir quelque chose, "
+        "de chercher dans tes fichiers, de surveiller la machine ou de le faire à heure fixe. "
+        "Chaque étape est affichée avant d'être exécutée.",
+        "Gol liya nwejjed projet, ndemarri wla nchouf service, n7ell chi 7aja, n9elleb f les fichiers, "
+        "n3ess 3la l-PC, wla ndir hadchi f we9t m7edded. Kol étape katban 9bel ma tkhdem.",
+    ),
+    "nothing_to_repeat": (
+        "There is nothing to repeat yet.",
+        "Il n'y a encore rien à refaire.",
+        "Mazal ma kayn walo n3awdo.",
+    ),
+    "nothing_to_undo": (
+        "There is nothing I can undo.",
+        "Il n'y a rien que je puisse annuler.",
+        "Ma kayn walo li n9der nrejje3.",
+    ),
+    "undone": ("Undone. {facts}", "Annulé. {facts}", "Rejje3tha. {facts}"),
+    "no_files": (
+        "I have no files to search. Add a folder under Files first.",
+        "Je n'ai aucun fichier à consulter. Ajoute d'abord un dossier dans Files.",
+        "Ma 3ndi 7ta fichier. Zid dossier f Files lowel.",
+    ),
+    "no_answer": (
+        "I found nothing about that in your files.",
+        "Je n'ai rien trouvé à ce sujet dans tes fichiers.",
+        "Ma l9it walo 3la hadchi f les fichiers dyalek.",
+    ),
+    "automation.saved": ("Saved. {when}", "Enregistré. {when}", "Tsejjel. {when}"),
+}
+
+_INDEX = {EN: 0, FR: 1, ARY: 2}
+
+_ROLES = {
+    "backend": ("backend", "backend", "backend"),
+    "frontend": ("frontend", "frontend", "frontend"),
+    "worker": ("worker", "worker", "worker"),
+    "tests": ("tests", "tests", "tests"),
+}
+
+
+def say(key: str, language: Language, **values: object) -> str:
+    return PHRASES[key][_INDEX[language]].format(**values).strip()
+
+
+def role(name: str, language: Language) -> str:
+    return _ROLES.get(name, (name, name, name))[_INDEX[language]]
+
+
+def delay(minutes: float, language: Language) -> str:
+    """`90` → "1 h 30 min", readable in all three languages."""
+    total = max(1, round(minutes * 60))
+    hours, rest = divmod(total, 3600)
+    whole_minutes, seconds = divmod(rest, 60)
+    parts = []
+    if hours:
+        parts.append(f"{hours} h")
+    if whole_minutes:
+        parts.append(f"{whole_minutes} min")
+    if seconds and not hours:
+        parts.append(f"{seconds} s")
+    return " ".join(parts)
+
+
+def join(facts: list[str]) -> str:
+    return " ".join(dict.fromkeys(fact for fact in facts if fact))

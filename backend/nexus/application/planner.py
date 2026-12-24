@@ -1,0 +1,310 @@
+"""From goals to a graph of steps. The planner knows what depends on what; it runs nothing."""
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from nexus.domain.clock import new_id, stamp
+from nexus.domain.language import control
+from nexus.domain.language.types import Goal, Kind, Language, Unclear, Verb
+from nexus.domain.plan import Origin, Plan, Step, order
+from nexus.infrastructure.detect import Project
+from nexus.security.policy import Policy, fingerprint
+from nexus.tools.base import Registry, Toolbox, ToolError
+
+
+@dataclass
+class _Draft:
+    tool: str
+    params: dict[str, Any]
+    needs: list["_Draft"] = field(default_factory=list)
+
+
+class Planner:
+    def __init__(self, registry: Registry, policy: Policy, box: Toolbox) -> None:
+        self._registry, self._policy, self._box = registry, policy, box
+        self.disabled: set[str] = set()
+
+    def plan(
+        self,
+        request: str,
+        conversation: str,
+        language: Language,
+        goals: list[Goal],
+        unclear: list[Unclear],
+        origin: Origin,
+        approved: frozenset[str] = frozenset(),
+    ) -> Plan:
+        drafts: list[_Draft] = []
+        problems = list(unclear)
+        for goal in goals:
+            try:
+                drafts += self._expand(goal)
+            except ToolError as error:
+                problems.append(Unclear(source=goal.source or str(error), reason="impossible", detail=str(error)))
+        plan = Plan(
+            id=new_id("plan"),
+            conversation=conversation,
+            request=request,
+            language=language,
+            origin=origin,
+            unclear=problems,
+            created_at=stamp(),
+        )
+        merged = self._merge(drafts)
+        names = {id(draft): f"s{number}" for number, draft in enumerate(merged, start=1)}
+        for draft in merged:
+            step = self.step(
+                plan,
+                names[id(draft)],
+                draft.tool,
+                draft.params,
+                [names[id(need)] for need in draft.needs],
+                approved,
+            )
+            plan.steps.append(step)
+        plan.steps = order(plan.steps)
+        return plan
+
+    def step(
+        self,
+        plan: Plan,
+        id: str,
+        tool: str,
+        params: dict[str, Any],
+        needs: list[str],
+        approved: frozenset[str] = frozenset(),
+    ) -> Step:
+        """A step with its scope, its risk and the decision that applies to it."""
+        found = self._registry.get(tool)
+        valid = self._registry.validate(tool, params)
+        clean = valid.model_dump(mode="json")
+        scope = found.scope(valid, self._box)
+        decision = self._policy.decide(
+            tool,
+            found.risk_of(valid),
+            scope,
+            plan.origin,
+            enabled=tool not in self.disabled,
+            approved_ahead=fingerprint(tool, clean, scope.key) in approved,
+        )
+        return Step(
+            id=id,
+            tool=tool,
+            params=clean,
+            title=found.title(valid, self._box, plan.language),
+            needs=needs,
+            risk=found.risk_of(valid),
+            scope=scope.key,
+            scope_label=scope.label,
+            fingerprint=fingerprint(tool, clean, scope.key, plan.id, id),
+            decision=decision.kind,
+            reason=decision.reason,
+            rememberable=decision.rememberable,
+        )
+
+    @staticmethod
+    def _merge(drafts: list[_Draft]) -> list[_Draft]:
+        """The same step asked twice runs once. Starting a service already includes checking it."""
+        kept: dict[tuple[str, str], _Draft] = {}
+        replaced: dict[int, _Draft] = {}
+        for draft in drafts:
+            key = (draft.tool, repr(sorted(draft.params.items())))
+            same = kept.get(key)
+            if same:
+                same.needs += [need for need in draft.needs if need not in same.needs]
+                replaced[id(draft)] = same
+            else:
+                kept[key] = draft
+        started = {draft.params["service"]: draft for draft in kept.values() if draft.tool == "service.start"}
+        for key, draft in list(kept.items()):
+            if draft.tool == "service.check" and draft.params["service"] in started:
+                replaced[id(draft)] = started[draft.params["service"]]
+                del kept[key]
+        result = list(kept.values())
+        for draft in result:
+            needs = [replaced.get(id(need), need) for need in draft.needs]
+            draft.needs = [need for index, need in enumerate(needs) if need is not draft and need not in needs[:index]]
+        return result
+
+    # -- goals --------------------------------------------------------------------------------
+
+    def _expand(self, goal: Goal) -> list[_Draft]:
+        target = goal.target
+        match goal.verb:
+            case Verb.PREPARE if target:
+                return self._prepare(self._project(target.id), editor=True)
+            case Verb.CHECK | Verb.START | Verb.STOP | Verb.RESTART if target:
+                return self._lifecycle(goal.verb, target.kind, target.id, goal)
+            case Verb.OPEN if target:
+                return self._open(target.kind, target.id, target.label)
+            case Verb.REPORT if target:
+                if target.kind is Kind.PORT:
+                    return [_Draft("machine.port", {"port": int(target.id)})]
+                return [_Draft("machine.report", {"topic": target.id})]
+            case Verb.FIND if goal.text:
+                return [_Draft("files.find", {"text": goal.text})]
+            case Verb.REMEMBER if goal.text:
+                return [_Draft("memory.remember", {"text": goal.text})]
+            case Verb.FORGET if goal.text:
+                return [_Draft("memory.forget", {"text": goal.text})]
+            case Verb.REMIND if goal.minutes:
+                return [
+                    _Draft(
+                        "reminder.set",
+                        {"minutes": goal.minutes, "message": goal.text or goal.source},
+                    )
+                ]
+            case Verb.CREATE if goal.text:
+                if target:
+                    return [_Draft("files.folder", {"name": goal.text, "place": target.id})]
+                return [_Draft("files.note", {"text": goal.text})]
+            case Verb.MOVE if target and goal.destination:
+                return [_Draft("files.move", {"path": target.id, "destination": goal.destination})]
+            case Verb.DELETE if target:
+                return [_Draft("files.trash", {"path": target.id})]
+            case Verb.ORGANISE if target:
+                return [_Draft("files.organise", {"path": target.id})]
+            case Verb.EXPLAIN:
+                source = "screen" if goal.text == "screen" else "logs"
+                return [_Draft("error.explain", {"source": source, "project": goal.project})]
+            case Verb.CONTROL if goal.text:
+                return self._control(goal)
+        raise ToolError(f"I cannot do that yet: “{goal.source}”.")
+
+    def _project(self, id: str) -> Project:
+        project = self._box.projects.get(id)
+        if project is None:
+            raise ToolError("This project is not registered any more.")
+        return project
+
+    def _prepare(self, project: Project, editor: bool) -> list[_Draft]:
+        """Services first, then the backend, then the frontend, its page and the editor."""
+        services = [_Draft("service.start", {"service": need.service, "project": project.id}) for need in project.needs]
+        drafts: list[_Draft] = list(services)
+        backend = frontend = None
+        if project.task("backend"):
+            backend = _Draft("task.start", {"project": project.id, "role": "backend"}, list(services))
+            drafts.append(backend)
+        if project.task("frontend"):
+            frontend = _Draft(
+                "task.start",
+                {"project": project.id, "role": "frontend"},
+                [backend] if backend else list(services),
+            )
+            drafts.append(frontend)
+            drafts.append(self._page(project, frontend))
+        if editor:
+            drafts.append(_Draft("project.open", {"project": project.id}))
+        return drafts
+
+    @staticmethod
+    def _page(project: Project, after: _Draft | None) -> _Draft:
+        task = project.task("frontend") or project.task("backend")
+        port = task.port if task else None
+        if port is None:
+            raise ToolError(f"NEXUS does not know the address of {project.name}.")
+        return _Draft(
+            "web.open",
+            {"address": f"http://localhost:{port}/", "label": project.name},
+            [after] if after else [],
+        )
+
+    def _lifecycle(self, verb: Verb, kind: Kind, id: str, goal: Goal) -> list[_Draft]:
+        names = {Verb.CHECK: "check", Verb.START: "start", Verb.STOP: "stop"}
+        if kind is Kind.EVERYTHING:
+            return [_Draft("task.stop_all", {})]
+        if kind is Kind.SERVICE:
+            params = {"service": id, "project": goal.project}
+            if verb is Verb.RESTART:
+                stop = _Draft("service.stop", params)
+                return [stop, _Draft("service.start", params, [stop])]
+            return [_Draft(f"service.{names[verb]}", params)]
+        if kind is Kind.TASK:
+            project_id, role = id.split(":", 1)
+            return self._part(verb, self._project(project_id), role)
+        if kind is Kind.PROJECT:
+            project = self._project(id)
+            if verb is Verb.CHECK:
+                return [_Draft("project.status", {"project": id})]
+            if verb is Verb.START:
+                return self._prepare(project, editor=False)
+            roles = [task.role for task in project.tasks if task.role in {"frontend", "backend", "worker"}]
+            stops = [_Draft("task.stop", {"project": id, "role": role}) for role in reversed(roles)]
+            if verb is Verb.STOP:
+                return stops
+            starts = [draft for draft in self._prepare(project, editor=False) if draft.tool != "web.open"]
+            for draft in starts:
+                draft.needs += stops
+            return [*stops, *starts]
+        if kind is Kind.PROCESS:
+            if verb is Verb.CHECK:
+                return [_Draft("machine.report", {"topic": "processes"})]
+            return [_Draft("process.stop", {"name": id})]
+        raise ToolError(f"I cannot do that yet: “{goal.source}”.")
+
+    def _part(self, verb: Verb, project: Project, role: str) -> list[_Draft]:
+        if role == "database":
+            databases = [need for need in project.needs if need.service in {"postgresql", "mysql", "mongodb"}]
+            if not databases:
+                raise ToolError(f"{project.name} does not say which database it uses.")
+            tool = {Verb.CHECK: "check", Verb.START: "start", Verb.STOP: "stop"}.get(verb, "start")
+            return [_Draft(f"service.{tool}", {"service": need.service, "project": project.id}) for need in databases]
+        if project.task(role) is None:
+            raise ToolError(f"{project.name} has no {role} that NEXUS knows how to start.")
+        params = {"project": project.id, "role": role}
+        if verb is Verb.CHECK:
+            return [_Draft("task.check", params)]
+        if role == "tests":
+            return [_Draft("task.test", params)]
+        if verb is Verb.STOP:
+            return [_Draft("task.stop", params)]
+        services = (
+            [_Draft("service.start", {"service": need.service, "project": project.id}) for need in project.needs]
+            if role != "frontend"
+            else []
+        )
+        start = _Draft("task.start", params, list(services))
+        if verb is Verb.RESTART:
+            stop = _Draft("task.stop", params)
+            start.needs.append(stop)
+            return [stop, *services, start]
+        return [*services, start]
+
+    def _open(self, kind: Kind, id: str, label: str) -> list[_Draft]:
+        match kind:
+            case Kind.PROJECT:
+                return [_Draft("project.open", {"project": id})]
+            case Kind.APP:
+                return [_Draft("app.open", {"app": id})]
+            case Kind.ADDRESS:
+                return [_Draft("web.open", {"address": id, "label": label})]
+            case Kind.PATH:
+                return [_Draft("folder.open", {"path": id})]
+            case Kind.TASK:
+                project_id, role = id.split(":", 1)
+                project = self._project(project_id)
+                start = self._part(Verb.START, project, role)
+                return [*start, self._page(project, start[-1])]
+        raise ToolError(f"I cannot open {label}.")
+
+    def _control(self, goal: Goal) -> list[_Draft]:
+        order = control.read(goal.text or "")
+        if order is None:
+            raise ToolError(f"I cannot do that yet: “{goal.source}”.")
+        window = self._box.hands.target(order.text if order.motion == "focus" else "")
+        params: dict[str, Any] = {"window": window.id, "app": window.app, "title": window.title}
+        match order.motion:
+            case "click":
+                return [_Draft("desktop.click", {**params, "name": order.text})]
+            case "type":
+                return [_Draft("desktop.type", {**params, "text": order.text, "field": order.field})]
+            case "press":
+                return [_Draft("desktop.press", {**params, "keys": order.text})]
+            case "scroll":
+                return [_Draft("desktop.scroll", {**params, "amount": order.amount})]
+            case "read":
+                return [_Draft("desktop.read", params)]
+            case "close":
+                return [_Draft("desktop.close", params)]
+            case _:
+                return [_Draft("desktop.window", {**params, "motion": order.motion})]

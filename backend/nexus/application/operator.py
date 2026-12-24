@@ -1,0 +1,636 @@
+"""The assistant itself: one request in, one verified answer out."""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from datetime import timedelta
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from nexus.application.briefing import Briefing
+from nexus.application.bus import Bus
+from nexus.application.planner import Planner
+from nexus.application.runner import Runner
+from nexus.application.say import join, say
+from nexus.domain.clock import now, stamp
+from nexus.domain.language import Grammar
+from nexus.domain.language.grammar import Catalogue
+from nexus.domain.language.names import Named, Names
+from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
+from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
+from nexus.domain.plan import SATISFIED, Origin, Plan, PlanState, StepState
+from nexus.infrastructure.database.repositories import Conversations, Plans
+from nexus.providers import Mind, ModelError
+from nexus.providers.base import Turn
+from nexus.providers.mind import Proposal
+from nexus.security.audit import AuditTrail
+from nexus.security.redaction import redact
+from nexus.tools.base import Toolbox, ToolError
+
+log = logging.getLogger(__name__)
+# Answered without a plan, because nothing on the machine changes and nothing is measured.
+_TALK = {
+    Verb.GREET,
+    Verb.HELP,
+    Verb.LIST,
+    Verb.RECALL,
+    Verb.REVIEW,
+    Verb.BRIEF,
+    Verb.ASK,
+    Verb.UNDO,
+    Verb.REPEAT,
+    Verb.CANCEL,
+}
+
+
+class Reply(BaseModel):
+    """What a request led to. The plan, if there is one, goes on in the background."""
+
+    conversation: str
+    message: dict[str, Any]
+    plan: dict[str, Any] | None = None
+    phase: Phase
+
+
+class Operator:
+    def __init__(
+        self,
+        box: Toolbox,
+        planner: Planner,
+        runner: Runner,
+        mind: Mind,
+        briefing: Briefing,
+        conversations: Conversations,
+        plans: Plans,
+        audit: AuditTrail,
+        bus: Bus,
+    ) -> None:
+        self._box, self._planner, self._runner, self._mind, self._briefing = (
+            box,
+            planner,
+            runner,
+            mind,
+            briefing,
+        )
+        self._conversations, self._plans, self._audit, self._bus = conversations, plans, audit, bus
+        self.lifecycle = Lifecycle()
+        self._runner.on_change = self._follow
+        self._tasks: set[asyncio.Task[Any]] = set()
+        self._latest: Plan | None = None
+
+    # -- the state everyone sees --------------------------------------------------------------
+
+    def enter(self, phase: Phase, **details: Any) -> None:
+        """Move the lifecycle if the change is allowed, and tell the interface."""
+        if self.lifecycle.phase is not phase and self.lifecycle.can(phase) and self.lifecycle.to(phase):
+            self._bus.publish("phase.changed", {"phase": phase.value, **details})
+
+    def _follow(self, plan: Plan) -> None:
+        """The phase comes from the steps of the running plans. There is no animation without a cause."""
+        if self.lifecycle.phase in RESTING or self.lifecycle.phase is Phase.LISTENING:
+            return
+        states = {step.state for active in (self._runner.active or [plan]) for step in active.steps}
+        if StepState.WAITING in states and not states & {StepState.RUNNING, StepState.VERIFYING}:
+            self.enter(Phase.AWAITING_APPROVAL, plan=plan.id)
+        elif StepState.RUNNING in states:
+            self.enter(Phase.EXECUTING, plan=plan.id)
+        elif StepState.VERIFYING in states:
+            self.enter(Phase.VERIFYING, plan=plan.id)
+
+    # -- a request ----------------------------------------------------------------------------
+
+    def catalogue(self) -> Catalogue:
+        projects = self._box.projects.all()
+        aliases = self._box.memory.aliases()
+        return Catalogue(
+            projects=tuple(
+                Named.of(
+                    Kind.PROJECT,
+                    project.id,
+                    project.name,
+                    [project.id, *aliases.get(project.id, [])],
+                )
+                for project in projects
+            ),
+            apps=tuple(Named.of(Kind.APP, app.id, app.name) for app in self._box.applications),
+            roles={project.id: frozenset(task.role for task in project.tasks) for project in projects},
+            current=self._box.projects.last_used(),
+        )
+
+    async def submit(
+        self,
+        text: str,
+        conversation: str | None = None,
+        channel: Literal["typed", "voice"] = "typed",
+    ) -> Reply:
+        text = text.strip()
+        chat = self._conversations.open(conversation, title=text)
+        if (
+            self.lifecycle.phase not in RESTING
+            and self.lifecycle.phase is not Phase.LISTENING
+            and not self._runner.active
+        ):
+            self.lifecycle = Lifecycle()
+        self.enter(Phase.UNDERSTANDING)
+        grammar = Grammar(self.catalogue())
+        reading = grammar.read(text)
+        language = self._language(reading.language)
+        self._say("user", chat, str(redact(text)), language, channel)
+        origin = Origin(channel=channel)
+        goals, unclear = list(reading.goals), list(reading.unclear)
+
+        if reading.trigger:
+            return await self._offer_automation(chat, reading, language)
+        talk = [goal for goal in goals if goal.verb in _TALK]
+        if talk and len(goals) == len(talk) and not unclear:
+            return await self._talk(chat, talk, text, language, origin)
+        if (unclear or not goals) and self._needs_model(goals, unclear):
+            proposed = await self._mind.interpret(
+                text,
+                language,
+                [project.label for project in grammar.catalogue.projects],
+                [app.label for app in grammar.catalogue.apps],
+            )
+            if proposed and proposed.goals:
+                read = self._resolve(proposed.goals, grammar)
+                if read:
+                    goals, unclear, origin = read, [], Origin(channel=channel, by="model")
+            elif proposed and proposed.reply and not goals:
+                return self._answer(
+                    chat,
+                    proposed.reply,
+                    language,
+                    {"by": self._mind.model.label if self._mind.model else ""},
+                )
+        if not goals:
+            return await self._cannot(chat, text, unclear, language)
+        return await self._plan(
+            chat,
+            text,
+            language,
+            [goal for goal in goals if goal.verb not in _TALK] or goals,
+            unclear,
+            origin,
+        )
+
+    def _language(self, heard: Language) -> Language:
+        chosen = self._box.settings.current.interface.reply_in
+        return heard if chosen == "auto" else Language(chosen)
+
+    def _needs_model(self, goals: list[Goal], unclear: list[Unclear]) -> bool:
+        """A name that fits several things is the user's choice, not a model's guess."""
+        return self._mind.model is not None and all(
+            item.reason in {"no_action", "unknown_target", "no_target"} for item in unclear
+        )
+
+    def _resolve(self, proposals: list[Proposal], grammar: Grammar) -> list[Goal]:
+        """A model's goals go back through the grammar, so its names must match real things too."""
+        goals: list[Goal] = []
+        for proposal in proposals:
+            pieces = [
+                proposal.verb.replace("report", "how is"),
+                proposal.target,
+                f"of {proposal.project}" if proposal.project and proposal.project != proposal.target else "",
+            ]
+            verb = Verb(proposal.verb)
+            if verb in {Verb.ASK, Verb.FIND, Verb.REMEMBER}:
+                goals.append(
+                    Goal(
+                        verb=verb,
+                        text=proposal.text or proposal.target,
+                        source=proposal.text or proposal.target,
+                    )
+                )
+                continue
+            if verb is Verb.REMIND:
+                if proposal.minutes > 0:
+                    goals.append(
+                        Goal(
+                            verb=verb,
+                            text=proposal.text,
+                            minutes=proposal.minutes,
+                            source=proposal.text,
+                        )
+                    )
+                continue
+            read = grammar.read(" ".join(piece for piece in pieces if piece))
+            goals += [goal for goal in read.goals if goal.verb is verb or goal.verb is Verb.OPEN]
+        return goals
+
+    async def _plan(
+        self,
+        chat: str,
+        text: str,
+        language: Language,
+        goals: list[Goal],
+        unclear: list[Unclear],
+        origin: Origin,
+        approved: frozenset[str] = frozenset(),
+    ) -> Reply:
+        self.enter(Phase.PLANNING)
+        plan = await asyncio.to_thread(self._planner.plan, text, chat, language, goals, unclear, origin, approved)
+        if not plan.steps:
+            return await self._cannot(chat, text, plan.unclear, language)
+        waiting = sum(step.decision == "ask" for step in plan.steps)
+        missed = [self._explain(item, language) for item in plan.unclear]
+        opening = (
+            say("working", language)
+            if not waiting
+            else say("needs_you.one" if waiting == 1 else "needs_you.many", language, count=waiting)
+        )
+        message = self._say(
+            "nexus",
+            chat,
+            join([opening, *missed]),
+            language,
+            data={
+                "plan": plan.id,
+                "unclear": [item.model_dump(mode="json") for item in plan.unclear],
+            },
+        )
+        self._audit.write(
+            "plan.created",
+            {
+                "request": text,
+                "steps": [step.title for step in plan.steps],
+                "read_by": origin.by,
+                "channel": origin.channel,
+            },
+            plan.id,
+        )
+        self._latest = plan
+        self._start(self._carry_out(plan, message["id"]), f"plan {plan.id}")
+        await asyncio.sleep(0)  # the plan is registered before anyone can ask about it
+        from nexus.application.runner import public
+
+        return Reply(conversation=chat, message=message, plan=public(plan), phase=self.lifecycle.phase)
+
+    async def _carry_out(self, plan: Plan, message: str) -> None:
+        await self._runner.run(plan)
+        plan.reply = self._report(plan)
+        self._plans.save(plan)
+        self._say(
+            "nexus",
+            plan.conversation,
+            plan.reply,
+            plan.language,
+            data={"plan": plan.id, "result": plan.state.value, "after": message},
+        )
+        from nexus.application.runner import public
+
+        self._bus.publish("plan.finished", public(plan))
+        self._remember_episode(plan)
+        if not self._runner.active:
+            if plan.state is PlanState.CANCELLED:
+                self.enter(Phase.IDLE)
+            else:
+                self._settle(plan.state is PlanState.COMPLETED)
+
+    def _settle(self, well: bool) -> None:
+        if self.lifecycle.phase not in RESTING:
+            self.enter(Phase.COMPLETED if well else Phase.FAILED)
+
+    def _report(self, plan: Plan) -> str:
+        """Only what was verified is claimed."""
+        language = plan.language
+        facts = [
+            say(fact["key"], language, **fact["values"])
+            for step in plan.steps
+            if step.state in SATISFIED
+            for fact in step.data.get("facts", [])
+        ]
+        finished = [step for step in plan.steps if step.state in SATISFIED]
+        problem = next((step for step in plan.steps if step.state is StepState.FAILED), None) or next(
+            (step for step in plan.steps if step.state is StepState.REFUSED), None
+        )
+        if plan.state is PlanState.CANCELLED:
+            return say(
+                "cancelled",
+                language,
+                done=say("cancelled_steps", language, count=len(finished)) if finished else "",
+            )
+        if problem is None:
+            if (
+                all(
+                    step.tool.startswith(("machine.", "files.find", "error.", "project.status", "desktop.read"))
+                    for step in plan.steps
+                )
+                and facts
+            ):
+                return join(facts)
+            if all(step.state is StepState.ALREADY for step in plan.steps) and facts:
+                return say("already", language, facts=join(facts))
+            return say("done", language, facts=join(facts)) if facts else say("done_plain", language)
+        if problem.state is StepState.REFUSED and not finished:
+            return (
+                say("refused", language)
+                if problem.decision != "deny"
+                else say("failed", language, problem=f"{problem.reason}.")
+            )
+        if not finished:
+            return say("failed", language, problem=problem.error or "")
+        return say("partly", language, ok=len(finished), all=len(plan.steps), problem=problem.error or "")
+
+    def _remember_episode(self, plan: Plan) -> None:
+        """What was done, for "what did you do yesterday". Reading the machine is not worth keeping."""
+        if all(step.risk.value == "read_only" for step in plan.steps):
+            return
+        entities = [step.params["project"] for step in plan.steps if step.params.get("project")]
+        try:
+            self._box.memory.learn(
+                f"{plan.request} → {plan.state.value}",
+                source=plan.id,
+                type="episode",
+                entities=list(dict.fromkeys(entities)),
+            )
+        except ValueError:
+            log.info("An episode was not kept because it may hold a secret")
+
+    # -- talking ------------------------------------------------------------------------------
+
+    async def _talk(self, chat: str, goals: list[Goal], text: str, language: Language, origin: Origin) -> Reply:
+        goal = goals[0]
+        data: dict[str, Any] = {}
+        match goal.verb:
+            case Verb.GREET:
+                hour = now().astimezone().hour
+                part = "greet.morning" if 5 <= hour < 12 else "greet.evening" if hour >= 18 or hour < 4 else "greet.day"
+                name = self._box.settings.current.interface.name
+                reply = say(
+                    part,
+                    language,
+                    name=f" {name}" if name else "",
+                    fact=say("greet.ready", language),
+                )
+            case Verb.HELP:
+                reply = say("help", language)
+            case Verb.BRIEF:
+                data["briefing"] = await self._briefing.collect()
+                reply = self._briefing.tell(data["briefing"], language)
+            case Verb.LIST:
+                reply = self._list(goal.text or "projects", language)
+            case Verb.RECALL:
+                found = self._box.memory.recall(goal.text or "", limit=5)
+                data["memories"] = found
+                reply = (
+                    say("recall.some", language, items=" · ".join(row["content"] for row in found))
+                    if found
+                    else say("recall.none", language)
+                )
+            case Verb.REVIEW:
+                since = stamp(now() - timedelta(days=1))
+                done = [
+                    plan
+                    for plan in self._plans.recent(30)
+                    if plan.created_at > since and plan.state is not PlanState.RUNNING
+                ]
+                items = "; ".join(f"{plan.request} ({plan.state.value})" for plan in done[:6])
+                reply = say("review.some", language, items=items) if done else say("review.none", language)
+            case Verb.UNDO:
+                return await self._undo(chat, language)
+            case Verb.REPEAT:
+                last = next(iter(self._plans.recent(1)), None)
+                if last is None:
+                    reply = say("nothing_to_repeat", language)
+                else:
+                    self.enter(Phase.COMPLETED)
+                    return await self.submit(last.request, chat, "voice" if origin.channel == "voice" else "typed")
+            case Verb.CANCEL:
+                stopped = [await self._runner.cancel(plan.id) for plan in self._runner.active]
+                reply = say("cancelled", language, done="") if stopped else say("refused", language)
+            case _:
+                return await self._ask(chat, goal.text or text, language)
+        return self._answer(chat, reply, language, data)
+
+    def _list(self, topic: str, language: Language) -> str:
+        if topic == "projects":
+            names = [project.name for project in self._box.projects.all()]
+            return (
+                say("list.projects", language, count=len(names), names=", ".join(names[:12]))
+                if names
+                else say("list.no_projects", language)
+            )
+        if topic == "runs":
+            names = [run.label for run in self._box.supervisor.runs if run.alive]
+            return say("list.runs", language, names=", ".join(names)) if names else say("list.no_runs", language)
+        return say("list.none", language)
+
+    async def _undo(self, chat: str, language: Language) -> Reply:
+        for plan in self._plans.recent(10):
+            step = next((step for step in reversed(plan.steps) if step.undoable), None)
+            if step:
+                try:
+                    outcome = await self._runner.undo(plan, step)
+                except ToolError as error:
+                    return self._answer(chat, say("failed", language, problem=str(error)), language)
+                return self._answer(chat, say("undone", language, facts=outcome.summary + "."), language)
+        return self._answer(chat, say("nothing_to_undo", language), language)
+
+    async def _ask(self, chat: str, question: str, language: Language) -> Reply:
+        """Files first, with sources. A model writes the sentence if there is one, and it is marked."""
+        passages = [] if self._box.knowledge.empty() else await self._box.knowledge.search(question, limit=5)
+        shown = [
+            {
+                key: row[key]
+                for key in (
+                    "path",
+                    "title",
+                    "heading",
+                    "page",
+                    "first_line",
+                    "last_line",
+                    "excerpt",
+                )
+            }
+            for row in passages
+        ]
+        if self._mind.model is None:
+            if not passages:
+                key = "no_files" if self._box.knowledge.empty() else "no_answer"
+                return self._answer(chat, say(key, language), language)
+            return self._answer(
+                chat,
+                passages[0]["excerpt"]["text"],
+                language,
+                {"sources": shown, "by": "your files"},
+            )
+        label = self._mind.model.label
+        pieces = (
+            self._mind.answer(question, passages, language)
+            if passages
+            else self._mind.chat(self._history(chat, question), language, self._background())
+        )
+        try:
+            reply = await self._stream(chat, pieces)
+        except ModelError as error:
+            reply = passages[0]["excerpt"]["text"] if passages else str(error)
+            label = "your files" if passages else ""
+        return self._answer(chat, reply, language, {"sources": shown, "by": label} if passages else {"by": label})
+
+    async def _stream(self, chat: str, pieces: AsyncIterator[str]) -> str:
+        """Words appear as they are written."""
+        whole = ""
+        async for piece in pieces:
+            whole += piece
+            self._bus.publish("answer.piece", {"conversation": chat, "text": piece})
+        return whole.strip()
+
+    def _history(self, chat: str, question: str) -> list[Turn]:
+        rows = self._conversations.messages(chat, limit=9)
+        turns: list[Turn] = [
+            {
+                "role": "user" if row["role"] == "user" else "assistant",
+                "content": row["text"][:1500],
+            }
+            for row in rows
+        ]
+        return turns or [{"role": "user", "content": question}]
+
+    def _background(self) -> str:
+        """What a conversation may know: names and facts, never file contents."""
+        projects = ", ".join(project.name for project in self._box.projects.all()[:12]) or "none"
+        facts = "\n".join(
+            f"- {row['content']}"
+            for row in self._box.memory.recall("", limit=6, touch=False)
+            if row["type"] in {"fact", "preference"}
+        )
+        vitals = self._box.monitor.latest
+        return str(redact(f"Projects: {projects}.\nProcessor {vitals.cpu:.0f}%, memory {vitals.memory:.0f}%.\n{facts}"))
+
+    async def _cannot(self, chat: str, text: str, unclear: list[Unclear], language: Language) -> Reply:
+        if self._mind.model is not None and all(item.reason == "no_action" for item in unclear):
+            return await self._ask(chat, text, language)
+        if not unclear:
+            return self._answer(chat, say("chat.no_model", language), language)
+        reply = join([self._explain(item, language) for item in unclear])
+        return self._answer(
+            chat,
+            reply,
+            language,
+            {"unclear": [item.model_dump(mode="json") for item in unclear]},
+            well=False,
+        )
+
+    @staticmethod
+    def _explain(item: Unclear, language: Language) -> str:
+        return say(f"unclear.{item.reason}", language, source=item.source, detail=item.detail)
+
+    async def _offer_automation(self, chat: str, reading: Understanding, language: Language) -> Reply:
+        """A sentence with a schedule becomes a draft. It runs only after the user turns it on."""
+        assert reading.trigger is not None
+        command = "; ".join(goal.source for goal in reading.goals) or reading.text
+        draft = {
+            "trigger": reading.trigger.model_dump(mode="json"),
+            "command": command,
+            "name": command[:80],
+        }
+        text = {
+            "en": "Here is the automation. Check it, then turn it on.",
+            "fr": "Voici l'automatisation. Vérifie-la, puis active-la.",
+            "ary": "Ha hiya l-automation. Choufha, mn b3d ch3elha.",
+        }[language.value]
+        return self._answer(chat, text, language, {"automation": draft})
+
+    # -- plumbing -----------------------------------------------------------------------------
+
+    def _answer(
+        self,
+        chat: str,
+        text: str,
+        language: Language,
+        data: dict[str, Any] | None = None,
+        well: bool = True,
+    ) -> Reply:
+        message = self._say("nexus", chat, text, language, data=data)
+        self._settle(well)
+        return Reply(conversation=chat, message=message, phase=self.lifecycle.phase)
+
+    def _say(
+        self,
+        role: str,
+        chat: str,
+        text: str,
+        language: Language,
+        channel: str = "typed",
+        data: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        message = self._conversations.add(chat, role, text, language.value, channel, data)
+        self._bus.publish("message.added", message)
+        return message
+
+    def _start(self, work: Any, name: str) -> None:
+        task = asyncio.create_task(work, name=name)
+        self._tasks.add(task)
+        task.add_done_callback(self._ended)
+
+    def _ended(self, task: asyncio.Task[Any]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception():
+            log.error("%s failed", task.get_name(), exc_info=task.exception())
+            self._settle(False)
+
+    async def execute(self, command: str, automation: str, approved: frozenset[str]) -> Plan:
+        """Run a command for an automation, to its end, with the permissions it was given."""
+        chat = self._conversations.open(None, title=f"Automation: {command}"[:160])
+        reading = Grammar(self.catalogue()).read(command)
+        origin = Origin(channel="automation", automation=automation)
+        plan = await asyncio.to_thread(
+            self._planner.plan,
+            command,
+            chat,
+            self._language(reading.language),
+            list(reading.goals),
+            list(reading.unclear),
+            origin,
+            approved,
+        )
+        if not plan.steps or plan.unclear:
+            raise ToolError(
+                "; ".join(self._explain(item, plan.language) for item in plan.unclear) or "This command has no steps."
+            )
+        self._audit.write(
+            "plan.created",
+            {
+                "request": command,
+                "steps": [step.title for step in plan.steps],
+                "read_by": "grammar",
+                "channel": "automation",
+            },
+            plan.id,
+        )
+        if self.lifecycle.phase in RESTING:
+            self.enter(Phase.UNDERSTANDING)
+            self.enter(Phase.PLANNING)
+        await self._carry_out(plan, "")
+        return plan
+
+    def preview(self, command: str) -> Plan:
+        """What a command would do, without doing it."""
+        reading = Grammar(self.catalogue()).read(command)
+        return self._planner.plan(
+            command,
+            "",
+            self._language(reading.language),
+            list(reading.goals),
+            list(reading.unclear),
+            Origin(),
+        )
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._tasks)
+
+    async def wait(self) -> None:
+        while self._tasks:
+            await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
+
+
+def project_names(projects: Any, aliases: dict[str, list[str]]) -> Names:
+    return Names(
+        Named.of(Kind.PROJECT, project.id, project.name, [project.id, *aliases.get(project.id, [])])
+        for project in projects
+    )
+
+
+__all__ = ["Operator", "Reply", "Target", "project_names"]
