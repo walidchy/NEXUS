@@ -1,0 +1,172 @@
+"""What it takes to operate an application the way assistive technology does.
+
+Windows describes its buttons and fields to screen readers. NEXUS reads the same description, so
+it needs no video of the screen and no model to find a button.
+"""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+from rapidfuzz import fuzz
+
+from nexus.domain.language.text import fold
+
+
+class HandsError(Exception):
+    """Why an application could not be operated, in words for the user."""
+
+
+@dataclass(frozen=True, slots=True)
+class Window:
+    id: int
+    title: str
+    app: str
+
+
+@dataclass(frozen=True, slots=True)
+class Control:
+    id: int
+    name: str
+    role: str
+    enabled: bool = True
+    password: bool = False
+    left: int = 0
+    top: int = 0
+    width: int = 0
+    height: int = 0
+
+    @property
+    def center(self) -> tuple[int, int]:
+        return self.left + self.width // 2, self.top + self.height // 2
+
+
+CLICKABLE = frozenset(
+    {
+        "button",
+        "link",
+        "menuitem",
+        "tab",
+        "checkbox",
+        "radio",
+        "listitem",
+        "treeitem",
+        "combobox",
+        "splitbutton",
+        "edit",
+        "document",
+    }
+)
+WRITABLE = frozenset({"edit", "document", "combobox"})
+
+
+class Hands(ABC):
+    @abstractmethod
+    def windows(self) -> list[Window]:
+        """Visible windows from front to back, without the ones of NEXUS."""
+
+    @abstractmethod
+    def controls(self, window: int) -> list[Control]: ...
+
+    @abstractmethod
+    def show(self, window: int, state: str) -> None:
+        """`focus`, `minimise` or `maximise`."""
+
+    @abstractmethod
+    def close(self, window: int) -> None: ...
+
+    @abstractmethod
+    def press(self, window: int, control: Control) -> None: ...
+
+    @abstractmethod
+    def write(self, window: int, text: str, control: Control | None) -> None: ...
+
+    @abstractmethod
+    def keys(self, window: int, combination: str) -> None: ...
+
+    @abstractmethod
+    def scroll(self, window: int, amount: int) -> None: ...
+
+    @abstractmethod
+    def pointer(self) -> tuple[int, int]:
+        """Where the mouse is. If the user moves it, NEXUS lets go."""
+
+    def interrupted(self) -> bool:
+        """Whether Escape is held down right now."""
+        return False
+
+    def target(self, name: str = "") -> Window:
+        """The window in front, or the first one whose title or application matches."""
+        windows = self.windows()
+        if not windows:
+            raise HandsError("No application window is open.")
+        if not name:
+            return windows[0]
+        wanted = fold(name)
+        ranked = [
+            (
+                max(
+                    fuzz.partial_ratio(wanted, fold(window.title)),
+                    fuzz.ratio(wanted, fold(window.app)) + 5,
+                ),
+                -place,
+                window,
+            )
+            for place, window in enumerate(windows)
+        ]
+        best = max(ranked, key=lambda row: row[:2])
+        if best[0] < 80:
+            raise HandsError(f"No open window matches “{name}”.")
+        return best[2]
+
+
+def find_control(controls: list[Control], name: str, roles: frozenset[str]) -> Control:
+    """The control a person would mean by this name. Two equal candidates are an error, not a guess."""
+    wanted = fold(name)
+    ranked: list[tuple[float, Control]] = []
+    for control in controls:
+        if control.role not in roles or not control.enabled or control.width <= 0:
+            continue
+        label = fold(control.name)
+        if not label:
+            continue
+        if label == wanted:
+            points = 100.0
+        elif label.startswith(wanted) or f" {wanted} " in f" {label} ":
+            points = 94.0 - min(10, (len(label) - len(wanted)) / 8)
+        else:
+            points = fuzz.ratio(wanted, label) * 0.95
+        if points >= 80:
+            ranked.append((points, control))
+    if not ranked:
+        raise HandsError(f"I see nothing called “{name}” in this window.")
+    ranked.sort(key=lambda row: -row[0])
+    best = [control for points, control in ranked if ranked[0][0] - points < 1]
+    distinct = {(control.left, control.top) for control in best}
+    if len(distinct) > 1:
+        raise HandsError(f"“{name}” appears {len(distinct)} times in this window. Say which one with more words.")
+    return best[0]
+
+
+class NoHands(Hands):
+    """Systems NEXUS cannot operate yet."""
+
+    def windows(self) -> list[Window]:
+        raise HandsError("Operating other applications works on Windows only, for now.")
+
+    def controls(self, window: int) -> list[Control]:
+        return []
+
+    def show(self, window: int, state: str) -> None: ...
+
+    def close(self, window: int) -> None: ...
+
+    def press(self, window: int, control: Control) -> None: ...
+
+    def write(self, window: int, text: str, control: Control | None) -> None: ...
+
+    def keys(self, window: int, combination: str) -> None: ...
+
+    def scroll(self, window: int, amount: int) -> None: ...
+
+    def pointer(self) -> tuple[int, int]:
+        return 0, 0
