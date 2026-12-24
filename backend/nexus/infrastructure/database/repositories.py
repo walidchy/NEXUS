@@ -25,6 +25,7 @@ from nexus.infrastructure.database.tables import (
     ToolRow,
 )
 from nexus.infrastructure.detect import Need, Project, Task
+from nexus.security.redaction import redact
 
 
 class Repository:
@@ -125,7 +126,8 @@ class Plans(Repository):
                 row = ExecutionPlan(
                     id=plan.id,
                     conversation_id=plan.conversation,
-                    request=plan.request,
+                    # What was typed may hold a password. The running plan keeps it, the file does not.
+                    request=str(redact(plan.request)),
                     language=plan.language.value,
                     channel=plan.origin.channel,
                     read_by=plan.origin.by,
@@ -140,12 +142,12 @@ class Plans(Repository):
                         position=position,
                         key=step.id,
                         tool=step.tool,
-                        params=step.params,
-                        title=step.title,
+                        params=redact(step.params),
+                        title=str(redact(step.title)),
                         needs=step.needs,
                         risk=step.risk.value,
                         scope=step.scope,
-                        scope_label=step.scope_label,
+                        scope_label=str(redact(step.scope_label)),
                         fingerprint=step.fingerprint,
                         decision=step.decision,
                         reason=step.reason,

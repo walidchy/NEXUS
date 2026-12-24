@@ -19,7 +19,7 @@ from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.names import Named, Names
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
-from nexus.domain.plan import SATISFIED, Origin, Plan, PlanState, StepState
+from nexus.domain.plan import SATISFIED, Origin, Plan, PlanState, Risk, StepState
 from nexus.infrastructure.database.repositories import Conversations, Plans
 from nexus.providers import Mind, ModelError
 from nexus.providers.base import Turn
@@ -189,11 +189,11 @@ class Operator:
         goals: list[Goal] = []
         for proposal in proposals:
             pieces = [
-                proposal.verb.replace("report", "how is"),
+                "how is" if proposal.verb is Verb.REPORT else proposal.verb.value,
                 proposal.target,
                 f"of {proposal.project}" if proposal.project and proposal.project != proposal.target else "",
             ]
-            verb = Verb(proposal.verb)
+            verb = proposal.verb
             if verb in {Verb.ASK, Verb.FIND, Verb.REMEMBER}:
                 goals.append(
                     Goal(
@@ -311,13 +311,7 @@ class Operator:
                 done=say("cancelled_steps", language, count=len(finished)) if finished else "",
             )
         if problem is None:
-            if (
-                all(
-                    step.tool.startswith(("machine.", "files.find", "error.", "project.status", "desktop.read"))
-                    for step in plan.steps
-                )
-                and facts
-            ):
+            if all(step.risk is Risk.READ_ONLY for step in plan.steps) and facts:
                 return join(facts)
             if all(step.state is StepState.ALREADY for step in plan.steps) and facts:
                 return say("already", language, facts=join(facts))
@@ -334,7 +328,7 @@ class Operator:
 
     def _remember_episode(self, plan: Plan) -> None:
         """What was done, for "what did you do yesterday". Reading the machine is not worth keeping."""
-        if all(step.risk.value == "read_only" for step in plan.steps):
+        if all(step.risk is Risk.READ_ONLY for step in plan.steps):
             return
         entities = [step.params["project"] for step in plan.steps if step.params.get("project")]
         try:
@@ -602,7 +596,16 @@ class Operator:
         if self.lifecycle.phase in RESTING:
             self.enter(Phase.UNDERSTANDING)
             self.enter(Phase.PLANNING)
-        await self._carry_out(plan, "")
+        # The plan has its own task: stopping the automation then cancels the plan, and not the reverse.
+        work = asyncio.create_task(self._carry_out(plan, ""), name=f"plan {plan.id}")
+        self._tasks.add(work)
+        work.add_done_callback(self._ended)
+        try:
+            await asyncio.shield(work)
+        except asyncio.CancelledError:
+            await self._runner.cancel(plan.id)
+            await asyncio.wait([work])
+            raise
         return plan
 
     def preview(self, command: str) -> Plan:

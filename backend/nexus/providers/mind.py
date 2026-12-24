@@ -13,7 +13,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from nexus.domain.language.types import Language, Verb
 from nexus.infrastructure.downloads import PACKS, Downloads
@@ -51,14 +51,26 @@ _OFFERED = (
 
 
 class Proposal(BaseModel):
-    verb: str
+    model_config = ConfigDict(extra="forbid")
+
+    verb: Verb
     target: str = ""
     project: str = ""
     text: str = ""
     minutes: float = 0
 
+    @field_validator("verb")
+    @classmethod
+    def _offered(cls, verb: Verb) -> Verb:
+        """The schema already says this, but not every provider enforces a schema."""
+        if verb not in _OFFERED:
+            raise ValueError("This verb is not offered to models.")
+        return verb
+
 
 class Reading(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     goals: list[Proposal] = Field(default_factory=list, max_length=8)
     reply: str = ""
 

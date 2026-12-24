@@ -20,7 +20,7 @@ _KNOWN: tuple[tuple[str, str, str, str], ...] = (
         "Ask “which process is using port {0}?”, then close it or change the port.",
     ),
     (
-        r"ECONNREFUSED.*?:(\d{2,5})|connection refused.*?port (\d{2,5})|could not connect to server",
+        r"ECONNREFUSED.{0,60}?:(\d{2,5})|connection refused.{0,80}?port (\d{2,5})|could not connect to server",
         "The connection was refused",
         "Nothing answers on port {0}. The service is stopped or uses another port.",
         "Check that the service is running, then compare the port with your settings.",
@@ -186,7 +186,7 @@ def find_error(text: str) -> str | None:
 
 def explain(text: str) -> Explanation:
     for pattern, title, meaning, next_step in _KNOWN:
-        match = re.search(pattern, text, re.IGNORECASE | re.DOTALL if "ECONN" not in pattern else re.IGNORECASE)
+        match = re.search(pattern, text, re.IGNORECASE | re.DOTALL)
         if match:
             detail = next((group for group in match.groups() if group), None) or "it"
             return Explanation(title=title, meaning=meaning.format(detail), next_step=next_step.format(detail))

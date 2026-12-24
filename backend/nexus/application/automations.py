@@ -68,7 +68,9 @@ class Automations:
         self._alarms: dict[tuple[str, str], Alarm] = {}
         self._running: dict[str, asyncio.Task[None]] = {}
         self._last_start: dict[str, datetime] = {}
+        # Each watcher has its own flag, so one of them reading it does not hide it from the other.
         self._changed = asyncio.Event()
+        self._files_changed = asyncio.Event()
 
     # -- keeping them -------------------------------------------------------------------------
 
@@ -191,6 +193,7 @@ class Automations:
         self._due.clear()
         self._alarms.clear()
         self._changed.set()
+        self._files_changed.set()
         self._bus.publish("automations.changed", {})
 
     def _workflow(self, id: str) -> Workflow:
@@ -326,19 +329,19 @@ class Automations:
         from watchfiles import awatch
 
         while True:
+            self._files_changed.clear()
             wanted: dict[str, list[tuple[str, FileChange]]] = {}
             for row, workflow in self._enabled():
                 for _, starter in workflow.starters():
                     if isinstance(starter, FileChange) and Path(starter.folder).expanduser().is_dir():
                         wanted.setdefault(str(Path(starter.folder).expanduser()), []).append((row["id"], starter))
-            changed = self._changed
             if not wanted:
-                await asyncio.sleep(5)
+                await self._files_changed.wait()
                 continue
             stop = asyncio.Event()
 
-            async def until_changed(stop: asyncio.Event = stop, changed: asyncio.Event = changed) -> None:
-                await changed.wait()
+            async def until_changed(stop: asyncio.Event = stop) -> None:
+                await self._files_changed.wait()
                 stop.set()
 
             waiter = asyncio.create_task(until_changed())
