@@ -1,21 +1,28 @@
 """Where data lives and what the user has chosen."""
 
+import copy
 import os
 from pathlib import Path
 from typing import Any, Literal
 
-from platformdirs import user_data_path, user_log_path
-from pydantic import BaseModel, ConfigDict, Field
+from platformdirs import user_data_path
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nexus.infrastructure.database.repositories import SettingsTable
 
+# On Windows, programs of one user are installed in the same place as their data. This name keeps the two apart:
+# an update replaces the program and never touches the data, and the uninstaller removes it only when asked.
+_FOLDER = "com.walidchyboub.nexus" if os.name == "nt" else "NEXUS"
+
 
 class Paths:
+    """One folder holds everything NEXUS keeps: the database, its backups, the models and the logs."""
+
     def __init__(self, home: Path | None = None) -> None:
         stated = os.environ.get("NEXUS_HOME")
         chosen = home or (Path(stated) if stated else None)
-        self.data = chosen or user_data_path("NEXUS", appauthor=False)
-        self.logs = (chosen / "logs") if chosen else user_log_path("NEXUS", appauthor=False)
+        self.data = chosen or user_data_path(_FOLDER, appauthor=False)
+        self.logs = self.data / "logs"
         self.database = self.data / "nexus.sqlite3"
         self.models = self.data / "models"
 
@@ -86,10 +93,10 @@ class Settings(_Section):
 class SettingsStore:
     def __init__(self, table: SettingsTable) -> None:
         self._table = table
-        self.current = Settings.model_validate(table.get("settings") or {})
+        self.current = readable(table.get("settings") or {})
 
     def reload(self) -> None:
-        self.current = Settings.model_validate(self._table.get("settings") or {})
+        self.current = readable(self._table.get("settings") or {})
 
     def update(self, changes: dict[str, Any]) -> Settings:
         """Merge a partial change. An unknown key or a value out of range is refused as a whole."""
@@ -97,6 +104,34 @@ class SettingsStore:
         self._table.set("settings", merged.model_dump(mode="json"))
         self.current = merged
         return merged
+
+
+def readable(saved: dict[str, Any]) -> Settings:
+    """Settings written by any version. What this one does not accept takes its default, and the rest is kept."""
+    kept = copy.deepcopy(saved)
+    while True:
+        try:
+            return Settings.model_validate(kept)
+        except ValidationError as error:
+            # From the end, so that removing one item of a list does not move the next one.
+            places = {problem["loc"] for problem in error.errors()}
+            ordered = sorted(places, key=lambda place: [str(step).rjust(8) for step in place], reverse=True)
+            removed = [_remove(kept, place) for place in ordered]
+            if not any(removed):
+                return Settings()
+
+
+def _remove(kept: Any, place: tuple[int | str, ...]) -> bool:
+    for step in place[:-1]:
+        try:
+            kept = kept[step]
+        except (KeyError, IndexError, TypeError):
+            return False
+    try:
+        del kept[place[-1]]
+    except (KeyError, IndexError, TypeError):
+        return False
+    return True
 
 
 def _merge(base: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:

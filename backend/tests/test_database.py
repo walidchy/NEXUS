@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from pathlib import Path
 
@@ -9,8 +10,9 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
 from nexus.infrastructure.database import Database, RestoreError
-from nexus.infrastructure.database.repositories import Conversations, full_text, raw
+from nexus.infrastructure.database.repositories import Conversations, SettingsTable, full_text, raw
 from nexus.infrastructure.database.tables import Base
+from nexus.settings import Alerts, Paths, SettingsStore
 
 SPECIFIED = {
     "conversations", "messages", "memories", "projects", "project_services", "tools", "execution_plans", "execution_steps", "execution_runs",
@@ -52,6 +54,33 @@ def test_an_update_makes_a_backup_first(tmp_path: Path) -> None:
         raw_connection.execute("UPDATE alembic_version SET version_num = '9999'")
     with pytest.raises(RuntimeError, match="newer version"):
         Database(path)
+
+
+def test_settings_of_another_version_keep_what_still_makes_sense(database: Database) -> None:
+    table = SettingsTable(database)
+    table.set(
+        "settings",
+        {
+            "voice": {"speed": 1.2, "speaker": "a voice that was removed", "an_old_switch": True},
+            "project_roots": ["/code", 7, "/work", None],
+            "a_future_section": {"anything": 1},
+            "alerts": "not a section any more",
+            "editor": "code",
+        },
+    )
+    found = SettingsStore(table).current
+    assert (found.voice.speed, found.voice.speaker) == (1.2, "atlas")
+    assert found.project_roots == ["/code", "/work"]
+    assert found.alerts == Alerts()
+    assert found.editor == "code"
+
+
+def test_the_data_is_not_in_the_folder_of_the_program(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NEXUS_HOME", raising=False)
+    paths = Paths()
+    assert paths.models.parent == paths.logs.parent == paths.database.parent == paths.data
+    # The installer puts the program in %LOCALAPPDATA%\\NEXUS and replaces what is in there.
+    assert paths.data.name != "NEXUS" or os.name != "nt"
 
 
 def test_rows_that_make_no_sense_are_refused(database: Database) -> None:
