@@ -663,6 +663,8 @@ class Operator:
     async def wait(self) -> None:
         while self._tasks:
             await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
+            # Finished tasks leave the set through a callback, which needs a turn of the loop.
+            await asyncio.sleep(0)
 
 
 def project_names(projects: Any, aliases: dict[str, list[str]]) -> Names:
