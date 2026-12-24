@@ -24,6 +24,7 @@ def build_registry() -> Registry:
             apps.FolderOpen(),
             machine.MachineReport(),
             machine.PortOwner(),
+            machine.ProcessCheck(),
             machine.ProcessStop(),
             files.FilesFind(),
             files.FilesFolder(),

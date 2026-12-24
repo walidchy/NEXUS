@@ -237,9 +237,7 @@ class Planner:
                 draft.needs += stops
             return [*stops, *starts]
         if kind is Kind.PROCESS:
-            if verb is Verb.CHECK:
-                return [_Draft("machine.report", {"topic": "processes"})]
-            return [_Draft("process.stop", {"name": id})]
+            return [_Draft("process.check" if verb is Verb.CHECK else "process.stop", {"name": id})]
         raise ToolError(f"I cannot do that yet: “{goal.source}”.")
 
     def _part(self, verb: Verb, project: Project, role: str) -> list[_Draft]:

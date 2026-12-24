@@ -164,7 +164,9 @@ class Knowledge:
 
     def stats(self) -> dict[str, Any]:
         with self._database.session() as session:
-            counts = dict(session.execute(select(Document.root, func.count()).group_by(Document.root)).tuples().all())
+            counts = {
+                row[0]: row[1] for row in session.execute(select(Document.root, func.count()).group_by(Document.root))
+            }
             chunks = session.scalar(select(func.count()).select_from(DocumentChunk)) or 0
             twins = (
                 session.scalar(select(func.count()).select_from(Document).where(Document.duplicate_of.is_not(None)))
@@ -261,9 +263,7 @@ class Knowledge:
 
     def _passages(self, ids: list[int]) -> list[dict[str, Any]]:
         with self._database.session() as session:
-            rows = session.execute(
-                select(DocumentChunk, Document).join(Document).where(DocumentChunk.id.in_(ids))
-            ).tuples()
+            rows = session.execute(select(DocumentChunk, Document).join(Document).where(DocumentChunk.id.in_(ids)))
             found = {
                 chunk.id: {
                     "id": chunk.id,

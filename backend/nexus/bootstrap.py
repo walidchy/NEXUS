@@ -173,6 +173,7 @@ def build(
     operator = Operator(box, planner, runner, mind, briefing, conversations, plans, audit, bus)
     automations = Automations(database, bus, operator, briefing, notifications, audit, settings)
     voice = VoiceEngine(downloads, settings)
+    voice.reads = operator.reads
     return Nexus(
         paths,
         database,

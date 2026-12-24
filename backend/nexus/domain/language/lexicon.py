@@ -42,9 +42,23 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
         ARY: ("khdem", "khedem", "demarri", "demari", "lanci", "ch3el", "cha3el", "kheddem"),
     },
     Verb.STOP: {
-        EN: ("stop", "shut down", "turn off", "kill", "end", "quit", "terminate"),
-        FR: ("arrête", "arrêter", "coupe", "couper", "éteins", "stoppe", "termine", "tue"),
-        ARY: ("7bes", "hbes", "we99ef", "wa99ef", "wa9ef", "weqqef", "tfi", "teffi", "arreti"),
+        EN: ("stop", "shut down", "turn off", "kill", "end", "quit", "terminate", "close", "exit"),
+        FR: ("arrête", "arrêter", "coupe", "couper", "éteins", "stoppe", "termine", "tue", "ferme", "fermer", "quitte"),
+        ARY: (
+            "sedd",
+            "seddi",
+            "sed",
+            "9fel",
+            "7bes",
+            "hbes",
+            "we99ef",
+            "wa99ef",
+            "wa9ef",
+            "weqqef",
+            "tfi",
+            "teffi",
+            "arreti",
+        ),
     },
     Verb.RESTART: {
         EN: ("restart", "reboot", "relaunch", "reload"),
@@ -239,7 +253,7 @@ REPORT_CUES: dict[Language, tuple[str, ...]] = {
 
 # Parts of a project people name without naming the project.
 ROLES: dict[str, tuple[str, ...]] = {
-    "backend": ("backend", "back-end", "back end", "api", "server", "serveur", "back", "l-backend"),
+    "backend": ("backend", "back-end", "back end", "api", "server", "serveur", "back", "l-backend", "bac-end"),
     "frontend": (
         "frontend",
         "front-end",

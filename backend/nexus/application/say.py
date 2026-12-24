@@ -27,6 +27,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "app.open": ("Open {name}", "Ouvrir {name}", "N7ell {name}"),
     "web.open": ("Open {name} in the browser", "Ouvrir {name} dans le navigateur", "N7ell {name} f navigateur"),
     "folder.open": ("Open the folder {name}", "Ouvrir le dossier {name}", "N7ell dossier {name}"),
+    "process.check": ("Check whether {name} is running", "Vérifier si {name} tourne", "Nchouf wach {name} khddam"),
     "process.stop": ("Close {name}", "Fermer {name}", "Nsedd {name}"),
     "machine.report": ("Read the machine", "Lire l'état de la machine", "Nchouf l-PC"),
     "files.find": (
@@ -103,6 +104,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     ),
     "working": ("On it.", "Je m'en occupe.", "Khddam 3liha."),
     # What could not be read
+    "chat.did_you_mean": (
+        "Did you mean “{order}”?",
+        "Tu veux dire « {order} » ?",
+        "Bghiti tgoul “{order}”?",
+    ),
     "unclear.no_action": (
         "I don't know what to do with “{source}”.",
         "Je ne sais pas quoi faire de « {source} ».",
@@ -142,6 +148,12 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "L-{role} dyal {name} khddam.",
     ),
     "fact.opened": ("{name} is open.", "{name} est ouvert.", "{name} me7loul."),
+    "fact.program_on": (
+        "{name} is running and uses {used} MB of memory.",
+        "{name} tourne et utilise {used} Mo de mémoire.",
+        "{name} khddam w kayakol {used} MB d la RAM.",
+    ),
+    "fact.program_off": ("{name} is not running.", "{name} ne tourne pas.", "{name} ma khddamch."),
     "fact.stopped": ("{name} has stopped.", "{name} est arrêté.", "{name} tte7bes."),
     "fact.reminder": ("I will remind you at {time}.", "Je te le rappelle à {time}.", "Ghadi nfekkrek m3a {time}."),
     "fact.remembered": ("I will remember that.", "C'est noté.", "3qelt 3liha."),

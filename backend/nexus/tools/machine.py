@@ -110,6 +110,38 @@ class ProcessParams(Params):
     started_at: float | None = None
 
 
+class ProcessCheck(Tool[ProcessParams]):
+    name = "process.check"
+    risk = Risk.READ_ONLY
+    summary = "Say whether a program is running, and how much memory it uses."
+    params = ProcessParams
+    limit = 10.0
+
+    def title(self, params: ProcessParams, box: Toolbox, language: Language) -> str:
+        return say(self.name, language, name=params.name)
+
+    def scope(self, params: ProcessParams, box: Toolbox) -> Scope:
+        return Scope(key="machine", label="This computer")
+
+    async def run(self, params: ProcessParams, box: Toolbox) -> Outcome:
+        found = await asyncio.to_thread(box.monitor.machine.find, params.name)
+        if not found:
+            return Outcome(
+                summary=f"{params.name} is not running",
+                facts=[Fact(key="fact.program_off", values={"name": params.name})],
+            )
+        used = 0
+        for process in found:
+            with contextlib.suppress(psutil.Error):
+                used += process.memory_info().rss
+        values: dict[str, str | int | float] = {"name": params.name, "used": round(used / 1e6)}
+        return Outcome(
+            summary=f"{params.name} is running, {values['used']} MB",
+            facts=[Fact(key="fact.program_on", values=values)],
+            data={"pids": [process.pid for process in found]},
+        )
+
+
 class ProcessStop(Tool[ProcessParams]):
     name = "process.stop"
     risk = Risk.DESTRUCTIVE

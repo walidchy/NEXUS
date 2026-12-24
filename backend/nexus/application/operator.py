@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any, Literal
@@ -11,12 +12,14 @@ from pydantic import BaseModel
 from nexus.application.briefing import Briefing
 from nexus.application.bus import Bus
 from nexus.application.planner import Planner
-from nexus.application.runner import Runner
+from nexus.application.runner import Runner, public
 from nexus.application.say import join, say
 from nexus.domain.clock import now, stamp
 from nexus.domain.language import Grammar
+from nexus.domain.language.closest import closest
 from nexus.domain.language.grammar import Catalogue
-from nexus.domain.language.names import Named, Names
+from nexus.domain.language.names import Named, Names, service_names
+from nexus.domain.language.text import fold
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
 from nexus.domain.plan import SATISFIED, Origin, Plan, PlanState, Risk, StepState
@@ -42,6 +45,26 @@ _TALK = {
     Verb.REPEAT,
     Verb.CANCEL,
 }
+_YES = frozenset(
+    (
+        "yes",
+        "yeah",
+        "yep",
+        "sure",
+        "ok",
+        "okay",
+        "oui",
+        "ouais",
+        "d'accord",
+        "c'est ca",
+        "iyeh",
+        "ah",
+        "ih",
+        "wakha",
+        "safi",
+    )
+)
+_SUGGESTION_SECONDS = 60.0
 
 
 class Reply(BaseModel):
@@ -78,6 +101,8 @@ class Operator:
         self._runner.on_change = self._follow
         self._tasks: set[asyncio.Task[Any]] = set()
         self._latest: Plan | None = None
+        # "Did you mean…?" stays open for a moment, so "yes" is enough.
+        self._suggested: tuple[str, float] | None = None
 
     # -- the state everyone sees --------------------------------------------------------------
 
@@ -99,6 +124,11 @@ class Operator:
             self.enter(Phase.VERIFYING, plan=plan.id)
 
     # -- a request ----------------------------------------------------------------------------
+
+    def reads(self, text: str) -> bool:
+        """Whether every part of this sentence is an order the grammar knows."""
+        reading = Grammar(self.catalogue()).read(text)
+        return bool(reading.goals) and not reading.unclear
 
     def catalogue(self) -> Catalogue:
         projects = self._box.projects.all()
@@ -134,6 +164,9 @@ class Operator:
             self.lifecycle = Lifecycle()
         self.enter(Phase.UNDERSTANDING)
         grammar = Grammar(self.catalogue())
+        suggested, self._suggested = self._suggested, None
+        if suggested and time.monotonic() < suggested[1] and fold(text).strip(" .!,") in _YES:
+            text = suggested[0]
         reading = grammar.read(text)
         language = self._language(reading.language)
         self._say("user", chat, str(redact(text)), language, channel)
@@ -262,8 +295,6 @@ class Operator:
         self._latest = plan
         self._start(self._carry_out(plan, message["id"]), f"plan {plan.id}")
         await asyncio.sleep(0)  # the plan is registered before anyone can ask about it
-        from nexus.application.runner import public
-
         return Reply(conversation=chat, message=message, plan=public(plan), phase=self.lifecycle.phase)
 
     async def _carry_out(self, plan: Plan, message: str) -> None:
@@ -497,14 +528,19 @@ class Operator:
             return await self._ask(chat, text, language)
         if not unclear:
             return self._answer(chat, say("chat.no_model", language), language)
+        details: dict[str, Any] = {"unclear": [item.model_dump(mode="json") for item in unclear]}
         reply = join([self._explain(item, language) for item in unclear])
-        return self._answer(
-            chat,
-            reply,
-            language,
-            {"unclear": [item.model_dump(mode="json") for item in unclear]},
-            well=False,
-        )
+        if nearest := self._nearest(text):
+            self._suggested = (nearest, time.monotonic() + _SUGGESTION_SECONDS)
+            details["suggestion"] = nearest
+            reply = say("chat.did_you_mean", language, order=nearest)
+        return self._answer(chat, reply, language, details, well=False)
+
+    def _nearest(self, text: str) -> str | None:
+        """The order this sounds like. It is offered, never carried out by itself."""
+        catalogue = self.catalogue()
+        order = closest(text, catalogue.projects, service_names().entries, catalogue.apps)
+        return order if order and self.reads(order) else None
 
     @staticmethod
     def _explain(item: Unclear, language: Language) -> str:

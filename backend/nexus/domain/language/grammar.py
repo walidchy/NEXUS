@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from nexus.domain.language import control
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language.names import Match, Named, Names, service_names
+from nexus.domain.language.numbers import with_digits
 from nexus.domain.language.text import Word, find_phrase, keys, original, quoted, words
 from nexus.domain.language.types import (
     Goal,
@@ -63,6 +64,7 @@ class Grammar:
     # -- reading ------------------------------------------------------------------------------
 
     def read(self, text: str) -> Understanding:
+        said, text = text, with_digits(text)
         tokens = _without_wake_word(words(text))
         language = _language(tokens)
         trigger: Trigger | None = None
@@ -79,7 +81,7 @@ class Grammar:
             goals += read
             unclear += missed
         return Understanding(
-            text=text,
+            text=said,
             language=_language(words(text), fallback=language),
             goals=tuple(dict.fromkeys(goals)),
             unclear=tuple(unclear),
@@ -153,6 +155,10 @@ class Grammar:
         ):
             # "Is PostgreSQL running?", "wach l-backend khddam?"
             return self._lifecycle(text, Verb.CHECK, clause, source, project)
+        if verb is None and (program := _asked_program(whole)) and not _role(said):
+            # "Is Chrome open?" names a program that no catalogue holds.
+            target = Target(kind=Kind.PROCESS, id=program, label=program)
+            return [Goal(verb=Verb.CHECK, target=target, source=source)], []
         if verb is Verb.STOP and not said:
             return [Goal(verb=Verb.CANCEL, source=source)], []
         port = None if verb in _TAKES_REST else _port_question(whole)
@@ -311,7 +317,7 @@ class Grammar:
             known = self._labels.get(owner or "")
             if known:
                 return [Goal(verb=verb, target=known.target)], []
-        wanted = " ".join(_meaningful(said))
+        wanted = " ".join(key for key in _meaningful(said) if verb is not Verb.CHECK or key not in _RUNNING | _IS)
         if verb in {Verb.STOP, Verb.CHECK} and wanted:
             # A program that is running now has no entry in a catalogue. The planner looks it up.
             return [Goal(verb=verb, target=Target(kind=Kind.PROCESS, id=wanted, label=wanted))], []
@@ -645,11 +651,29 @@ _RUNNING = frozenset(
         "khdam",
         "khddama",
         "khdama",
+        "open",
+        "opened",
+        "ouvert",
+        "ouverte",
+        "me7loul",
+        "m7loul",
     ]
 )
+_ASKS_IF = frozenset(["is", "are", "wach", "est-ce"])
+_IS = frozenset(["is", "are", "wach", "est-ce", "que", "qu", "that", "if", "si", "whether", "repond", "answers"])
 _SLOW = frozenset(
     ["slow", "slowly", "lagging", "lent", "lente", "lente", "rame", "ramer", "lagge", "t9il", "t9ila", "tqil"]
 )
+
+
+def _asked_program(said: Sequence[str]) -> str:
+    """`is node still running?` → `node`. Empty when the sentence asks something else."""
+    plain = [key for key in said if key != "?"]
+    if not plain or not _RUNNING & set(plain) or (plain[0] not in _ASKS_IF and plain[-1] not in _RUNNING):
+        return ""
+    known = _RUNNING | _IS | {"still", "encore", "toujours", "mazal", "you", "it", "this", "tu", "nta", "what", "who"}
+    named = [key for key in _meaningful(plain) if key not in known]
+    return " ".join(named) if 1 <= len(named) <= 3 else ""
 
 
 def _is_greeting(said: Sequence[str]) -> bool:
@@ -680,16 +704,21 @@ def _names_an_error(said: Sequence[str]) -> bool:
 
 def _port_question(said: Sequence[str]) -> int | None:
     """`which process is using port 3000`, `qui utilise le port 5432`, `chkoun khddam f port 8000`."""
-    if "port" not in said or not (
+    asked = next((index for index, key in enumerate(said) if key in {"port", "ports"}), None)
+    if asked is None or not (
         {"which", "what", "who", "qui", "quel", "quoi", "chkoun", "chno", "is", "using", "utilise"} & set(said)
     ):
         return None
-    after = said[list(said).index("port") + 1 :]
+    after = said[asked + 1 :]
     return next((int(key) for key in after if key.isdigit() and 1 <= int(key) <= 65535), None)
 
 
 def _ambiguous(source: str, found: Sequence[Match]) -> Unclear:
     return Unclear(source=source, reason="ambiguous", options=tuple(match.named.target for match in found)[:6])
+
+
+def language_of(text: str) -> Language:
+    return _language(words(text))
 
 
 def _language(tokens: Sequence[Word], fallback: Language = Language.ENGLISH) -> Language:

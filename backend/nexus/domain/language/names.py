@@ -110,10 +110,13 @@ class Names:
                         best = Match(entry, score, start, start + size)
             # "Sentinel" is enough for "Sentinel AI", unless another name shares the word.
             for word in name:
-                if len(word) >= 4 and word not in _GENERIC and word in said:
-                    start = list(said).index(word)
-                    if best is None or best.score < 90.0:
-                        best = Match(entry, 90.0, start, start + 1)
+                if len(word) < 4 or word in _GENERIC:
+                    continue
+                for start, key in enumerate(said):
+                    # "Sentinelle" is how the name is written when it was said in French.
+                    score = 90.0 if key == word else 86.0 if len(word) >= 6 and fuzz.ratio(key, word) >= 88 else 0.0
+                    if score and (best is None or best.score < score):
+                        best = Match(entry, score, start, start + 1)
         return best
 
 
