@@ -74,12 +74,37 @@ function Listens {
   }
   $false
 }
+# Every program of this kind keeps one window of no size that Windows calls visible, so the windows are
+# counted the way a person would: on the screen, and larger than a button.
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class OnScreen {
+  delegate bool Each(IntPtr window, IntPtr extra);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr extra);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  struct Rect { public int Left, Top, Right, Bottom; }
+  public static int Windows(int process) {
+    int count = 0;
+    EnumWindows(delegate(IntPtr window, IntPtr extra) {
+      uint owner;
+      Rect rect;
+      GetWindowThreadProcessId(window, out owner);
+      if (owner == (uint)process && IsWindowVisible(window) && GetWindowRect(window, out rect)
+          && rect.Right - rect.Left > 200 && rect.Bottom - rect.Top > 200) { count++; }
+      return true;
+    }, IntPtr.Zero);
+    return count;
+  }
+}
+'@
 $hidden = Start-Process $program.FullName -ArgumentList '--hidden' -PassThru
 if (-not (Listens)) { throw 'Started hidden, the service never listened' }
 Start-Sleep -Seconds 4
-$hidden.Refresh()
 if ($hidden.HasExited) { throw "Started hidden, NEXUS closed by itself with code $($hidden.ExitCode)" }
-if ($hidden.MainWindowHandle -ne [IntPtr]::Zero) { throw 'Started hidden, NEXUS opened a window' }
+if ([OnScreen]::Windows($hidden.Id) -ne 0) { throw 'Started hidden, NEXUS opened a window' }
 Write-Host 'Started hidden, the service listens and no window is shown'
 
 # The emergency stop is a key that works over any application, with no window of NEXUS on the screen.
@@ -109,8 +134,7 @@ $second = Start-Process $program.FullName -PassThru
 $shown = $false
 foreach ($try in 1..40) {
   Start-Sleep -Milliseconds 500
-  $hidden.Refresh()
-  if ($hidden.MainWindowHandle -ne [IntPtr]::Zero) { $shown = $true; break }
+  if ([OnScreen]::Windows($hidden.Id) -gt 0) { $shown = $true; break }
 }
 if (-not $shown) { throw 'A second start did not bring the window of the first NEXUS' }
 $second.WaitForExit(15000) | Out-Null
