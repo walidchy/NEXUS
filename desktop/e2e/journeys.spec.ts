@@ -21,7 +21,7 @@ const accessible = async (page: Page): Promise<void> => {
 
 test.describe.configure({ mode: 'serial' })
 
-test('the first minutes: a name, a folder, and the command center', async ({ page }) => {
+test('the first minutes: a name, a folder, and the command center', async ({ page, request }) => {
   await open(page)
   await expect(page.getByRole('heading', { name: 'Your computer, one sentence away' })).toBeVisible()
   await accessible(page)
@@ -31,8 +31,15 @@ test('the first minutes: a name, a folder, and the command center', async ({ pag
   await page.getByRole('button', { name: 'Look' }).click()
   await expect(page.getByText('1 project found')).toBeVisible()
   await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByRole('button', { name: 'Open the command center' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  // The microphone is asked for in so many words, and stays closed for whoever says no.
+  await expect(page.getByRole('heading', { name: 'Call it by its name' })).toBeVisible()
+  await expect(page.getByText('Nothing is recorded, and nothing is sent anywhere.')).toBeVisible()
+  await accessible(page)
+  await page.getByRole('button', { name: 'Not now' }).click()
   await expect(page.getByRole('button', { name: 'Prepare Shop' })).toBeVisible()
+  const saved = (await (await request.get('/api/settings', { headers: { authorization: `Bearer ${TOKEN}` } })).json()) as { voice: object }
+  expect(saved.voice).toMatchObject({ microphone: false, wake_word: false })
   // The key does not stay in the address.
   expect(page.url()).not.toContain('token')
 })

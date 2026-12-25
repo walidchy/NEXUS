@@ -1,10 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { AudioLines, Ear, Mic, MicOff, Moon, TriangleAlert, Volume2 } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BANDS, levels } from '@/lib/levels'
 import type { Assistant, VoiceMode, WakePhrase } from '@/lib/types'
-import { callNexus, isAwake, mute } from '@/lib/voice'
-import { open, useStore } from '@/state/store'
+import { callNexus, handsFreeAsked, isAwake, mute, rememberAsked } from '@/lib/voice'
+import { change, open, useStore } from '@/state/store'
 import { cx } from './ui'
 
 export const PHRASES: Record<WakePhrase, string> = { hey_jarvis: 'Hey Jarvis', wake_up_jarvis: 'Wake up Jarvis', hey_nexus: 'Hey Nexus' }
@@ -84,12 +84,29 @@ export function MicBadge() {
 export function VoiceLine() {
   const assistant = useStore((state) => state.assistant)
   const voice = useStore((state) => state.settings?.voice)
+  const native = useStore((state) => Boolean(state.voice?.native))
+  const [asked, setAsked] = useState(handsFreeAsked)
   const awake = isAwake(assistant)
   const resting = assistant?.mode === 'sleeping'
   const said = assistant?.mode === 'speaking'
+  // Somebody who used NEXUS before it could be called by its name is asked once, here, in so many words.
+  const invited = Boolean(native && assistant?.mode === 'off' && voice && !voice.microphone && !asked)
+  const answer = (yes: boolean): void => {
+    rememberAsked()
+    setAsked(true)
+    if (yes) void change({ voice: { microphone: true, wake_word: true } })
+  }
   return (
     <AnimatePresence initial={false}>
-      {assistant && (awake || resting || assistant.mode === 'error') && (
+      {assistant && invited && (
+        <motion.div key="invited" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.22 }} className="pointer-events-auto mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 text-[14px]" role="group" aria-label="Hands-free" data-voice-line="invited">
+          <Mic size={15} className="shrink-0 text-cyan" aria-hidden />
+          <span className="min-w-0 flex-1 basis-80 text-soft">New: call NEXUS by its name. The microphone stays open and waits for “Hey Jarvis”. Sound stays on this computer, and nothing is recorded.</span>
+          <button type="button" onClick={() => answer(true)} className="shrink-0 rounded-lg border border-cyan/60 px-2.5 py-1 text-[13px] text-ink hover:bg-cyan/[0.1]">Turn on hands-free</button>
+          <button type="button" onClick={() => answer(false)} className="shrink-0 rounded-lg px-2 py-1 text-[13px] text-faint hover:bg-raised hover:text-ink">Not now</button>
+        </motion.div>
+      )}
+      {assistant && !invited && (awake || resting || assistant.mode === 'error') && (
         <motion.div
           key={awake ? 'awake' : assistant.mode}
           initial={{ opacity: 0, y: 8 }}
@@ -105,6 +122,7 @@ export function VoiceLine() {
             <>
               <Wave from={said ? levels.said : levels.heard} className={said ? 'text-blue' : 'text-cyan'} />
               <span className="shrink-0 text-cyan">{MODES[assistant.mode].label}</span>
+              {assistant.staying && <span className="shrink-0 rounded-md border border-line px-1.5 py-0.5 text-[12px] text-soft" title="It listens until you say “go to sleep”">Stays awake</span>}
               <span className="selectable min-w-0 flex-1 truncate text-soft">{assistant.problem || (said ? assistant.said : assistant.heard ? `“${assistant.heard}”` : assistant.asking ? 'Say yes or no' : 'Go on')}</span>
               <button type="button" onClick={() => void callNexus()} className="pointer-events-auto shrink-0 rounded-lg px-2 py-1 text-[13px] text-faint hover:bg-raised hover:text-ink">Go to sleep</button>
             </>

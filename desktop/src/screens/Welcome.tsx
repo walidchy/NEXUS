@@ -1,27 +1,38 @@
 import { motion } from 'motion/react'
-import { ArrowRight, Check, Download, FolderOpen } from 'lucide-react'
+import { ArrowRight, Check, Download, FolderOpen, Mic } from 'lucide-react'
 import { type SubmitEvent, useState } from 'react'
-import { Button, cx, INPUT } from '@/components/ui'
+import { Button, cx, INPUT, Switch } from '@/components/ui'
 import { Core } from '@/core/Core'
 import { api, inTauri } from '@/lib/api'
 import { bytes, plural } from '@/lib/format'
 import { shell } from '@/lib/shell'
 import type { Download as Pack, Project } from '@/lib/types'
 import { useLoad } from '@/lib/use'
+import { rememberAsked } from '@/lib/voice'
 import { attempt, change, useStore } from '@/state/store'
 
-/** The first minutes: a name, the folder with the code, and the optional parts. Each can be skipped. */
+const STEPS = 4
+
+/** The first minutes: a name, the folder with the code, the optional parts, and whether NEXUS may listen for its name. */
 export function Welcome() {
   const [step, setStep] = useState(0)
   const [name, setName] = useState('')
   const [path, setPath] = useState('')
   const [found, setFound] = useState<Project[] | null>(null)
   const [busy, setBusy] = useState(false)
+  const [startup, setStartup] = useState(false)
   const version = useStore((state) => state.changes.downloads)
   const live = useStore((state) => state.downloads)
   const [packs] = useLoad(() => api.get<Pack[]>('/downloads'), 'welcome', version)
   const end = (): void => useStore.setState({ firstRun: false })
-  const next = (): void => (step === 2 ? end() : setStep(step + 1))
+  const next = (): void => (step === STEPS - 1 ? end() : setStep(step + 1))
+  /** The microphone opens only here, after the user has read what that means and said yes. */
+  const finish = async (handsFree: boolean): Promise<void> => {
+    const wanted = { ...(handsFree ? { voice: { microphone: true, wake_word: true } } : {}), ...(startup ? { start_with_system: true } : {}) }
+    if (Object.keys(wanted).length) await change(wanted)
+    rememberAsked()
+    end()
+  }
 
   const look = async (folder: string): Promise<void> => {
     setBusy(true)
@@ -39,7 +50,7 @@ export function Welcome() {
     <div className="relative h-full overflow-hidden">
       <div className="absolute inset-0 max-md:opacity-30 md:left-[38%]"><Core phase={step === 1 && busy ? 'executing' : 'idle'} labels={false} /></div>
       <div className="relative flex h-full max-w-xl flex-col justify-center px-12 max-md:px-6">
-        <ol className="mb-8 flex gap-1.5" aria-label={`Step ${step + 1} of 3`}>{[0, 1, 2].map((index) => <li key={index} className={cx('h-0.5 w-10 rounded-full transition-colors duration-500', index <= step ? 'bg-cyan' : 'bg-line-strong')} />)}</ol>
+        <ol className="mb-8 flex gap-1.5" aria-label={`Step ${step + 1} of ${STEPS}`}>{Array.from({ length: STEPS }, (_, index) => <li key={index} className={cx('h-0.5 w-10 rounded-full transition-colors duration-500', index <= step ? 'bg-cyan' : 'bg-line-strong')} />)}</ol>
         <motion.div key={step} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}>
           {step === 0 && (
             <form onSubmit={(event: SubmitEvent) => { event.preventDefault(); void change({ interface: { name: name.trim() } }).then(next) }}>
@@ -90,7 +101,24 @@ export function Welcome() {
                   )
                 })}
               </ul>
-              <div className="mt-7"><Button tone="main" className="h-11" icon={ArrowRight} onClick={end}>Open the command center</Button></div>
+              <div className="mt-7"><Button tone="main" className="h-11" icon={ArrowRight} onClick={next}>Continue</Button></div>
+            </>
+          )}
+          {step === 3 && (
+            <>
+              <h1 className="wide text-[34px] leading-tight font-medium tracking-[-0.02em]">Call it by its name</h1>
+              <p className="mt-3 max-w-md text-soft">With hands-free on, NEXUS waits for “Hey Jarvis”, answers aloud, and keeps listening for what you say next. You never press the microphone.</p>
+              <ul className="mt-5 max-w-md space-y-2.5 text-[14px] text-soft">
+                <li>The microphone stays open while NEXUS runs, also when its window is closed. A mark shows it, here and near the clock, and one click turns it off.</li>
+                <li>A small detector looks for the phrase on this computer and drops everything else at once. Nothing is recorded, and nothing is sent anywhere.</li>
+                <li>“Go to sleep” ends a conversation. “Mute your microphone” closes the microphone.</li>
+              </ul>
+              {inTauri && <div className="mt-4 max-w-md border-t border-line"><Switch on={startup} label="Start with Windows" detail="In the tray, without a window, so it is there when you call it." onChange={setStartup} /></div>}
+              <div className="mt-7 flex flex-wrap gap-2">
+                <Button tone="main" className="h-11" icon={Mic} onClick={() => void finish(true)}>Turn on hands-free</Button>
+                <Button className="h-11" onClick={() => void finish(false)}>Not now</Button>
+              </div>
+              <p className="mt-4 text-[13px] text-faint">Until you say yes, the microphone stays closed. You can change this in Settings, under Voice.</p>
             </>
           )}
         </motion.div>

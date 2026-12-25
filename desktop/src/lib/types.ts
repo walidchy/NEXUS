@@ -288,12 +288,17 @@ export interface Settings {
     wake_word: boolean
     phrases: WakePhrase[]
     wake_sensitivity: number
+    /** Seconds in which a second call is not heard. */
+    wake_cooldown: number
     claps: boolean
     clap_sensitivity: number
     wake_view: 'overlay' | 'full'
     greeting: boolean
     chime: boolean
+    /** How long the conversation stays open after an answer. */
     follow_up_seconds: number
+    /** The conversation only ends with “go to sleep”. */
+    keep_listening: boolean
     device: string
     speed: number
     volume: number
@@ -308,6 +313,8 @@ export interface Settings {
   desktop_control: boolean
   automations_paused: boolean
   shortcut: string
+  /** The emergency stop, from any application. */
+  stop_shortcut: string
   start_with_system: boolean
 }
 
@@ -365,6 +372,8 @@ export interface Assistant {
   problem: string
   /** Whether sound reaches NEXUS at all. */
   microphone: boolean
+  /** The conversation does not end by itself: only “go to sleep” ends it. */
+  staying: boolean
 }
 
 /** What a trial of the wake phrases and the claps has counted so far. */

@@ -13,22 +13,28 @@ use crate::{service::Service, surfaces};
 
 const ICON: &str = "nexus";
 struct Microphone(CheckMenuItem<Wry>);
+/// There is something to end only while NEXUS is in a conversation.
+struct Sleep(MenuItem<Wry>);
 
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let microphone =
         CheckMenuItem::with_id(app, "microphone", "Microphone", true, false, None::<&str>)?;
+    let sleep = MenuItem::with_id(app, "sleep", "Go to sleep", false, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
             &MenuItem::with_id(app, "open", "Open NEXUS", true, None::<&str>)?,
             &MenuItem::with_id(app, "speak", "Give an order", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
             &microphone,
+            &sleep,
             &MenuItem::with_id(app, "stop", "Stop everything", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],
     )?;
     app.manage(Microphone(microphone));
+    app.manage(Sleep(sleep));
     let mut builder = TrayIconBuilder::with_id(ICON)
         .tooltip("NEXUS")
         .menu(&menu)
@@ -41,6 +47,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 let wanted = app.state::<Microphone>().0.is_checked().unwrap_or_default();
                 ask(app, move |service| service.set_microphone(wanted));
             }
+            "sleep" => ask(app, Service::rest),
             "stop" => ask(app, Service::stop_everything),
             "quit" => app.exit(0),
             _ => {}
@@ -62,7 +69,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-fn ask(app: &AppHandle, work: impl FnOnce(&Service) -> Result<(), String> + Send + 'static) {
+/// Asks the service for something, without making the menu or the keyboard wait for the answer.
+pub fn ask(app: &AppHandle, work: impl FnOnce(&Service) -> Result<(), String> + Send + 'static) {
     let service = Arc::clone(&app.state::<Arc<Service>>());
     thread::spawn(move || work(&service));
 }
@@ -86,6 +94,9 @@ pub fn microphone(app: &AppHandle, open: bool, mode: &str) {
             tauri::include_image!("icons/tray-off.png"),
         ),
     };
+    // In a conversation: listening, hearing, thinking or speaking.
+    let awake = open && mode != "sleeping";
+    let _ = app.state::<Sleep>().0.set_enabled(awake);
     show(app, open, says, picture);
 }
 

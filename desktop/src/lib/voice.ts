@@ -135,6 +135,25 @@ export function corePhase(phase: Phase, assistant: Assistant | null): Phase {
   return phase
 }
 
+const ASKED = 'nexus.handsfree.asked'
+
+/** Whether this person was already asked if NEXUS may listen for its name. It is asked once, not every day. */
+export function handsFreeAsked(): boolean {
+  try {
+    return localStorage.getItem(ASKED) === 'yes'
+  } catch {
+    return true
+  }
+}
+
+export function rememberAsked(): void {
+  try {
+    localStorage.setItem(ASKED, 'yes')
+  } catch {
+    // Nothing can be kept in this window. The question stays in Settings.
+  }
+}
+
 /** Wake NEXUS by hand, or send it back to rest. */
 export async function callNexus(): Promise<void> {
   const awake = isAwake(useStore.getState().assistant)

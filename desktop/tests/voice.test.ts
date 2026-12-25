@@ -7,7 +7,7 @@ import { receive, useStore } from '@/state/store'
 vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
 const event = <T extends LiveEvent['type']>(type: T, data: Extract<LiveEvent, { type: T }>['data']): LiveEvent => ({ type, at: '', data }) as LiveEvent
 const assistant = (mode: Assistant['mode'], more: Partial<Assistant> = {}): Assistant => ({
-  mode, by: '', phrase: '', heard: '', said: '', language: 'en', conversation: null, asking: null, problem: '', microphone: mode !== 'off', ...more,
+  mode, by: '', phrase: '', heard: '', said: '', language: 'en', conversation: null, asking: null, problem: '', microphone: mode !== 'off', staying: false, ...more,
 })
 
 describe('the voice of the service', () => {

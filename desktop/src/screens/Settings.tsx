@@ -5,6 +5,7 @@ import { PHRASES, Wave } from '@/components/Voice'
 import { api } from '@/lib/api'
 import { bytes, percent, place, when } from '@/lib/format'
 import { levels } from '@/lib/levels'
+import { shell, type Taken } from '@/lib/shell'
 import type { Download as Pack, WakePhrase } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { speak } from '@/lib/voice'
@@ -72,10 +73,25 @@ function usePacks(kinds: Pack['kind'][]): Pack[] | null {
   return found.state === 'ready' ? found.data.filter((pack) => kinds.includes(pack.kind)) : null
 }
 
+/** The keys that work over any application. Another program may own one of them already. */
+function useTaken(): Taken | null {
+  const [taken, setTaken] = useState<Taken | null>(null)
+  useEffect(() => {
+    void shell.shortcuts().then(setTaken)
+    const off = shell.onShortcuts(setTaken)
+    return () => void off.then((end) => end())
+  }, [])
+  return taken
+}
+
+const TAKEN = 'Another program already uses this key, so it does nothing here. Choose another one.'
+
 function General() {
   const settings = useStore((state) => state.settings)!
   const [name, setName] = useState(settings.interface.name)
   const [shortcut, setShortcut] = useState(settings.shortcut)
+  const [stop, setStop] = useState(settings.stop_shortcut)
+  const taken = useTaken()
   return (
     <Card>
       <div className="divide-y divide-line">
@@ -83,7 +99,8 @@ function General() {
         <Row label="Answers in" detail="Automatic follows the language you used."><Choices label="Answers in" value={settings.interface.reply_in} onChange={(reply_in) => void change({ interface: { reply_in } })} options={[{ value: 'auto', label: 'Automatic' }, { value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'ary', label: 'Darija' }]} /></Row>
         <Row label="Core" detail="Eco draws fewer sparks and fewer pictures a second, for a laptop on battery."><Choices label="Core" value={settings.interface.preset} onChange={(preset) => void change({ interface: { preset } })} options={[{ value: 'eco', label: 'Eco' }, { value: 'balanced', label: 'Balanced' }, { value: 'high', label: 'High' }]} /></Row>
         <Row label="Motion"><Choices label="Motion" value={settings.interface.motion} onChange={(motion) => void change({ interface: { motion } })} options={[{ value: 'system', label: 'As the system' }, { value: 'full', label: 'Full' }, { value: 'reduced', label: 'Reduced' }]} /></Row>
-        <Row label="Call NEXUS over any application" detail="A key with Ctrl, Alt or Shift, such as Ctrl+Alt+Space. If another program already uses it, NEXUS says so."><input value={shortcut} onChange={(event) => setShortcut(event.target.value)} onBlur={() => shortcut.trim() && shortcut !== settings.shortcut && void change({ shortcut: shortcut.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut" maxLength={40} spellCheck={false} className={cx(INPUT, 'num w-56')} /></Row>
+        <Row label="Call NEXUS over any application" detail={taken?.call ? <span className="text-amber">{TAKEN}</span> : 'A key with Ctrl, Alt or Shift, such as Ctrl+Alt+Space.'}><input value={shortcut} onChange={(event) => setShortcut(event.target.value)} onBlur={() => shortcut.trim() && shortcut !== settings.shortcut && void change({ shortcut: shortcut.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut" maxLength={40} spellCheck={false} className={cx(INPUT, 'num w-56')} /></Row>
+        <Row label="Stop everything, from any application" detail={taken?.stop ? <span className="text-amber">{TAKEN}</span> : 'Every plan ends, what NEXUS started is stopped, and it stops talking. It works with the window closed.'}><input value={stop} onChange={(event) => setStop(event.target.value)} onBlur={() => stop.trim() && stop !== settings.stop_shortcut && void change({ stop_shortcut: stop.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut to stop everything" maxLength={40} spellCheck={false} className={cx(INPUT, 'num w-56')} /></Row>
         <Switch on={settings.start_with_system} label="Start with Windows" detail="NEXUS starts in the tray, without a window, and waits to be called." onChange={(on) => void change({ start_with_system: on })} />
         <Row label="Shortcuts"><p className="text-[13px] text-soft"><kbd className="num text-ink">Ctrl K</kbd> order, <kbd className="num text-ink">F</kbd> immersive view, <kbd className="num text-ink">Esc Esc</kbd> stop everything</p></Row>
       </div>
@@ -185,13 +202,18 @@ function Trial() {
   )
 }
 
+/** What is said to NEXUS itself, and answered without a plan. */
+const SAID = ['Stop talking', 'Cancel that', 'Stop everything you started', 'Keep listening', 'Repeat that', 'Speak louder', 'Speak more slowly', 'Switch to French', 'What are you doing?', 'Go to sleep', 'Mute your microphone']
+
+const lasting = (seconds: number): string => (seconds < 60 ? `${seconds} s` : seconds % 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds / 60} min`)
+
 function Voices() {
   const settings = useStore((state) => state.settings)!
   const status = useStore((state) => state.voice)
   const assistant = useStore((state) => state.assistant)
   const packs = usePacks(['ears', 'voice'])
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([])
-  const { microphone, wake_word, phrases, wake_sensitivity, claps, clap_sensitivity, wake_view, greeting, chime, follow_up_seconds, device, speak: speaks, speed, volume, speaker } = settings.voice
+  const { microphone, wake_word, phrases, wake_sensitivity, wake_cooldown, claps, clap_sensitivity, wake_view, greeting, chime, follow_up_seconds, keep_listening, device, speak: speaks, speed, volume, speaker } = settings.voice
   const native = Boolean(status?.native)
   useEffect(() => {
     // The service knows the microphones by name. A browser gives the names only after one was allowed.
@@ -229,17 +251,24 @@ function Voices() {
           )}
           <Switch on={claps} disabled={!microphone || !native} label="Wake when I clap twice" detail={native ? 'Two sharp claps, about half a second apart.' : 'This needs the desktop application.'} onChange={(on) => void change({ voice: { claps: on } })} />
           {claps && <Row label="How easily claps wake it"><Slider label="Clap sensitivity" value={clap_sensitivity} min={0} max={1} step={0.05} show={sensitivity} onChange={(value) => void change({ voice: { clap_sensitivity: value } })} /></Row>}
+          {(wake_word || claps) && <Row label="Between two calls" detail="A second call this soon after the first is not heard: it is its echo, or the television saying it again."><Slider label="Seconds between two calls" value={wake_cooldown} min={0.5} max={10} step={0.5} show={(value) => `${value} s`} onChange={(value) => void change({ voice: { wake_cooldown: value } })} /></Row>}
           <Row label="When it is called, show"><Choices label="When called" value={wake_view} onChange={(next) => void change({ voice: { wake_view: next } })} options={[{ value: 'overlay', label: 'The small window' }, { value: 'full', label: 'The whole window' }]} /></Row>
           <Switch on={greeting} label="Greet me" detail="By your name, when you call it and say nothing else." onChange={(on) => void change({ voice: { greeting: on } })} />
           <Switch on={chime} label="A soft sound when it wakes and rests" onChange={(on) => void change({ voice: { chime: on } })} />
-          <Row label="Keeps listening after an answer" detail="For what you say next, without its name. Then it rests again. “Go to sleep” ends it at once."><Slider label="Follow-up seconds" value={follow_up_seconds} min={3} max={30} step={1} show={(value) => `${value} s`} onChange={(value) => void change({ voice: { follow_up_seconds: value } })} /></Row>
+          <Row label="Keeps listening after an answer" detail="For what you say next, without its name. In the first seconds everything you say is for NEXUS. After them it only answers an order it knows, or its name, so the people in the room are left alone."><Slider label="Follow-up seconds" value={Math.min(300, follow_up_seconds)} min={5} max={300} step={5} show={lasting} onChange={(value) => void change({ voice: { follow_up_seconds: value } })} /></Row>
+          <Switch on={keep_listening} label="Stay in the conversation until I say “go to sleep”" detail="The same as saying “keep listening” every time. The microphone mark stays lit for as long as it listens." onChange={(on) => void change({ voice: { keep_listening: on } })} />
+          <div className="py-3">
+            <p className="text-sm">What you can say to NEXUS itself</p>
+            <p className="mt-1 text-[13px] leading-relaxed text-soft">{SAID.map((line) => `“${line}”`).join(' · ')}</p>
+            <p className="mt-1 text-[13px] text-faint">While it speaks, say its name first: that is what stops it. “Mute your microphone” closes the microphone until you open it again from the icon near the clock.</p>
+          </div>
         </div>
       </Card>
       {native && microphone && <Trial />}
       <Card title="Speech">
         <div className="divide-y divide-line">
           <Switch on={speaks} label="Answer aloud" detail="When you spoke to it, or in the immersive view." onChange={(on) => void change({ voice: { speak: on } })} />
-          <Row label="Speed"><Slider label="Speed" value={speed} min={0.7} max={1.5} step={0.05} show={(value) => `${value.toFixed(2)}×`} onChange={(value) => void change({ voice: { speed: value } })} /></Row>
+          <Row label="Speed"><Slider label="Speed" value={speed} min={0.6} max={1.8} step={0.05} show={(value) => `${value.toFixed(2)}×`} onChange={(value) => void change({ voice: { speed: value } })} /></Row>
           <Row label="Volume"><Slider label="Volume" value={volume} min={0} max={1} step={0.05} show={(value) => percent(value * 100)} onChange={(value) => void change({ voice: { volume: value } })} /></Row>
         </div>
         <div role="radiogroup" aria-label="Voice" className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">

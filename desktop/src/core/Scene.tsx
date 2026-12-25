@@ -176,9 +176,12 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
     const step = Math.min(lag, 0.1)
     const calm = still ? 0 : 1
     if (now.last !== phase) {
+      // Called from rest: one wave over the core and a short swell, so the eye sees that it woke.
+      const woke = phase === 'listening' && (now.last === 'idle' || now.last === 'completed' || now.last === 'failed')
       now.last = phase
       now.since = 0
-      if (phase === 'completed') now.ripple = 0.001
+      if (phase === 'completed' || woke) now.ripple = 0.001
+      if (woke && !still) now.kick = 1
     }
     now.since += step
     const goal = POSES[phase]

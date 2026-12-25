@@ -46,6 +46,9 @@ pub enum Ask {
     },
     Configure {
         shortcut: String,
+        /// The emergency stop. A service from before it existed does not name one.
+        #[serde(default)]
+        stop_shortcut: String,
         start_with_system: bool,
     },
     /// The user has confirmed an update that the service has downloaded and checked.
@@ -204,6 +207,11 @@ impl Service {
         self.send("POST", "/api/stop", "{}")
     }
 
+    /// The conversation is over. NEXUS waits for its name again, with the microphone as it was.
+    pub fn rest(&self) -> Result<(), String> {
+        self.send("POST", "/api/voice/rest", "{}")
+    }
+
     /// From the icon near the clock, so it works while every window is closed.
     pub fn set_microphone(&self, on: bool) -> Result<(), String> {
         let change = format!("{{\"voice\":{{\"microphone\":{on}}}}}");
@@ -350,6 +358,32 @@ mod tests {
                     mode: "sleeping".into()
                 },
                 Ask::Dismiss
+            ]
+        );
+    }
+
+    #[test]
+    fn both_keys_are_read_and_an_older_service_names_only_one() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        Service::new().listen(
+            &b"{\"port\": 1}\n\
+               {\"do\": \"configure\", \"shortcut\": \"Ctrl+Alt+Space\", \"stop_shortcut\": \"Ctrl+Alt+Backspace\", \"start_with_system\": true}\n\
+               {\"do\": \"configure\", \"shortcut\": \"Ctrl+Alt+Space\", \"start_with_system\": false}\n"[..],
+            |ask| asked.borrow_mut().push(ask),
+        );
+        assert_eq!(
+            asked.into_inner(),
+            [
+                Ask::Configure {
+                    shortcut: "Ctrl+Alt+Space".into(),
+                    stop_shortcut: "Ctrl+Alt+Backspace".into(),
+                    start_with_system: true
+                },
+                Ask::Configure {
+                    shortcut: "Ctrl+Alt+Space".into(),
+                    stop_shortcut: String::new(),
+                    start_with_system: false
+                }
             ]
         );
     }

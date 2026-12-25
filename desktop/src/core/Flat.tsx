@@ -28,6 +28,8 @@ export default function Flat(props: SceneProps) {
     let last = 0
     let time = 0
     const now = { ...POSES.idle }
+    let was = latest.current.phase
+    let woke = 0
     const draw = (stamp: number): void => {
       frame = requestAnimationFrame(draw)
       const { phase, around, done, still, marks } = latest.current
@@ -35,6 +37,11 @@ export default function Flat(props: SceneProps) {
       const step = Math.min((stamp - last) / 1000, 0.1)
       last = stamp
       if (!still) time += step
+      if (phase !== was) {
+        // Called from rest: one ring leaves the core, so the eye sees that it woke.
+        if (phase === 'listening' && (was === 'idle' || was === 'completed' || was === 'failed') && !still) woke = 0.001
+        was = phase
+      }
       for (const key of ['stand', 'comb', 'flow', 'energy', 'scan'] as const) now[key] += (POSES[phase][key] - now[key]) * Math.min(1, step * 4)
       const { width, height } = board
       const size = Math.min(width, height) * 0.23
@@ -98,6 +105,15 @@ export default function Flat(props: SceneProps) {
         const dot = 1.2 + (z + 1) * 0.8
         pen.fillStyle = css(colour, Math.min(1, light))
         pen.fillRect(x * size * reach - dot / 2, -height * size * reach - dot / 2, dot, dot)
+      }
+      if (woke > 0) {
+        woke = Math.min(1, woke + step * 1.3)
+        pen.lineWidth = 1 + (1 - woke) * size * 0.03
+        pen.strokeStyle = css(mood.hot, (1 - woke) * 0.75)
+        pen.beginPath()
+        pen.arc(0, 0, size * (0.4 + woke * 1.25), 0, Math.PI * 2)
+        pen.stroke()
+        if (woke >= 1) woke = 0
       }
       pen.lineWidth = 1.5
       pen.strokeStyle = 'rgb(143 180 200 / 0.16)'

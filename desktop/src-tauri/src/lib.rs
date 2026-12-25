@@ -6,10 +6,11 @@ mod surfaces;
 mod tray;
 mod update;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
+use serde::Serialize;
 use service::{Ask, Connection, Service};
-use tauri::{AppHandle, Emitter, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -18,6 +19,20 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 const HIDDEN: &str = "--hidden";
 
 type Shared<'a> = State<'a, Arc<Service>>;
+
+/// The two keys that work over any application, as Windows has accepted them.
+#[derive(Default)]
+struct Keys {
+    stop: Option<Shortcut>,
+    taken: Taken,
+}
+
+/// Which of the two another program already owns. NEXUS then works without that key, and Settings says so.
+#[derive(Clone, Copy, Default, Serialize)]
+struct Taken {
+    call: bool,
+    stop: bool,
+}
 
 #[tauri::command]
 async fn connection(service: Shared<'_>) -> Result<Connection, String> {
@@ -57,6 +72,12 @@ fn open_main(app: AppHandle) {
     surfaces::show_main(&app);
 }
 
+/// For a window that opens after the keys were registered, and so missed the news.
+#[tauri::command]
+fn shortcuts(keys: State<'_, Mutex<Keys>>) -> Taken {
+    keys.lock().map(|keys| keys.taken).unwrap_or_default()
+}
+
 #[tauri::command]
 async fn show_ring(
     app: AppHandle,
@@ -81,8 +102,9 @@ fn obey(app: &AppHandle, ask: Ask) {
         }
         Ask::Configure {
             shortcut,
+            stop_shortcut,
             start_with_system,
-        } => configure(app, &shortcut, start_with_system),
+        } => configure(app, &shortcut, &stop_shortcut, start_with_system),
         Ask::Install { path, sha256 } => {
             if let Err(problem) = update::install(app, &path, &sha256) {
                 let _ = app.emit("update-failed", problem);
@@ -91,20 +113,29 @@ fn obey(app: &AppHandle, ask: Ask) {
     }
 }
 
-fn configure(app: &AppHandle, shortcut: &str, start_with_system: bool) {
+fn configure(app: &AppHandle, shortcut: &str, stop_shortcut: &str, start_with_system: bool) {
     let shortcuts = app.global_shortcut();
     let _ = shortcuts.unregister_all();
-    // Another program may own it. NEXUS then works without it, and Settings says so.
-    let taken = shortcut
-        .parse::<Shortcut>()
-        .map_err(|error| error.to_string())
-        .and_then(|wanted| {
-            shortcuts
-                .register(wanted)
-                .map_err(|error| error.to_string())
-        })
-        .is_err();
-    let _ = app.emit("shortcut", taken);
+    let register = |wanted: &str| {
+        let key = wanted.parse::<Shortcut>().ok()?;
+        shortcuts.register(key).ok().map(|()| key)
+    };
+    let call = register(shortcut);
+    // The same key for both would open NEXUS and stop it at once.
+    let wanted = !stop_shortcut.trim().is_empty() && !stop_shortcut.eq_ignore_ascii_case(shortcut);
+    let stop = if wanted {
+        register(stop_shortcut)
+    } else {
+        None
+    };
+    let taken = Taken {
+        call: call.is_none(),
+        stop: wanted && stop.is_none(),
+    };
+    if let Ok(mut keys) = app.state::<Mutex<Keys>>().lock() {
+        *keys = Keys { stop, taken };
+    }
+    let _ = app.emit("shortcuts", taken);
 
     let start = app.autolaunch();
     if start.is_enabled().unwrap_or(false) != start_with_system {
@@ -132,19 +163,31 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().arg(HIDDEN).build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, _, event| {
-                    if event.state() == ShortcutState::Pressed {
+                .with_handler(|app, pressed, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let stop = app
+                        .state::<Mutex<Keys>>()
+                        .lock()
+                        .is_ok_and(|keys| keys.stop.as_ref() == Some(pressed));
+                    if stop {
+                        // It must work when every window is closed, and when the page has stopped answering.
+                        tray::ask(app, Service::stop_everything);
+                    } else {
                         surfaces::switch_overlay(app);
                     }
                 })
                 .build(),
         )
         .manage(Arc::clone(&service))
+        .manage(Mutex::new(Keys::default()))
         .invoke_handler(tauri::generate_handler![
             connection,
             restart_service,
             pick_folder,
             open_main,
+            shortcuts,
             show_ring
         ])
         .setup(move |app| {

@@ -64,3 +64,60 @@ Stop-Process -Id $window.Id -Force
 Start-Sleep -Seconds 12
 if (Get-Process nexus-service -ErrorAction SilentlyContinue) { throw 'The service outlived its window' }
 Write-Host 'The service ended with its window'
+
+# Started the way Windows starts it at sign-in: near the clock, without a window.
+function Listens {
+  foreach ($try in 1..120) {
+    Start-Sleep -Milliseconds 500
+    $found = Get-Process nexus-service -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($found -and (Get-NetTCPConnection -OwningProcess $found.Id -State Listen -ErrorAction SilentlyContinue)) { return $true }
+  }
+  $false
+}
+$hidden = Start-Process $program.FullName -ArgumentList '--hidden' -PassThru
+if (-not (Listens)) { throw 'Started hidden, the service never listened' }
+Start-Sleep -Seconds 4
+$hidden.Refresh()
+if ($hidden.HasExited) { throw "Started hidden, NEXUS closed by itself with code $($hidden.ExitCode)" }
+if ($hidden.MainWindowHandle -ne [IntPtr]::Zero) { throw 'Started hidden, NEXUS opened a window' }
+Write-Host 'Started hidden, the service listens and no window is shown'
+
+# The emergency stop is a key that works over any application, with no window of NEXUS on the screen.
+# What it did is read from the sealed log, which the service writes and nobody else.
+$packaged = Join-Path $folder 'service\nexus-service.exe'
+$log = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { $env:TEMP }) 'nexus-audit.jsonl'
+function Stops {
+  & $packaged audit export $log | Out-Null
+  @(Get-Content $log -Encoding UTF8 | Where-Object { $_ -match '"kind":\s*"emergency\.stop"' }).Count
+}
+Add-Type -Namespace Native -Name Keyboard -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);'
+$stops = Stops
+foreach ($key in 0x11, 0x12, 0x08) { [Native.Keyboard]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }  # Ctrl, Alt, Backspace
+Start-Sleep -Milliseconds 150
+foreach ($key in 0x08, 0x12, 0x11) { [Native.Keyboard]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
+$stopped = $false
+foreach ($try in 1..15) {
+  Start-Sleep -Seconds 1
+  if ((Stops) -gt $stops) { $stopped = $true; break }
+}
+if (-not $stopped) { throw 'Ctrl+Alt+Backspace did not reach the emergency stop' }
+Write-Host 'Ctrl+Alt+Backspace, with no window of NEXUS on the screen, reached the emergency stop'
+
+# A second start does not make a second NEXUS: it brings the window of the first one.
+$services = @(Get-Process nexus-service -ErrorAction SilentlyContinue).Count
+$second = Start-Process $program.FullName -PassThru
+$shown = $false
+foreach ($try in 1..40) {
+  Start-Sleep -Milliseconds 500
+  $hidden.Refresh()
+  if ($hidden.MainWindowHandle -ne [IntPtr]::Zero) { $shown = $true; break }
+}
+if (-not $shown) { throw 'A second start did not bring the window of the first NEXUS' }
+$second.WaitForExit(15000) | Out-Null
+if (-not $second.HasExited) { throw 'A second NEXUS stayed open beside the first' }
+if (@(Get-Process nexus-service -ErrorAction SilentlyContinue).Count -ne $services) { throw 'A second start made a second service' }
+Write-Host 'A second start brought the window of the first one, and nothing ran twice'
+
+Stop-Process -Id $hidden.Id -Force
+Start-Sleep -Seconds 12
+if (Get-Process nexus-service -ErrorAction SilentlyContinue) { throw 'The service outlived NEXUS' }

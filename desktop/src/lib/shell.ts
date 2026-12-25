@@ -29,9 +29,21 @@ export const shell = {
     if (!inTauri) return null
     return (await import('@tauri-apps/api/core')).invoke<string | null>('pick_folder')
   },
+  /** Which of the two keys that work over any application another program already owns. */
+  async shortcuts(): Promise<Taken | null> {
+    if (!inTauri) return null
+    return (await import('@tauri-apps/api/core')).invoke<Taken>('shortcuts')
+  },
   /** Something the shell noticed: the global shortcut, for one. */
   async on(event: 'overlay' | 'update-failed', act: () => void): Promise<() => void> {
     if (!inTauri) return () => undefined
     return (await import('@tauri-apps/api/event')).listen(event, act)
   },
+  /** Told again whenever the keys are registered anew. */
+  async onShortcuts(act: (taken: Taken) => void): Promise<() => void> {
+    if (!inTauri) return () => undefined
+    return (await import('@tauri-apps/api/event')).listen<Taken>('shortcuts', (heard) => act(heard.payload))
+  },
 }
+
+export interface Taken { call: boolean; stop: boolean }
