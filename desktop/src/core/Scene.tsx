@@ -7,7 +7,7 @@ import {
 } from 'three'
 import { BANDS, levels } from '@/lib/levels'
 import type { Phase } from '@/lib/types'
-import { CALM, CYAN, LOOKS, MAX_SATELLITES, MOODS, onOrbit, POSES, type Preset, PRESETS, type Rgb, type Satellite } from './pose'
+import { CALM, CYAN, EMBER, LOOKS, MAX_SATELLITES, MOODS, onOrbit, POSES, type Preset, PRESETS, type Rgb, type Satellite } from './pose'
 import { reactor } from './reactor'
 
 export interface SceneProps {
@@ -26,6 +26,12 @@ const LIT = light(CYAN)
 const RESTING = new Set<Phase>(['idle', 'completed', 'failed', 'awaiting_approval'])
 const REACH = new Sphere(new Vector3(), 1.12)
 const CALMLY = { hot: light(CALM.hot), cool: light(CALM.cool) }
+const GOLD = light(EMBER)
+/** How far the eye is from the core: close when it is alone, further when the steps of a plan circle it. */
+const CLOSE = 6.2
+const FAR = 7.4
+/** While these last, signals leave the sun. Otherwise they run towards it: NEXUS is taking something in. */
+const GIVING = new Set<Phase>(['executing', 'verifying', 'completed'])
 const TONES = Object.fromEntries(Object.entries(MOODS).map(([phase, { hot, cool }]) => [phase, { hot: light(hot), cool: light(cool) }])) as Partial<Record<Phase, typeof CALMLY>>
 
 /** Whether a voice, a hand or a wave is moving the core right now. */
@@ -101,14 +107,14 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
       geometry.setAttribute('position', new BufferAttribute(new Float32Array(LINK_POINTS * 3), 3))
       return new Line(geometry, new LineBasicMaterial({ color: '#8fb4c8', transparent: true, opacity: 0, depthWrite: false }))
     })
-    return { core: reactor(PRESETS[preset].sparks), ring: new Mesh(new RingGeometry(1.395, 1.403, 256), ring), satellites, orbits, links }
+    return { core: reactor(PRESETS[preset].sparks, PRESETS[preset].nodes), ring: new Mesh(new RingGeometry(1.395, 1.403, 256), ring), satellites, orbits, links }
   }, [preset])
 
   useEffect(
     () => () => {
       const { core, ring, satellites, orbits, links } = parts
       const things: { geometry: BufferGeometry; material: Material | Material[] }[] = [
-        core.cloud, core.heart, core.glow, core.dial, ...core.arcs.map(({ mesh }) => mesh),
+        core.cloud, core.threads, core.joints, core.heart, core.glow, core.dial,
         ring, ...satellites.flatMap(({ body, halo }) => [body, halo]), ...orbits, ...links,
       ]
       for (const thing of things) {
@@ -122,7 +128,7 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
   const pose = useRef({
     ...POSES.idle, flowing: 0, orbiting: 0, turning: 0, ripple: 0, said: 0, since: 0, last: phase,
     heard: new Float32Array(BANDS), level: new Float32Array(BANDS),
-    hot: light(CALM.hot), cool: light(CALM.cool), touched: 0, push: 0, kick: 0,
+    hot: light(CALM.hot), cool: light(CALM.cool), ember: GOLD.clone(), touched: 0, push: 0, kick: 0, running: 0, way: 1,
   })
   const hand = useRef({ x: 0, y: 0, at: new Vector2(), over: false, held: false, from: 0, push: 0 })
   useEffect(() => {
@@ -215,6 +221,13 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
     const ease = 1 - Math.exp(-4 * step)
     parts.core.hot.copy(now.hot.lerp(mood.hot, ease))
     parts.core.cool.copy(now.cool.lerp(mood.cool, ease))
+    parts.core.ember.copy(now.ember.lerp(TONES[phase]?.hot ?? GOLD, ease))
+    // Signals run along the threads: towards the sun while NEXUS listens and thinks, away from it while it
+    // speaks and acts. The more it has to do, the more threads carry one.
+    now.way = MathUtils.damp(now.way, now.said > 0.05 || GIVING.has(phase) ? -1 : 1, 5, step)
+    now.running += step * calm * now.way * (0.5 + now.flow * 1.6 + now.kick)
+    parts.core.signals.uRun.value = now.running
+    parts.core.signals.uSignal.value = Math.min(1, now.comb * 0.8 + now.said * 0.6 + now.kick * 0.7 + (sound / BANDS) * 1.5)
 
     const breath = still ? 0 : Math.sin(clock.elapsedTime * 0.9)
     const uniform = parts.core.cloud.material.uniforms
@@ -241,11 +254,6 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
     parts.core.glow.quaternion.copy(facing)
     ;(parts.core.dial.material.uniforms['uLevel']!.value as Float32Array).set(now.level)
     parts.core.dial.quaternion.copy(facing)
-    parts.core.arcs.forEach(({ mesh, lean, pace }, index) => {
-      // They lean and sway like the rings of a gyroscope, never far enough to be seen edge-on.
-      mesh.rotation.set(lean[0] + Math.sin(now.orbiting * 0.21 + index * 2.1) * 0.26, lean[1] + Math.cos(now.orbiting * 0.17 + index * 1.3) * 0.26, now.flowing * pace + now.turning * 2 * Math.sign(pace))
-      mesh.material.uniforms['uShown']!.value = 0.35 + now.energy * 0.65
-    })
 
     const poles = uniform['uPoles']!.value as Vector3[]
     const tints = uniform['uTints']!.value as { x: number; y: number; z: number; w: number }[]
@@ -310,6 +318,8 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
     parts.ring.quaternion.copy(facing)
     parts.ring.visible = (ring['uShown']!.value as number) > 0.004
 
+    // With nothing around it the core comes closer. A plan needs room for its steps, so it steps back.
+    camera.position.z = MathUtils.damp(camera.position.z, around.length ? FAR : CLOSE, 1.8, step)
     camera.position.x = MathUtils.damp(camera.position.x, hand.current.x * 0.9 * calm, 2.2, step)
     camera.position.y = MathUtils.damp(camera.position.y, -0.05 - hand.current.y * 0.6 * calm, 2.2, step)
     camera.lookAt(0, -0.2, 0)
@@ -320,8 +330,9 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
       <primitive object={parts.core.glow} />
       <primitive object={parts.core.heart} />
       <primitive object={parts.core.dial} />
+      <primitive object={parts.core.threads} />
+      <primitive object={parts.core.joints} />
       <primitive object={parts.core.cloud} />
-      {parts.core.arcs.map(({ mesh }) => <primitive key={mesh.uuid} object={mesh} />)}
       <primitive object={parts.ring} />
       {parts.orbits.map((orbit) => <primitive key={orbit.uuid} object={orbit} />)}
       {parts.links.map((line) => <primitive key={line.uuid} object={line} />)}
@@ -357,7 +368,7 @@ export default function Scene(props: SceneProps & { onFail: () => void }) {
       flat
       frameloop="demand"
       dpr={[1, PRESETS[preset].density]}
-      camera={{ position: [0, -0.05, 7.4], fov: 34, near: 0.1, far: 30 }}
+      camera={{ position: [0, -0.05, CLOSE], fov: 34, near: 0.1, far: 30 }}
       gl={{ antialias: preset !== 'eco', alpha: true, powerPreference: 'low-power' }}
       onCreated={({ gl }) => gl.domElement.addEventListener('webglcontextlost', onFail, { once: true })}
       aria-hidden

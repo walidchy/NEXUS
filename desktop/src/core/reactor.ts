@@ -1,13 +1,15 @@
 import {
-  BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, Mesh, OneFactor, PlaneGeometry, Points, RingGeometry, ShaderMaterial,
-  SphereGeometry, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, Color, CustomBlending, LineSegments, Mesh, OneFactor, PlaneGeometry, Points, ShaderMaterial, SphereGeometry,
+  Vector3, Vector4,
 } from 'three'
 import { BANDS } from '@/lib/levels'
 import { MAX_SATELLITES } from './pose'
+import { along, weave } from './web'
 
 /**
- * The core is a small sun inside a cloud of sparks. Everything is drawn by the graphics card from a
- * handful of numbers, so the processor only sets those numbers: five draw calls, no post-processing.
+ * The core is a small sun inside a web of nerves and a cloud of sparks. Everything is drawn by the graphics
+ * card from a handful of numbers, so the processor only sets those numbers: six draw calls, no
+ * post-processing.
  */
 
 const LAST = BANDS - 1
@@ -120,11 +122,133 @@ const sparkFragment = /* glsl */ `
     float away = length(gl_PointCoord - 0.5) * 2.0;
     float soft = (1.0 - smoothstep(0.0, 1.0, away));
     vec3 own = mix(mix(uCool, uHot, clamp(0.25 + vGlow, 0.0, 1.0)), vTint, clamp(length(vTint) * 1.2, 0.0, 1.0));
-    gl_FragColor = vec4(own * soft * soft * (0.38 + vGlow * 0.9) * (0.3 + uEnergy) * (0.2 + vFade * 0.8), 1.0);
+    gl_FragColor = vec4(own * soft * soft * (0.26 + vGlow * 0.9) * (0.3 + uEnergy) * (0.2 + vFade * 0.8), 1.0);
     #include <colorspace_fragment>
     ${LIGHT}
   }
 `
+
+/** Where a point of the web is right now. It breathes, turns and answers to sound as the sparks do. */
+const webPlace = /* glsl */ `
+  uniform float uFlow, uTurn, uSwell, uRipple, uSaid;
+  uniform float uHeard[${BANDS}];
+
+  vec3 webPlace(vec3 home, out float heard, out float falling) {
+    // Slower than the sparks, so the two slide over each other.
+    float spin = uTurn * 0.6;
+    vec3 place = vec3(home.x * cos(spin) + home.z * sin(spin), home.y, home.z * cos(spin) - home.x * sin(spin));
+    float reach = length(place);
+    vec3 out_ = place / reach;
+    vec3 wander = vec3(sin(out_.y * 4.1 + uFlow * 0.9), sin(out_.z * 3.7 + uFlow * 0.7), sin(out_.x * 3.9 - uFlow * 0.8));
+    out_ = normalize(out_ + wander * 0.035);
+    // Only the wide shell swells and is lifted by a voice. What is near the sun stays near it.
+    float wide = smoothstep(0.45, 1.0, reach);
+    float slot = clamp(abs(out_.y) * ${BANDS}.0, 0.0, ${LAST}.0);
+    heard = mix(uHeard[int(slot)], uHeard[int(min(slot + 1.0, ${LAST}.0))], fract(slot));
+    float radius = reach * (1.0 + uSwell * 0.3 * wide + heard * 0.16 * wide);
+    float front = acos(clamp(out_.z, -1.0, 1.0));
+    radius += sin(front * 9.0 - uFlow * 3.2 - uSaid * 2.0) * uSaid * exp(-front * 0.8) * 0.12 * reach;
+    falling = 1.0 - smoothstep(0.0, 0.34, abs((1.0 - out_.y) * 0.5 - uRipple * 1.3 + 0.15));
+    falling *= step(0.001, uRipple) * (1.0 - uRipple);
+    radius += falling * 0.2 * wide;
+    return out_ * radius;
+  }
+`
+
+/** A thread of the web. A signal is a short bright stretch that runs along it. */
+const threadShader = {
+  vertexShader: /* glsl */ `
+    ${webPlace}
+    attribute vec3 edge;
+    varying float vAlong, vSeed, vWarm, vGlow, vFade, vThin;
+    void main() {
+      float heard, falling;
+      vec4 world = modelMatrix * vec4(webPlace(position, heard, falling), 1.0);
+      // The hull is a cage in the background of everything else.
+      vThin = 1.0 - smoothstep(1.02, 1.16, length(position)) * 0.62;
+      vAlong = edge.x;
+      vSeed = edge.y;
+      vWarm = edge.z;
+      vGlow = heard * 0.9 + falling * 1.2;
+      vFade = smoothstep(-1.3, 0.8, dot(normalize(world.xyz), normalize(cameraPosition)));
+      gl_Position = projectionMatrix * viewMatrix * world;
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform vec3 uHot, uCool, uEmber;
+    uniform float uEnergy, uRun, uSignal;
+    varying float vAlong, vSeed, vWarm, vGlow, vFade, vThin;
+    void main() {
+      float head = fract(vSeed * 13.0 + uRun * (0.35 + vSeed * 0.5));
+      float away = abs(vAlong - head);
+      away = min(away, 1.0 - away);
+      // At rest a few threads carry a signal. While NEXUS thinks, all of them do.
+      float carries = step(fract(vSeed * 71.3), 0.22 + uSignal * 0.78);
+      float signal = exp(-away * away * 160.0) * carries * (0.3 + uSignal);
+      vec3 thread = mix(uCool, uEmber, vWarm) * (0.2 + uEnergy * 0.3 + vWarm * 0.25) * vThin;
+      vec3 lit = mix(uHot, vec3(1.0, 0.94, 0.82), vWarm) * (signal * 1.3 + vGlow * 0.6);
+      gl_FragColor = vec4((thread + lit) * (0.14 + vFade * 0.86), 1.0);
+      #include <colorspace_fragment>
+      ${LIGHT}
+    }`,
+}
+
+/** Where threads meet. */
+const nodeShader = {
+  vertexShader: /* glsl */ `
+    ${webPlace}
+    uniform float uSize, uPixel, uSignal;
+    attribute vec3 kind;
+    varying float vWarm, vGlow, vFade, vLarge;
+    void main() {
+      float heard, falling;
+      vec4 world = modelMatrix * vec4(webPlace(position, heard, falling), 1.0);
+      vec4 seen = viewMatrix * world;
+      vWarm = kind.x;
+      vLarge = kind.z;
+      // Each one flickers at its own pace, faster while signals run.
+      float flicker = 0.5 + 0.5 * sin(uFlow * (1.4 + kind.y * 3.0) + kind.y * 40.0);
+      vGlow = heard * 0.9 + falling * 1.2 + flicker * (0.25 + uSignal * 0.6);
+      vFade = smoothstep(-1.3, 0.8, dot(normalize(world.xyz), normalize(cameraPosition)));
+      gl_Position = projectionMatrix * seen;
+      gl_PointSize = max(1.5, uSize * uPixel * (1.4 + kind.x * 0.5 + kind.z * 6.5 + min(vGlow, 1.5) * (0.9 + kind.z * 1.5)) / -seen.z);
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform vec3 uHot, uCool, uEmber;
+    uniform float uEnergy;
+    varying float vWarm, vGlow, vFade, vLarge;
+    void main() {
+      float away = length(gl_PointCoord - 0.5) * 2.0;
+      float soft = 1.0 - smoothstep(0.0, 1.0, away);
+      // A large node is a bright grain inside a wide halo.
+      float grain = mix(soft * soft, exp(-away * away * 26.0) * 2.4 + soft * soft * 0.5, vLarge);
+      vec3 own = mix(mix(uCool, uHot, clamp(0.3 + vGlow, 0.0, 1.0)), mix(uEmber, vec3(1.0, 0.94, 0.82), clamp(vGlow * 0.8 + vLarge * 0.25, 0.0, 1.0)), vWarm);
+      gl_FragColor = vec4(own * grain * (0.5 + vGlow) * (0.35 + uEnergy) * (0.2 + vFade * 0.8), 1.0);
+      #include <colorspace_fragment>
+      ${LIGHT}
+    }`,
+}
+
+/** The web as the graphics card wants it: every thread in short straight pieces, and every node as a point. */
+export function webGeometry(count: number): { threads: BufferGeometry; nodes: BufferGeometry } {
+  const web = weave(count)
+  const place: number[] = []
+  const edge: number[] = []
+  for (const thread of web.threads) {
+    for (let piece = 0; piece < thread.pieces; piece += 1) {
+      for (const share of [piece / thread.pieces, (piece + 1) / thread.pieces]) {
+        place.push(...along(thread, share))
+        edge.push(share, thread.seed, thread.warm)
+      }
+    }
+  }
+  const threads = new BufferGeometry()
+  threads.setAttribute('position', new BufferAttribute(new Float32Array(place), 3))
+  threads.setAttribute('edge', new BufferAttribute(new Float32Array(edge), 3))
+  const nodes = new BufferGeometry()
+  nodes.setAttribute('position', new BufferAttribute(new Float32Array(web.nodes.flatMap(({ at }) => [...at])), 3))
+  nodes.setAttribute('kind', new BufferAttribute(new Float32Array(web.nodes.flatMap(({ warm, seed, large }) => [warm, seed, large ? 1 : 0])), 3))
+  return { threads, nodes }
+}
 
 const facing = /* glsl */ `varying vec2 vAt; void main() { vAt = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
 
@@ -143,7 +267,7 @@ const heartShader = {
       gl_Position = projectionMatrix * viewMatrix * world;
     }`,
   fragmentShader: /* glsl */ `
-    uniform vec3 uHot, uCool;
+    uniform vec3 uHot, uEmber;
     uniform float uFlow, uEnergy, uSaid;
     varying vec3 vNormal, vPoint, vHome;
     void main() {
@@ -152,9 +276,11 @@ const heartShader = {
       float weather = sin(p.x + uFlow * 1.4 + sin(p.y * 1.7 - uFlow)) * sin(p.y * 1.3 - uFlow * 1.1 + sin(p.z * 1.5 + uFlow * 0.7)) * 0.5 + 0.5;
       float power = 0.3 + uEnergy * 0.7 + uSaid * 0.6;
       float veins = smoothstep(0.35, 0.9, weather);
-      vec3 colour = uCool * 0.12 + mix(uCool, uHot, veins) * (0.12 + veins * 0.75) * power;
-      colour += vec3(1.0) * veins * pow(towards, 2.0) * 0.35 * power;
-      colour += uHot * pow(1.0 - towards, 2.2) * 1.1 * power;
+      // White where it burns, the colour of the ember where it cools, and a rim that glows.
+      vec3 white = vec3(1.0, 0.97, 0.9);
+      vec3 colour = uEmber * 0.12 + mix(uEmber * 0.6, white, veins) * (0.1 + veins * 0.42) * power;
+      colour += white * veins * pow(towards, 2.0) * 0.22 * power;
+      colour += mix(uEmber, uHot, 0.3) * pow(1.0 - towards, 2.4) * 0.8 * power;
       gl_FragColor = vec4(colour, 1.0);
       #include <colorspace_fragment>
     }`,
@@ -164,24 +290,25 @@ const heartShader = {
 const glowShader = {
   vertexShader: facing,
   fragmentShader: /* glsl */ `
-    uniform vec3 uHot;
+    uniform vec3 uHot, uEmber;
     uniform float uPower;
     varying vec2 vAt;
     void main() {
       float away = length(vAt) / 1.9;
-      float light = exp(-away * away * 26.0) * 0.5 + exp(-away * 5.5) * 0.16;
+      // Warm and bright close to the sun, and the cool light of the web further out.
+      vec3 light = mix(uEmber, vec3(1.0, 0.95, 0.85), 0.35) * exp(-away * away * 30.0) * 0.75 + uHot * exp(-away * 5.5) * 0.13;
       light *= (1.0 - smoothstep(0.6, 1.0, away));
-      gl_FragColor = vec4(uHot * light * uPower, 1.0);
+      gl_FragColor = vec4(light * uPower, 1.0);
       #include <colorspace_fragment>
       ${LIGHT}
     }`,
 }
 
-/** A dial of bars between the sun and the cloud: the sound, as it is heard or spoken. */
+/** The rays of the sun: the sound, as it is heard or spoken. Each ray is as long as its pitch is loud. */
 const dialShader = {
   vertexShader: facing,
   fragmentShader: /* glsl */ `
-    uniform vec3 uHot;
+    uniform vec3 uHot, uEmber;
     uniform float uShown;
     uniform float uLevel[${BANDS}];
     varying vec2 vAt;
@@ -189,31 +316,14 @@ const dialShader = {
       float away = length(vAt);
       float turn = fract(atan(vAt.x, -vAt.y) / 6.2831853 + 1.0);
       // The same on the left and on the right, low voices at the bottom.
-      float half_ = abs(turn * 2.0 - 1.0) * 30.0;
-      float bar = floor(half_);
-      float level = uLevel[int(min(bar / 30.0 * ${BANDS}.0, ${LAST}.0))];
-      float inside = smoothstep(0.14, 0.24, fract(half_)) * (1.0 - smoothstep(0.76, 0.86, fract(half_)));
-      float reach = 0.58 + 0.018 + level * 0.3;
-      float body = step(0.58, away) * (1.0 - smoothstep(reach - 0.006, reach, away));
-      gl_FragColor = vec4(uHot * inside * body * (0.16 + level * 1.1) * uShown, 1.0);
-      #include <colorspace_fragment>
-      ${LIGHT}
-    }`,
-}
-
-/** A broken ring, as on an instrument. */
-const arcShader = {
-  vertexShader: facing,
-  fragmentShader: /* glsl */ `
-    uniform vec3 uHot;
-    uniform float uCuts, uFill, uShown;
-    varying vec2 vAt;
-    void main() {
-      float turn = fract(atan(vAt.x, vAt.y) / 6.2831853 + 1.0);
-      float piece = fract(turn * uCuts);
-      float lit = smoothstep(0.0, 0.02, piece) * (1.0 - smoothstep(uFill - 0.02, uFill, piece));
-      float head = smoothstep(uFill - 0.12, uFill, piece) * lit;
-      gl_FragColor = vec4(uHot * lit * (0.5 + head * 0.9) * uShown, 1.0);
+      float half_ = abs(turn * 2.0 - 1.0) * 48.0;
+      float level = uLevel[int(min(floor(half_) / 48.0 * ${BANDS}.0, ${LAST}.0))];
+      float inside = smoothstep(0.3, 0.42, fract(half_)) * (1.0 - smoothstep(0.58, 0.7, fract(half_)));
+      float reach = 0.35 + 0.014 + level * 0.42;
+      float body = step(0.35, away) * (1.0 - smoothstep(reach - 0.02, reach, away));
+      // White where it leaves the sun, the colour of the web where it ends.
+      vec3 colour = mix(mix(uEmber, vec3(1.0, 0.95, 0.85), 0.5), uHot, smoothstep(0.35, 0.8, away));
+      gl_FragColor = vec4(colour * inside * body * (0.1 + level * 1.2) * uShown, 1.0);
       #include <colorspace_fragment>
       ${LIGHT}
     }`,
@@ -223,27 +333,28 @@ const additive = {
   transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor,
 } as const
 
-/** Three rings, each with its own radius, cuts, lean and pace. */
-const ARCS = [
-  { radius: 1.19, cuts: 3, fill: 0.72, lean: [0.42, 0.12], pace: 0.5 },
-  { radius: 1.27, cuts: 5, fill: 0.46, lean: [-0.2, -0.38], pace: -0.34 },
-  { radius: 1.34, cuts: 2, fill: 0.3, lean: [0.16, 0.34], pace: 0.22 },
-] as const
-
-export function reactor(count: number) {
+export function reactor(count: number, nodes: number) {
   const hot = { value: new Color() }
   const cool = { value: new Color() }
+  // The light of what is near the sun: gold while all is well.
+  const ember = { value: new Color() }
+  // What moves the sparks moves the web too: both read these very numbers.
+  const moving = {
+    uFlow: { value: 0 }, uTurn: { value: 0 }, uSwell: { value: 0 }, uRipple: { value: 0 }, uSaid: { value: 0 }, uEnergy: { value: 0 },
+    uHeard: { value: new Float32Array(BANDS) },
+  }
+  const pixel = { value: 1 }
   const sparks = new ShaderMaterial({
     ...additive,
     vertexShader: sparkVertex,
     fragmentShader: sparkFragment,
     uniforms: {
-      uFlow: { value: 0 }, uTurn: { value: 0 }, uSwell: { value: 0 }, uOrder: { value: 0 }, uEnergy: { value: 0 },
+      ...moving,
+      uOrder: { value: 0 },
       // Fewer sparks are drawn larger, so the cloud keeps its weight.
-      uSize: { value: 0.024 * (7000 / count) ** 0.3 }, uPixel: { value: 1 },
-      uScan: { value: 0 }, uScanAt: { value: 0 }, uRipple: { value: 0 }, uSaid: { value: 0 },
+      uSize: { value: 0.017 * (7000 / count) ** 0.3 }, uPixel: pixel,
+      uScan: { value: 0 }, uScanAt: { value: 0 },
       uTouch: { value: new Vector3(0, 0, 1) }, uTouched: { value: 0 },
-      uHeard: { value: new Float32Array(BANDS) },
       uPoles: { value: Array.from({ length: MAX_SATELLITES }, () => new Vector3(0, 0, 2)) },
       uTints: { value: Array.from({ length: MAX_SATELLITES }, () => new Vector4(0, 0, 0, 0)) },
       uHot: hot, uCool: cool,
@@ -251,35 +362,38 @@ export function reactor(count: number) {
   })
   const heart = new ShaderMaterial({
     ...heartShader,
-    uniforms: { uFlow: { value: 0 }, uEnergy: { value: 0 }, uSaid: { value: 0 }, uHot: hot, uCool: cool },
+    uniforms: { uFlow: { value: 0 }, uEnergy: { value: 0 }, uSaid: { value: 0 }, uHot: hot, uEmber: ember },
   })
-  const glow = new ShaderMaterial({ ...additive, ...glowShader, depthTest: false, uniforms: { uHot: hot, uPower: { value: 0 } } })
+  const glow = new ShaderMaterial({ ...additive, ...glowShader, depthTest: false, uniforms: { uHot: hot, uEmber: ember, uPower: { value: 0 } } })
   const dial = new ShaderMaterial({
     ...additive,
     ...dialShader,
-    uniforms: { uHot: hot, uShown: { value: 1 }, uLevel: { value: new Float32Array(BANDS) } },
+    uniforms: { uHot: hot, uEmber: ember, uShown: { value: 1 }, uLevel: { value: new Float32Array(BANDS) } },
   })
   const cloud = new Points(sparkGeometry(count), sparks)
   cloud.frustumCulled = false
-  const arcs = ARCS.map(({ radius, cuts, fill, lean, pace }) => {
-    const material = new ShaderMaterial({
-      ...additive,
-      ...arcShader,
-      side: DoubleSide,
-      uniforms: { uHot: hot, uCuts: { value: cuts }, uFill: { value: fill }, uShown: { value: 0 } },
-    })
-    return { mesh: new Mesh(new RingGeometry(radius, radius + 0.014, 160), material), lean, pace }
-  })
+  const lights = { uHot: hot, uCool: cool, uEmber: ember }
+  const signals = { uRun: { value: 0 }, uSignal: { value: 0 } }
+  const woven = webGeometry(nodes)
+  const threads = new LineSegments(woven.threads, new ShaderMaterial({ ...additive, ...threadShader, uniforms: { ...moving, ...lights, ...signals } }))
+  const joints = new Points(
+    woven.nodes,
+    new ShaderMaterial({ ...additive, ...nodeShader, uniforms: { ...moving, ...lights, uSignal: signals.uSignal, uPixel: pixel, uSize: { value: 0.034 } } }),
+  )
+  threads.frustumCulled = joints.frustumCulled = false
   const glowMesh = new Mesh(new PlaneGeometry(3.8, 3.8), glow)
   glowMesh.renderOrder = -1
   return {
     hot: hot.value,
     cool: cool.value,
+    ember: ember.value,
     cloud,
-    heart: new Mesh(new SphereGeometry(0.34, 48, 32), heart),
+    threads,
+    joints,
+    signals,
+    heart: new Mesh(new SphereGeometry(0.3, 48, 32), heart),
     glow: glowMesh,
     dial: new Mesh(new PlaneGeometry(1.9, 1.9), dial),
-    arcs,
   }
 }
 

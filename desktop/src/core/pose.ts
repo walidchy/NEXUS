@@ -43,6 +43,8 @@ export const MOODS: Partial<Record<Phase, { hot: Rgb; cool: Rgb }>> = {
   failed: { hot: RED, cool: [0.5, 0.12, 0.16] },
 }
 export const CALM = { hot: CYAN, cool: [0.2, 0.42, 1] as Rgb }
+/** The threads near the sun, while all is well. A mood of its own colours them as it colours the rest. */
+export const EMBER: Rgb = [1, 0.62, 0.2]
 
 /** A step's colour, and how strongly it draws the sparks towards itself. */
 export const LOOKS: Record<StepState, { colour: Rgb; pull: number; css: string }> = {
@@ -117,9 +119,10 @@ export function onOrbit(satellite: Pick<Satellite, 'orbit' | 'angle'>, time: num
   return [x * Math.cos(lean) - flat * Math.sin(lean), x * Math.sin(lean) + flat * Math.cos(lean), y * Math.cos(tilt)]
 }
 
+/** `nodes` is how many meet on the wide shell of the web. Threads come to about ten times as many short pieces. */
 export const PRESETS = {
-  eco: { sparks: 2600, density: 1, resting: 20, working: 30 },
-  balanced: { sparks: 7000, density: 1.5, resting: 30, working: 60 },
-  high: { sparks: 14000, density: 2, resting: 60, working: 60 },
+  eco: { sparks: 1800, nodes: 90, density: 1, resting: 20, working: 30 },
+  balanced: { sparks: 4200, nodes: 150, density: 1.5, resting: 30, working: 60 },
+  high: { sparks: 8000, nodes: 220, density: 2, resting: 60, working: 60 },
 } as const
 export type Preset = keyof typeof PRESETS

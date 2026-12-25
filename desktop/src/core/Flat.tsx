@@ -1,11 +1,23 @@
 import { useEffect, useRef } from 'react'
 import { BANDS, levels } from '@/lib/levels'
-import { CALM, LOOKS, MOODS, onOrbit, POSES, type Rgb } from './pose'
+import { CALM, EMBER, LOOKS, MOODS, onOrbit, POSES, type Rgb } from './pose'
 import type { SceneProps } from './Scene'
+import { along, type Point, weave } from './web'
 
-const COUNT = 1150
+const COUNT = 700
 const GOLDEN = Math.PI * (3 - Math.sqrt(5))
+const WHITE: Rgb = [1, 0.96, 0.87]
 const css = ([red, green, blue]: Rgb, alpha: number): string => `rgb(${red * 255} ${green * 255} ${blue * 255} / ${alpha})`
+
+/** The web, small enough to draw with a pen: every thread as a few points, and the large nodes. */
+const WEB = weave(64)
+const THREADS = WEB.threads.map((thread) => {
+  const pieces = Math.max(1, Math.round(thread.pieces / 2))
+  return { warm: thread.warm > 0.75, points: Array.from({ length: pieces + 1 }, (_, index) => along(thread, index / pieces)) }
+})
+const HUBS = WEB.nodes.filter((node) => node.large).map((node) => node.at)
+/** Far, middle and near, each drawn in one stroke: what is behind the sun is dimmer. */
+const DEPTHS = [0.13, 0.27, 0.5] as const
 
 /** The same core drawn with plain lines, for computers without a working 3D driver. */
 export default function Flat(props: SceneProps) {
@@ -49,36 +61,80 @@ export default function Flat(props: SceneProps) {
       pen.clearRect(-width / 2, -height / 2, width, height)
       const poles = around.map((satellite) => ({ satellite, at: onOrbit(satellite, time), look: LOOKS[satellite.state] }))
       const mood = MOODS[phase] ?? CALM
+      // Gold near the sun while all is well. A mood of its own colours it as it colours the rest.
+      const ember = MOODS[phase]?.hot ?? EMBER
       let sound = 0
       for (let band = 0; band < BANDS; band += 1) sound += Math.max(levels.heard[band] ?? 0, levels.said[band] ?? 0) / BANDS
 
-      // The sun, and the light around it.
+      // The light around the sun.
       const glow = pen.createRadialGradient(0, 0, 0, 0, 0, size * 1.7)
-      glow.addColorStop(0, css(mood.hot, 0.1 + now.energy * 0.14 + sound * 0.35))
+      glow.addColorStop(0, css(ember, 0.16 + now.energy * 0.16 + sound * 0.35))
+      glow.addColorStop(0.35, css(mood.hot, 0.05 + now.energy * 0.05))
       glow.addColorStop(1, css(mood.hot, 0))
       pen.fillStyle = glow
       pen.fillRect(-size * 1.7, -size * 1.7, size * 3.4, size * 3.4)
-      const sun = pen.createRadialGradient(-size * 0.08, -size * 0.08, 0, 0, 0, size * 0.34)
-      sun.addColorStop(0, css([1, 1, 1], 0.5 + now.energy * 0.4))
-      sun.addColorStop(0.55, css(mood.hot, 0.9))
-      sun.addColorStop(1, css(mood.cool, 0.9))
+
+      // The web: threads over three shells, turning slowly. What is behind the sun is dimmer.
+      const spin = time * (0.05 + now.flow * 0.09) * 0.6
+      const cos = Math.cos(spin)
+      const sin = Math.sin(spin)
+      const turned = ([x, y, z]: Point): Point => [x * cos + z * sin, y, z * cos - x * sin]
+      const swell = 1 + now.stand * 0.3 + sound * 0.5
+      const lifted = (point: Point): number => size * (Math.hypot(...point) > 0.75 ? swell : 1)
+      pen.lineWidth = 1
+      for (const warm of [false, true]) {
+        DEPTHS.forEach((light, depth) => {
+          pen.strokeStyle = css(warm ? ember : mood.cool, light * (0.7 + now.energy * 0.7) * (warm ? 1.5 : 1))
+          pen.beginPath()
+          for (const thread of THREADS) {
+            if (thread.warm !== warm) continue
+            const points = thread.points.map(turned)
+            const middle = points[Math.floor(points.length / 2)]!
+            if (Math.min(2, Math.max(0, Math.floor((middle[2] + 1.2) / 0.8))) !== depth) continue
+            points.forEach((point, index) => {
+              const by = lifted(thread.points[index]!)
+              if (index === 0) pen.moveTo(point[0] * by, -point[1] * by)
+              else pen.lineTo(point[0] * by, -point[1] * by)
+            })
+          }
+          pen.stroke()
+        })
+      }
+
+      // The sun: white where it burns, the colour of the ember where it cools.
+      const sun = pen.createRadialGradient(-size * 0.07, -size * 0.07, 0, 0, 0, size * 0.3)
+      sun.addColorStop(0, css(WHITE, 0.7 + now.energy * 0.3))
+      sun.addColorStop(0.4, css(WHITE, 0.45 + now.energy * 0.35))
+      sun.addColorStop(0.75, css(ember, 0.95))
+      sun.addColorStop(1, css(ember, 0.5))
       pen.fillStyle = sun
       pen.beginPath()
-      pen.arc(0, 0, size * (0.34 + sound * 0.06), 0, Math.PI * 2)
+      pen.arc(0, 0, size * (0.3 + sound * 0.06), 0, Math.PI * 2)
       pen.fill()
 
-      // The dial: sound as it is heard or spoken, the same on both sides.
-      pen.lineWidth = Math.max(1.5, size * 0.022)
-      for (let bar = 0; bar < 60; bar += 1) {
-        const half = Math.abs((bar / 60) * 2 - 1)
+      // Its rays: sound as it is heard or spoken, the same on both sides.
+      pen.lineWidth = Math.max(1, size * 0.012)
+      for (let bar = 0; bar < 96; bar += 1) {
+        const half = Math.abs((bar / 96) * 2 - 1)
         const band = Math.min(BANDS - 1, Math.floor(half * BANDS))
         const level = Math.max(levels.heard[band] ?? 0, levels.said[band] ?? 0)
-        const turn = (bar / 60) * Math.PI * 2 + Math.PI / 2
-        pen.strokeStyle = css(mood.hot, 0.2 + level * 0.8)
+        const turn = (bar / 96) * Math.PI * 2 + Math.PI / 2
+        pen.strokeStyle = css(level > 0.5 ? mood.hot : ember, 0.14 + level * 0.86)
         pen.beginPath()
-        pen.moveTo(Math.cos(turn) * size * 0.58, Math.sin(turn) * size * 0.58)
-        pen.lineTo(Math.cos(turn) * size * (0.6 + level * 0.3), Math.sin(turn) * size * (0.6 + level * 0.3))
+        pen.moveTo(Math.cos(turn) * size * 0.35, Math.sin(turn) * size * 0.35)
+        pen.lineTo(Math.cos(turn) * size * (0.365 + level * 0.42), Math.sin(turn) * size * (0.365 + level * 0.42))
         pen.stroke()
+      }
+
+      // The large nodes around the sun, where many threads meet.
+      for (const hub of HUBS) {
+        const [x, y, z] = turned(hub)
+        const halo = pen.createRadialGradient(x * size, -y * size, 0, x * size, -y * size, size * 0.09)
+        halo.addColorStop(0, css(WHITE, 0.3 + (z + 1) * 0.35))
+        halo.addColorStop(0.25, css(ember, 0.25 + (z + 1) * 0.2))
+        halo.addColorStop(1, css(ember, 0))
+        pen.fillStyle = halo
+        pen.fillRect(x * size - size * 0.09, -y * size - size * 0.09, size * 0.18, size * 0.18)
       }
 
       for (let index = 0; index < COUNT; index += 1) {
@@ -94,7 +150,7 @@ export default function Flat(props: SceneProps) {
         const height = y + (lane - y) * now.comb
         let reach = 1 + now.stand * 0.3 + heard * 0.34
         let colour: Rgb = z > 0 ? mood.hot : mood.cool
-        let light = (0.22 + now.energy * 0.5) * (0.35 + (z + 1) * 0.33) + heard * 0.5
+        let light = (0.14 + now.energy * 0.4) * (0.35 + (z + 1) * 0.33) + heard * 0.5
         for (const { at, look } of poles) {
           const near = Math.max(0, (x * at[0] + y * at[1] + z * at[2]) / Math.hypot(...at)) ** 7 * look.pull
           if (near < 0.05) continue
