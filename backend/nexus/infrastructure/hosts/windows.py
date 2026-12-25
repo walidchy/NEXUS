@@ -1,10 +1,12 @@
 """Windows: the Start menu is the list of applications, `sc` manages services."""
 
 import asyncio
+import ctypes
 import os
 import re
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 from nexus.infrastructure.hosts.base import Application, Host, HostError
 
@@ -40,6 +42,47 @@ class WindowsHost(Host):
 
     async def launch(self, application: Application) -> None:
         await self.open_path(Path(application.path))
+
+    # The step of a volume key is 2%, so fifty presses down reach zero for certain.
+    _KEYS: ClassVar[dict[str, int]] = {
+        "up": 0xAF,
+        "down": 0xAE,
+        "mute": 0xAD,
+        "pause": 0xB3,
+        "next": 0xB0,
+        "previous": 0xB1,
+    }
+
+    def _tap(self, code: int, times: int = 1) -> None:
+        for _ in range(times):
+            ctypes.windll.user32.keybd_event(code, 0, 0, 0)  # type: ignore[attr-defined]
+            ctypes.windll.user32.keybd_event(code, 0, 2, 0)  # type: ignore[attr-defined]
+
+    async def set_volume(self, action: str, amount: float) -> int | None:
+        if sys.platform != "win32":
+            raise HostError("This only works on Windows.")
+        if action == "mute":
+            await asyncio.to_thread(self._tap, self._KEYS["mute"])
+            return None
+        if action == "unmute":
+            # Mute toggles, so nudge down then up: audible again, almost where it was.
+            await asyncio.to_thread(lambda: (self._tap(self._KEYS["down"]), self._tap(self._KEYS["up"])))
+            return None
+        if action == "set":
+            target = max(0, min(100, round(amount)))
+            await asyncio.to_thread(
+                lambda: (self._tap(self._KEYS["down"], 50), self._tap(self._KEYS["up"], round(target / 2)))
+            )
+            return target
+        await asyncio.to_thread(
+            self._tap, self._KEYS["up"] if amount >= 0 else self._KEYS["down"], max(1, round(abs(amount) / 2))
+        )
+        return None
+
+    async def media_key(self, action: str) -> None:
+        if sys.platform != "win32":
+            raise HostError("This only works on Windows.")
+        await asyncio.to_thread(self._tap, self._KEYS[("pause" if action == "resume" else action)])
 
     async def _service(self, service: str) -> str:
         """The installed name, such as `postgresql-x64-17`."""

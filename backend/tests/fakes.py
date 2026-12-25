@@ -17,6 +17,8 @@ class FakeHost(Host):
         self.opened: list[str] = []
         self.started: list[str] = []
         self.refuse: str | None = None
+        self.volume = 50
+        self.media: list[str] = []
 
     def editor(self, chosen: str = "auto") -> tuple[str, str] | None:
         return "/usr/bin/code", "VS Code"
@@ -46,6 +48,19 @@ class FakeHost(Host):
     async def stop_service(self, service: str) -> str:
         self.started.append(f"stop {service}")
         return service
+
+    async def set_volume(self, action: str, amount: float) -> int | None:
+        if action == "set":
+            self.volume = max(0, min(100, round(amount)))
+            return self.volume
+        if action == "change":
+            self.volume = max(0, min(100, self.volume + round(amount)))
+            return None
+        self.media.append(action)
+        return None
+
+    async def media_key(self, action: str) -> None:
+        self.media.append(action)
 
 
 class FakeHands(Hands):

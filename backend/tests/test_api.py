@@ -1,6 +1,5 @@
 """The local service: closed to everyone but its own window."""
 
-import asyncio
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -117,19 +116,17 @@ def test_a_page_cannot_open_a_socket(tmp_path: Path) -> None:
 
 
 async def test_an_order_from_start_to_end(client: httpx.AsyncClient, nexus: Nexus, host) -> None:
+    # Opening something is an everyday action: NEXUS does it straight away, with no permission to grant.
     reply = (await client.post("/api/orders", json={"text": "open Spotify"})).json()
     plan = reply["plan"]
-    async with asyncio.timeout(5):
-        while (await client.get(f"/api/plans/{plan['id']}")).json()["state"] != "waiting":
-            await asyncio.sleep(0.01)
     step = plan["steps"][0]
-    where = f"/api/plans/{plan['id']}/steps/{step['id']}/answer"
-    assert (await client.post(where, json={"choice": "once", "fingerprint": "0" * 64})).status_code == 409
-    assert (await client.post(where, json={"choice": "once", "fingerprint": step["fingerprint"]})).status_code == 204
+    assert step["decision"] == "allow"
     await nexus.operator.wait()
     done = (await client.get(f"/api/plans/{plan['id']}")).json()
     assert (done["state"], done["reply"]) == ("completed", "Done. Spotify is open.")
     assert host.opened == ["spotify"]
+    # The step is over, so a late answer for it is refused.
+    where = f"/api/plans/{plan['id']}/steps/{step['id']}/answer"
     assert (await client.post(where, json={"choice": "once", "fingerprint": step["fingerprint"]})).status_code == 409
 
 
@@ -190,23 +187,25 @@ async def test_a_key_goes_in_and_never_comes_out(client: httpx.AsyncClient) -> N
 
 
 async def test_guardian(client: httpx.AsyncClient, nexus: Nexus, drive) -> None:
-    await drive("open Spotify", choice="always")
+    nexus.settings.update({"desktop_control": True})
+    await drive("click Save draft", choice="always")
     found = (await client.get("/api/guardian")).json()
     permission = found["permissions"][0]
-    assert permission["label"] == "Spotify"
+    assert permission["label"]
     assert (await client.delete(f"/api/guardian/permissions/{permission['id']}")).status_code == 204
-    assert (await client.put("/api/guardian/tools/app.open", json={"enabled": False})).json() == {
-        "name": "app.open",
+    assert (await client.put("/api/guardian/tools/desktop.click", json={"enabled": False})).json() == {
+        "name": "desktop.click",
         "enabled": False,
     }
-    assert nexus.operator.preview("open Spotify").steps[0].decision == "deny"
+    assert nexus.operator.preview("click Save draft").steps[0].decision == "deny"
     assert (await client.get("/api/audit/verify")).json()["intact"] is True
     lines = (await client.get("/api/audit/export")).text.strip().splitlines()
     assert json.loads(lines[-1])["kind"] == "tool.disabled"
 
 
 async def test_the_emergency_stop(client: httpx.AsyncClient, nexus: Nexus) -> None:
-    await client.post("/api/orders", json={"text": "open Spotify"})
+    nexus.settings.update({"desktop_control": True})
+    await client.post("/api/orders", json={"text": "click Save draft"})
     assert (await client.post("/api/stop")).json() == {"plans": 1, "programs": 0}
     await nexus.operator.wait()
     assert nexus.runner.active == []

@@ -118,20 +118,22 @@ def test_a_fingerprint_depends_on_everything(params: dict[str, object], scope: s
 # -- through a whole plan ---------------------------------------------------------------------
 
 
-async def test_refusing_does_nothing(nexus: Nexus, drive, host) -> None:
-    plan = await drive("open Spotify", choice="refuse")
+async def test_refusing_does_nothing(nexus: Nexus, drive, hands) -> None:
+    nexus.settings.update({"desktop_control": True})
+    plan = await drive("click Save draft", choice="refuse")
     assert plan.state is PlanState.FAILED
     assert plan.steps[0].state is StepState.REFUSED
-    assert host.opened == []
+    assert hands.done == []
     assert plan.reply == "Nothing was done."
 
 
-async def test_always_is_asked_once(nexus: Nexus, drive, host) -> None:
-    first = await drive("open Spotify", choice="always")
+async def test_always_is_asked_once(nexus: Nexus, drive, hands) -> None:
+    nexus.settings.update({"desktop_control": True})
+    first = await drive("click Save draft", choice="always")
     assert first.steps[0].decision == "ask"
-    second = await drive("open Spotify", choice="refuse")
+    second = await drive("click Save draft", choice="refuse")
     assert second.steps[0].decision == "allow"
-    assert host.opened == ["spotify", "spotify"]
+    assert [done[0] for done in hands.done] == ["press", "press"]
     assert nexus.policy.granted()[0]["uses"] >= 1
 
 

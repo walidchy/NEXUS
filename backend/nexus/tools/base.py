@@ -95,6 +95,8 @@ class Tool[P: Params](ABC):
     risk: ClassVar[Risk]
     summary: ClassVar[str]
     params: type[P]
+    # Opening, launching and searching run without asking: they are everyday and easy to undo.
+    instant: ClassVar[bool] = False
     # Seconds the action itself may take, and how often a failure is retried.
     limit: ClassVar[float] = 30.0
     retries: ClassVar[int] = 0

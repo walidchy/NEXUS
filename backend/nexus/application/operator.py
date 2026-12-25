@@ -18,8 +18,10 @@ from nexus.domain.clock import now, stamp
 from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
 from nexus.domain.language.grammar import Catalogue
+from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
 from nexus.domain.language.text import fold
+from nexus.domain.language.things import Context
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
 from nexus.domain.plan import SATISFIED, Origin, Plan, PlanState, Risk, StepState
@@ -45,6 +47,8 @@ _TALK = {
     Verb.REPEAT,
     Verb.CANCEL,
 }
+# Answered by the operator itself, never planned: talk, plus questions about NEXUS and "go to sleep".
+_ASIDE = _TALK | {Verb.ABOUT, Verb.REST}
 _YES = frozenset(
     (
         "yes",
@@ -103,6 +107,8 @@ class Operator:
         self._latest: Plan | None = None
         # "Did you mean…?" stays open for a moment, so "yes" is enough.
         self._suggested: tuple[str, float] | None = None
+        # What each conversation has been about, so "it", "there" and "that project" have a meaning.
+        self._context: dict[str, Context] = {}
 
     # -- the state everyone sees --------------------------------------------------------------
 
@@ -130,9 +136,13 @@ class Operator:
         reading = Grammar(self.catalogue()).read(text)
         return bool(reading.goals) and not reading.unclear
 
-    def catalogue(self) -> Catalogue:
+    def catalogue(self, conversation: str | None = None) -> Catalogue:
         projects = self._box.projects.all()
         aliases = self._box.memory.aliases()
+        apps = self._box.applications
+        browsers = frozenset(
+            app.id for app in apps if (known := program_of("", "", app.name)) and known.role == "browser"
+        )
         return Catalogue(
             projects=tuple(
                 Named.of(
@@ -143,10 +153,23 @@ class Operator:
                 )
                 for project in projects
             ),
-            apps=tuple(Named.of(Kind.APP, app.id, app.name) for app in self._box.applications),
+            apps=tuple(Named.of(Kind.APP, app.id, app.name) for app in apps),
             roles={project.id: frozenset(task.role for task in project.tasks) for project in projects},
             current=self._box.projects.last_used(),
+            browsers=browsers,
+            context=self._context.get(conversation or "", Context()),
         )
+
+    def _remember_context(self, chat: str, goals: list[Goal], unclear: list[Unclear]) -> None:
+        """Keep the things this turn touched, so the next sentence can point back at them."""
+        fresh = [goal.target for goal in reversed(goals) if goal.target]
+        fresh += [goal.using for goal in reversed(goals) if goal.using]
+        fresh += [item.options[0] for item in unclear if item.reason in {"bare", "ambiguous"} and item.options]
+        before = self._context.get(chat, Context())
+        seen: dict[tuple[str, str], Target] = {}
+        for target in [*fresh, *before.recent]:
+            seen.setdefault((target.kind.value, target.id), target)
+        self._context[chat] = Context(recent=tuple(seen.values())[:8], last=tuple(goals) or before.last)
 
     async def submit(
         self,
@@ -163,7 +186,7 @@ class Operator:
         ):
             self.lifecycle = Lifecycle()
         self.enter(Phase.UNDERSTANDING)
-        grammar = Grammar(self.catalogue())
+        grammar = Grammar(self.catalogue(chat))
         suggested, self._suggested = self._suggested, None
         if suggested and time.monotonic() < suggested[1] and fold(text).strip(" .!,") in _YES:
             text = suggested[0]
@@ -175,9 +198,10 @@ class Operator:
 
         if reading.trigger:
             return await self._offer_automation(chat, reading, language)
-        talk = [goal for goal in goals if goal.verb in _TALK]
-        if talk and len(goals) == len(talk) and not unclear:
-            return await self._talk(chat, talk, text, language, origin)
+        self._remember_context(chat, goals, unclear)
+        aside = [goal for goal in goals if goal.verb in _ASIDE]
+        if aside and len(goals) == len(aside) and not unclear:
+            return await self._aside(chat, aside, text, language, origin)
         if (unclear or not goals) and self._needs_model(goals, unclear):
             proposed = await self._mind.interpret(
                 text,
@@ -189,6 +213,7 @@ class Operator:
                 read = self._resolve(proposed.goals, grammar)
                 if read:
                     goals, unclear, origin = read, [], Origin(channel=channel, by="model")
+                    self._remember_context(chat, goals, unclear)
             elif proposed and proposed.reply and not goals:
                 return self._answer(
                     chat,
@@ -202,10 +227,39 @@ class Operator:
             chat,
             text,
             language,
-            [goal for goal in goals if goal.verb not in _TALK] or goals,
+            [goal for goal in goals if goal.verb not in _ASIDE] or goals,
             unclear,
             origin,
         )
+
+    async def _aside(self, chat: str, goals: list[Goal], text: str, language: Language, origin: Origin) -> Reply:
+        """What is answered without a plan: a question about NEXUS, "go to sleep", or ordinary talk."""
+        goal = goals[0]
+        if goal.verb is Verb.ABOUT:
+            reply, data = await self._about(goal.text or "model", language)
+            return self._answer(chat, reply, language, data)
+        if goal.verb is Verb.REST:
+            return self._answer(chat, say("rest", language), language)
+        return await self._talk(chat, goals, text, language, origin)
+
+    async def _about(self, topic: str, language: Language) -> tuple[str, dict[str, Any]]:
+        """The truth about NEXUS itself, read from its real state — never from a model's idea of it."""
+        status = await self._mind.status()
+        voice = self._box.settings.current.voice
+        if topic == "model":
+            installed = self._mind.installed()
+            if status["provider"] != "none" and status["ready"]:
+                return say("about.model_on", language, name=status["label"]), {"mind": status}
+            if installed:
+                return say("about.model_off", language, name=installed[0]), {"mind": status, "packs": installed}
+            return say("about.model_none", language), {"mind": status}
+        if topic == "microphone":
+            return say("about.mic_on" if voice.microphone else "about.mic_off", language), {}
+        if topic == "version":
+            from nexus import __version__
+
+            return say("about.version", language, version=__version__), {}
+        return say(f"about.{topic}", language), {}
 
     def _language(self, heard: Language) -> Language:
         chosen = self._box.settings.current.interface.reply_in
@@ -218,7 +272,11 @@ class Operator:
         )
 
     def _resolve(self, proposals: list[Proposal], grammar: Grammar) -> list[Goal]:
-        """A model's goals go back through the grammar, so its names must match real things too."""
+        """A model's goals go back through the grammar, so its names must match real things too.
+
+        A model is never offered a verb that closes, stops or deletes, and everything it does propose is
+        confirmed before it runs. So a garbled transcript can, at worst, suggest opening something.
+        """
         goals: list[Goal] = []
         for proposal in proposals:
             pieces = [

@@ -39,10 +39,13 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
     Verb.START: {
         EN: ("start", "run", "launch", "boot", "boot up", "turn on", "fire up", "bring up"),
         FR: ("démarre", "démarrer", "lance", "lancer", "exécute", "allume", "fais tourner"),
-        ARY: ("khdem", "khedem", "demarri", "demari", "lanci", "ch3el", "cha3el", "kheddem"),
+        ARY: ("khdem", "khedem", "demarri", "demari", "dimari", "lanci", "lansi", "ch3el", "cha3el", "kheddem"),
     },
     Verb.STOP: {
-        EN: ("stop", "shut down", "turn off", "kill", "end", "quit", "terminate", "close", "exit"),
+        EN: (
+            *("stop", "shut down", "shut", "shut off", "turn off", "switch off", "kill", "end", "quit", "terminate"),
+            *("close", "close down", "exit"),
+        ),
         FR: ("arrête", "arrêter", "coupe", "couper", "éteins", "stoppe", "termine", "tue", "ferme", "fermer", "quitte"),
         ARY: (
             "sedd",
@@ -66,23 +69,56 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
         ARY: ("3awed demarri", "3awed lanci", "3awed khdem", "3awed ch3el", "redemarri", "relanci"),
     },
     Verb.OPEN: {
-        EN: ("open", "open up", "show me", "go to", "pull up"),
-        FR: ("ouvre", "ouvrir", "ouvre-moi", "affiche", "va sur"),
-        ARY: ("7ell", "7el", "hell", "fte7", "fta7", "ftah"),
+        EN: (
+            *("open", "open up", "show me", "show", "display", "view", "see", "access", "visit", "reveal"),
+            *("go to", "go on", "go onto", "go into", "go over to", "go back to", "go", "head to", "head over to"),
+            *(
+                "navigate to",
+                "browse to",
+                "browse",
+                "take me to",
+                "bring me to",
+                "bring me",
+                "get me to",
+                "get me",
+                "get",
+            ),
+            *("give me", "pull up", "load up", "load", "put on", "use"),
+        ),
+        FR: (
+            *("ouvre", "ouvrir", "ouvre-moi", "affiche", "afficher", "affiche-moi", "visite", "visiter", "consulte"),
+            *("va sur", "vas sur", "va a", "va dans", "va", "aller sur", "aller a", "aller dans", "rends-toi sur"),
+            *(
+                "emmene-moi sur",
+                "accede a",
+                "acceder a",
+                "donne-moi",
+                "mets",
+                "mets-moi",
+                "utilise",
+                "utiliser",
+                "voir",
+            ),
+        ),
+        ARY: (
+            *("7ell", "7el", "hell", "fte7", "fta7", "ftah", "sir l", "sir", "dkhel l", "dkhel", "dkhol l", "mchi l"),
+            *("jib liya", "jib", "7ot liya", "7ot", "khdem b", "sta3mel", "dir liya", "dir", "ch3el liya"),
+        ),
     },
     Verb.FIND: {
-        EN: ("find", "search for", "search", "look for", "locate", "where is", "where are"),
-        FR: ("cherche", "chercher", "trouve", "trouver", "recherche", "où est", "où sont"),
-        ARY: (
-            "9elleb 3la",
-            "9eleb 3la",
-            "9leb 3la",
-            "qelleb 3la",
-            "9elleb",
-            "fin kayn",
-            "fin",
-            "fayn",
-        ),
+        EN: ("find", "find me", "look for", "locate", "where is", "where are", "where's", "where did i put"),
+        FR: ("trouve", "trouver", "trouve-moi", "retrouve", "retrouver", "où est", "où sont", "où se trouve"),
+        ARY: ("fin kayn", "fin kayna", "fin", "fayn", "l9a liya", "l9a"),
+    },
+    Verb.SEARCH: {
+        EN: (*("search for", "search", "search me", "do a search for", "make a search for", "look up", "google"),),
+        FR: ("cherche", "chercher", "cherche-moi", "recherche", "rechercher", "fais une recherche sur", "googlise"),
+        ARY: ("9elleb 3la", "9eleb 3la", "9leb 3la", "qelleb 3la", "9elleb liya 3la", "9elleb", "9elleb liya"),
+    },
+    Verb.PLAY: {
+        EN: ("play", "play me", "play us", "listen to", "let me hear", "watch", "stream"),
+        FR: ("joue", "jouer", "joue-moi", "fais-moi écouter", "écouter", "mets la chanson", "mets la musique"),
+        ARY: ("tle9 liya", "tle9", "tla9", "sme3ni", "sme33ni", "sem3ni", "khdem liya musique", "ntsennet", "nsme3"),
     },
     Verb.LIST: {
         EN: ("list", "show all", "what are my", "which"),
@@ -152,7 +188,7 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
         ARY: ("3awedha", "3awed dakchi", "3awed nefs l7aja"),
     },
     Verb.CANCEL: {
-        EN: ("cancel", "never mind", "stop that", "forget it", "abort"),
+        EN: ("cancel", "never mind", "nevermind", "stop that", "forget it", "abort"),
         FR: ("annule", "laisse tomber", "annuler"),
         ARY: ("khelli 3lik", "lla safi", "annuli", "bla matkemmel"),
     },
@@ -183,8 +219,13 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
         ),
         ARY: ("3tini briefing", "chno jdid", "chno kayn lyoum", "bda nhari"),
     },
+    Verb.REST: {
+        EN: ("go to sleep", "go back to sleep"),
+        FR: ("va dormir", "rendors-toi", "va te coucher"),
+        ARY: ("sir tn3ess", "sir n3ess", "n3ess"),
+    },
     Verb.HELP: {
-        EN: ("help", "what can you do", "what can i say"),
+        EN: ("help", "what can you do", "what can i say", "what do you do"),
         FR: ("aide", "que peux-tu faire", "qu'est-ce que tu sais faire"),
         ARY: ("chno t9der dir", "chno ta9der dir", "3awenni", "3aweni"),
     },
@@ -345,8 +386,100 @@ FOLDERS: dict[str, tuple[str, ...]] = {
     "documents": ("documents", "my documents", "mes documents"),
     "desktop": ("desktop", "bureau"),
     "pictures": ("pictures", "photos", "images"),
-    "home": ("home folder", "home directory", "dossier personnel"),
+    "music": ("music folder", "my music", "dossier musique", "ma musique"),
+    "videos": ("videos", "my videos", "mes vidéos", "video folder"),
+    "home": ("home folder", "home directory", "dossier personnel", "user folder", "dossier utilisateur"),
 }
+FOLDER_LABELS = {
+    "downloads": "Downloads",
+    "documents": "Documents",
+    "desktop": "Desktop",
+    "pictures": "Pictures",
+    "music": "Music",
+    "videos": "Videos",
+    "home": "your home folder",
+}
+
+# What is played, whatever it is called.
+MUSIC_WORDS = frozenset(
+    [
+        "music",
+        "song",
+        "songs",
+        "track",
+        "tracks",
+        "playlist",
+        "album",
+        "musique",
+        "chanson",
+        "chansons",
+        "morceau",
+        "titre",
+        "mousi9a",
+        "musi9a",
+        "mousiqa",
+        "ghniya",
+        "oghniya",
+        "aghani",
+    ]
+)
+
+# "Play it so I can listen": the words after the order say why, not what.
+TO_LISTEN = frozenset(
+    [
+        "nsme3",
+        "nsme3ha",
+        "nsme3o",
+        "nsme3ouha",
+        "ntsennet",
+        "ntsenet",
+        "ntsnt",
+        "ntsenetha",
+        "listen",
+        "hear",
+        "ecouter",
+        "ecoute",
+        "nsme3ou",
+    ]
+)
+
+# Words that say what kind of thing a name belongs to.
+PROJECT_WORDS = frozenset(
+    [
+        "project",
+        "projects",
+        "projet",
+        "projets",
+        "lprojet",
+        "l-projet",
+        "repo",
+        "repos",
+        "repository",
+        "depot",
+        "codebase",
+        "mochrou3",
+    ]
+)
+PROGRAM_WORDS = frozenset(
+    [
+        "app",
+        "apps",
+        "application",
+        "applications",
+        "program",
+        "programme",
+        "logiciel",
+        "software",
+        "appli",
+        "lapp",
+        "barnamaj",
+    ]
+)
+SITE_WORDS = frozenset(
+    ["site", "website", "web", "page", "webpage", "url", "lsite", "websites", "link", "lien", "online"]
+)
+FOLDER_WORDS = frozenset(["folder", "directory", "dossier", "repertoire", "dosi", "dossi", "folders", "dossiers"])
+FILE_WORDS = frozenset(["file", "files", "fichier", "fichiers", "document", "pdf"])
 
 # Words that carry no meaning for the action, in front of or after a name.
 FILLER = frozenset(
@@ -357,28 +490,6 @@ FILLER = frozenset(
         "dyal dyali dyalo dyalek dial diali l f fi b 3la m3a liya lia 3afak daba ta hta had dak wach khddam "
         "kheddama khdama khddama"
     )
-)
-
-POLITE = (
-    "please",
-    "could you",
-    "can you",
-    "would you",
-    "i want you to",
-    "i need you to",
-    "i want to",
-    "s'il te plaît",
-    "stp",
-    "peux-tu",
-    "tu peux",
-    "est-ce que tu peux",
-    "je veux que tu",
-    "je voudrais",
-    "3afak",
-    "wach ta9der",
-    "wach t9der",
-    "bghitek",
-    "bghit",
 )
 
 JOINERS = frozenset({"and", "then", "et", "puis", "ensuite", "w", "ou", "o", "wa", "also"})
@@ -421,22 +532,71 @@ QUESTION_CUES: dict[Language, tuple[str, ...]] = {
 
 # Small words that give a language away when the verbs do not.
 HINTS: dict[Language, frozenset[str]] = {
-    EN: frozenset(keys("the my is are and what of for with it please check open start every when")),
-    FR: frozenset(keys("le la les mon ma mes est et quoi de du des pour avec tous chaque quand dans sur")),
-    ARY: frozenset(keys("w dyal dyali liya wach chno ch7al 3la f had dak daba kol nhar fin 3afak belli ila mn")),
+    EN: frozenset(
+        keys(
+            "the my is are and what of for with it please check open start every when you your that want told can could me this"
+        )
+    ),
+    FR: frozenset(
+        keys(
+            "le la les mon ma mes est et quoi de du des pour avec tous chaque quand dans sur je tu il un une que veux peux moi"
+            " ce cette ces qui ne pas"
+        )
+    ),
+    ARY: frozenset(
+        keys(
+            "w dyal dyali dyalek dial liya lia wach wash wax chno chnou ch7al 3la f had hadak hadik dak daba kol nhar fin"
+            " 3afak belli bli ila mn men bghit bghitek bghitk brit britk khoya khouya sahbi sa7bi khassni khasni ghir tani"
+            " mazal bach bax l li lik ana nta nti hna temma tmma machi walo bezzaf chwiya dir dirli glt golt goul dghya"
+            " kayn kayna rah rani zaama yallah wakha safi 3ndi 3andi 3ndek"
+        )
+    ),
 }
+# Names that hold a digit without being Darija.
+SPELLED_WITH_DIGITS = frozenset(
+    [
+        "w3schools",
+        "w3school",
+        "mp3",
+        "mp4",
+        "h264",
+        "h265",
+        "x64",
+        "x86",
+        "s3",
+        "ec2",
+        "neo4j",
+        "k8s",
+        "i18n",
+        "l10n",
+        "7zip",
+        "7-zip",
+        "360",
+        "le360",
+        "python3",
+        "qwen3",
+        "qwen3.5",
+        "b2b",
+        "2fa",
+        "oauth2",
+        "web3",
+        "utf8",
+        "utf-8",
+        "es6",
+        "vue3",
+        "f5",
+        "f11",
+        "f2",
+        "md5",
+        "sha256",
+        "base64",
+        "win11",
+        "win10",
+    ]
+)
 
 
 def phrases(table: dict[Language, tuple[str, ...]]) -> Iterable[tuple[tuple[str, ...], Language]]:
     for language, entries in table.items():
         for entry in entries:
             yield keys(entry), language
-
-
-# Every opening, longest first, so "remember that" is read before "remember".
-OPENINGS: tuple[tuple[tuple[str, ...], Verb, Language], ...] = tuple(
-    sorted(
-        ((phrase, verb, language) for verb, table in VERBS.items() for phrase, language in phrases(table)),
-        key=lambda opening: -len(opening[0]),
-    )
-)

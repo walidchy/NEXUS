@@ -5,6 +5,7 @@ from typing import Any
 
 from nexus.domain.clock import new_id, stamp
 from nexus.domain.language import control
+from nexus.domain.language.known import WEB_SEARCH, site
 from nexus.domain.language.types import Goal, Kind, Language, Unclear, Verb
 from nexus.domain.plan import Origin, Plan, Step, order
 from nexus.infrastructure.detect import Project
@@ -86,6 +87,7 @@ class Planner:
             plan.origin,
             enabled=tool not in self.disabled,
             approved_ahead=fingerprint(tool, clean, scope.key) in approved,
+            instant=found.instant,
         )
         return Step(
             id=id,
@@ -141,8 +143,22 @@ class Planner:
                 if target.kind is Kind.PORT:
                     return [_Draft("machine.port", {"port": int(target.id)})]
                 return [_Draft("machine.report", {"topic": target.id})]
+            case Verb.FIND if target and target.kind is Kind.PROJECT:
+                return (
+                    [_Draft("project.open", {"project": target.id})]
+                    if target.id
+                    else [_Draft("files.find", {"text": goal.text or target.label})]
+                )
             case Verb.FIND if goal.text:
                 return [_Draft("files.find", {"text": goal.text})]
+            case Verb.SEARCH:
+                return self._search(goal)
+            case Verb.PLAY:
+                return self._play(goal)
+            case Verb.VOLUME if goal.text:
+                return [_Draft("system.volume", {"action": goal.text, "amount": goal.minutes or 0})]
+            case Verb.MEDIA if goal.text:
+                return [_Draft("system.media", {"action": goal.text})]
             case Verb.REMEMBER if goal.text:
                 return [_Draft("memory.remember", {"text": goal.text})]
             case Verb.FORGET if goal.text:
@@ -169,7 +185,42 @@ class Planner:
                 return [_Draft("error.explain", {"source": source, "project": goal.project})]
             case Verb.CONTROL if goal.text:
                 return self._control(goal)
+            case Verb.OPEN if goal.text and not target:
+                raise ToolError(f"I could not find “{goal.text}”.")
         raise ToolError(f"I cannot do that yet: “{goal.source}”.")
+
+    def _search(self, goal: Goal) -> list[_Draft]:
+        """On one website if it has a search box, otherwise on the web."""
+        where = site(goal.target.id) if goal.target and goal.target.kind is Kind.SITE else None
+        words = (goal.text or "").strip()
+        template = (where.search if where and where.search else "") or WEB_SEARCH
+        if not words:
+            return [
+                _Draft(
+                    "web.open",
+                    {
+                        "address": where.address if where else "https://www.google.com/",
+                        "label": where.name if where else "Google",
+                    },
+                )
+            ]
+        address = template.replace("{}", _escape(words))
+        label = f"{where.name}: {words}" if where else words
+        return [_Draft("web.open", {"address": address, "label": label[:80]})]
+
+    def _play(self, goal: Goal) -> list[_Draft]:
+        """Music or a video, on the site named or on YouTube by default."""
+        where = site(goal.target.id) if goal.target and goal.target.kind is Kind.SITE else site("youtube")
+        assert where is not None
+        words = (goal.text or "").strip()
+        if not words:
+            return [_Draft("web.open", {"address": where.address, "label": where.name})]
+        template = where.search or WEB_SEARCH
+        return [
+            _Draft(
+                "web.open", {"address": template.replace("{}", _escape(words)), "label": f"{where.name}: {words}"[:80]}
+            )
+        ]
 
     def _project(self, id: str) -> Project:
         project = self._box.projects.get(id)
@@ -278,6 +329,17 @@ class Planner:
                 return [_Draft("web.open", {"address": id, "label": label})]
             case Kind.PATH:
                 return [_Draft("folder.open", {"path": id})]
+            case Kind.SITE:
+                where = site(id)
+                return [
+                    _Draft(
+                        "web.open",
+                        {
+                            "address": where.address if where else f"https://{id}",
+                            "label": where.name if where else label,
+                        },
+                    )
+                ]
             case Kind.TASK:
                 project_id, role = id.split(":", 1)
                 project = self._project(project_id)
@@ -306,3 +368,9 @@ class Planner:
                 return [_Draft("desktop.close", params)]
             case _:
                 return [_Draft("desktop.window", {**params, "motion": order.motion})]
+
+
+def _escape(words: str) -> str:
+    from urllib.parse import quote_plus
+
+    return quote_plus(words)

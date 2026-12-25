@@ -302,6 +302,7 @@ class TaskTest(_TaskTool):
 
 class ProjectOpen(_ProjectTool):
     name = "project.open"
+    instant = True
     risk = Risk.LOW
     summary = "Open a project's folder in the code editor."
 

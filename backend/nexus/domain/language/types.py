@@ -40,6 +40,12 @@ class Verb(StrEnum):
     BRIEF = "brief"
     CONTROL = "control"
     GREET = "greet"
+    SEARCH = "search"  # on the web, or on one website
+    PLAY = "play"  # music or a video, by its name
+    MEDIA = "media"  # what plays right now: pause it, skip it
+    VOLUME = "volume"
+    ABOUT = "about"  # NEXUS itself: its model, its microphone, its version
+    REST = "rest"
 
 
 class Kind(StrEnum):
@@ -49,6 +55,7 @@ class Kind(StrEnum):
     APP = "app"
     PATH = "path"
     ADDRESS = "address"
+    SITE = "site"
     PROCESS = "process"
     PORT = "port"
     MACHINE = "machine"
@@ -74,16 +81,36 @@ class Goal(Model):
     text: str | None = None
     destination: str | None = None
     minutes: float | None = None
+    # The program to do it with: "open YouTube in Firefox".
+    using: Target | None = None
     source: str = ""
+
+
+Reason = Literal[
+    "no_action",
+    "no_target",
+    "unknown_target",
+    "ambiguous",
+    "no_project",
+    "impossible",
+    "bare",  # a name, without a word about what to do with it
+    "unsure",  # an order that was probably heard: it is asked back
+    "undefined",  # "my portfolio": something of the user's that NEXUS has not been told about
+    "nowhere",  # "there", before any place was mentioned
+    "missing",  # a program that exists and is not installed here
+    "no_song",  # "play some music": which?
+]
 
 
 class Unclear(Model):
     """A part of the sentence that was not acted on. It is always shown, never dropped."""
 
     source: str
-    reason: Literal["no_action", "no_target", "unknown_target", "ambiguous", "no_project", "impossible"]
+    reason: Reason
     options: tuple[Target, ...] = ()
     detail: str = ""
+    # What was asked for, as far as it was understood. An answer from the user completes it.
+    goal: Goal | None = None
 
 
 class Schedule(Model):
@@ -114,4 +141,13 @@ class Understanding(Model):
     goals: tuple[Goal, ...] = ()
     unclear: tuple[Unclear, ...] = ()
     trigger: Trigger | None = None
+    # Words with a meaning that no rule used. With any of them, the reading may miss the point.
+    doubt: tuple[str, ...] = ()
+    # "Don't open it": what must not be done.
+    refused: tuple[Goal, ...] = ()
     by: Literal["grammar", "model"] = "grammar"
+
+    @property
+    def sure(self) -> bool:
+        """Every part was read, and every word of it has a reason to be there."""
+        return bool(self.goals or self.refused) and not self.unclear and not self.doubt

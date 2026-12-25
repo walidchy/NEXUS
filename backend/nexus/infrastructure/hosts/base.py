@@ -106,6 +106,14 @@ class Host(ABC):
         if not await asyncio.to_thread(webbrowser.open, address):
             raise HostError("No browser is available on this computer.")
 
+    async def set_volume(self, action: str, amount: float) -> int | None:
+        """Raise, lower, set or mute the loudness. Returns the level after, when it is known."""
+        raise HostError("Changing the volume is not supported on this computer.")
+
+    async def media_key(self, action: str) -> None:
+        """Send play/pause, next or previous to whatever is playing."""
+        raise HostError("Media keys are not supported on this computer.")
+
     @abstractmethod
     async def open_path(self, path: Path) -> None: ...
 

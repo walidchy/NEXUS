@@ -630,7 +630,7 @@
  {
   "say": "sentinel",
   "means": [
-   "?no_action"
+   "?bare"
   ]
  },
  {

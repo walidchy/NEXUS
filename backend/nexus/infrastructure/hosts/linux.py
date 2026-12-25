@@ -48,6 +48,27 @@ class LinuxHost(Host):
             raise HostError(f"{application.name} has no command to start.")
         await self.spawn(argv)
 
+    async def set_volume(self, action: str, amount: float) -> int | None:
+        if shutil.which("wpctl"):
+            node = "@DEFAULT_AUDIO_SINK@"
+            if action in {"mute", "unmute"}:
+                await self.call(["wpctl", "set-mute", node, "1" if action == "mute" else "0"])
+                return None
+            if action == "set":
+                target = max(0, min(100, round(amount)))
+                await self.call(["wpctl", "set-volume", node, f"{target / 100:.2f}"])
+                return target
+            await self.call(["wpctl", "set-volume", node, f"{abs(amount) / 100:.2f}{'+' if amount >= 0 else '-'}"])
+            return None
+        raise HostError("No volume control is available on this computer.")
+
+    async def media_key(self, action: str) -> None:
+        if shutil.which("playerctl"):
+            verb = {"pause": "play-pause", "resume": "play-pause", "next": "next", "previous": "previous"}[action]
+            await self.call(["playerctl", verb])
+            return
+        raise HostError("No media control is available on this computer.")
+
     async def _control(self, verb: str, service: str) -> str:
         manager = shutil.which("systemctl")
         problem = f"{service} is not managed by systemd here."

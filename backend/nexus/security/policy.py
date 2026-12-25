@@ -68,6 +68,7 @@ class Policy:
         *,
         enabled: bool = True,
         approved_ahead: bool = False,
+        instant: bool = False,
     ) -> Decision:
         if risk is Risk.PROHIBITED:
             return Decision(kind="deny", reason="NEXUS never does this")
@@ -86,6 +87,9 @@ class Policy:
         if origin.by == "model":
             # A stored permission covers what the user says, not what a model proposes.
             return Decision(kind="ask", reason="Proposed by the language model")
+        if instant and risk is Risk.LOW:
+            # Opening, launching, searching, volume and the like: what NEXUS is for. They just run.
+            return Decision(kind="allow", reason="An everyday action")
         if self._valid(tool, scope.key):
             return Decision(kind="allow", reason="You allowed this", rememberable=True)
         reason = "Opens, starts or stops something" if risk is Risk.LOW else "Changes something"

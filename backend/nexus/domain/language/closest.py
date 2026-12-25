@@ -9,7 +9,7 @@ from collections.abc import Iterable, Iterator
 from rapidfuzz import fuzz
 
 from nexus.domain.language.names import Named
-from nexus.domain.language.text import fold
+from nexus.domain.language.sounds import sound
 
 _CLOSE_ENOUGH = 78.0
 _CLEARLY_BETTER = 3.0
@@ -43,28 +43,6 @@ _FIXED = {
         *("combien de mémoire reste-t-il", "que peux-tu faire"),
     ),
 }
-# Letters that sound alike in both languages, the longest first.
-_SOUNDS = tuple(
-    (re.compile(pattern), sound)
-    for pattern, sound in (
-        *((r"10", "dis"), (r"x$", "s"), (r"eaux?|aux?", "o"), (r"ph", "f"), (r"qu|q", "k"), (r"chr", "kr")),
-        *((r"ck", "k"), (r"sch|ch|sh", "x"), (r"ou|oo", "u")),
-        *((r"c(?=[eiy])", "s"), (r"c", "k"), (r"th", "t"), (r"h", ""), (r"y", "i"), (r"z", "s"), (r"ai|ei", "e")),
-        *((r"g(?=[ei])", "j"), (r"ent$|er$|ez$|es$|e$", ""), (r"[an]m(?=[bp])", "an"), (r"(.)\1+", r"\1")),
-    )
-)
-
-
-def sound(text: str) -> str:
-    """One rough spelling for words that are pronounced alike."""
-    joined = []
-    for word in re.findall(r"[a-z0-9]+", fold(text).replace("postgresql", "postgres")):
-        for pattern, replacement in _SOUNDS:
-            word = pattern.sub(replacement, word)
-        joined.append(word)
-    return re.sub(r"(.)\1+", r"\1", "".join(joined))
-
-
 # Nobody says the maker's name aloud.
 _MAKER = re.compile(r"(?i)^(?:google|microsoft|mozilla|adobe|jetbrains)\s+(?=\w)")
 

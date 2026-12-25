@@ -18,6 +18,7 @@ class AppParams(Params):
 
 class AppOpen(Tool[AppParams]):
     name = "app.open"
+    instant = True
     risk = Risk.LOW
     summary = "Open an installed application by its name in the system's list."
     params = AppParams
@@ -55,6 +56,7 @@ class WebParams(Params):
 
 class WebOpen(Tool[WebParams]):
     name = "web.open"
+    instant = True
     risk = Risk.LOW
     summary = "Open an http or https address in the default browser."
     params = WebParams
@@ -99,6 +101,7 @@ class FolderParams(Params):
 
 class FolderOpen(Tool[FolderParams]):
     name = "folder.open"
+    instant = True
     risk = Risk.LOW
     summary = "Show a folder or a file's folder in the file manager."
     params = FolderParams

@@ -36,15 +36,14 @@ _OFFERED = (
     Verb.PREPARE,
     Verb.CHECK,
     Verb.START,
-    Verb.STOP,
-    Verb.RESTART,
     Verb.OPEN,
+    Verb.SEARCH,
+    Verb.PLAY,
     Verb.FIND,
     Verb.ASK,
     Verb.REPORT,
     Verb.LIST,
     Verb.CREATE,
-    Verb.ORGANISE,
     Verb.REMEMBER,
     Verb.REMIND,
 )
@@ -157,6 +156,10 @@ class Mind:
         self.configure()
         if before is not None and before is not self.model:
             await before.close()
+
+    def installed(self) -> list[str]:
+        """The names of the models that are downloaded and ready to run on this computer."""
+        return [pack.name for pack in PACKS.values() if pack.kind == "mind" and self._downloads.ready(pack.id)]
 
     async def status(self) -> dict[str, Any]:
         model = self.model

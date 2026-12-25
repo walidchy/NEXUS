@@ -144,7 +144,8 @@ async def test_a_failure_blocks_only_what_needs_it(nexus: Nexus, drive, host, sh
 
 
 async def test_cancelling_keeps_what_is_done(nexus: Nexus) -> None:
-    reply = await nexus.operator.submit("open Spotify")
+    nexus.settings.update({"desktop_control": True})
+    reply = await nexus.operator.submit("click Save draft")
     assert await nexus.runner.cancel(reply.plan["id"])
     await nexus.operator.wait()
     plan = nexus.plans.get(reply.plan["id"])
@@ -154,16 +155,18 @@ async def test_cancelling_keeps_what_is_done(nexus: Nexus) -> None:
 
 
 async def test_nobody_answers(nexus: Nexus) -> None:
+    nexus.settings.update({"desktop_control": True})
     nexus.runner._patience = 0.05
-    reply = await nexus.operator.submit("open Spotify")
+    reply = await nexus.operator.submit("click Save draft")
     await nexus.operator.wait()
     plan = nexus.plans.get(reply.plan["id"])
     assert plan.steps[0].error == "Nobody answered, so nothing was done."
 
 
 async def test_the_interface_sees_every_phase(nexus: Nexus, drive) -> None:
+    nexus.settings.update({"desktop_control": True})
     async with nexus.bus.subscribe() as queue:
-        await drive("open Spotify")
+        await drive("click Save draft")
         seen = [
             event.data["phase"]
             for event in [queue.get_nowait() for _ in range(queue.qsize())]
@@ -185,7 +188,8 @@ async def test_a_crash_is_admitted_on_the_next_start(nexus: Nexus, drive) -> Non
 
 
 async def test_every_attempt_is_in_the_audit_log_before_it_happens(nexus: Nexus, drive) -> None:
-    plan = await drive("open Spotify")
+    nexus.settings.update({"desktop_control": True})
+    plan = await drive("click Save draft")
     kinds = [entry.kind for entry in reversed(nexus.audit.read(plan=plan.id))]
     assert kinds == ["plan.created", "permission.granted", "step.started", "step.done"]
 

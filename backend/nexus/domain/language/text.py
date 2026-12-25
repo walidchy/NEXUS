@@ -2,8 +2,10 @@
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+
+from nexus.domain.language import arabic
 
 # A path, an address, a number with a unit or a plain word. The order matters: the longest
 # reading comes first so `C:\\Users\\me` and `http://localhost:8000` stay whole.
@@ -14,9 +16,9 @@ _TOKEN = re.compile(
     | (?:~|\.{1,2})?/[^\s"'<>|]*[^\s"'<>|.,;!?]
     | ~
     | (?:[A-Za-z0-9-]+\.)+[a-z]{2,}(?:/[^\s"'<>|,;!?]*[^\s"'<>|.,;!?])?(?![^\W_])
-    | \d+(?:[.,:h]\d+)*%?
+    | \d+(?:[.,:h]\d+)*%?(?![^\W_])
     | [^\W_]+(?:[._+\-][^\W_]+)*[+#]*
-    | [,;:!?.]
+    | [,;:!?.،؛؟]
     """,
     re.VERBOSE,
 )
@@ -47,7 +49,27 @@ def words(text: str) -> list[Word]:
     """Split a sentence. French elisions (`l'application`, `d'abord`) become two words."""
     # The straight apostrophe has the same width, so positions still point into `text`.
     source = text.replace("’", "'").replace("ʼ", "'")
-    return [Word(match.group(), fold(match.group()), match.start(), match.end()) for match in _TOKEN.finditer(source)]
+    found: list[Word] = []
+    for match in _TOKEN.finditer(source):
+        word = match.group()
+        if word in _ARABIC_BREAKS:
+            found.append(Word(word, _ARABIC_BREAKS[word], match.start(), match.end()))
+        elif arabic.is_arabic(word):
+            found += _in_arabic(word, match.start())
+        else:
+            found.append(Word(word, fold(word), match.start(), match.end()))
+    return found
+
+
+_ARABIC_BREAKS = {"،": ",", "؛": ";", "؟": "?"}
+
+
+def _in_arabic(word: str, start: int) -> Iterator[Word]:
+    """Darija in Arabic letters, under the Latin key the word lists use."""
+    cut = arabic.tied(word)
+    for text, begin in ((word[:cut], start), (word[cut:], start + cut)):
+        if text and (key := arabic.latin(text)):
+            yield Word(text, key, begin, begin + len(text))
 
 
 def keys(text: str) -> tuple[str, ...]:
