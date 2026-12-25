@@ -117,7 +117,7 @@ class Nexus:
 
     def configure_shell(self) -> None:
         chosen = self.settings.current
-        self.shell.configure(chosen.shortcut, chosen.start_with_system)
+        self.shell.configure(chosen.shortcut, chosen.stop_shortcut, chosen.start_with_system)
 
     def refresh_applications(self) -> None:
         try:

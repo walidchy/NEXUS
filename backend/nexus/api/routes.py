@@ -93,11 +93,11 @@ async def preview(request: Request, body: Order) -> dict[str, Any]:
 
 @router.post("/stop", tags=["assistant"])
 async def emergency_stop(request: Request) -> dict[str, int]:
-    """Cancels every plan and stops everything NEXUS started."""
+    """Cancels every plan, stops everything NEXUS started, and makes it stop talking."""
     app = nexus(request)
-    plans = await app.runner.stop_everything()
-    runs = await app.supervisor.stop_all()
-    return {"plans": plans, "programs": len(runs)}
+    plans, programs = await app.operator.halt()
+    app.assistant.hush()
+    return {"plans": plans, "programs": programs}
 
 
 @router.get("/conversations", tags=["assistant"])
@@ -617,7 +617,8 @@ async def change_settings(request: Request, body: dict[str, Any]) -> dict[str, A
             app.audit.write(f"settings.{name}", {"enabled": getattr(updated, name)})
     if before.voice.microphone != updated.voice.microphone:
         app.audit.write("settings.microphone", {"enabled": updated.voice.microphone})
-    if (before.shortcut, before.start_with_system) != (updated.shortcut, updated.start_with_system):
+    shell = ("shortcut", "stop_shortcut", "start_with_system")
+    if any(getattr(before, name) != getattr(updated, name) for name in shell):
         app.configure_shell()
     app.bus.publish("settings.changed", updated)
     return updated.model_dump(mode="json")

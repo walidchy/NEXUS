@@ -26,7 +26,7 @@ from nexus.domain.language.text import fold
 from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
-from nexus.domain.plan import SATISFIED, Origin, Plan, PlanState, Risk, StepState
+from nexus.domain.plan import FINISHED, SATISFIED, Origin, Plan, PlanState, Risk, StepState
 from nexus.infrastructure.database.repositories import Conversations, Plans
 from nexus.providers import Mind, ModelError
 from nexus.providers.base import Turn
@@ -314,7 +314,29 @@ class Operator:
             from nexus import __version__
 
             return say("about.version", language, version=__version__), {}
+        if topic == "doing":
+            return self.doing(language), {}
         return say(f"about.{topic}", language), {}
+
+    def doing(self, language: Language) -> str:
+        """What NEXUS is busy with at this moment: the plan that runs, and the step it has reached."""
+        plans = self._runner.active
+        if not plans:
+            return say("doing.nothing", language)
+        plan = plans[-1]
+        if plan.waiting:
+            return say("doing.waiting", language, request=plan.request, step=plan.waiting[0].title)
+        done = sum(step.state in FINISHED for step in plan.steps)
+        current = next((step for step in plan.steps if step.state in {StepState.RUNNING, StepState.VERIFYING}), None)
+        if current is None:
+            return say("doing.plan", language, request=plan.request)
+        return say("doing.step", language, request=plan.request, step=current.title, at=done + 1, total=len(plan.steps))
+
+    async def halt(self) -> tuple[int, int]:
+        """The emergency stop: no plan goes on, and every program NEXUS started ends. Plans, then programs."""
+        plans = await self._runner.stop_everything()
+        runs = await self._box.supervisor.stop_all()
+        return plans, len(runs)
 
     def _language(self, heard: Language) -> Language:
         chosen = self._box.settings.current.interface.reply_in

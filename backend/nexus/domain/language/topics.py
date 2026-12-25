@@ -226,13 +226,30 @@ _PRIVATE = tuple(
     )
 )
 
-About = Literal["model", "microphone", "identity", "version", "privacy"]
+# Asked while it works: the answer is the plan that runs, read from the runner.
+_DOING = tuple(
+    keys(phrase)
+    for phrase in (
+        *("what are you doing", "what are you working on", "what are you up to", "are you busy", "are you working"),
+        *("your status", "what's your status", "tu fais quoi", "que fais-tu", "qu'est-ce que tu fais", "tu en es ou"),
+        *("ou en es-tu", "tu es occupe", "ach katdir", "chno katdir", "ach kadir", "chno kadir", "fin wsalti"),
+        *("fen wsalti", "wach mchghoul", "wach khddam"),
+    )
+)
+
+About = Literal["model", "microphone", "identity", "version", "privacy", "doing"]
 
 
 def about(said: Sequence[str]) -> About | None:
     """Questions about NEXUS, answered from its real state and never from a model's idea of it."""
     words = set(said)
-    for phrases, topic in ((_WHO, "identity"), (_VERSION, "version"), (_PRIVATE, "privacy"), (_HEARS, "microphone")):
+    for phrases, topic in (
+        (_DOING, "doing"),  # before "what are you", which begins the same way
+        (_WHO, "identity"),
+        (_VERSION, "version"),
+        (_PRIVATE, "privacy"),
+        (_HEARS, "microphone"),
+    ):
         if len(said) <= 9 and any(find_phrase(said, phrase) >= 0 for phrase in phrases):
             return topic  # type: ignore[return-value]
     if words & MODEL_NAMES and (words & _ENGINE_USE or len(words - {"?", "."}) <= 3):

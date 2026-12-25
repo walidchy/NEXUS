@@ -13,7 +13,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `GET /api/state` | Everything a window needs when it opens |  |
 | `POST /api/orders` | Read an order, plan it and begin. The plan goes on after the answer | `text` string<br>`conversation`? string or null<br>`channel`? `typed`, `voice` |
 | `POST /api/orders/preview` | The plan an order would lead to. Nothing runs | `text` string<br>`conversation`? string or null<br>`channel`? `typed`, `voice` |
-| `POST /api/stop` | Cancels every plan and stops everything NEXUS started |  |
+| `POST /api/stop` | Cancels every plan, stops everything NEXUS started, and makes it stop talking |  |
 | `GET /api/conversations` | The latest conversations |  |
 | `GET /api/conversations/{id}` | The messages of one conversation |  |
 | `DELETE /api/conversations/{id}` | Delete a conversation and its messages |  |

@@ -34,8 +34,8 @@ class Shell:
             self._microphone = (open, mode)
             self._tell(do="microphone", open=open, mode=mode)
 
-    def configure(self, shortcut: str, start_with_system: bool) -> None:
-        self._tell(do="configure", shortcut=shortcut, start_with_system=start_with_system)
+    def configure(self, shortcut: str, stop_shortcut: str, start_with_system: bool) -> None:
+        self._tell(do="configure", shortcut=shortcut, stop_shortcut=stop_shortcut, start_with_system=start_with_system)
 
     def install(self, path: str, sha256: str) -> None:
         """An update the user has just confirmed. The window compares the digest once more and starts it."""

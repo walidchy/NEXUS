@@ -131,11 +131,74 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Mazal ma kanfhemch l-hadra. Telecharger Hearing f Settings, f Voice.",
     ),
     "wake.muted": (
-        "The microphone is off now. Turn it on again on the screen.",
-        "Le micro est coupé. Tu peux le rallumer à l'écran.",
-        "L-micro tsedd. T9der t3awed tch3lou f l-écran.",
+        "The microphone is off now. Turn it on again from the icon near the clock, or in the window.",
+        "Le micro est coupé. Tu peux le rallumer depuis l'icône près de l'horloge, ou dans la fenêtre.",
+        "L-micro tsedd. T9der t3awed tch3lou mn l-icône 7da sa3a, wla f l-window.",
     ),
     "working": ("On it.", "Je m'en occupe.", "Khddam 3liha."),
+    # What is said to NEXUS itself, in a conversation
+    "voice.staying": (
+        "I'll keep listening until you tell me to go to sleep.",
+        "Je reste à l'écoute jusqu'à ce que tu me dises de dormir.",
+        "Ghadi nb9a kansme3 7ta tgoul liya n3ess.",
+    ),
+    "voice.nothing_said": (
+        "I haven't said anything yet.",
+        "Je n'ai encore rien dit.",
+        "Mazal ma gelt walo.",
+    ),
+    "voice.louder": ("I'll speak louder.", "Je parle plus fort.", "Ghadi nhder b jehd."),
+    "voice.loudest": (
+        "This is as loud as I get. The volume of the computer can do the rest.",
+        "Je ne peux pas parler plus fort. Le volume de l'ordinateur peut faire le reste.",
+        "Ma n9derch nhder kter mn hakka. Zid f sout dyal l-PC.",
+    ),
+    "voice.softer": ("I'll speak more quietly.", "Je parle moins fort.", "Ghadi nhder b chwiya."),
+    "voice.softest": (
+        "This is as quiet as I get.",
+        "Je ne peux pas parler moins fort.",
+        "Ma n9derch nhder b sout 9ell mn hada.",
+    ),
+    "voice.slower": ("I'll speak more slowly.", "Je parle plus lentement.", "Ghadi nhder b te2enni."),
+    "voice.slowest": ("This is as slow as I get.", "Je ne peux pas parler plus lentement.", "Ma n9derch nt9el kter."),
+    "voice.faster": ("I'll speak faster.", "Je parle plus vite.", "Ghadi nhder b zerba."),
+    "voice.fastest": ("This is as fast as I get.", "Je ne peux pas parler plus vite.", "Ma n9derch nzreb kter."),
+    "voice.speaks": (
+        "All right, I'll answer in English.",
+        "D'accord, je réponds en français.",
+        "Wakha, ghadi njaweb b darija.",
+    ),
+    "voice.speaks_same": (
+        "All right, I'll answer in the language you speak to me.",
+        "D'accord, je réponds dans la langue que tu me parles.",
+        "Wakha, ghadi njaweb b lougha li katkellem biha.",
+    ),
+    "voice.halted": (
+        "Everything is stopped. Plans cancelled: {plans}. Programs stopped: {programs}.",
+        "Tout est arrêté. Plans annulés : {plans}. Programmes arrêtés : {programs}.",
+        "Kolchi t7bes. L-plans li tannulaw: {plans}. L-programmes li t7bsou: {programs}.",
+    ),
+    "voice.halted_nothing": (
+        "Nothing was running.",
+        "Rien n'était en cours.",
+        "Ma kan khddam walo.",
+    ),
+    "doing.nothing": (
+        "Nothing at the moment. I'm listening.",
+        "Rien pour l'instant. Je t'écoute.",
+        "Ma kandir walo daba. Kansme3 lik.",
+    ),
+    "doing.plan": ("I'm working on “{request}”.", "Je travaille sur « {request} ».", "Khddam 3la “{request}”."),
+    "doing.step": (
+        "I'm working on “{request}”: step {at} of {total}, {step}.",
+        "Je travaille sur « {request} » : étape {at} sur {total}, {step}.",
+        "Khddam 3la “{request}”: l-étape {at} mn {total}, {step}.",
+    ),
+    "doing.waiting": (
+        "I'm waiting for your answer before I go on with “{request}”: {step}.",
+        "J'attends ta réponse pour continuer « {request} » : {step}.",
+        "Mazal kantsenna jwabek bach nkemmel “{request}”: {step}.",
+    ),
     # What could not be read
     "chat.did_you_mean": (
         "Did you mean “{order}”?",
