@@ -5,12 +5,14 @@ source, and fails only on the computer of the user. `nexus selftest` runs this i
 """
 
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
 
 from nexus.infrastructure import sound
+from nexus.infrastructure.sound import BLOCK
 from nexus.voice.claps import Claps
 from nexus.voice.wake import MODELS, RATE, Ears, Head, Listener
 
@@ -22,7 +24,7 @@ class Check:
     name: str
     detail: str
     fine: bool
-    # Without it NEXUS cannot be called by voice at all. The rest is said, and does not fail the check.
+    # Without it NEXUS cannot be called by voice as it should. The rest is said, and does not fail the check.
     needed: bool = True
 
 
@@ -65,6 +67,23 @@ def _phrases() -> str:
     return f"loaded ({', '.join(head.names)}), silent in a quiet room"
 
 
+def _cost() -> str:
+    """What waiting for a call costs: both detectors on half a minute of sound, block by block, as a microphone gives it."""
+    model = MODELS / "wake.npz"
+    if not model.is_file():
+        raise FileNotFoundError("the wake phrase detector is not part of this build")
+    head = Head.load(model)
+    listener, claps = Listener(Ears(), [head], dict.fromkeys(head.names, 0.8)), Claps()
+    noise = np.random.default_rng(11).normal(0, 300, RATE * 30).astype(np.int16)
+    listener.hear(noise[:BLOCK])  # the first look reads the network from the disk
+    began = time.perf_counter()
+    for at in range(BLOCK, len(noise) - BLOCK + 1, BLOCK):
+        listener.hear(noise[at : at + BLOCK])
+        claps.hear(noise[at : at + BLOCK])
+    took = time.perf_counter() - began
+    return f"30 s of sound in {took:.2f} s, which is {took / 30 * 100:.1f}% of one processor core"
+
+
 def _speech() -> str:
     import sherpa_onnx
 
@@ -89,7 +108,8 @@ def run() -> list[Check]:
         _tried("Speech library", True, _speech),
         _tried("Sound to numbers", True, _embedding),
         _tried("Two claps", True, _claps),
-        _tried("Wake phrases", False, _phrases),
+        _tried("Wake phrases", True, _phrases),
+        _tried("Cost of waiting for a call", False, _cost),
         # On Windows the sound system comes with NEXUS. Elsewhere it belongs to the computer.
         _tried("Sound system", sys.platform == "win32", _system),
         _tried("Microphone", False, _devices),

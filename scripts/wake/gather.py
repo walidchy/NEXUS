@@ -1,0 +1,148 @@
+"""Fetches everything the wake-phrase detector is trained and tested with, into one folder.
+
+    python gather.py <folder>
+
+It leaves five folders there:
+
+    voices/       the voices that say the phrases (speak.py), from Hugging Face and one release of sherpa-onnx
+    people/       ordinary speech that holds no wake phrase, to train with   (LibriSpeech dev-clean)
+    people-test/  the same, from other people, to test with                  (LibriSpeech test-clean)
+    noise/        sounds of a home and a street, to train with               (ESC-50, folds 1 to 4)
+    noise-test/   the same, from other recordings, to test with              (ESC-50, fold 5)
+
+About 5 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
+It needs `huggingface_hub`, `soundfile` and `scipy`. Nothing of this is part of NEXUS: only the small
+detector that comes out of train.py is.
+"""
+
+import io
+import sys
+import tarfile
+import urllib.request
+import wave
+import zipfile
+from pathlib import Path
+
+import numpy as np
+import soundfile
+from huggingface_hub import snapshot_download
+from scipy.signal import resample_poly
+
+RATE = 16000
+VOICES = [
+    "vits-piper-en_US-libritts_r-medium",
+    "vits-piper-en_GB-vctk-medium",
+    "vits-piper-en_US-l2arctic-medium",
+    "vits-piper-en_US-arctic-medium",
+    "vits-piper-en_GB-semaine-medium",
+    "vits-piper-fr_FR-siwis-medium",
+    "vits-coqui-fr-css10",
+    "vits-piper-fr_FR-tom-medium",
+    "vits-piper-fr_FR-upmc-medium",
+    "vits-piper-ar_JO-kareem-medium",
+    "vits-piper-es_ES-sharvard-medium",
+    "vits-piper-es_MX-claude-high",
+    "vits-piper-it_IT-paola-medium",
+    "vits-piper-it_IT-riccardo-x_low",
+    "vits-piper-pt_BR-faber-medium",
+    "vits-piper-tr_TR-dfki-medium",
+    "vits-piper-ro_RO-mihai-medium",
+    "vits-piper-ca_ES-upc_ona-medium",
+    "vits-piper-de_DE-thorsten_emotional-medium",
+    "vits-piper-hi_IN-pratham-medium",
+    "vits-piper-fa_IR-amir-medium",
+    "kokoro-int8-multi-lang-v1_0",
+]
+SUPERTONIC = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+SPEECH = "https://www.openslr.org/resources/12/{}.tar.gz"
+SOUNDS = "https://github.com/karolpiczak/ESC-50/archive/master.zip"
+
+
+def write(path: Path, sound: np.ndarray, rate: int) -> None:
+    """One channel, 16 kHz, 16 bits: what hear.py reads."""
+    if sound.ndim > 1:
+        sound = sound.mean(axis=1)
+    if rate != RATE:
+        shared = int(np.gcd(rate, RATE))
+        sound = resample_poly(sound, RATE // shared, rate // shared)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(RATE)
+        out.writeframes((np.clip(sound, -1, 1) * 32767).astype(np.int16).tobytes())
+
+
+def fetched(url: str, packed: Path) -> Path | None:
+    if not packed.exists():
+        packed.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            urllib.request.urlretrieve(url, packed)  # noqa: S310  the addresses are the constants above
+        except OSError as error:
+            print("MISSING", url, error, flush=True)
+            return None
+    return packed
+
+
+def voices(root: Path) -> None:
+    for name in VOICES:
+        target = root / "voices" / name
+        if (target / "tokens.txt").exists():
+            continue
+        try:
+            snapshot_download(f"csukuangfj/{name}", local_dir=target, max_workers=4)
+            print("voice", name, flush=True)
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+        ) as error:  # not there any more, or no way out to it
+            print("MISSING", name, type(error).__name__, str(error)[:120], flush=True)
+    target = root / "voices" / "supertonic"
+    if not target.is_dir() and (packed := fetched(SUPERTONIC, root / "packed" / "supertonic.tar.bz2")):
+        target.mkdir(parents=True)
+        with tarfile.open(packed) as archive:
+            archive.extractall(target, filter="data")
+        print("voice supertonic", flush=True)
+
+
+def speech(root: Path) -> None:
+    for corpus, folder in (("dev-clean", "people"), ("test-clean", "people-test")):
+        if (root / folder).is_dir() or not (
+            packed := fetched(SPEECH.format(corpus), root / "packed" / f"{corpus}.tar.gz")
+        ):
+            continue
+        count = 0
+        with tarfile.open(packed) as archive:
+            for member in archive:
+                if member.name.endswith(".flac") and (file := archive.extractfile(member)):
+                    sound, rate = soundfile.read(io.BytesIO(file.read()), dtype="float32")
+                    write(root / folder / f"{Path(member.name).stem}.wav", sound, rate)
+                    count += 1
+        print(folder, count, "recordings", flush=True)
+
+
+def sounds(root: Path) -> None:
+    if (root / "noise").is_dir() or not (packed := fetched(SOUNDS, root / "packed" / "esc50.zip")):
+        return
+    count = 0
+    with zipfile.ZipFile(packed) as archive:
+        for name in archive.namelist():
+            if name.endswith(".wav") and "/audio/" in name:
+                # The first number of a name is its fold. The last fold is never trained with.
+                fold = Path(name).name.split("-")[0]
+                sound, rate = soundfile.read(io.BytesIO(archive.read(name)), dtype="float32")
+                write(
+                    root / ("noise-test" if fold == "5" else "noise") / Path(name).name,
+                    sound,
+                    rate,
+                )
+                count += 1
+    print("noise", count, "recordings", flush=True)
+
+
+if __name__ == "__main__":
+    folder = Path(sys.argv[1])
+    voices(folder)
+    speech(folder)
+    sounds(folder)
