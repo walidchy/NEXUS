@@ -3,17 +3,19 @@
 
 mod service;
 mod surfaces;
+mod tray;
+mod update;
 
 use std::sync::Arc;
 
-use service::{Connection, Service};
-use tauri::{
-    AppHandle, Manager, RunEvent, State, WindowEvent,
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-};
+use service::{Ask, Connection, Service};
+use tauri::{AppHandle, Emitter, RunEvent, State, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// Started with the system, NEXUS waits near the clock.
+const HIDDEN: &str = "--hidden";
 
 type Shared<'a> = State<'a, Arc<Service>>;
 
@@ -51,65 +53,67 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-fn open_main(app: AppHandle) -> Result<(), String> {
-    surfaces::open_main(&app).map_err(|error| error.to_string())
+fn open_main(app: AppHandle) {
+    surfaces::show_main(&app);
 }
 
 #[tauri::command]
-fn show_ring(app: AppHandle, left: i32, top: i32, width: i32, height: i32) -> Result<(), String> {
+async fn show_ring(
+    app: AppHandle,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+) -> Result<(), String> {
     surfaces::show_ring(&app, left, top, width, height).map_err(|error| error.to_string())
 }
 
-fn shortcut() -> Shortcut {
-    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::Space)
+/// The few things the service may ask of the shell.
+fn obey(app: &AppHandle, ask: Ask) {
+    match ask {
+        Ask::Summon { view } => surfaces::summon(app, view),
+        Ask::Dismiss => surfaces::dismiss(app),
+        Ask::Microphone { open, mode } => {
+            if open {
+                surfaces::prepare(app);
+            }
+            tray::microphone(app, open, &mode);
+        }
+        Ask::Configure {
+            shortcut,
+            start_with_system,
+        } => configure(app, &shortcut, start_with_system),
+        Ask::Install { path, sha256 } => {
+            if let Err(problem) = update::install(app, &path, &sha256) {
+                let _ = app.emit("update-failed", problem);
+            }
+        }
+    }
 }
 
-fn tray(app: &AppHandle) -> tauri::Result<()> {
-    let menu = Menu::with_items(
-        app,
-        &[
-            &MenuItem::with_id(app, "open", "Open NEXUS", true, None::<&str>)?,
-            &MenuItem::with_id(
-                app,
-                "speak",
-                "Give an order\tCtrl+Alt+Space",
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(app, "stop", "Stop everything", true, None::<&str>)?,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
-        ],
-    )?;
-    let mut builder = TrayIconBuilder::new()
-        .tooltip("NEXUS")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => drop(surfaces::open_main(app)),
-            "speak" => drop(surfaces::toggle_overlay(app)),
-            "stop" => {
-                let service = Arc::clone(&app.state::<Arc<Service>>());
-                std::thread::spawn(move || service.stop_everything());
-            }
-            "quit" => app.exit(0),
-            _ => {}
+fn configure(app: &AppHandle, shortcut: &str, start_with_system: bool) {
+    let shortcuts = app.global_shortcut();
+    let _ = shortcuts.unregister_all();
+    // Another program may own it. NEXUS then works without it, and Settings says so.
+    let taken = shortcut
+        .parse::<Shortcut>()
+        .map_err(|error| error.to_string())
+        .and_then(|wanted| {
+            shortcuts
+                .register(wanted)
+                .map_err(|error| error.to_string())
         })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                let _ = surfaces::open_main(tray.app_handle());
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
+        .is_err();
+    let _ = app.emit("shortcut", taken);
+
+    let start = app.autolaunch();
+    if start.is_enabled().unwrap_or(false) != start_with_system {
+        let _ = if start_with_system {
+            start.enable()
+        } else {
+            start.disable()
+        };
     }
-    builder.build(app)?;
-    Ok(())
 }
 
 /// Opens the window and runs until the user quits from the tray.
@@ -122,14 +126,15 @@ pub fn run() {
     tauri::Builder::default()
         // A second start brings the first window to the front instead.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            drop(surfaces::open_main(app));
+            surfaces::show_main(app);
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::Builder::new().arg(HIDDEN).build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _, event| {
                     if event.state() == ShortcutState::Pressed {
-                        let _ = surfaces::toggle_overlay(app);
+                        surfaces::switch_overlay(app);
                     }
                 })
                 .build(),
@@ -143,17 +148,17 @@ pub fn run() {
             show_ring
         ])
         .setup(move |app| {
+            tray::create(app.handle())?;
             service.start(app.handle());
-            surfaces::open_main(app.handle())?;
-            tray(app.handle())?;
-            // Another program may own the shortcut. NEXUS then works without it.
-            let _ = app.global_shortcut().register(shortcut());
+            if !std::env::args().any(|argument| argument == HIDDEN) {
+                surfaces::show_main(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the window keeps NEXUS in the tray, where reminders and automations go on.
+            // Only the large window closes, which gives its memory back. NEXUS goes on near the clock.
             if let WindowEvent::CloseRequested { api, .. } = event
-                && window.label() == surfaces::MAIN
+                && window.label() != surfaces::MAIN
             {
                 api.prevent_close();
                 let _ = window.hide();
@@ -161,9 +166,12 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("NEXUS could not open a window")
-        .run(move |_, event| {
-            if matches!(event, RunEvent::Exit) {
-                ending.stop();
-            }
+        .run(move |_, event| match event {
+            // The last window was closed. Quitting is something else, and has its own place in the menu.
+            RunEvent::ExitRequested {
+                code: None, api, ..
+            } => api.prevent_exit(),
+            RunEvent::Exit => ending.stop(),
+            _ => {}
         });
 }

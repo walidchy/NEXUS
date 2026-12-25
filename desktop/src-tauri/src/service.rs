@@ -30,6 +30,38 @@ struct Ready {
     port: u16,
 }
 
+/// What the service asks of the shell, one JSON line at a time. It never asks for more than this.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum Ask {
+    /// NEXUS was called: show it.
+    Summon {
+        view: View,
+    },
+    /// The conversation is over.
+    Dismiss,
+    Microphone {
+        open: bool,
+        mode: String,
+    },
+    Configure {
+        shortcut: String,
+        start_with_system: bool,
+    },
+    /// The user has confirmed an update that the service has downloaded and checked.
+    Install {
+        path: PathBuf,
+        sha256: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum View {
+    Overlay,
+    Full,
+}
+
 enum State {
     Starting,
     Ready(u16),
@@ -87,8 +119,10 @@ impl Service {
                 running.state = State::Starting;
                 drop(running);
                 if let Some(output) = output {
-                    let service = Arc::clone(self);
-                    thread::spawn(move || service.listen(BufReader::new(output)));
+                    let (service, app) = (Arc::clone(self), app.clone());
+                    thread::spawn(move || {
+                        service.listen(BufReader::new(output), |ask| crate::obey(&app, ask));
+                    });
                 }
             }
             Err(error) => {
@@ -99,7 +133,7 @@ impl Service {
         }
     }
 
-    fn listen(&self, mut output: impl BufRead) {
+    fn listen(&self, mut output: impl BufRead, obey: impl Fn(Ask)) {
         let mut line = String::new();
         let state = match output.read_line(&mut line) {
             Ok(size) if size > 0 => serde_json::from_str::<Ready>(&line).map_or_else(
@@ -115,8 +149,12 @@ impl Service {
         };
         self.lock().state = state;
         self.changed.notify_all();
-        // Nothing more is expected, but a full pipe would block the service.
-        let _ = std::io::copy(&mut output, &mut std::io::sink());
+        // Until the service ends. A line that means nothing here is skipped: a full pipe would block it.
+        for line in output.lines().map_while(Result::ok) {
+            if let Ok(ask) = serde_json::from_str(&line) {
+                obey(ask);
+            }
+        }
     }
 
     pub fn connection(&self) -> Result<Connection, String> {
@@ -163,6 +201,16 @@ impl Service {
 
     /// The emergency stop does not depend on a window: it goes straight to the service.
     pub fn stop_everything(&self) -> Result<(), String> {
+        self.send("POST", "/api/stop", "{}")
+    }
+
+    /// From the icon near the clock, so it works while every window is closed.
+    pub fn set_microphone(&self, on: bool) -> Result<(), String> {
+        let change = format!("{{\"voice\":{{\"microphone\":{on}}}}}");
+        self.send("PATCH", "/api/settings", &change)
+    }
+
+    fn send(&self, method: &str, path: &str, body: &str) -> Result<(), String> {
         let Connection { port, token } = self.connection()?;
         let mut line =
             TcpStream::connect((Ipv4Addr::LOCALHOST, port)).map_err(|error| error.to_string())?;
@@ -170,17 +218,18 @@ impl Service {
             .map_err(|error| error.to_string())?;
         write!(
             line,
-            "POST /api/stop HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n\
-             Content-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
         )
         .map_err(|error| error.to_string())?;
         let mut answer = String::new();
         line.read_to_string(&mut answer)
             .map_err(|error| error.to_string())?;
-        if answer.starts_with("HTTP/1.1 200") {
+        if answer.starts_with("HTTP/1.1 2") {
             Ok(())
         } else {
-            Err("The service refused to stop.".into())
+            Err("The service refused.".into())
         }
     }
 }
@@ -252,7 +301,10 @@ mod tests {
     fn the_port_is_read_from_the_first_line() {
         let service = Service::new();
         service.lock().token = "key".into();
-        service.listen(&b"{\"port\": 5123, \"version\": \"0.1.0\"}\nlater output"[..]);
+        service.listen(
+            &b"{\"port\": 5123, \"version\": \"0.1.0\"}\nlater output"[..],
+            |_| (),
+        );
         let connection = service.connection().expect("a connection");
         assert_eq!((connection.port, connection.token.as_str()), (5123, "key"));
     }
@@ -260,7 +312,7 @@ mod tests {
     #[test]
     fn a_service_that_ends_early_is_reported() {
         let service = Service::new();
-        service.listen(&b""[..]);
+        service.listen(&b""[..], |_| ());
         assert!(
             service
                 .connection()
@@ -271,11 +323,34 @@ mod tests {
     #[test]
     fn anything_else_on_the_first_line_is_an_error() {
         let service = Service::new();
-        service.listen(&b"Traceback (most recent call last)\n"[..]);
+        service.listen(&b"Traceback (most recent call last)\n"[..], |_| ());
         assert!(
             service
                 .connection()
                 .is_err_and(|reason| reason.contains("Traceback"))
+        );
+    }
+
+    #[test]
+    fn what_the_service_asks_is_understood_and_the_rest_is_skipped() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        Service::new().listen(
+            &b"{\"port\": 1}\n{\"do\": \"summon\", \"view\": \"overlay\"}\nnot json\n{\"do\": \"format_disk\"}\n\
+               {\"do\": \"microphone\", \"open\": true, \"mode\": \"sleeping\"}\n{\"do\": \"dismiss\"}\n"[..],
+            |ask| asked.borrow_mut().push(ask),
+        );
+        assert_eq!(
+            asked.into_inner(),
+            [
+                Ask::Summon {
+                    view: View::Overlay
+                },
+                Ask::Microphone {
+                    open: true,
+                    mode: "sleeping".into()
+                },
+                Ask::Dismiss
+            ]
         );
     }
 }
