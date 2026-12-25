@@ -132,6 +132,17 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # A script with a mistake in it would otherwise only be noticed after the installer has been built.
+      - name: The Windows check scripts are valid PowerShell
+        shell: pwsh
+        run: |
+          foreach ($script in Get-ChildItem scripts\windows\*.ps1) {
+            $mistakes = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$null, [ref]$mistakes) | Out-Null
+            foreach ($mistake in $mistakes) { Write-Host "$($script.Name):$($mistake.Extent.StartLineNumber) $($mistake.Message)" }
+            if ($mistakes) { throw "$($script.Name) is not valid PowerShell" }
+          }
+          Write-Host 'Every script parses'
       - run: scripts\windows\check-start.ps1
         shell: pwsh
 

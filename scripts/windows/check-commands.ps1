@@ -99,7 +99,7 @@ function Opens([string]$Text, [string[]]$Processes) {
   }
   if ($done.state -ne 'completed') { throw "it ended $($done.state): $($done.reply)" }
   $started = Appears $Processes $before
-  if (-not $started) { throw "NEXUS said “$($done.reply)”, and none of $($Processes -join ', ') was started" }
+  if (-not $started) { throw "NEXUS said '$($done.reply)', and none of $($Processes -join ', ') was started" }
   "$($started.ProcessName).exe was started. NEXUS: $($done.reply)"
 }
 
@@ -129,7 +129,8 @@ try {
   # in the first second.
   $listed = @()
   foreach ($try in 1..120) {
-    $listed = @(Ask GET /machine/applications)
+    # The list comes back as one object. It is taken apart here, so that it can be counted.
+    $listed = @(Ask GET /machine/applications | ForEach-Object { $_ })
     if ($listed | Where-Object { $_.program -eq 'settings' }) { break }
     Start-Sleep -Milliseconds 500
   }
@@ -152,13 +153,13 @@ try {
   Check 'Open my Downloads folder' {
     $done = Order 'Open my Downloads folder'
     if ($done.state -ne 'completed') { throw "it ended $($done.state): $($done.reply) $($done.answer)" }
-    if (-not (Shows $downloads)) { throw "NEXUS said “$($done.reply)”, and File Explorer shows: $((Folders) -join ' | ')" }
+    if (-not (Shows $downloads)) { throw "NEXUS said '$($done.reply)', and File Explorer shows: $((Folders) -join ' | ')" }
     "File Explorer shows $downloads"
   }
   Check 'Find my Sentinel AI project' {
     $done = Order 'Find my Sentinel AI project'
     if ($done.state -ne 'completed') { throw "it ended $($done.state): $($done.reply) $($done.answer)" }
-    if (-not (Shows $sentinel)) { throw "NEXUS said “$($done.reply)”, and File Explorer shows: $((Folders) -join ' | ')" }
+    if (-not (Shows $sentinel)) { throw "NEXUS said '$($done.reply)', and File Explorer shows: $((Folders) -join ' | ')" }
     "File Explorer shows $sentinel"
   }
   Check 'Prepare my dev workspace' {
@@ -197,7 +198,7 @@ try {
     $found = Ask GET /diagnostics
     $broken = @($found.parts | Where-Object { $_.state -eq 'bad' })
     if ($broken) { throw ($broken | ForEach-Object { "$($_.name): $($_.detail)" }) -join '; ' }
-    if ($found.last.request -ne 'Open my portfolio') { throw "the last order is “$($found.last.request)”" }
+    if ($found.last.request -ne 'Open my portfolio') { throw "the last order is '$($found.last.request)'" }
     $report = Ask POST /diagnostics/export
     $text = Get-Content $report.path -Raw
     foreach ($name in $env:USERNAME, $env:COMPUTERNAME, $env:USERPROFILE) {
