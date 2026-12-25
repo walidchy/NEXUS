@@ -297,5 +297,10 @@ def is_environment(said: Sequence[str]) -> bool:
     return any(find_phrase(said, phrase) >= 0 for phrase in _ENVIRONMENT)
 
 
+def is_address(text: str) -> bool:
+    """`walidchyboub.com` and `https://example.org/page`, written out."""
+    return bool(_ADDRESS.match(text))
+
+
 def is_path(text: str) -> bool:
     return bool(re.match(r"^([A-Za-z]:\\|~|\.{0,2}/)", text)) and text not in {"/", "."}

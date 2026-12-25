@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from datetime import timedelta
@@ -11,6 +12,7 @@ from pydantic import BaseModel
 
 from nexus.application.briefing import Briefing
 from nexus.application.bus import Bus
+from nexus.application.memory import own_name
 from nexus.application.planner import Planner
 from nexus.application.runner import Runner, public
 from nexus.application.say import join, say
@@ -21,7 +23,7 @@ from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
 from nexus.domain.language.text import fold
-from nexus.domain.language.things import Context
+from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
 from nexus.domain.plan import SATISFIED, Origin, Plan, PlanState, Risk, StepState
@@ -69,6 +71,9 @@ _YES = frozenset(
     )
 )
 _SUGGESTION_SECONDS = 60.0
+# How long "what is your portfolio?" stays open, so that "walidchyboub.com" alone is the answer.
+_QUESTION_SECONDS = 180.0
+_IT_IS = re.compile(r"(?i)^(?:it is|it's|its|that is|that's|c'est|hiya|hia|huwa|howa|rah|ra)?\s*(\S+?)[.!]?$")
 
 
 class Reply(BaseModel):
@@ -109,6 +114,8 @@ class Operator:
         self._suggested: tuple[str, float] | None = None
         # What each conversation has been about, so "it", "there" and "that project" have a meaning.
         self._context: dict[str, Context] = {}
+        # "Open my portfolio", asked before NEXUS knew what it is: the name, the order, and until when.
+        self._undefined: dict[str, tuple[str, str, float]] = {}
 
     # -- the state everyone sees --------------------------------------------------------------
 
@@ -156,9 +163,42 @@ class Operator:
             apps=tuple(Named.of(Kind.APP, app.id, app.name) for app in apps),
             roles={project.id: frozenset(task.role for task in project.tasks) for project in projects},
             current=self._box.projects.last_used(),
+            own=tuple(self._own(self._box.memory.owned())),
             browsers=browsers,
             context=self._context.get(conversation or "", Context()),
         )
+
+    @staticmethod
+    def _own(owned: dict[str, str]) -> list[Named]:
+        """What the user has explained once: "my portfolio is walidchyboub.com"."""
+        named: list[Named] = []
+        for name, value in owned.items():
+            kind, _, where = value.partition(":")
+            if kind == "address" and where:
+                label = where.removeprefix("https://").removeprefix("http://").rstrip("/")
+                named.append(Named.of(Kind.ADDRESS, where, label, [name]))
+            elif kind == "path" and where:
+                named.append(Named.of(Kind.PATH, where, name, [name]))
+        return named
+
+    def _defines(self, chat: str, text: str) -> str | None:
+        """The sentence that explains a name of the user's own, if this is one.
+
+        Either said in full, "my portfolio is walidchyboub.com", or as the answer to the question NEXUS has
+        just asked about it: "walidchyboub.com".
+        """
+        if self._box.memory.own_of(text):
+            return text
+        asked = self._undefined.get(chat)
+        answer = _IT_IS.match(text)
+        if (
+            asked
+            and time.monotonic() < asked[2]
+            and answer
+            and (is_address(answer.group(1)) or is_path(answer.group(1)))
+        ):
+            return f"my {asked[0]} is {answer.group(1)}"
+        return None
 
     def _remember_context(self, chat: str, goals: list[Goal], unclear: list[Unclear]) -> None:
         """Keep the things this turn touched, so the next sentence can point back at them."""
@@ -198,6 +238,9 @@ class Operator:
 
         if reading.trigger:
             return await self._offer_automation(chat, reading, language)
+        if (definition := self._defines(chat, text)) and all(item.reason == "no_action" for item in unclear):
+            # It is remembered through the same step as "remember that…", and what was asked before is done now.
+            goals, unclear = self._taught(chat, definition, goals), []
         self._remember_context(chat, goals, unclear)
         aside = [goal for goal in goals if goal.verb in _ASIDE]
         if aside and len(goals) == len(aside) and not unclear:
@@ -578,7 +621,30 @@ class Operator:
         vitals = self._box.monitor.latest
         return str(redact(f"Projects: {projects}.\nProcessor {vitals.cpu:.0f}%, memory {vitals.memory:.0f}%.\n{facts}"))
 
+    def _taught(self, chat: str, definition: str, goals: list[Goal]) -> list[Goal]:
+        """Remember the name, then carry out the order that could not be read without it."""
+        remember = Goal(verb=Verb.REMEMBER, text=definition, source=definition)
+        asked, known = self._undefined.pop(chat, None), self._box.memory.own_of(definition)
+        if not asked or not known or known[0] != asked[0] or time.monotonic() >= asked[2]:
+            return [remember, *goals]
+        owned = {**self._box.memory.owned(), known[0]: known[1]}
+        catalogue = self.catalogue(chat)
+        with_it = Catalogue(
+            projects=catalogue.projects,
+            apps=catalogue.apps,
+            roles=catalogue.roles,
+            current=catalogue.current,
+            own=tuple(self._own(owned)),
+            browsers=catalogue.browsers,
+            context=catalogue.context,
+        )
+        before = Grammar(with_it).read(asked[1])
+        return [remember, *(before.goals if before.goals and not before.unclear else goals)]
+
     async def _cannot(self, chat: str, text: str, unclear: list[Unclear], language: Language) -> Reply:
+        for item in unclear:
+            if item.reason == "undefined" and item.detail:
+                self._undefined[chat] = (own_name(item.detail), text, time.monotonic() + _QUESTION_SECONDS)
         if self._mind.model is not None and all(item.reason == "no_action" for item in unclear):
             return await self._ask(chat, text, language)
         if not unclear:

@@ -317,6 +317,9 @@ class Grammar:
         after = self._verb_after_name(text, clause, source, recent)
         if after:
             return after
+        if len(said) == 1 and (written := self.things.written(said, [word.text for word in clause.body])):
+            # An address or a path, written out and nothing else: there is one thing to do with it.
+            return _Read.goal(Verb.OPEN, source, target=written[0])
         found = self.things.named(said, OPENABLE | {Kind.SERVICE}) if said else None
         left = self.things.left(said, found.spent) if found else ()
         asks = _is_question(clause.whole)

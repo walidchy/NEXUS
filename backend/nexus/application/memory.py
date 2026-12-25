@@ -12,6 +12,7 @@ from nexus.domain.clock import new_id, now, stamp
 from nexus.domain.language.lexicon import SERVICES
 from nexus.domain.language.names import Names, service_names
 from nexus.domain.language.text import keys, original, words
+from nexus.domain.language.things import is_address, is_path
 from nexus.domain.recall import initial_importance, may_expire, score
 from nexus.infrastructure.database.engine import Database, changed
 from nexus.infrastructure.database.repositories import full_text, raw
@@ -29,6 +30,25 @@ _ALIAS = (
     # "call Canzi the shop"
     re.compile(r"(?i)^call (.+?) [\"“']?((?:the |my )?[\w -]+?)[\"”']?$"),
 )
+# "my portfolio is walidchyboub.com": a name of the user's own for a page, a folder or a project.
+_OWN = (
+    re.compile(r"(?i)^(?:that )?my ([\w' -]{2,40}?) (?:is|are) (?:at |on |in |called |named )?(\S.*?)[.!]?$"),
+    re.compile(
+        r"(?i)^(?:que )?(?:mon|ma|mes) ([\w' -]{2,40}?) (?:est|sont|c'est|se trouve) (?:sur |dans |à )?(\S.*?)[.!]?$"
+    ),
+    re.compile(
+        r"(?i)^(?:bli )?(?:l-|el-|l'|l )?([\w'-]{2,40}?) (?:dyali|dyalna) (?:huwa|howa|houwa|hiya|hia|rah|raha|ra) (?:f |fi )?(\S.*?)[.!]?$"
+    ),
+)
+_OWN_PREFIX = "own."
+
+
+def own_name(said: str) -> str:
+    """One spelling for a name of the user's own: `l-Portfolio` and `my portfolio` are `portfolio`."""
+    name = " ".join(said.casefold().split())
+    for article in ("my ", "mon ", "ma ", "mes ", "l-", "el-", "l'", "the ", "le ", "la "):
+        name = name.removeprefix(article)
+    return name.removesuffix(" dyali").removesuffix(" dyalna").strip()
 
 
 class MemoryService:
@@ -51,6 +71,12 @@ class MemoryService:
             type, subject, value = "alias", alias[0], alias[1]
         elif type is None and (setting := self._setting(text)):
             type, subject, value = "preference", setting[0], setting[1]
+        elif type is None and (own := self.own_of(text)):
+            # A project gets another name. A page or a folder is kept as the user's own thing.
+            if own[1].startswith("project:"):
+                type, subject, value = "alias", own[0], own[1].removeprefix("project:")
+            else:
+                type, subject, value = "preference", _OWN_PREFIX + own[0], own[1]
         type = type or "fact"
         found = entities if entities is not None else self._entities(text)
         with self._database.session() as session:
@@ -83,6 +109,36 @@ class MemoryService:
                 name = original(spoken, tokens)
                 return (name.casefold(), found[0].named.id) if name else None
         return None
+
+    def own_of(self, text: str) -> tuple[str, str] | None:
+        """`my portfolio is walidchyboub.com` gives `("portfolio", "address:https://walidchyboub.com")`.
+
+        Only a written address, a written path or exactly one known project is taken. Anything else stays an
+        ordinary fact: "my name is Walid" names nothing that can be opened.
+        """
+        for pattern in _OWN:
+            match = pattern.match(text.strip())
+            if not match:
+                continue
+            name, thing = own_name(match.group(1)), match.group(2).strip().strip("\"“”«»' ")
+            if not name or " is " in f" {name} ":
+                continue
+            if is_address(thing):
+                return name, "address:" + (thing if "://" in thing else f"https://{thing}")
+            if is_path(thing):
+                return name, f"path:{thing}"
+            projects = self._projects().matches(keys(thing))
+            if len(projects) == 1:
+                return name, f"project:{projects[0].named.id}"
+        return None
+
+    def owned(self) -> dict[str, str]:
+        """Every name of the user's own, with what it stands for: `{"portfolio": "address:https://…"}`."""
+        with self._database.session() as session:
+            rows = session.scalars(
+                select(Memory).where(Memory.type == "preference", Memory.subject.like(_OWN_PREFIX + "%"))
+            )
+            return {(row.subject or "").removeprefix(_OWN_PREFIX): row.value or "" for row in rows}
 
     @staticmethod
     def _setting(text: str) -> tuple[str, str] | None:

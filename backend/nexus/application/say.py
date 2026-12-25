@@ -164,6 +164,36 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     ),
     "unclear.no_project": ("Which project?", "Quel projet ?", "Chmen projet?"),
     "unclear.impossible": ("{detail}", "{detail}", "{detail}"),
+    "unclear.bare": (
+        "What should I do with {source}? Say “open {source}”, for example.",
+        "Qu'est-ce que je fais de {source} ? Dis par exemple « ouvre {source} ».",
+        "Chno ndir b {source}? Goul matalan “7ell {source}”.",
+    ),
+    "unclear.unsure": (
+        "I am not sure I heard “{source}” right. Can you say it again?",
+        "Je ne suis pas sûr d'avoir bien entendu « {source} ». Tu peux répéter ?",
+        "Ma sme3tch mzyan “{source}”. 3awedha 3afak.",
+    ),
+    "unclear.undefined": (
+        "I don't know what your {detail} is yet. Tell me once, like “my {detail} is example.com”, and I will remember it.",
+        "Je ne sais pas encore ce qu'est ton {detail}. Dis-le-moi une fois, par exemple « mon {detail} est example.com », et je le retiendrai.",
+        "Mazal ma 3reftch chno huwa {detail} dyalek. Goul liya merra we7da, matalan “{detail} dyali huwa example.com”, w ghadi n3qel 3liha.",
+    ),
+    "unclear.nowhere": (
+        "Where? No place has come up yet.",
+        "Où ça ? Aucun endroit n'a encore été mentionné.",
+        "Fin? Mazal ma dkerti 7ta blassa.",
+    ),
+    "unclear.missing": (
+        "{detail} is not installed on this computer.",
+        "{detail} n'est pas installé sur cet ordinateur.",
+        "{detail} ma mnstallich f had l-PC.",
+    ),
+    "unclear.no_song": (
+        "Which song or artist should I play?",
+        "Quelle chanson ou quel artiste je mets ?",
+        "Chmen oughniya wla fennan n7ett?",
+    ),
     # Facts, joined into a reply
     "fact.service": (
         "{name} answers on port {port}.",
