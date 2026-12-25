@@ -155,11 +155,14 @@ class Room:
 
     async def ask(self, text: str) -> None:
         """Say something and wait for the answer to end."""
+        await self.until(Mode.LISTENING)  # a person waits for NEXUS to finish its sentence
         self.engine.next.append(text)
         await self.quiet(0.5)  # the room is still full of the last answer
+        before = self.assistant._turn
         await self.hear(SPEECH, SPEECH, SPEECH, 0)
         async with asyncio.timeout(10):
-            while (turn := self.assistant._turn) and not turn.done():
+            # On a slow computer the sentence is still being looked at when the last block has been given.
+            while (turn := self.assistant._turn) is before or (turn and not turn.done()):
                 await asyncio.sleep(0.005)
         await self.settle()
 
@@ -419,7 +422,7 @@ async def test_stop_everything_is_the_emergency_stop(room: Room, shop: str) -> N
             await asyncio.sleep(0.05)
     assert [run.view().state for run in room.nexus.supervisor.runs] == ["running"]
     await room.ask("Stop everything you started.")
-    assert "Programs stopped: 1." in " ".join(room.engine.spoken[-3:])
+    assert "Programs stopped: 1." in " ".join(room.engine.spoken[-3:]), room.engine.spoken
     assert not [run for run in room.nexus.supervisor.runs if run.alive]
 
 
