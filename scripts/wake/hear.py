@@ -1,6 +1,6 @@
 """Turns sound into what the detector sees: one embedding of 96 numbers every 80 ms.
 
-    python hear.py calls <said> <noise> <people> <out.npz>     the wake phrases, in rooms and noise
+    python hear.py calls <said/voices-0> <noise> <people> <out.npz>   the wake phrases, in rooms and noise
     python hear.py people <folder with .wav> <out.npy> [hours] ordinary speech or noise, as it is
 """
 
@@ -31,7 +31,7 @@ class Room:
     def place(self, voice: np.ndarray, clean: bool) -> tuple[np.ndarray, int]:
         """The sound, and the sample at which the voice ends."""
         random, voice = self.random, voice.astype(np.float32) / 32768
-        before, after = int(random.uniform(1.6, 2.4) * RATE), int(0.45 * RATE)
+        before, after = int(random.uniform(1.95, 2.3) * RATE), int(0.45 * RATE)
         if not clean:
             voice = self._speed(voice)
             if random.random() < 0.7:
@@ -81,33 +81,31 @@ class Room:
         return np.fft.irfft(spectrum * shape, len(voice)).astype(np.float32)
 
 
-def calls(said: Path, noise: Path, people: Path, target: Path, copies: int = 4) -> None:
+def calls(part: Path, noise: Path, people: Path, target: Path, copies: int = 2) -> None:
     ears, noises = Ears(), [recording(path) for path in sorted(noise.glob("*.wav"))]
     room = Room(noises, [recording(path) for path in sorted(people.glob("*.wav"))[:400]], seed=11)
     kept: dict[str, list] = {"x": [], "row": [], "clean": []}
     streams: dict[str, list] = {"x": [], "row": []}
-    rows: list[dict] = []
-    for part in sorted(said.glob("voices-*.json")):
-        found, store = json.loads(part.read_text()), np.load(part.with_suffix(".npz"))
-        sound, ends = store["sound"], store["ends"]
-        for index, row in enumerate(found):
-            voice = sound[ends[index - 1] if index else 0 : ends[index]]
-            for copy in range(1 + copies if row["phrase"] else 2):
-                placed, end = room.place(voice, clean=copy == 0)
-                seen = ears.embeddings(placed)
-                if not row["phrase"]:
-                    streams["x"].append(seen.astype(np.float16))
-                    streams["row"].append(np.full(len(seen), len(rows)))
-                    continue
-                # The windows that end between the last sound of the phrase and a quarter of a second later.
-                finish = np.arange(len(seen)) * STEP + SPAN
-                for last in np.flatnonzero((finish >= end - 400) & (finish <= end + 0.26 * RATE)):
-                    if last >= WINDOW - 1:
-                        kept["x"].append(seen[last - WINDOW + 1 : last + 1].astype(np.float16))
-                        kept["row"].append(len(rows))
-                        kept["clean"].append(copy == 0)
-            rows.append(row)
-        print(part.name, len(kept["x"]), "windows,", sum(map(len, streams["x"])), "steps of other sentences", flush=True)
+    rows, store = json.loads(part.with_suffix(".json").read_text()), np.load(part.with_suffix(".npz"))
+    sound, ends = store["sound"], store["ends"]
+    for index, row in enumerate(rows):
+        voice = sound[ends[index - 1] if index else 0 : ends[index]]
+        for copy in range(1 + copies if row["phrase"] else 1):
+            placed, end = room.place(voice, clean=copy == 0 and bool(row["phrase"]))
+            seen = ears.embeddings(placed)
+            if not row["phrase"]:
+                streams["x"].append(seen.astype(np.float16))
+                streams["row"].append(np.full(len(seen), index))
+                continue
+            # The windows that end between the last sound of the phrase and a quarter of a second later.
+            finish = np.arange(len(seen)) * STEP + (76 % 8) * 160 + SPAN
+            for last in np.flatnonzero((finish >= end - 400) & (finish <= end + 0.26 * RATE)):
+                if last >= WINDOW - 1:
+                    kept["x"].append(seen[last - WINDOW + 1 : last + 1].astype(np.float16))
+                    kept["row"].append(index)
+                    kept["clean"].append(copy == 0)
+        if index % 500 == 0:
+            print(index, len(rows), len(kept["x"]), "windows", flush=True)
     np.savez(
         target,
         calls=np.stack(kept["x"]),
