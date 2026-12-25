@@ -33,6 +33,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | Request | What it does | Body or query |
 | :-- | :-- | :-- |
 | `GET /api/machine` | This computer and its last two minutes |  |
+| `GET /api/machine/applications` | The programs NEXUS can open, and which well-known program each one is, if any |  |
 | `GET /api/machine/processes` | Programs, grouped by name | `by` `cpu`, `memory`<br>`limit` integer |
 | `GET /api/machine/ports` | Who listens on which port |  |
 | `GET /api/machine/history` | Stored readings since a moment | `since` string |

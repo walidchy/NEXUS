@@ -82,6 +82,17 @@ def test_a_report_tells_nobody_who_or_where_the_user_is(monkeypatch: pytest.Monk
     assert "127.0.0.1:47800" in clean  # this computer itself is no secret, and it is what a report is about
 
 
+def test_the_folder_of_any_user_is_taken_out_also_in_its_short_form() -> None:
+    text = (
+        r"temp is C:\Users\WALIDC~1\AppData\Local\Temp, shared with C:\Users\Imane\Desktop and /home/yassine/projects"
+    )
+    clean = diagnostics.sanitize(text)
+    for name in ("WALIDC", "Imane", "yassine"):
+        assert name not in clean, clean
+    assert r"~\AppData\Local\Temp" in clean
+    assert "~/projects" in clean
+
+
 async def test_the_export_is_one_sanitised_file(
     nexus: Nexus, client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

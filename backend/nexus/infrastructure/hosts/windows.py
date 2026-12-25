@@ -2,15 +2,23 @@
 
 import asyncio
 import ctypes
+import json
+import logging
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import ClassVar
 
+from nexus.domain.language.known import PROGRAMS, program_of
 from nexus.infrastructure.hosts.base import Application, Host, HostError
 
+log = logging.getLogger(__name__)
+
 _NOISE = re.compile(r"(?i)uninstall|désinstall|readme|release notes|documentation|website|\bhelp\b|\baide\b")
+# Asks Windows for its own list of the Start menu. Nothing of the user goes into this line.
+_START_APPS = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"
 
 
 class WindowsHost(Host):
@@ -38,10 +46,64 @@ class WindowsHost(Host):
                         link.stem.casefold(),
                         Application(link.stem.casefold(), link.stem, str(link)),
                     )
+        # Calculator, Paint, WhatsApp: applications from the Store have no shortcut file. Windows lists them.
+        for name, start in self._start_menu():
+            if _NOISE.search(name):
+                continue
+            file = start.rsplit("\\", 1)[-1].casefold() if start.casefold().endswith(".exe") else ""
+            package = start.split("!", 1)[0] if "!" in start and "\\" not in start else ""
+            shortcut = found.get(name.casefold())
+            where = shortcut.path if shortcut else f"shell:AppsFolder\\{start}"
+            found[name.casefold()] = Application(name.casefold(), name, where, file, package)
+        # Parts of Windows itself are in no list, and are always there: Settings, Task Manager.
+        here = {known.id for app in found.values() if (known := program_of(app.file, app.package, app.name))}
+        for program in PROGRAMS:
+            if program.start and program.id not in here:
+                found.setdefault(
+                    program.name.casefold(),
+                    Application(program.name.casefold(), program.name, program.start, next(iter(program.files), "")),
+                )
         return sorted(found.values(), key=lambda app: app.name.casefold())
 
+    @staticmethod
+    def _start_menu() -> list[tuple[str, str]]:
+        """Every entry of the Start menu as Windows lists it: its name, and the name Windows starts it by."""
+        if sys.platform != "win32":
+            return []
+        try:
+            done = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", _START_APPS],
+                capture_output=True,
+                timeout=30,
+                check=False,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            listed = json.loads(done.stdout.decode("utf-8", "replace").strip() or "[]")
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            log.warning("Windows did not give its list of the Start menu: %s", error)
+            return []
+        entries = [listed] if isinstance(listed, dict) else listed if isinstance(listed, list) else []
+        return [
+            (str(entry["Name"]), str(entry["AppID"]))
+            for entry in entries
+            if isinstance(entry, dict) and entry.get("Name") and entry.get("AppID")
+        ]
+
     async def launch(self, application: Application) -> None:
-        await self.open_path(Path(application.path))
+        where = application.path
+        if where.casefold().startswith("shell:"):
+            # An application from the Store has no file to open. Explorer starts it by its name in the Start menu.
+            await self.spawn(["explorer.exe", where])
+        elif "\\" not in where and "/" not in where:
+            # A part of Windows itself, by the name Windows knows: `calc.exe`, `ms-settings:`.
+            if sys.platform != "win32":
+                raise HostError("This only works on Windows.")
+            try:
+                await asyncio.to_thread(os.startfile, where)
+            except OSError as error:
+                raise HostError(f"Windows could not open {application.name}: {error.strerror}.") from error
+        else:
+            await self.open_path(Path(where))
 
     # The step of a volume key is 2%, so fifty presses down reach zero for certain.
     _KEYS: ClassVar[dict[str, int]] = {

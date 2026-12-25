@@ -32,6 +32,8 @@ _STARTED = time.monotonic()
 _KEPT_ERRORS = 60
 _LOG_LINES = 400
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# The folder of any user, also in the short form Windows gives to long names: C:\\Users\\WALIDC~1.
+_HOMES = re.compile(r"(?i)\b[a-z]:[\\/]+users[\\/]+[^\\/:*?\"<>|\s]+|/(?:home|Users)/[^/\s:]+")
 _ADDRESS = re.compile(r"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
@@ -92,6 +94,7 @@ def sanitize(text: str) -> str:
     text = str(redact(text))
     for pattern, label in _own_names():
         text = pattern.sub(label, text)
+    text = _HOMES.sub("~", text)
     return _ADDRESS.sub("<address>", _EMAIL.sub("<email>", text))
 
 

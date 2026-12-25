@@ -3,6 +3,7 @@
 It moves the real mouse and keyboard, so it runs only where that is expected.
 """
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -116,3 +117,51 @@ async def test_the_controls_of_the_window_are_read(form: Path, desk: Nexus) -> N
     names = {control.name: control.role for control in desk.box.hands.controls(window.id)}
     assert names["Full name"] == "edit"
     assert names["Keep"] == names["Send"] == "button"
+
+
+# -- opening real programs ------------------------------------------------------------------------
+
+
+def _running(files: tuple[str, ...]) -> set[int]:
+    import psutil
+
+    found: set[int] = set()
+    for process in psutil.process_iter(["name"]):
+        if (process.info["name"] or "").casefold() in files:
+            found.add(process.pid)
+    return found
+
+
+@pytest.mark.parametrize("said", ["open notepad", "ouvre le bloc-notes", "Open Calculator"])
+async def test_a_program_of_windows_really_starts(tmp_path: Path, said: str) -> None:
+    """The real host, the real list of Windows, and a process that is there afterwards."""
+    import psutil
+
+    from nexus.domain.language.known import program_of
+    from nexus.infrastructure.hosts.windows import WindowsHost
+
+    host = WindowsHost()
+    app = build(tmp_path / "data", host=host, applications=host.applications())
+    files = ("notepad.exe",) if "calc" not in said.casefold() else ("calculatorapp.exe", "win32calc.exe", "calc.exe")
+    before = _running(files)
+    try:
+        reply = await app.operator.submit(said)
+        assert reply.plan is not None, reply.message["text"]
+        await app.operator.wait()
+        plan = app.plans.recent(1)[0]
+        assert plan.state is PlanState.COMPLETED, plan.reply
+        opened = next(one for one in app.box.applications if one.id == plan.steps[0].params["app"])
+        known = program_of(opened.file, opened.package, opened.name)
+        assert known is not None
+        started: set[int] = set()
+        for _ in range(60):
+            started = _running(files) - before
+            if started:
+                break
+            time.sleep(0.25)
+        assert started, f"NEXUS said it opened {opened.name} ({opened.path}), and none of {files} is running"
+    finally:
+        for pid in _running(files) - before:
+            with contextlib.suppress(psutil.Error):
+                psutil.Process(pid).kill()
+        app.database.close()

@@ -20,6 +20,10 @@ class Application:
     id: str
     name: str
     path: str
+    # What tells which program it is when the system shows its name in another language:
+    # the file it runs, such as `notepad.exe`, and the package of a Store application.
+    file: str = ""
+    package: str = ""
 
 
 # Editors that open a folder as a project, in order of preference.

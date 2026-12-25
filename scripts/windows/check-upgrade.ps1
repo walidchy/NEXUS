@@ -36,8 +36,12 @@ function With-Service([scriptblock]$Work) {
 
 function Kept {
   $settings = Ask GET /settings
+  $settings = $settings.settings ?? $settings
   [ordered]@{
-    settings = ($settings.settings ?? $settings) | ConvertTo-Json -Depth 9 -Compress
+    # Over an older version, what was chosen has to stay. The newer one may know settings the older never had.
+    settings = if ($From) {
+      "$($settings.interface.name) | $($settings.interface.preset) | $($settings.interface.reply_in) | $($settings.voice.speed) | $($settings.voice.speaker)"
+    } else { $settings | ConvertTo-Json -Depth 9 -Compress }
     memories = (Ask GET /memories | ForEach-Object content | Sort-Object) -join ' | '
     automations = (Ask GET /automations | ForEach-Object { "$($_.name) $($_.enabled) $(@($_.nodes).Count)" } | Sort-Object) -join ' | '
     model = (Get-FileHash (Join-Path $data 'models\kept\model.bin')).Hash
@@ -62,9 +66,18 @@ function Wait-ForWindow {
 if ($From) {
   Get-Process NEXUS, nexus-service -ErrorAction SilentlyContinue | Stop-Process -Force
   Start-Sleep 2
-  Start-Process (Get-ChildItem $program -Filter uninstall.exe).FullName -ArgumentList '/S' -Wait
-  Start-Sleep 5
+  $remover = Join-Path $program 'uninstall.exe'
+  if (Test-Path $remover) {
+    Start-Process $remover -ArgumentList '/S' -Wait
+    Start-Sleep 5
+  }
+  # An older version cannot read what a newer one has written, so it starts as on the day it was installed.
+  if (Test-Path $data) {
+    if (-not $env:CI) { throw "Move $data away first. This check begins with an empty one, and yours is not empty." }
+    Remove-Item $data -Recurse -Force
+  }
   Start-Process $From -ArgumentList '/S' -Wait
+  if (-not (Test-Path $service)) { throw "The older version was not installed from $From" }
 }
 $older = (Get-ItemProperty $entry).DisplayVersion
 Write-Host "Installed before: $older"

@@ -14,6 +14,7 @@ from nexus.application.automations import AutomationError
 from nexus.application.runner import public
 from nexus.application.updates import UpdateError
 from nexus.bootstrap import Nexus
+from nexus.domain.language.known import program_of
 from nexus.domain.lifecycle import transitions
 from nexus.domain.workflow import Workflow
 from nexus.infrastructure import sound
@@ -182,6 +183,16 @@ async def machine(request: Request) -> dict[str, Any]:
         "history": [vitals.model_dump(exclude={"cores"}) for vitals in app.monitor.history],
         "latest": app.monitor.latest.model_dump(),
     }
+
+
+@router.get("/machine/applications", tags=["machine"])
+async def applications(request: Request) -> list[dict[str, Any]]:
+    """The programs NEXUS can open, and which well-known program each one is, if any."""
+    found = []
+    for app in nexus(request).box.applications:
+        known = program_of(app.file, app.package, app.name)
+        found.append({"id": app.id, "name": app.name, "program": known.id if known else None})
+    return found
 
 
 @router.get("/machine/processes", tags=["machine"])

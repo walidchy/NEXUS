@@ -73,6 +73,9 @@ _YES = frozenset(
 _SUGGESTION_SECONDS = 60.0
 # How long "what is your portfolio?" stays open, so that "walidchyboub.com" alone is the answer.
 _QUESTION_SECONDS = 180.0
+# A program installed a minute ago is not in the list yet. It is read again before NEXUS says it is missing,
+# and not more often than this.
+_LOOK_AGAIN_SECONDS = 20.0
 _IT_IS = re.compile(r"(?i)^(?:it is|it's|its|that is|that's|c'est|hiya|hia|huwa|howa|rah|ra)?\s*(\S+?)[.!]?$")
 
 
@@ -116,6 +119,7 @@ class Operator:
         self._context: dict[str, Context] = {}
         # "Open my portfolio", asked before NEXUS knew what it is: the name, the order, and until when.
         self._undefined: dict[str, tuple[str, str, float]] = {}
+        self._looked = -_LOOK_AGAIN_SECONDS
 
     # -- the state everyone sees --------------------------------------------------------------
 
@@ -147,9 +151,8 @@ class Operator:
         projects = self._box.projects.all()
         aliases = self._box.memory.aliases()
         apps = self._box.applications
-        browsers = frozenset(
-            app.id for app in apps if (known := program_of("", "", app.name)) and known.role == "browser"
-        )
+        programs = {app.id: program_of(app.file, app.package, app.name) for app in apps}
+        browsers = frozenset(id for id, known in programs.items() if known and known.role == "browser")
         return Catalogue(
             projects=tuple(
                 Named.of(
@@ -160,7 +163,12 @@ class Operator:
                 )
                 for project in projects
             ),
-            apps=tuple(Named.of(Kind.APP, app.id, app.name) for app in apps),
+            # A program is found by every name people give it, whatever the system calls it: "Calculatrice"
+            # is also "Calculator", "calc" and "l7asiba".
+            apps=tuple(
+                Named.of(Kind.APP, app.id, app.name, [known.name, *known.also] if (known := programs[app.id]) else [])
+                for app in apps
+            ),
             roles={project.id: frozenset(task.role for task in project.tasks) for project in projects},
             current=self._box.projects.last_used(),
             own=tuple(self._own(self._box.memory.owned())),
@@ -238,6 +246,10 @@ class Operator:
 
         if reading.trigger:
             return await self._offer_automation(chat, reading, language)
+        if any(item.reason == "missing" for item in unclear) and await self._look_again():
+            # It was installed since the list was read, or NEXUS has only just started.
+            reading = Grammar(self.catalogue(chat)).read(text)
+            goals, unclear = list(reading.goals), list(reading.unclear)
         if (definition := self._defines(chat, text)) and all(item.reason == "no_action" for item in unclear):
             # It is remembered through the same step as "remember that…", and what was asked before is done now.
             goals, unclear = self._taught(chat, definition, goals), []
@@ -620,6 +632,20 @@ class Operator:
         )
         vitals = self._box.monitor.latest
         return str(redact(f"Projects: {projects}.\nProcessor {vitals.cpu:.0f}%, memory {vitals.memory:.0f}%.\n{facts}"))
+
+    async def _look_again(self) -> bool:
+        """Read the list of applications once more. True when it is not the list NEXUS had."""
+        if time.monotonic() - self._looked < _LOOK_AGAIN_SECONDS:
+            return False
+        self._looked = time.monotonic()
+        try:
+            found = await asyncio.to_thread(self._box.host.applications)
+        except OSError:
+            log.exception("The list of applications could not be read")
+            return False
+        changed = {app.id for app in found} != {app.id for app in self._box.applications}
+        self._box.applications[:] = found
+        return changed
 
     def _taught(self, chat: str, definition: str, goals: list[Goal]) -> list[Goal]:
         """Remember the name, then carry out the order that could not be read without it."""

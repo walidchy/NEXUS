@@ -62,15 +62,32 @@ jobs:
       - name: Install it and start it
         shell: pwsh
         run: scripts\windows\check-install.ps1
+      - name: Ten orders of an ordinary day, in the installed program
+        shell: pwsh
+        run: scripts\windows\check-commands.ps1
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: NEXUS-installer
           path: |
             desktop/src-tauri/target/release/bundle/nsis/*.exe
             check-install.json
             check-install.png
-          if-no-files-found: error
+            check-commands.json
+            check-commands.png
           retention-days: 30
       - name: Install it over a NEXUS that has been used
         shell: pwsh
         run: scripts\windows\check-upgrade.ps1
+      - name: Install it over the released 0.1.0, with its settings, memory, automations and models
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $released = Join-Path $env:RUNNER_TEMP 'released'
+          gh release download v0.1.0 --repo ${{ github.repository }} --pattern 'NEXUS-Setup.exe*' --dir $released
+          if ($LASTEXITCODE -ne 0) { throw 'The released 0.1.0 could not be downloaded' }
+          $wanted = ((Get-Content (Join-Path $released 'NEXUS-Setup.exe.sha256')) -split '\s+')[0]
+          $found = (Get-FileHash (Join-Path $released 'NEXUS-Setup.exe') -Algorithm SHA256).Hash
+          if ($found -ne $wanted) { throw "The released installer is $found, and its SHA-256 says $wanted" }
+          scripts\windows\check-upgrade.ps1 -From (Join-Path $released 'NEXUS-Setup.exe')
