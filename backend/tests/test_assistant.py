@@ -123,6 +123,8 @@ class Room:
             lambda voice, phrases, claps: (self.listener if phrases else None, self.claps if claps else None),
             self.clock,
         )
+        # This microphone gives sound only when a test says so. A real one that went silent would be lost.
+        self.assistant._silent = float("inf")
 
     @property
     def mode(self) -> Mode:
