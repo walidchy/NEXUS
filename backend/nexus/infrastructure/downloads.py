@@ -20,6 +20,21 @@ from nexus.application.bus import Bus
 _LLAMA = "https://github.com/ggml-org/llama.cpp/releases/download/b12939/"
 _SPEECH = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
 _HUB = "https://huggingface.co/unsloth/"
+# One commit on Hugging Face, which never changes. The archive on GitHub was replaced in place one day, under
+# the same name, and from then on every NEXUS refused it: its digest was no longer the one written here.
+_PARAKEET = (
+    "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/"
+    "1b9656b62082e659d631466eedad15e7fa75b2e0/"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class File:
+    """One file of a part that is a folder of files."""
+
+    name: str
+    sha256: str
+    bytes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +49,12 @@ class Part:
     # An archive is unpacked. `keep` drops files that are not needed.
     unpack: bool = False
     drop: tuple[str, ...] = ()
+    # A folder of files, each fetched from `url` + its name and each with its own digest.
+    files: tuple[File, ...] = ()
+
+    @property
+    def is_folder(self) -> bool:
+        return self.unpack or bool(self.files)
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,12 +125,16 @@ _PARTS = [
     ),
     Part(
         "parakeet",
-        _SPEECH + "asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
-        "daf34ca320386195087cf4a8fe1080b50cc3da2a5648a6a06291f69be5ca18e8",
-        488343609,
+        _PARAKEET,
+        "",
+        671607391,
         "ears",
-        unpack=True,
-        drop=("test_wavs",),
+        files=(
+            File("encoder.int8.onnx", "75746d7d8c3c386eb12e4a853f97bc821c577f2635aba078777ed3466c5dfd2f", 653312901),
+            File("decoder.int8.onnx", "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5", 11845274),
+            File("joiner.int8.onnx", "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98", 6355277),
+            File("tokens.txt", "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d", 93939),
+        ),
     ),
     Part(
         "silero-vad",
@@ -197,12 +222,12 @@ class Downloads:
     def path(self, part: str) -> Path:
         """The file or folder of a part, whether it is installed or not."""
         found = PARTS[part]
-        return self.folder / found.folder / (found.id if found.unpack else found.url.rsplit("/", 1)[1])
+        return self.folder / found.folder / (found.id if found.is_folder else found.url.rsplit("/", 1)[1])
 
     def has(self, part: str) -> bool:
         return (
             part in PARTS and (self.path(part) / ".complete").is_file()
-            if part in PARTS and PARTS[part].unpack
+            if part in PARTS and PARTS[part].is_folder
             else part in PARTS and self.path(part).is_file()
         )
 
@@ -293,14 +318,45 @@ class Downloads:
     async def _get(self, part: Part, state: DownloadState) -> None:
         target = self.path(part.id)
         target.parent.mkdir(parents=True, exist_ok=True)
+        base = state.done
+        if part.files:
+            # Into a folder beside the real one, so a failure never leaves half an installation, and what
+            # arrived whole is not fetched twice.
+            staging = target.with_name(target.name + ".new")
+            staging.mkdir(parents=True, exist_ok=True)
+            for file in part.files:
+                kept = staging / file.name
+                if not (kept.is_file() and await asyncio.to_thread(_digest, kept) == file.sha256):
+                    partial = kept.with_name(kept.name + ".part")
+                    await self._fetch(part.url + file.name, partial, file.sha256, state)
+                    partial.replace(kept)
+                base += file.bytes
+                state.done = base
+            (staging / ".complete").touch()
+            await asyncio.to_thread(shutil.rmtree, target, True)
+            staging.replace(target)
+            return
         partial = target.with_name(target.name + ".part")
+        await self._fetch(part.url, partial, part.sha256, state)
+        if part.unpack:
+            state.state = "unpacking"
+            self._bus.publish("downloads.progress", state)
+            await asyncio.to_thread(_unpack, partial, target, part)
+            partial.unlink()
+            state.state = "downloading"
+        else:
+            partial.replace(target)
+        state.done = base + part.bytes
+
+    async def _fetch(self, url: str, partial: Path, sha256: str, state: DownloadState) -> None:
+        """One file into `partial`, continued where it stopped, and kept only if its digest is the expected one."""
         begun = partial.stat().st_size if partial.is_file() else 0
         client = self._client or httpx.AsyncClient(timeout=httpx.Timeout(60, connect=15), follow_redirects=True)
         base = state.done
         try:
             # A cut connection continues where it stopped.
             headers = {"Range": f"bytes={begun}-"} if begun else {}
-            async with client.stream("GET", part.url, headers=headers) as answer:
+            async with client.stream("GET", url, headers=headers) as answer:
                 if answer.status_code == 416:
                     begun = 0
                     partial.unlink(missing_ok=True)
@@ -319,18 +375,9 @@ class Downloads:
         finally:
             if self._client is None:
                 await client.aclose()
-        if await asyncio.to_thread(_digest, partial) != part.sha256:
+        if await asyncio.to_thread(_digest, partial) != sha256:
             partial.unlink(missing_ok=True)
             raise ValueError("The file is not the expected one, so it was removed.")
-        if part.unpack:
-            state.state = "unpacking"
-            self._bus.publish("downloads.progress", state)
-            await asyncio.to_thread(_unpack, partial, target, part)
-            partial.unlink()
-            state.state = "downloading"
-        else:
-            partial.replace(target)
-        state.done = base + part.bytes
 
 
 def _unlink(path: Path) -> None:
