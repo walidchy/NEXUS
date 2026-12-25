@@ -2,12 +2,13 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef } from 'react'
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, Line, LineBasicMaterial, LineLoop, type Material, MathUtils,
-  Mesh, MeshBasicMaterial, RingGeometry, ShaderMaterial, SphereGeometry, SRGBColorSpace, Vector3,
+  Mesh, MeshBasicMaterial, type PerspectiveCamera, Ray, RingGeometry, ShaderMaterial, Sphere, SphereGeometry, SRGBColorSpace,
+  Vector2, Vector3,
 } from 'three'
 import { BANDS, levels } from '@/lib/levels'
 import type { Phase } from '@/lib/types'
-import { needleGeometry, needleMaterial } from './needles'
-import { CYAN, LOOKS, MAX_SATELLITES, onOrbit, POSES, type Preset, PRESETS, type Rgb, type Satellite } from './pose'
+import { CALM, CYAN, LOOKS, MAX_SATELLITES, MOODS, onOrbit, POSES, type Preset, PRESETS, type Rgb, type Satellite } from './pose'
+import { reactor } from './reactor'
 
 export interface SceneProps {
   phase: Phase
@@ -23,20 +24,32 @@ const light = ([red, green, blue]: Rgb): Color => new Color().setRGB(red, green,
 const LIGHTS = Object.fromEntries(Object.entries(LOOKS).map(([state, { colour }]) => [state, light(colour)])) as Record<keyof typeof LOOKS, Color>
 const LIT = light(CYAN)
 const RESTING = new Set<Phase>(['idle', 'completed', 'failed', 'awaiting_approval'])
+const REACH = new Sphere(new Vector3(), 1.12)
+const CALMLY = { hot: light(CALM.hot), cool: light(CALM.cool) }
+const TONES = Object.fromEntries(Object.entries(MOODS).map(([phase, { hot, cool }]) => [phase, { hot: light(hot), cool: light(cool) }])) as Partial<Record<Phase, typeof CALMLY>>
+
+/** Whether a voice, a hand or a wave is moving the core right now. */
+const stirred = { until: 0 }
+const loud = (): boolean => {
+  let sum = 0
+  for (let band = 0; band < BANDS; band += 1) sum += (levels.heard[band] ?? 0) + (levels.said[band] ?? 0)
+  return sum > 0.05
+}
 
 /** Draws only as often as there is something to see. A window in the background draws nothing. */
 function Ticker({ phase, preset, still, count }: { phase: Phase; preset: Preset; still: boolean; count: number }) {
   const invalidate = useThree((state) => state.invalidate)
   useEffect(() => {
     const { resting, working } = PRESETS[preset]
-    const wait = 1000 / (RESTING.has(phase) && count === 0 ? resting : working)
+    const quiet = RESTING.has(phase) && count === 0
     const until = performance.now() + 1400
     let last = 0
     let frame = 0
     const tick = (now: number): void => {
       frame = requestAnimationFrame(tick)
       if (still && now > until) return cancelAnimationFrame(frame)
-      if (now - last < wait - 2) return
+      // A resting core is drawn slowly, and at full pace again the moment something stirs it.
+      if (now - last < 1000 / (quiet && now > stirred.until && !loud() ? resting : working) - 2) return
       last = now
       invalidate()
     }
@@ -53,18 +66,15 @@ const ringShader = {
     void main() {
       float turn = fract(atan(vPlace.x, vPlace.y) / 6.2831853 + 1.0);
       float lit = step(turn, uDone);
-      float head = smoothstep(0.03, 0.0, abs(turn - uDone)) * step(0.001, uDone) * step(uDone, 0.999);
+      float head = (1.0 - smoothstep(0.0, 0.03, abs(turn - uDone))) * step(0.001, uDone) * step(uDone, 0.999);
       gl_FragColor = vec4(uColour, (0.1 + lit * 0.75 + head * 0.4) * uShown);
       #include <colorspace_fragment>
     }`,
 }
 
 function Field({ phase, around, done, preset, still, marks }: SceneProps) {
-  const { camera, size } = useThree()
+  const { camera, size, gl } = useThree()
   const parts = useMemo(() => {
-    const material = needleMaterial()
-    const { needles } = PRESETS[preset]
-    material.uniforms['uSize']!.value = 0.0275 * Math.sqrt(7600 / needles) ** 0.6
     const ring = new ShaderMaterial({
       ...ringShader,
       transparent: true,
@@ -91,25 +101,16 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
       geometry.setAttribute('position', new BufferAttribute(new Float32Array(LINK_POINTS * 3), 3))
       return new Line(geometry, new LineBasicMaterial({ color: '#8fb4c8', transparent: true, opacity: 0, depthWrite: false }))
     })
-    return {
-      geometry: needleGeometry(needles),
-      material,
-      heart: new Mesh(new SphereGeometry(0.93, 48, 32), new MeshBasicMaterial({ color: '#05080a' })),
-      ring: new Mesh(new RingGeometry(1.395, 1.403, 256), ring),
-      satellites,
-      orbits,
-      links,
-    }
+    return { core: reactor(PRESETS[preset].sparks), ring: new Mesh(new RingGeometry(1.395, 1.403, 256), ring), satellites, orbits, links }
   }, [preset])
 
   useEffect(
     () => () => {
-      const { geometry, material, heart, ring, satellites, orbits, links } = parts
+      const { core, ring, satellites, orbits, links } = parts
       const things: { geometry: BufferGeometry; material: Material | Material[] }[] = [
-        heart, ring, ...satellites.flatMap(({ body, halo }) => [body, halo]), ...orbits, ...links,
+        core.cloud, core.heart, core.glow, core.dial, ...core.arcs.map(({ mesh }) => mesh),
+        ring, ...satellites.flatMap(({ body, halo }) => [body, halo]), ...orbits, ...links,
       ]
-      geometry.dispose()
-      material.dispose()
       for (const thing of things) {
         thing.geometry.dispose()
         for (const one of [thing.material].flat()) one.dispose()
@@ -118,16 +119,57 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
     [parts],
   )
 
-  const pose = useRef({ ...POSES.idle, flowing: 0, orbiting: 0, turning: 0, ripple: 0, heard: new Float32Array(BANDS), said: 0, since: 0, last: phase })
-  const aim = useRef({ x: 0, y: 0 })
+  const pose = useRef({
+    ...POSES.idle, flowing: 0, orbiting: 0, turning: 0, ripple: 0, said: 0, since: 0, last: phase,
+    heard: new Float32Array(BANDS), level: new Float32Array(BANDS),
+    hot: light(CALM.hot), cool: light(CALM.cool), touched: 0, push: 0, kick: 0,
+  })
+  const hand = useRef({ x: 0, y: 0, at: new Vector2(), over: false, held: false, from: 0, push: 0 })
   useEffect(() => {
     if (still) return
+    const canvas = gl.domElement
+    const ray = new Ray()
+    const hit = new Vector3()
+    const touch = parts.core.cloud.material.uniforms['uTouch']!.value as Vector3
     const move = ({ clientX, clientY }: PointerEvent): void => {
-      aim.current = { x: clientX / innerWidth - 0.5, y: clientY / innerHeight - 0.5 }
+      const box = canvas.getBoundingClientRect()
+      const now = hand.current
+      now.x = clientX / innerWidth - 0.5
+      now.y = clientY / innerHeight - 0.5
+      now.at.set(((clientX - box.left) / box.width) * 2 - 1, 1 - ((clientY - box.top) / box.height) * 2)
+      ray.origin.setFromMatrixPosition(camera.matrixWorld)
+      ray.direction.set(now.at.x, now.at.y, 0.5).unproject(camera).sub(ray.origin).normalize()
+      now.over = ray.intersectSphere(REACH, hit) !== null
+      if (now.over) touch.copy(hit).normalize()
+      // Dragging turns the core, and letting go lets it run out.
+      if (now.held) now.push += (clientX - now.from) * 0.012
+      now.from = clientX
+      stirred.until = performance.now() + 2500
+    }
+    const press = (event: PointerEvent): void => {
+      if (event.target !== canvas) return
+      move(event)
+      hand.current.held = true
+      // A tap on the core sends one wave over it.
+      if (hand.current.over && pose.current.ripple === 0) {
+        pose.current.ripple = 0.001
+        pose.current.kick = 1
+      }
+    }
+    const release = (): void => {
+      hand.current.held = false
     }
     addEventListener('pointermove', move, { passive: true })
-    return () => removeEventListener('pointermove', move)
-  }, [still])
+    addEventListener('pointerdown', press, { passive: true })
+    addEventListener('pointerup', release, { passive: true })
+    addEventListener('pointercancel', release, { passive: true })
+    return () => {
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerdown', press)
+      removeEventListener('pointerup', release)
+      removeEventListener('pointercancel', release)
+    }
+  }, [still, gl, camera, parts])
 
   useFrame(({ clock }, lag) => {
     const now = pose.current
@@ -141,44 +183,76 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
     now.since += step
     const goal = POSES[phase]
     for (const key of ['stand', 'comb', 'flow', 'energy', 'scan'] as const) now[key] = MathUtils.damp(now[key], goal[key], still ? 12 : 3.2, step)
-    now.flowing += now.flow * step * calm
+    now.push = MathUtils.damp(now.push + hand.current.push, 0, 1.6, step)
+    hand.current.push = 0
+    now.kick = MathUtils.damp(now.kick, 0, 2.4, step)
+    now.flowing += (now.flow + now.kick * 1.5) * step * calm
     now.orbiting += step * calm
-    now.turning += step * calm * (0.035 + now.flow * 0.05)
+    now.turning += step * calm * (0.05 + now.flow * 0.09 + now.push)
     now.ripple = now.ripple > 0 && calm ? Math.min(1, now.ripple + step * 0.75) : 0
     if (now.ripple >= 1) now.ripple = 0
+    now.touched = MathUtils.damp(now.touched, hand.current.over && calm ? 1 : 0, 6, step)
 
     let said = 0
+    let sound = 0
     for (let band = 0; band < BANDS; band += 1) {
-      const target = phase === 'listening' ? (levels.heard[band] ?? 0) : 0
+      const target = levels.heard[band] ?? 0
       const before = now.heard[band] ?? 0
       // Fast up, slow down, like the needle of a meter.
       now.heard[band] = MathUtils.damp(before, target, target > before ? 26 : 7, step)
+      const both = Math.max(target, levels.said[band] ?? 0)
+      const shown = now.level[band] ?? 0
+      now.level[band] = MathUtils.damp(shown, both, both > shown ? 30 : 9, step)
       said += levels.said[band] ?? 0
+      sound += now.level[band] ?? 0
     }
     now.said = MathUtils.damp(now.said, Math.min(1, (said / BANDS) * 2.2), 14, step)
 
-    const uniform = parts.material.uniforms
+    const mood = TONES[phase] ?? CALMLY
+    const ease = 1 - Math.exp(-4 * step)
+    parts.core.hot.copy(now.hot.lerp(mood.hot, ease))
+    parts.core.cool.copy(now.cool.lerp(mood.cool, ease))
+
+    const breath = still ? 0 : Math.sin(clock.elapsedTime * 0.9)
+    const uniform = parts.core.cloud.material.uniforms
     uniform['uFlow']!.value = now.flowing
     uniform['uTurn']!.value = now.turning
-    uniform['uStand']!.value = now.stand + (still ? 0 : Math.sin(clock.elapsedTime * 0.7) * 0.02)
-    uniform['uComb']!.value = now.comb
+    uniform['uSwell']!.value = now.stand + breath * 0.025 + now.kick * 0.25
+    uniform['uOrder']!.value = now.comb
     uniform['uEnergy']!.value = now.energy
+    uniform['uPixel']!.value = (size.height * gl.getPixelRatio()) / (2 * Math.tan(MathUtils.degToRad((camera as PerspectiveCamera).fov) / 2))
     uniform['uScan']!.value = now.scan
     uniform['uScanAt']!.value = still ? 0 : Math.sin(clock.elapsedTime * 1.5) * 1.05
     uniform['uRipple']!.value = now.ripple
     uniform['uSaid']!.value = now.said
+    uniform['uTouched']!.value = now.touched
     ;(uniform['uHeard']!.value as Float32Array).set(now.heard)
+
+    const facing = camera.quaternion
+    const heart = parts.core.heart.material.uniforms
+    heart['uFlow']!.value = now.flowing
+    heart['uEnergy']!.value = now.energy
+    heart['uSaid']!.value = now.said
+    parts.core.heart.scale.setScalar(1 + breath * 0.02 + now.kick * 0.12)
+    parts.core.glow.material.uniforms['uPower']!.value = 0.35 + now.energy * 0.65 + now.said * 0.9 + (sound / BANDS) * 0.8 + now.kick * 0.5
+    parts.core.glow.quaternion.copy(facing)
+    ;(parts.core.dial.material.uniforms['uLevel']!.value as Float32Array).set(now.level)
+    parts.core.dial.quaternion.copy(facing)
+    parts.core.arcs.forEach(({ mesh, lean, pace }, index) => {
+      // They lean and sway like the rings of a gyroscope, never far enough to be seen edge-on.
+      mesh.rotation.set(lean[0] + Math.sin(now.orbiting * 0.21 + index * 2.1) * 0.26, lean[1] + Math.cos(now.orbiting * 0.17 + index * 1.3) * 0.26, now.flowing * pace + now.turning * 2 * Math.sign(pace))
+      mesh.material.uniforms['uShown']!.value = 0.35 + now.energy * 0.65
+    })
 
     const poles = uniform['uPoles']!.value as Vector3[]
     const tints = uniform['uTints']!.value as { x: number; y: number; z: number; w: number }[]
-    const facing = camera.quaternion
     parts.satellites.forEach((moon, index) => {
       const satellite = around[index]
       const look = LOOKS[satellite?.state ?? 'pending']
       moon.shown = MathUtils.damp(moon.shown, satellite ? 1 : 0, 5, step)
       // Waiting for a person is a slow breath in amber, never an alarm.
-      const breath = satellite?.state === 'waiting' && calm ? 0.72 + Math.sin(clock.elapsedTime * 2.1) * 0.28 : 1
-      moon.strength = MathUtils.damp(moon.strength, satellite ? look.pull * breath : 0, 5, step)
+      const waiting = satellite?.state === 'waiting' && calm ? 0.72 + Math.sin(clock.elapsedTime * 2.1) * 0.28 : 1
+      moon.strength = MathUtils.damp(moon.strength, satellite ? look.pull * waiting : 0, 5, step)
       moon.colour.lerp(LIGHTS[satellite?.state ?? 'pending'], 1 - Math.exp(-6 * step))
       if (satellite) moon.at.set(...onOrbit(satellite, now.orbiting))
       moon.body.position.copy(moon.at)
@@ -204,7 +278,7 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
 
     parts.orbits.forEach((orbit, index) => {
       const used = around.some((satellite) => satellite.orbit === index)
-      orbit.material.opacity = MathUtils.damp(orbit.material.opacity, used ? 0.16 : index === 0 ? 0.05 : 0, 4, step)
+      orbit.material.opacity = MathUtils.damp(orbit.material.opacity, used ? 0.16 : 0, 4, step)
       orbit.visible = orbit.material.opacity > 0.004
     })
 
@@ -229,18 +303,22 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
 
     const ring = parts.ring.material.uniforms
     ring['uDone']!.value = MathUtils.damp(ring['uDone']!.value as number, done, 4, step)
-    ring['uShown']!.value = MathUtils.damp(ring['uShown']!.value as number, around.length ? 1 : 0.35, 4, step)
+    ring['uShown']!.value = MathUtils.damp(ring['uShown']!.value as number, around.length ? 1 : 0, 4, step)
     parts.ring.quaternion.copy(facing)
+    parts.ring.visible = (ring['uShown']!.value as number) > 0.004
 
-    camera.position.x = MathUtils.damp(camera.position.x, aim.current.x * 0.7 * calm, 2.2, step)
-    camera.position.y = MathUtils.damp(camera.position.y, -0.05 - aim.current.y * 0.45 * calm, 2.2, step)
+    camera.position.x = MathUtils.damp(camera.position.x, hand.current.x * 0.9 * calm, 2.2, step)
+    camera.position.y = MathUtils.damp(camera.position.y, -0.05 - hand.current.y * 0.6 * calm, 2.2, step)
     camera.lookAt(0, -0.2, 0)
   })
 
   return (
     <>
-      <primitive object={parts.heart} />
-      <mesh geometry={parts.geometry} material={parts.material} frustumCulled={false} />
+      <primitive object={parts.core.glow} />
+      <primitive object={parts.core.heart} />
+      <primitive object={parts.core.dial} />
+      <primitive object={parts.core.cloud} />
+      {parts.core.arcs.map(({ mesh }) => <primitive key={mesh.uuid} object={mesh} />)}
       <primitive object={parts.ring} />
       {parts.orbits.map((orbit) => <primitive key={orbit.uuid} object={orbit} />)}
       {parts.links.map((line) => <primitive key={line.uuid} object={line} />)}

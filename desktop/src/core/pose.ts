@@ -5,13 +5,13 @@ import type { Phase, Plan, Step, StepState } from '@/lib/types'
  * every phase comes from the service: nothing moves without a cause.
  */
 export interface Pose {
-  /** How far the needles rise from the surface. */
+  /** How far the cloud of sparks swells away from the sun. */
   stand: number
-  /** 0 is a loose drift, 1 is combed into clean lines. */
+  /** 0 is a loose drift, 1 is sparks running in clean lanes. */
   comb: number
-  /** How fast the field moves. */
+  /** How fast everything moves. */
   flow: number
-  /** How much light the needles catch. */
+  /** How brightly the sun and the sparks burn. */
   energy: number
   /** A band of light that walks over the surface while something is checked. */
   scan: number
@@ -37,7 +37,14 @@ export const AMBER: Rgb = [1, 0.722, 0.302]
 export const RED: Rgb = [1, 0.478, 0.42]
 const STEEL: Rgb = [0.42, 0.52, 0.58]
 
-/** A step's colour, and how strongly it draws the needles towards itself. */
+/** The light of the core: amber while it waits for you, red when it could not finish. */
+export const MOODS: Partial<Record<Phase, { hot: Rgb; cool: Rgb }>> = {
+  awaiting_approval: { hot: AMBER, cool: [0.85, 0.36, 0.12] },
+  failed: { hot: RED, cool: [0.5, 0.12, 0.16] },
+}
+export const CALM = { hot: CYAN, cool: [0.2, 0.42, 1] as Rgb }
+
+/** A step's colour, and how strongly it draws the sparks towards itself. */
 export const LOOKS: Record<StepState, { colour: Rgb; pull: number; css: string }> = {
   pending: { colour: STEEL, pull: 0.08, css: 'var(--color-line-strong)' },
   waiting: { colour: AMBER, pull: 0.6, css: 'var(--color-amber)' },
@@ -111,8 +118,8 @@ export function onOrbit(satellite: Pick<Satellite, 'orbit' | 'angle'>, time: num
 }
 
 export const PRESETS = {
-  eco: { needles: 2600, density: 1, resting: 20, working: 30 },
-  balanced: { needles: 7600, density: 1.5, resting: 30, working: 60 },
-  high: { needles: 15000, density: 2, resting: 60, working: 60 },
+  eco: { sparks: 2600, density: 1, resting: 20, working: 30 },
+  balanced: { sparks: 7000, density: 1.5, resting: 30, working: 60 },
+  high: { sparks: 14000, density: 2, resting: 60, working: 60 },
 } as const
 export type Preset = keyof typeof PRESETS

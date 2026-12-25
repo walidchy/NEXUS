@@ -121,4 +121,4 @@ stateDiagram-v2
 
 **The window can die.** Closing its pipe ends the service, and the service ends the local model with it. Programs the user asked for are stopped by name when NEXUS quits.
 
-**The core is information.** Each satellite is a step of the plan. The needles lean towards the one that is running. The ring closes only as steps are verified.
+**The core is information.** Each satellite is a step of the plan. The sparks around the sun are drawn towards the one that is running, and take its colour. The dial shows the sound that is heard or spoken. The ring closes only as steps are verified.

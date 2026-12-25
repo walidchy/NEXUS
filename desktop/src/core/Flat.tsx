@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { BANDS, levels } from '@/lib/levels'
-import { LOOKS, onOrbit, POSES, type Rgb } from './pose'
+import { CALM, LOOKS, MOODS, onOrbit, POSES, type Rgb } from './pose'
 import type { SceneProps } from './Scene'
 
 const COUNT = 1150
@@ -40,44 +40,64 @@ export default function Flat(props: SceneProps) {
       const size = Math.min(width, height) * 0.23
       pen.setTransform(1, 0, 0, 1, width / 2, height / 2)
       pen.clearRect(-width / 2, -height / 2, width, height)
-      pen.lineCap = 'round'
       const poles = around.map((satellite) => ({ satellite, at: onOrbit(satellite, time), look: LOOKS[satellite.state] }))
+      const mood = MOODS[phase] ?? CALM
+      let sound = 0
+      for (let band = 0; band < BANDS; band += 1) sound += Math.max(levels.heard[band] ?? 0, levels.said[band] ?? 0) / BANDS
+
+      // The sun, and the light around it.
+      const glow = pen.createRadialGradient(0, 0, 0, 0, 0, size * 1.7)
+      glow.addColorStop(0, css(mood.hot, 0.1 + now.energy * 0.14 + sound * 0.35))
+      glow.addColorStop(1, css(mood.hot, 0))
+      pen.fillStyle = glow
+      pen.fillRect(-size * 1.7, -size * 1.7, size * 3.4, size * 3.4)
+      const sun = pen.createRadialGradient(-size * 0.08, -size * 0.08, 0, 0, 0, size * 0.34)
+      sun.addColorStop(0, css([1, 1, 1], 0.5 + now.energy * 0.4))
+      sun.addColorStop(0.55, css(mood.hot, 0.9))
+      sun.addColorStop(1, css(mood.cool, 0.9))
+      pen.fillStyle = sun
+      pen.beginPath()
+      pen.arc(0, 0, size * (0.34 + sound * 0.06), 0, Math.PI * 2)
+      pen.fill()
+
+      // The dial: sound as it is heard or spoken, the same on both sides.
+      pen.lineWidth = Math.max(1.5, size * 0.022)
+      for (let bar = 0; bar < 60; bar += 1) {
+        const half = Math.abs((bar / 60) * 2 - 1)
+        const band = Math.min(BANDS - 1, Math.floor(half * BANDS))
+        const level = Math.max(levels.heard[band] ?? 0, levels.said[band] ?? 0)
+        const turn = (bar / 60) * Math.PI * 2 + Math.PI / 2
+        pen.strokeStyle = css(mood.hot, 0.2 + level * 0.8)
+        pen.beginPath()
+        pen.moveTo(Math.cos(turn) * size * 0.58, Math.sin(turn) * size * 0.58)
+        pen.lineTo(Math.cos(turn) * size * (0.6 + level * 0.3), Math.sin(turn) * size * (0.6 + level * 0.3))
+        pen.stroke()
+      }
+
       for (let index = 0; index < COUNT; index += 1) {
         const y = 1 - (2 * (index + 0.5)) / COUNT
         const ring = Math.sqrt(1 - y * y)
-        const turn = index * GOLDEN + time * (0.05 + now.flow * 0.08)
+        const turn = index * GOLDEN + time * (0.08 + now.flow * 0.14) * (index % 3 === 1 ? -1 : 1)
         const x = Math.cos(turn) * ring
         const z = Math.sin(turn) * ring
-        if (z < -0.12) continue
         const band = Math.min(BANDS - 1, Math.floor(Math.abs(y) * BANDS))
-        const heard = phase === 'listening' ? (levels.heard[band] ?? 0) : 0
-        let stand = now.stand + heard
-        // Lit from the upper left in cyan and from the lower right in blue, like the real scene.
-        const key = Math.max(0, -x * 0.5 + y * 0.68 + z * 0.55) ** 2
-        const fill = Math.max(0, x * 0.75 - y * 0.35 + z * 0.4) ** 2
-        const share = key / (key + fill + 0.001)
-        let colour: Rgb = [0.25 + share * 0.05, 0.5 + share * 0.38, 0.92]
-        let light = (0.1 + (key + fill * 0.7) * 1.05 * now.energy) * (0.5 + z * 0.5)
+        const heard = levels.heard[band] ?? 0
+        // While NEXUS thinks, the sparks fall into lanes.
+        const lane = (Math.round((y * 0.5 + 0.5) * 11) / 11) * 2 - 1
+        const height = y + (lane - y) * now.comb
+        let reach = 1 + now.stand * 0.3 + heard * 0.34
+        let colour: Rgb = z > 0 ? mood.hot : mood.cool
+        let light = (0.22 + now.energy * 0.5) * (0.35 + (z + 1) * 0.33) + heard * 0.5
         for (const { at, look } of poles) {
           const near = Math.max(0, (x * at[0] + y * at[1] + z * at[2]) / Math.hypot(...at)) ** 7 * look.pull
           if (near < 0.05) continue
-          stand += near
+          reach += near * 0.32
           colour = look.colour
           light += near * 0.6
         }
-        light += heard * 0.6
-        const drift = Math.sin(y * 3 + time * now.flow * 2) * (1 - now.comb) + now.comb * (Math.sin(y * 15) > 0 ? 1 : -1)
-        const rise = Math.min(1, stand)
-        const length = size * (0.085 + rise * 0.12)
-        const across = [-z * drift, 0.2 * (1 - now.comb) * Math.cos(turn * 2)] as const
-        const dx = across[0] * (1 - rise) + x * rise
-        const dy = across[1] * (1 - rise) + y * rise
-        pen.strokeStyle = css(colour, Math.min(1, light))
-        pen.lineWidth = 1 + z
-        pen.beginPath()
-        pen.moveTo(x * size - dx * length * 0.5, -y * size + dy * length * 0.5)
-        pen.lineTo(x * size + dx * length, -y * size - dy * length)
-        pen.stroke()
+        const dot = 1.2 + (z + 1) * 0.8
+        pen.fillStyle = css(colour, Math.min(1, light))
+        pen.fillRect(x * size * reach - dot / 2, -height * size * reach - dot / 2, dot, dot)
       }
       pen.lineWidth = 1.5
       pen.strokeStyle = 'rgb(143 180 200 / 0.16)'
