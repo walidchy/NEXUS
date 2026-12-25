@@ -30,6 +30,8 @@ from nexus.infrastructure.detect import find_projects, read_project
 from nexus.infrastructure.downloads import Downloads
 from nexus.infrastructure.hands import Hands, current_hands
 from nexus.infrastructure.hosts import Application, Host, current_host
+from nexus.infrastructure.shell import Shell
+from nexus.infrastructure.sound import Loudspeaker, Microphone, SystemLoudspeaker, SystemMicrophone
 from nexus.infrastructure.supervisor import Supervisor
 from nexus.infrastructure.vision import Camera, Reader, Vision
 from nexus.providers import LanguageModel, Mind
@@ -37,6 +39,7 @@ from nexus.security import AuditTrail, Policy
 from nexus.security.secrets import SecretStore
 from nexus.settings import Paths, SettingsStore
 from nexus.tools import Registry, Toolbox, build_registry
+from nexus.voice.assistant import Assistant
 from nexus.voice.engine import VoiceEngine
 
 log = logging.getLogger(__name__)
@@ -73,6 +76,8 @@ class Nexus:
     briefing: Briefing
     operator: Operator
     automations: Automations
+    shell: Shell
+    assistant: Assistant
     _background: list[asyncio.Task[Any]] = field(default_factory=list)
 
     async def start(self) -> None:
@@ -87,11 +92,17 @@ class Nexus:
             (self.monitor.watch(), "monitor"),
             (self.reminders.watch(), "reminders"),
             (self.automations.watch(), "automations"),
+            (self.assistant.run(), "assistant"),
         ):
             task = asyncio.create_task(work, name=name)
             task.add_done_callback(_report)
             self._background.append(task)
         asyncio.get_running_loop().run_in_executor(None, self.refresh_applications)
+        self.configure_shell()
+
+    def configure_shell(self) -> None:
+        chosen = self.settings.current
+        self.shell.configure(chosen.shortcut, chosen.start_with_system)
 
     def refresh_applications(self) -> None:
         try:
@@ -130,6 +141,8 @@ def build(
     camera: Camera | None = None,
     reader: Reader | None = None,
     applications: list[Application] | None = None,
+    microphone: Microphone | None = None,
+    loudspeaker: Loudspeaker | None = None,
     in_memory: bool = False,
 ) -> Nexus:
     paths = Paths(home)
@@ -174,6 +187,17 @@ def build(
     automations = Automations(database, bus, operator, briefing, notifications, audit, settings)
     voice = VoiceEngine(downloads, settings)
     voice.reads = operator.reads
+    shell = Shell()
+    assistant = Assistant(
+        bus,
+        settings,
+        voice,
+        operator,
+        runner,
+        shell,
+        microphone or SystemMicrophone(),
+        loudspeaker or SystemLoudspeaker(),
+    )
     return Nexus(
         paths,
         database,
@@ -204,4 +228,6 @@ def build(
         briefing,
         operator,
         automations,
+        shell,
+        assistant,
     )

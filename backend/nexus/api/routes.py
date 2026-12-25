@@ -14,6 +14,7 @@ from nexus.application.runner import public
 from nexus.bootstrap import Nexus
 from nexus.domain.lifecycle import transitions
 from nexus.domain.workflow import Workflow
+from nexus.infrastructure import sound
 from nexus.infrastructure.database import RestoreError
 from nexus.infrastructure.detect import git_state
 from nexus.infrastructure.machine import Machine
@@ -58,7 +59,8 @@ async def state(request: Request) -> dict[str, Any]:
         "runs": [run.view().model_dump(mode="json") for run in app.supervisor.runs],
         "settings": app.settings.current.model_dump(mode="json"),
         "mind": await app.mind.status(),
-        "voice": app.voice.status(),
+        "voice": {**app.voice.status(), "native": sound.available()},
+        "assistant": app.assistant.view.model_dump(mode="json"),
         "notifications": app.notifications.recent(30),
         "first_run": not app.projects.all()
         and not app.settings.current.file_roots
@@ -602,6 +604,8 @@ async def change_settings(request: Request, body: dict[str, Any]) -> dict[str, A
             app.audit.write(f"settings.{name}", {"enabled": getattr(updated, name)})
     if before.voice.microphone != updated.voice.microphone:
         app.audit.write("settings.microphone", {"enabled": updated.voice.microphone})
+    if (before.shortcut, before.start_with_system) != (updated.shortcut, updated.start_with_system):
+        app.configure_shell()
     app.bus.publish("settings.changed", updated)
     return updated.model_dump(mode="json")
 
@@ -713,7 +717,53 @@ class Speech(Body):
 async def speak(request: Request, body: Speech) -> Response:
     """Say a text as a WAV file."""
     try:
-        sound = await nexus(request).voice.speak(body.text, body.language)
+        spoken = await nexus(request).voice.speak(body.text, body.language)
     except VoiceError as error:
         raise HTTPException(409, str(error)) from error
-    return Response(sound, media_type="audio/wav")
+    return Response(spoken, media_type="audio/wav")
+
+
+@router.get("/voice/devices", tags=["voice"])
+async def devices(request: Request) -> list[str]:
+    """The microphones of this computer."""
+    try:
+        return await asyncio.to_thread(nexus(request).assistant.devices)
+    except sound.SoundError:
+        return []
+
+
+@router.post("/voice/listen", tags=["voice"], status_code=204)
+async def listen(request: Request, by: Literal["button", "shortcut"] = "button") -> None:
+    """Wake NEXUS by hand. It listens at once, without a greeting."""
+    try:
+        await nexus(request).assistant.wake(by, greet=False)
+    except VoiceError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.post("/voice/rest", tags=["voice"], status_code=204)
+async def rest(request: Request) -> None:
+    """Stop listening and speaking, and wait for the next call."""
+    await nexus(request).assistant.sleep()
+
+
+@router.post("/voice/quiet", tags=["voice"], status_code=204)
+async def quiet(request: Request) -> None:
+    """Stop speaking, and listen."""
+    nexus(request).assistant.hush()
+
+
+@router.post("/voice/trial", tags=["voice"], status_code=201)
+async def begin_trial(request: Request) -> dict[str, Any]:
+    """Count wake phrases and claps instead of waking, to see how well this room works."""
+    try:
+        return (await nexus(request).assistant.begin_trial()).model_dump()
+    except VoiceError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.delete("/voice/trial", tags=["voice"])
+async def end_trial(request: Request) -> dict[str, Any]:
+    """The counts of the trial that has just ended."""
+    found = await nexus(request).assistant.end_trial()
+    return found.model_dump() if found else {}

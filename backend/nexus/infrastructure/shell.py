@@ -1,0 +1,52 @@
+"""What the service tells the desktop window that started it, one JSON line at a time.
+
+The window owns the screen. The service only says that it is needed: NEXUS was called, or is resting again.
+"""
+
+import json
+import sys
+import threading
+from typing import Any, TextIO
+
+
+class Shell:
+    def __init__(self, out: TextIO | None = None) -> None:
+        """Without a window, in a browser or a terminal, nothing is sent."""
+        self._out, self._lock = out, threading.Lock()
+        self._microphone: tuple[bool, str] | None = None
+
+    def attach(self) -> None:
+        self._out = sys.stdout
+
+    @property
+    def attached(self) -> bool:
+        return self._out is not None
+
+    def summon(self, view: str) -> None:
+        self._tell(do="summon", view=view)
+
+    def dismiss(self) -> None:
+        self._tell(do="dismiss")
+
+    def microphone(self, open: bool, mode: str) -> None:
+        """For the icon near the clock, which shows it even when every window is closed."""
+        if (open, mode) != self._microphone:
+            self._microphone = (open, mode)
+            self._tell(do="microphone", open=open, mode=mode)
+
+    def configure(self, shortcut: str, start_with_system: bool) -> None:
+        self._tell(do="configure", shortcut=shortcut, start_with_system=start_with_system)
+
+    def install(self, path: str, sha256: str) -> None:
+        """An update the user has just confirmed. The window compares the digest once more and starts it."""
+        self._tell(do="install", path=path, sha256=sha256)
+
+    def _tell(self, **message: Any) -> None:
+        if self._out is None:
+            return
+        with self._lock:
+            try:
+                self._out.write(json.dumps(message) + "\n")
+                self._out.flush()
+            except (OSError, ValueError):
+                self._out = None  # the window is gone, and the service is about to end

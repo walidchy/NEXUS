@@ -107,6 +107,7 @@ def serve(
     if with_window:
         # One line for the window that started this process. It ends the service by closing the pipe.
         print(json.dumps({"port": chosen, "version": __version__}), flush=True)
+        nexus.shell.attach()
         threading.Thread(target=_until_closed, args=(server,), daemon=True).start()
     else:
         # The part after # stays in the browser. It is not sent to any server.

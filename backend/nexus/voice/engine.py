@@ -1,9 +1,12 @@
 """Speech in and out with sherpa-onnx: Silero finds the voice, Parakeet reads it, Supertonic answers.
 
+The two large models stay in memory only while a conversation goes on.
+
 Sound is handled in memory and dropped. Nothing is written to disk and nothing leaves the computer.
 """
 
 import asyncio
+import gc
 import io
 import re
 import threading
@@ -21,6 +24,7 @@ from nexus.domain.language.text import fold
 from nexus.infrastructure.downloads import Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice.darija import in_arabic_script
+from nexus.voice.wake import MODELS, Head
 
 RATE = 16_000
 _WINDOW = 512
@@ -74,6 +78,7 @@ class VoiceEngine:
         self._downloads, self._settings = downloads, settings
         self._recogniser: Any = None
         self._voice: Any = None
+        self._heads: list[Head] | None = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
         self.reads: Callable[[str], bool] = lambda text: True
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
@@ -90,6 +95,28 @@ class VoiceEngine:
             "hears": ["en", "fr"],
             "people": [asdict(person) for person in PEOPLE],
         }
+
+    def wake_heads(self) -> list[Head]:
+        """What may wake NEXUS. The three phrases it knows are part of the program, nothing is downloaded."""
+        if self._heads is None:
+            self._heads = [Head.load(MODELS / "wake.npz")]
+        return self._heads
+
+    def warm(self) -> None:
+        with self._hearing:
+            self._load_ears()
+
+    def release(self) -> None:
+        """Gives the memory of the large models back. They are read again when they are needed."""
+        with self._hearing:
+            self._recogniser = None
+        with self._speaking:
+            self._voice = None
+        gc.collect()
+
+    @property
+    def loaded(self) -> bool:
+        return self._recogniser is not None or self._voice is not None
 
     # -- hearing ------------------------------------------------------------------------------
 
@@ -164,7 +191,7 @@ class VoiceEngine:
             )
         return self._voice
 
-    def _speak(self, text: str, language: str) -> bytes:
+    def _say(self, text: str, language: str) -> tuple[np.ndarray, int]:
         import sherpa_onnx
 
         chosen = self._settings.current.voice
@@ -176,10 +203,14 @@ class VoiceEngine:
             audio = self._load_voice().generate(spoken(text, language), config)
         if not audio.samples:
             raise VoiceError("There is nothing to say.")
-        return to_wav(np.asarray(audio.samples, dtype=np.float32), audio.sample_rate)
+        return np.asarray(audio.samples, dtype=np.float32), int(audio.sample_rate)
+
+    async def sound(self, text: str, language: str) -> tuple[np.ndarray, int]:
+        """The samples of a sentence and their rate."""
+        return await asyncio.to_thread(self._say, text[:1200], language)
 
     async def speak(self, text: str, language: str) -> bytes:
-        return await asyncio.to_thread(self._speak, text[:1200], language)
+        return to_wav(*await self.sound(text, language))
 
 
 class Session:

@@ -653,6 +653,11 @@ class Operator:
             Origin(),
         )
 
+    def finished(self, id: str) -> Plan | None:
+        """A plan that has ended, with what there is to say about it."""
+        plan = self._plans.get(id)
+        return plan if plan and plan.reply else None
+
     @property
     def busy(self) -> bool:
         return bool(self._tasks)

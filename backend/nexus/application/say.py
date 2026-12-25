@@ -97,6 +97,30 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Il me faut d'abord ton autorisation.",
         "Khassni l-idn dyalek lwel.",
     ),
+    # Called by voice
+    "wake.yes": ("Yes{name}?", "Oui{name} ?", "N3am{name}?"),
+    "wake.here": ("I'm here{name}.", "Je suis là{name}.", "Ana hna{name}."),
+    "wake.listening": ("I'm listening{name}.", "Je t'écoute{name}.", "Kansme3{name}."),
+    "wake.ask": (
+        "I need your permission: {steps}. Shall I?",
+        "Il me faut ton autorisation : {steps}. J'y vais ?",
+        "Khassni l-idn dyalek: {steps}. Ndirha?",
+    ),
+    "wake.on_screen": (
+        "This one needs a click on the screen: {step}.",
+        "Celle-ci demande un clic sur l'écran : {step}.",
+        "Hadi khassha click f l-écran: {step}.",
+    ),
+    "wake.no_ears": (
+        "I can't understand speech yet. Download Hearing in Settings, under Voice.",
+        "Je ne comprends pas encore la parole. Télécharge Hearing dans Settings, sous Voice.",
+        "Mazal ma kanfhemch l-hadra. Telecharger Hearing f Settings, f Voice.",
+    ),
+    "wake.muted": (
+        "The microphone is off now. Turn it on again on the screen.",
+        "Le micro est coupé. Tu peux le rallumer à l'écran.",
+        "L-micro tsedd. T9der t3awed tch3lou f l-écran.",
+    ),
     "working": ("On it.", "Je m'en occupe.", "Khddam 3liha."),
     # What could not be read
     "chat.did_you_mean": (

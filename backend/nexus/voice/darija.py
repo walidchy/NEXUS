@@ -71,6 +71,7 @@ _LOANS = frozenset(
         "service",
         "services",
         "système",
+        "telecharger",
         "test",
         "tests",
         "version",
@@ -118,6 +119,10 @@ def _word(word: str) -> str:
 # A capital usually marks a name. These begin a sentence instead.
 _OPENERS = frozenset(
     [
+        "ana",
+        "kansme3",
+        "mazal",
+        "n3am",
         "wakha",
         "safe",
         "safi",
@@ -199,6 +204,7 @@ _OPENERS = frozenset(
         "nbrek",
         "nchouf",
         "ndemarri",
+        "ndirha",
         "nfekkrek",
         "njib",
         "nkebber",

@@ -50,10 +50,22 @@ class ModelChoice(_Section):
 Speaker = Literal["vega", "nova", "mira", "lyra", "electra", "castor", "atlas", "orion", "altair", "rigel"]
 
 
+WakePhrase = Literal["hey_jarvis", "wake_up_jarvis", "hey_nexus"]
+
+
 class Voice(_Section):
+    # Off means that nothing opens the microphone. Everything below needs it.
     microphone: bool = False
     speak: bool = True
     wake_word: bool = False
+    phrases: tuple[WakePhrase, ...] = Field(default=("hey_jarvis", "wake_up_jarvis", "hey_nexus"), max_length=8)
+    wake_sensitivity: float = Field(default=0.5, ge=0, le=1)
+    claps: bool = False
+    clap_sensitivity: float = Field(default=0.5, ge=0, le=1)
+    wake_view: Literal["overlay", "full"] = "overlay"
+    greeting: bool = True
+    chime: bool = True
+    follow_up_seconds: int = Field(default=8, ge=3, le=30)
     device: str = ""
     speed: float = Field(default=1.0, ge=0.6, le=1.8)
     volume: float = Field(default=0.9, ge=0, le=1)
@@ -82,6 +94,8 @@ class Settings(_Section):
     alerts: Alerts = Field(default_factory=Alerts)
     retention: Retention = Field(default_factory=Retention)
     editor: str = "auto"
+    shortcut: str = Field(default="Ctrl+Alt+Space", max_length=40)
+    start_with_system: bool = False
     project_roots: list[str] = Field(default_factory=list, max_length=20)
     file_roots: list[str] = Field(default_factory=list, max_length=40)
     # Off until the user turns them on.
