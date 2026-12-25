@@ -162,7 +162,7 @@ class Room:
         await self.quiet(0.5)  # the room is still full of the last answer
         before = self.assistant._turn
         await self.hear(SPEECH, SPEECH, SPEECH, 0)
-        async with asyncio.timeout(10):
+        async with asyncio.timeout(30):  # stopping a program takes Windows a few seconds
             # On a slow computer the sentence is still being looked at when the last block has been given.
             while (turn := self.assistant._turn) is before or (turn and not turn.done()):
                 await asyncio.sleep(0.005)
