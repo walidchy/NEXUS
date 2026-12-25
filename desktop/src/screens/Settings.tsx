@@ -10,8 +10,9 @@ import { useLoad } from '@/lib/use'
 import { speak } from '@/lib/voice'
 import { attempt, change, open, toast, useStore } from '@/state/store'
 import Diagnostics from './Diagnostics'
+import Updates from './Updates'
 
-const PAGES = { general: 'General', model: 'Language model', voice: 'Voice', control: 'Desktop control', alerts: 'Alerts', data: 'Your data', diagnostics: 'Diagnostics' } as const
+const PAGES = { general: 'General', model: 'Language model', voice: 'Voice', control: 'Desktop control', alerts: 'Alerts', data: 'Your data', diagnostics: 'Diagnostics', updates: 'Updates' } as const
 type Page = keyof typeof PAGES
 
 function Row({ label, detail, children }: { label: string; detail?: ReactNode; children: ReactNode }) {
@@ -335,7 +336,7 @@ export default function Settings() {
           {(Object.keys(PAGES) as Page[]).map((name) => <button key={name} type="button" aria-current={name === page ? 'page' : undefined} onClick={() => open('settings', name)} className={cx('h-9 rounded-lg px-3 text-left text-sm whitespace-nowrap transition-colors', name === page ? 'bg-raised text-ink' : 'text-soft hover:text-ink')}>{PAGES[name]}</button>)}
           <p className="num mt-4 px-3 text-faint max-lg:hidden">NEXUS {version}</p>
         </nav>
-        <div key={page}>{{ general: <General />, model: <Model />, voice: <Voices />, control: <Control />, alerts: <Alerts />, data: <Data />, diagnostics: <Diagnostics /> }[page]}</div>
+        <div key={page}>{{ general: <General />, model: <Model />, voice: <Voices />, control: <Control />, alerts: <Alerts />, data: <Data />, diagnostics: <Diagnostics />, updates: <Updates /> }[page]}</div>
       </div>
     </Screen>
   )

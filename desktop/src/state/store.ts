@@ -4,7 +4,7 @@ import { levels, show, silence } from '@/lib/levels'
 import { shell } from '@/lib/shell'
 import type {
   Assistant, Chat, Download, KnowledgeProgress, LiveEvent, MachineFacts, Message, Mind, Notice, Phase, Plan, Reply, Run, Settings, State,
-  Trial, Vitals, VoiceStatus,
+  Trial, Update, Vitals, VoiceStatus,
 } from '@/lib/types'
 
 export const SCREENS = [
@@ -44,6 +44,7 @@ interface Store {
   /** The voice of the service itself. Null with a service that has none. */
   assistant: Assistant | null
   trial: Trial | null
+  update: Update | null
   notices: Notice[]
   downloads: Record<string, Partial<Download>>
   indexing: KnowledgeProgress | null
@@ -78,6 +79,7 @@ const EMPTY: Store = {
   voice: null,
   assistant: null,
   trial: null,
+  update: null,
   notices: [],
   downloads: {},
   indexing: null,
@@ -289,6 +291,9 @@ export function receive(event: LiveEvent): void {
       break
     case 'vision.capture':
       set({ watching: event.data.active })
+      break
+    case 'update.changed':
+      set({ update: event.data })
       break
     case 'voice.changed':
       set({ assistant: event.data })

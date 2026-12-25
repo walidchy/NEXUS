@@ -130,7 +130,7 @@ test('every action is in the sealed log', async ({ page }) => {
   await expect(page.getByText(/nothing was changed/)).toBeVisible()
 })
 
-for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/model', 'settings/voice', 'settings/control', 'settings/alerts', 'settings/data', 'settings/diagnostics', 'conversation'])
+for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/model', 'settings/voice', 'settings/control', 'settings/alerts', 'settings/data', 'settings/diagnostics', 'settings/updates', 'conversation'])
   test(`${screen} can be used by everyone`, async ({ page }) => {
     await open(page, screen)
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()

@@ -38,6 +38,14 @@ describe('the voice of the service', () => {
     expect(Math.max(...levels.heard)).toBe(0)
   })
 
+  it('follows an update from found to ready', () => {
+    const update = { current: '0.1.0', state: 'downloading' as const, latest: '0.2.0', notes: 'Hands-free voice.', published_at: '', page: '', bytes: 100, done: 40, sha256: '', problem: '', checked_at: '' }
+    receive(event('update.changed', update))
+    expect(useStore.getState().update).toMatchObject({ state: 'downloading', done: 40 })
+    receive(event('update.changed', { ...update, state: 'ready', done: 100, sha256: 'a'.repeat(64) }))
+    expect(useStore.getState().update).toMatchObject({ state: 'ready', latest: '0.2.0' })
+  })
+
   it('keeps the counts of a trial', () => {
     receive(event('voice.trial', { phrases: { hey_jarvis: 2 }, claps: 1, seconds: 12.4, loudest: -18, quietest: -60 }))
     expect(useStore.getState().trial).toMatchObject({ phrases: { hey_jarvis: 2 }, claps: 1 })

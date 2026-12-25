@@ -12,6 +12,7 @@ from nexus import __version__
 from nexus.application import diagnostics
 from nexus.application.automations import AutomationError
 from nexus.application.runner import public
+from nexus.application.updates import UpdateError
 from nexus.bootstrap import Nexus
 from nexus.domain.lifecycle import transitions
 from nexus.domain.workflow import Workflow
@@ -731,6 +732,49 @@ async def export_diagnostics(request: Request) -> dict[str, Any]:
     except OSError as error:
         raise HTTPException(507, f"The report could not be written: {error}") from error
     return {"path": str(target), "bytes": target.stat().st_size}
+
+
+# -- updates ----------------------------------------------------------------------------------
+
+
+@router.get("/updates", tags=["updates"])
+async def update(request: Request) -> dict[str, Any]:
+    """Where an update stands. Reading this never goes online."""
+    return nexus(request).updates.view.model_dump()
+
+
+@router.post("/updates/check", tags=["updates"])
+async def check_update(request: Request) -> dict[str, Any]:
+    """Ask GitHub for the latest release and its notes. Only when the user asks."""
+    return (await nexus(request).updates.check()).model_dump()
+
+
+@router.post("/updates/download", tags=["updates"], status_code=202)
+async def download_update(request: Request) -> dict[str, Any]:
+    """Fetch the installer and compare it with its published SHA-256. Progress comes as `update.changed`."""
+    app = nexus(request)
+    if app.updates.view.state not in {"available", "failed"} or not app.updates.view.latest:
+        raise HTTPException(409, "Look for an update first.")
+    app.keep(app.updates.download(), "update")
+    return app.updates.view.model_dump()
+
+
+class Confirmed(Body):
+    version: str = Field(min_length=5, max_length=20)
+
+
+@router.post("/updates/install", tags=["updates"], status_code=202)
+async def install_update(request: Request, body: Confirmed) -> dict[str, Any]:
+    """The user has confirmed this version: start its installer. NEXUS closes and comes back updated."""
+    app = nexus(request)
+    try:
+        app.updates.install(body.version)
+    except UpdateError as error:
+        raise HTTPException(409, str(error)) from error
+    app.audit.write(
+        "update.installed", {"from": app.updates.view.current, "to": body.version, "sha256": app.updates.view.sha256}
+    )
+    return app.updates.view.model_dump()
 
 
 # -- voice ------------------------------------------------------------------------------------

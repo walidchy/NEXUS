@@ -311,6 +311,21 @@ export interface Settings {
   start_with_system: boolean
 }
 
+/** Where an update stands. */
+export interface Update {
+  current: string
+  state: 'unknown' | 'current' | 'available' | 'downloading' | 'ready' | 'failed'
+  latest: string
+  notes: string
+  published_at: string
+  page: string
+  bytes: number
+  done: number
+  sha256: string
+  problem: string
+  checked_at: string
+}
+
 export type PartState = 'ok' | 'warn' | 'bad' | 'off'
 
 /** What `/diagnostics` answers. */
@@ -417,6 +432,7 @@ export interface Events {
   'settings.changed': Settings
   'data.restored': object
   'vision.capture': { active: boolean }
+  'update.changed': Update
   'voice.changed': Assistant
   /** Sixteen bands from 0 to 99, one row every 40 ms. */
   'voice.heard': { levels: number[][] }

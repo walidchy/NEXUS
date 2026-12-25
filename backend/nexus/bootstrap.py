@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from nexus.application.operator import Operator, project_names
 from nexus.application.planner import Planner
 from nexus.application.reminders import Reminders
 from nexus.application.runner import Runner
+from nexus.application.updates import Updates
 from nexus.infrastructure.database import Database
 from nexus.infrastructure.database.repositories import (
     Conversations,
@@ -79,6 +81,7 @@ class Nexus:
     automations: Automations
     shell: Shell
     assistant: Assistant
+    updates: Updates
     _background: list[asyncio.Task[Any]] = field(default_factory=list)
 
     async def start(self) -> None:
@@ -100,6 +103,17 @@ class Nexus:
             self._background.append(task)
         asyncio.get_running_loop().run_in_executor(None, self.refresh_applications)
         self.configure_shell()
+
+    def keep(self, work: Coroutine[Any, Any, Any], name: str) -> None:
+        """Run something beside the request that asked for it, and end it with the service."""
+        task = asyncio.create_task(work, name=name)
+        task.add_done_callback(_report)
+        task.add_done_callback(self._forget)
+        self._background.append(task)
+
+    def _forget(self, task: asyncio.Task[Any]) -> None:
+        if task in self._background:
+            self._background.remove(task)
 
     def configure_shell(self) -> None:
         chosen = self.settings.current
@@ -232,4 +246,5 @@ def build(
         automations,
         shell,
         assistant,
+        Updates(paths.data / "updates", bus, shell),
     )

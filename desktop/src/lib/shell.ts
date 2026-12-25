@@ -30,7 +30,7 @@ export const shell = {
     return (await import('@tauri-apps/api/core')).invoke<string | null>('pick_folder')
   },
   /** Something the shell noticed: the global shortcut, for one. */
-  async on(event: 'overlay', act: () => void): Promise<() => void> {
+  async on(event: 'overlay' | 'update-failed', act: () => void): Promise<() => void> {
     if (!inTauri) return () => undefined
     return (await import('@tauri-apps/api/event')).listen(event, act)
   },
