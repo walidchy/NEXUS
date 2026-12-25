@@ -245,6 +245,20 @@ def doctor(home: Home = None) -> None:
 
 
 @app.command()
+def selftest() -> None:
+    """Run the hands-free voice once on sound made here. Exits with 1 if NEXUS could not be called by voice."""
+    from nexus.voice import selftest as voice
+
+    checks = voice.run()
+    table = Table("", "Part", "Result")
+    for check in checks:
+        mark = "[green]ok[/]" if check.fine else "[red]no[/]" if check.needed else "[yellow]--[/]"
+        table.add_row(mark, check.name, check.detail)
+    console.print(table)
+    raise typer.Exit(0 if all(check.fine or not check.needed for check in checks) else 1)
+
+
+@app.command()
 def scan(folder: Path, home: Home = None) -> None:
     """Register the projects under a folder."""
     from nexus.bootstrap import build

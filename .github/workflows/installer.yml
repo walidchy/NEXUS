@@ -43,6 +43,8 @@ jobs:
           "$service" version
           "$service" doctor
           "$service" do --dry-run "why is my computer slow?"
+          # The detectors of the voice are files beside the code. This fails when one was left out of the build.
+          "$service" selftest
 
       - run: npm ci
         working-directory: desktop

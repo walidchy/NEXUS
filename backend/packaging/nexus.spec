@@ -8,7 +8,10 @@ from pathlib import Path
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
 
 here = Path(SPECPATH)
-datas = collect_data_files("nexus", includes=["**/*.py", "**/*.mako", "**/*.sql"], include_py_files=True)
+# The detectors of the voice are small files beside the code. Without them NEXUS cannot be called by voice.
+datas = collect_data_files(
+    "nexus", includes=["**/*.py", "**/*.mako", "**/*.sql", "**/*.npz", "**/*.onnx"], include_py_files=True
+)
 binaries = []
 hidden = [
     *collect_submodules("nexus"),

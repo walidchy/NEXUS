@@ -1,0 +1,96 @@
+"""Runs every part of the hands-free voice once, on sound made here, and says which ones work.
+
+It is for the built program: a detector whose file was left out of the installer passes every test of the
+source, and fails only on the computer of the user. `nexus selftest` runs this in the packaged service.
+"""
+
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import numpy as np
+
+from nexus.infrastructure import sound
+from nexus.voice.claps import Claps
+from nexus.voice.wake import MODELS, RATE, Ears, Head, Listener
+
+_QUIET = np.random.default_rng(7).normal(0, 40, RATE * 3).astype(np.int16)
+
+
+@dataclass(frozen=True)
+class Check:
+    name: str
+    detail: str
+    fine: bool
+    # Without it NEXUS cannot be called by voice at all. The rest is said, and does not fail the check.
+    needed: bool = True
+
+
+def _tried(name: str, needed: bool, work: Callable[[], str]) -> Check:
+    try:
+        return Check(name, work(), True, needed)
+    except (FileNotFoundError, ValueError, sound.SoundError) as error:
+        return Check(name, str(error), False, needed)
+    except Exception as error:
+        return Check(name, f"{type(error).__name__}: {error}", False, needed)
+
+
+def _embedding() -> str:
+    if not (MODELS / "embedding.onnx").is_file():
+        raise FileNotFoundError("the network that turns sound into numbers is not part of this build")
+    seen = Ears().embeddings(_QUIET)
+    if seen.ndim != 2 or seen.shape[1] != 96 or not len(seen) or not np.isfinite(seen).all():
+        raise ValueError(f"unexpected output {seen.shape}")
+    return f"{len(seen)} looks at 3 s of sound, 96 numbers each"
+
+
+def _claps() -> str:
+    claps = Claps()
+    if not (MODELS / "claps.npz").is_file():
+        raise FileNotFoundError("the clap detector is not part of this build")
+    names = claps._head.names
+    if claps.hear(_QUIET):
+        raise ValueError("heard two claps in a quiet room")
+    return f"loaded ({', '.join(names)}), silent in a quiet room"
+
+
+def _phrases() -> str:
+    model = MODELS / "wake.npz"
+    if not model.is_file():
+        raise FileNotFoundError("the wake phrase detector is not part of this build")
+    head = Head.load(model)
+    listener = Listener(Ears(), [head], dict.fromkeys(head.names, 0.8))
+    if listener.hear(_QUIET) is not None:
+        raise ValueError("heard its name in a quiet room")
+    return f"loaded ({', '.join(head.names)}), silent in a quiet room"
+
+
+def _speech() -> str:
+    import sherpa_onnx
+
+    return f"sherpa-onnx {sherpa_onnx.__version__}"
+
+
+def _system() -> str:
+    if not sound.available():
+        raise sound.SoundError("no sound system that NEXUS can use")
+    return "PortAudio is here"
+
+
+def _devices() -> str:
+    found = sound.SystemMicrophone().devices()
+    if not found:
+        raise sound.SoundError("no microphone is connected")
+    return f"{len(found)} microphone{'s' * (len(found) != 1)}"
+
+
+def run() -> list[Check]:
+    return [
+        _tried("Speech library", True, _speech),
+        _tried("Sound to numbers", True, _embedding),
+        _tried("Two claps", True, _claps),
+        _tried("Wake phrases", False, _phrases),
+        # On Windows the sound system comes with NEXUS. Elsewhere it belongs to the computer.
+        _tried("Sound system", sys.platform == "win32", _system),
+        _tried("Microphone", False, _devices),
+    ]
