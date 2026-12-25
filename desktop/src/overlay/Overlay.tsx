@@ -6,7 +6,8 @@ import { Button, cx, IconButton, RiskTag } from '@/components/ui'
 import { Core } from '@/core/Core'
 import { LOOKS, progress } from '@/core/pose'
 import { shell } from '@/lib/shell'
-import { hush, useVoice, voiceAnswer } from '@/lib/voice'
+import { VoiceLine } from '@/components/Voice'
+import { corePhase, hush, isAwake, useVoice, voiceAnswer } from '@/lib/voice'
 import { answer, cancelPlan, start, stop, useStore } from '@/state/store'
 
 const OPEN = new Set(['planned', 'waiting', 'running'])
@@ -15,7 +16,8 @@ const REST = 9000
 
 /** NEXUS over any application: a line to write or speak on, and only what matters now above it. */
 export function Overlay() {
-  const { link, phase, messages, piece, problem } = useStore((state) => state)
+  const { link, phase: working, messages, piece, problem, assistant } = useStore((state) => state)
+  const phase = corePhase(working, assistant)
   const plan = useStore((state) => (state.current ? state.plans[state.current] : undefined))
   const ear = useVoice((state) => state.ear)
   const [held, setHeld] = useState(false)
@@ -54,7 +56,7 @@ export function Overlay() {
   const active = running ? plan.steps.find((step) => step.state === 'running' || step.state === 'verifying') : undefined
   const last = messages.at(-1)
   const said = piece || (last?.role === 'nexus' ? last.text : '')
-  const quiet = !running && !held && ear === 'off' && (phase === 'completed' || phase === 'failed')
+  const quiet = !running && !held && ear === 'off' && !isAwake(assistant) && (phase === 'completed' || phase === 'failed')
   useEffect(() => {
     if (!quiet) return
     const later = setTimeout(() => void shell.hide(), REST)
@@ -103,7 +105,7 @@ export function Overlay() {
           </motion.section>
         )}
       </AnimatePresence>
-      <div className={cx('rounded-2xl bg-slab shadow-2xl shadow-black/70', link !== 'live' && 'pointer-events-none opacity-60')}><CommandBar key={opened} /></div>
+      <div className={cx('rounded-2xl bg-slab shadow-2xl shadow-black/70', link !== 'live' && 'pointer-events-none opacity-60')}>{isAwake(assistant) && <div className="px-2 pt-2"><VoiceLine /></div>}<CommandBar key={opened} /></div>
     </div>
   )
 }

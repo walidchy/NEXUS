@@ -8,6 +8,7 @@ Sound is handled in memory and dropped. Nothing is written to disk and nothing l
 import asyncio
 import gc
 import io
+import logging
 import re
 import threading
 import wave
@@ -25,6 +26,8 @@ from nexus.infrastructure.downloads import Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice.darija import in_arabic_script
 from nexus.voice.wake import MODELS, Head
+
+log = logging.getLogger(__name__)
 
 RATE = 16_000
 _WINDOW = 512
@@ -99,7 +102,11 @@ class VoiceEngine:
     def wake_heads(self) -> list[Head]:
         """What may wake NEXUS. The three phrases it knows are part of the program, nothing is downloaded."""
         if self._heads is None:
-            self._heads = [Head.load(MODELS / "wake.npz")]
+            model = MODELS / "wake.npz"
+            # A build without the detector still wakes with claps, the shortcut and the button.
+            self._heads = [Head.load(model)] if model.is_file() else []
+            if not self._heads:
+                log.warning("The wake phrase detector is not part of this build")
         return self._heads
 
     def warm(self) -> None:

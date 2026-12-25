@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import { api, ApiError, connect, forgetConnection, inTauri, socket } from '@/lib/api'
+import { levels, show, silence } from '@/lib/levels'
 import { shell } from '@/lib/shell'
 import type {
-  Chat, Download, KnowledgeProgress, LiveEvent, MachineFacts, Message, Mind, Notice, Phase, Plan, Reply, Run, Settings, State,
-  Vitals, VoiceStatus,
+  Assistant, Chat, Download, KnowledgeProgress, LiveEvent, MachineFacts, Message, Mind, Notice, Phase, Plan, Reply, Run, Settings, State,
+  Trial, Vitals, VoiceStatus,
 } from '@/lib/types'
 
 export const SCREENS = [
@@ -40,6 +41,9 @@ interface Store {
   settings: Settings | null
   mind: Mind | null
   voice: VoiceStatus | null
+  /** The voice of the service itself. Null with a service that has none. */
+  assistant: Assistant | null
+  trial: Trial | null
   notices: Notice[]
   downloads: Record<string, Partial<Download>>
   indexing: KnowledgeProgress | null
@@ -72,6 +76,8 @@ const EMPTY: Store = {
   settings: null,
   mind: null,
   voice: null,
+  assistant: null,
+  trial: null,
   notices: [],
   downloads: {},
   indexing: null,
@@ -187,6 +193,7 @@ export async function refresh(): Promise<void> {
       settings: state.settings,
       mind: state.mind,
       voice: state.voice,
+      assistant: state.assistant ?? null,
       notices: state.notifications,
       firstRun: state.first_run,
       chats,
@@ -282,6 +289,19 @@ export function receive(event: LiveEvent): void {
       break
     case 'vision.capture':
       set({ watching: event.data.active })
+      break
+    case 'voice.changed':
+      set({ assistant: event.data })
+      if (event.data.mode === 'off' || event.data.mode === 'sleeping') silence(levels.heard)
+      break
+    case 'voice.heard':
+      show(levels.heard, event.data.levels)
+      break
+    case 'voice.said':
+      show(levels.said, event.data.levels)
+      break
+    case 'voice.trial':
+      set({ trial: event.data })
       break
     case 'desktop.target':
       // The small window hears the same event. Only the main one draws.

@@ -47,7 +47,8 @@ function useKeys(): void {
 
 /** The wake word needs an open microphone, so it is on only while both switches are on. */
 function useWakeWord(): void {
-  const wanted = useStore((state) => Boolean(state.link === 'live' && state.settings?.voice.microphone && state.settings.voice.wake_word && state.voice?.ears))
+  // A service with a microphone of its own waits for the name itself, window or not.
+  const wanted = useStore((state) => Boolean(state.link === 'live' && !state.voice?.native && state.settings?.voice.microphone && state.settings.voice.wake_word && state.voice?.ears))
   const microphone = useStore((state) => state.settings?.voice.microphone)
   const { ear } = useVoice()
   useEffect(() => {

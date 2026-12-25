@@ -1,9 +1,9 @@
 import { create } from 'zustand'
-import { order, toast, useStore } from '@/state/store'
+import { change, order, toast, useStore } from '@/state/store'
 import { explain } from '@/state/store'
-import { socket, speech } from './api'
+import { api, socket, speech } from './api'
 import { levels, measure, silence } from './levels'
-import type { Language, Message } from './types'
+import type { Assistant, Language, Message, Phase } from './types'
 
 export type Ear = 'off' | 'opening' | 'ready' | 'hearing' | 'reading'
 
@@ -118,8 +118,43 @@ function receive(message: FromEar, mode: 'push' | 'wake'): void {
   }
 }
 
+// -- the voice of the service ----------------------------------------------------------------
+
+const AWAKE = new Set<Assistant['mode']>(['listening', 'hearing', 'thinking', 'speaking'])
+
+/** Whether the service hears and speaks by itself. Then the window only shows it. */
+export const native = (): boolean => Boolean(useStore.getState().voice?.native)
+export const isAwake = (assistant: Assistant | null | undefined): boolean => assistant != null && AWAKE.has(assistant.mode)
+
+/** What the core shows: the voice comes first while nothing else is going on. */
+export function corePhase(phase: Phase, assistant: Assistant | null): Phase {
+  const resting = phase === 'idle' || phase === 'completed' || phase === 'failed'
+  if (!assistant || !resting) return phase
+  if (assistant.mode === 'listening' || assistant.mode === 'hearing') return 'listening'
+  if (assistant.mode === 'thinking') return 'understanding'
+  return phase
+}
+
+/** Wake NEXUS by hand, or send it back to rest. */
+export async function callNexus(): Promise<void> {
+  const awake = isAwake(useStore.getState().assistant)
+  try {
+    await api.post(awake ? '/voice/rest' : '/voice/listen')
+  } catch (error) {
+    toast(explain(error), 'bad')
+  }
+}
+
+/** Off at once, whatever it was doing. */
+export async function mute(): Promise<void> {
+  close()
+  hushVoice()
+  await change({ voice: { microphone: false } })
+}
+
 /** The microphone button: press to speak, press again to finish early. */
 export function toggleEar(): void {
+  if (native()) return void callNexus()
   const { ear, mode } = useVoice.getState()
   if (ear === 'off' || mode === 'wake') void listen('push')
   else if (open && open.line.readyState === WebSocket.OPEN && ear !== 'reading') {
@@ -135,6 +170,7 @@ let speaker: AudioContext | null = null
 let turn = 0
 
 export function hushVoice(): void {
+  if (useStore.getState().assistant?.mode === 'speaking') void api.post('/voice/quiet').catch(() => undefined)
   turn += 1
   if (playing) {
     cancelAnimationFrame(playing.frame)
@@ -182,5 +218,7 @@ export function voiceAnswer(message: Message): void {
   const { settings, voice, messages, immersive } = useStore.getState()
   if (message.role !== 'nexus' || !settings?.voice.speak || !voice?.voice) return
   const asked = messages.findLast((other) => other.role === 'user')
+  // What was said to the service, the service answers aloud itself.
+  if (native() && (asked?.channel === 'voice' || isAwake(useStore.getState().assistant))) return
   if (asked?.channel === 'voice' || immersive) void speak(message.text, message.language)
 }

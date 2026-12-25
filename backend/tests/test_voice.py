@@ -221,3 +221,13 @@ async def test_nexus_understands_its_own_voice(nexus: Nexus, said: str, language
 
 def test_every_voice_has_its_own_name() -> None:
     assert len({person.id for person in PEOPLE}) == len(PEOPLE) == 10
+
+
+def test_a_build_without_the_wake_detector_still_starts(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Claps, the shortcut and the button must still wake NEXUS when the phrase model is not there."""
+    from nexus.voice import engine as module
+
+    monkeypatch.setattr(module, "MODELS", tmp_path)
+    voice = module.VoiceEngine.__new__(module.VoiceEngine)
+    voice._heads = None
+    assert voice.wake_heads() == []

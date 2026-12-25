@@ -26,4 +26,25 @@ export function measure(analyser: AnalyserNode, into: Float32Array, scratch: Uin
 
 export function silence(which: Float32Array): void {
   which.fill(0)
+  shows.delete(which)
+}
+
+/** Rows of bands the service measured, one every 40 ms, shown at the pace they were heard. */
+const shows = new Map<Float32Array, { rows: number[][]; from: number }>()
+let showing = 0
+
+export function show(into: Float32Array, rows: number[][]): void {
+  if (!rows.length) return silence(into)
+  shows.set(into, { rows, from: performance.now() })
+  if (!showing) showing = requestAnimationFrame(step)
+}
+
+function step(now: number): void {
+  for (const [into, { rows, from }] of shows) {
+    const row = rows[Math.floor((now - from) / 40)]
+    if (row) for (let band = 0; band < BANDS; band += 1) into[band] = (row[band] ?? 0) / 99
+    // A little longer than the rows last: the next ones are usually on their way.
+    else if (now - from > rows.length * 40 + 120) silence(into)
+  }
+  showing = shows.size ? requestAnimationFrame(step) : 0
 }

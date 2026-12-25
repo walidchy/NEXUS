@@ -1,7 +1,7 @@
 import { AudioLines, ArrowUp, Mic, Square, X } from 'lucide-react'
 import { type SubmitEvent, useEffect, useRef, useState } from 'react'
 import { BANDS, levels } from '@/lib/levels'
-import { hushVoice, toggleEar, useVoice } from '@/lib/voice'
+import { hushVoice, isAwake, toggleEar, useVoice } from '@/lib/voice'
 import { change, open, order, toast, useStore } from '@/state/store'
 import { cx, IconButton } from './ui'
 
@@ -33,8 +33,10 @@ const HEARING = { opening: 'Opening the microphone', ready: 'Speak now', hearing
 export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
   const [text, setText] = useState('')
   const input = useRef<HTMLInputElement>(null)
-  const { sending, settings, voice } = useStore((state) => state)
-  const { ear, mode, speaking, awake } = useVoice()
+  const { sending, settings, voice, assistant } = useStore((state) => state)
+  const { ear, mode, speaking, awake: called } = useVoice()
+  // With a service that hears by itself, the button calls it and sends it back to rest.
+  const awake = called || isAwake(assistant)
   const listening = ear !== 'off' && mode === 'push'
   const past = useRef<string[]>([])
   const back = useRef(-1)
@@ -64,7 +66,7 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
   }
 
   const microphone = async (): Promise<void> => {
-    if (!voice?.available || !voice.ears) {
+    if (!voice?.available || (!voice.ears && !voice.native)) {
       toast('Hearing is not installed yet.')
       open('settings', 'voice')
       return
@@ -83,8 +85,8 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
     >
       <IconButton
         icon={listening ? (ear === 'hearing' ? AudioLines : Square) : Mic}
-        label={listening ? 'Finish speaking' : 'Speak'}
-        aria-pressed={listening}
+        label={listening ? 'Finish speaking' : isAwake(assistant) ? 'Go to sleep' : 'Speak'}
+        aria-pressed={listening || isAwake(assistant)}
         size={19}
         onClick={() => void microphone()}
         className={cx('size-10 rounded-xl', listening ? 'bg-cyan text-void hover:bg-cyan hover:text-void' : awake && 'text-cyan')}

@@ -2,13 +2,14 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Maximize2, Minimize2, Square } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { CommandBar } from '@/components/CommandBar'
+import { VoiceLine } from '@/components/Voice'
 import { PlanCard } from '@/components/PlanCard'
 import { Button, cx, IconButton, Trace } from '@/components/ui'
 import { Core } from '@/core/Core'
 import { api } from '@/lib/api'
 import { bytes, percent, rate } from '@/lib/format'
 import type { Message, Phase, Run } from '@/lib/types'
-import { useVoice } from '@/lib/voice'
+import { corePhase, useVoice } from '@/lib/voice'
 import { attempt, enterImmersive, open, openChat, order, stopEverything, useStore } from '@/state/store'
 
 const SAYS: Record<Phase, string> = {
@@ -27,7 +28,9 @@ function Status() {
   const phase = useStore((state) => state.phase)
   const plan = useStore((state) => (state.current ? state.plans[state.current] : undefined))
   const runs = useStore((state) => state.runs)
-  const awake = useVoice((state) => state.awake)
+  const called = useVoice((state) => state.awake)
+  const assistant = useStore((state) => state.assistant)
+  const awake = called || assistant?.mode === 'listening' || assistant?.mode === 'hearing'
   const active = plan?.steps.find((step) => step.state === 'running' || step.state === 'verifying')
   const alive = Object.values(runs).filter((run) => run.state === 'running')
   const waiting = plan?.steps.filter((step) => step.state === 'waiting') ?? []
@@ -148,7 +151,8 @@ function Starters() {
 }
 
 export function Center() {
-  const { phase, immersive, messages, piece } = useStore((state) => state)
+  const { phase: working, immersive, messages, piece, assistant } = useStore((state) => state)
+  const phase = corePhase(working, assistant)
   const plan = useStore((state) => (state.current ? state.plans[state.current] : undefined))
   const all = useStore((state) => state.runs)
   const runs = useMemo(() => Object.values(all).filter((run) => run.state === 'running'), [all])
@@ -179,6 +183,7 @@ export function Center() {
           <div className={cx('min-w-0 flex-1', !immersive && (plan ? 'lg:pr-[384px]' : 'xl:pr-[276px]'))}>
             <div className="pointer-events-auto mx-auto max-w-[720px]">
               {quiet ? <Starters /> : <Caption />}
+              <VoiceLine />
               <CommandBar />
             </div>
           </div>

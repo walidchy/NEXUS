@@ -9,6 +9,7 @@ import { shell } from '@/lib/shell'
 import { attempt, dismiss, open, type Screen, useStore } from '@/state/store'
 import { Glyph } from './Glyph'
 import { cx, IconButton } from './ui'
+import { MicBadge } from './Voice'
 
 const PLACES: { screen: Screen; label: string; icon: typeof Command }[] = [
   { screen: 'center', label: 'Center', icon: Command },
@@ -108,6 +109,7 @@ export function TitleBar() {
           <span className={cx('size-1.5 rounded-full', mind?.ready ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />
           {mind?.provider === 'none' ? 'No model, all local' : `${mind?.label ?? ''}${mind?.private ? ', on this computer' : ', in the cloud'}`}
         </button>
+        <MicBadge />
         <Notices />
         {inTauri && (
           <>

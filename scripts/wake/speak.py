@@ -149,7 +149,8 @@ def _trimmed(sound: np.ndarray) -> np.ndarray:
 def main(voices: Path, target: Path, part: int, parts: int) -> None:
     chance, engine = random.Random(part), Voices(voices)
     rows, sounds = [], []
-    everyone = sorted(speakers(voices), key=lambda speaker: speaker.voice)
+    # A voice that was not downloaded is left out, and the rest still speak.
+    everyone = sorted((one for one in speakers(voices) if (voices / one.voice).is_dir()), key=lambda speaker: speaker.voice)
     for index, speaker in enumerate(everyone):
         if index % parts != part:
             continue

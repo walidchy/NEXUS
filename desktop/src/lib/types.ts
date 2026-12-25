@@ -286,6 +286,14 @@ export interface Settings {
     microphone: boolean
     speak: boolean
     wake_word: boolean
+    phrases: WakePhrase[]
+    wake_sensitivity: number
+    claps: boolean
+    clap_sensitivity: number
+    wake_view: 'overlay' | 'full'
+    greeting: boolean
+    chime: boolean
+    follow_up_seconds: number
     device: string
     speed: number
     volume: number
@@ -299,7 +307,30 @@ export interface Settings {
   vision: boolean
   desktop_control: boolean
   automations_paused: boolean
+  shortcut: string
+  start_with_system: boolean
 }
+
+export type WakePhrase = 'hey_jarvis' | 'wake_up_jarvis' | 'hey_nexus'
+export type VoiceMode = 'off' | 'sleeping' | 'listening' | 'hearing' | 'thinking' | 'speaking' | 'error'
+
+/** NEXUS when nobody touches it: what the service hears, says and waits for. */
+export interface Assistant {
+  mode: VoiceMode
+  by: 'phrase' | 'claps' | 'shortcut' | 'button' | ''
+  phrase: string
+  heard: string
+  said: string
+  language: string
+  conversation: string | null
+  asking: string | null
+  problem: string
+  /** Whether sound reaches NEXUS at all. */
+  microphone: boolean
+}
+
+/** What a trial of the wake phrases and the claps has counted so far. */
+export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; seconds: number; loudest: number; quietest: number }
 
 export interface Mind {
   provider: Settings['model']['provider']
@@ -314,6 +345,8 @@ export interface VoiceStatus {
   available: boolean
   ears: boolean
   voice: boolean
+  /** The service has a microphone and a loudspeaker of its own, so it works with the window closed. */
+  native?: boolean
   people: { id: string; name: string; kind: 'woman' | 'man'; pitch: number }[]
 }
 
@@ -329,6 +362,7 @@ export interface State {
   settings: Settings
   mind: Mind
   voice: VoiceStatus
+  assistant?: Assistant
   notifications: Notice[]
   first_run: boolean
 }
@@ -360,6 +394,11 @@ export interface Events {
   'settings.changed': Settings
   'data.restored': object
   'vision.capture': { active: boolean }
+  'voice.changed': Assistant
+  /** Sixteen bands from 0 to 99, one row every 40 ms. */
+  'voice.heard': { levels: number[][] }
+  'voice.said': { seconds: number; levels: number[][] }
+  'voice.trial': Trial
   'desktop.target': { label: string; left: number; top: number; width: number; height: number }
 }
 export type LiveEvent = { [Type in keyof Events]: { type: Type; at: string; data: Events[Type] } }[keyof Events]
