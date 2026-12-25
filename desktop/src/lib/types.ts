@@ -311,6 +311,29 @@ export interface Settings {
   start_with_system: boolean
 }
 
+export type PartState = 'ok' | 'warn' | 'bad' | 'off'
+
+/** What `/diagnostics` answers. */
+export interface Diagnosis {
+  at: string
+  version: string
+  system: string
+  uptime_seconds: number
+  parts: { id: string; name: string; state: PartState; detail: string }[]
+  last: {
+    request: string
+    state: string
+    reply: string
+    by: 'grammar' | 'model'
+    channel: 'typed' | 'voice' | 'automation'
+    created_at: string
+    finished_at: string | null
+    steps: { title: string; tool: string; state: StepState }[]
+  } | null
+  errors: { at: string; level: string; source: string; message: string }[]
+  usage: { cpu: number; memory: number; memory_used: number; memory_total: number; nexus_cpu: number; nexus_memory: number }
+}
+
 export type WakePhrase = 'hey_jarvis' | 'wake_up_jarvis' | 'hey_nexus'
 export type VoiceMode = 'off' | 'sleeping' | 'listening' | 'hearing' | 'thinking' | 'speaking' | 'error'
 

@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from nexus import __version__
+from nexus.application import diagnostics
 from nexus.application.automations import AutomationError
 from nexus.application.runner import public
 from nexus.bootstrap import Nexus
@@ -703,6 +704,33 @@ async def restore_backup(request: Request, name: str) -> dict[str, str]:
     app.settings.reload()
     app.bus.publish("data.restored", {})
     return {"previous": safety.name}
+
+
+# -- diagnostics ------------------------------------------------------------------------------
+
+
+@router.get("/diagnostics", tags=["diagnostics"])
+async def diagnose(request: Request) -> dict[str, Any]:
+    """Every part and whether it works, the last order and its result, recent errors, processor and memory."""
+    return await diagnostics.report(nexus(request))
+
+
+@router.post("/diagnostics/export", tags=["diagnostics"], status_code=201)
+async def export_diagnostics(request: Request) -> dict[str, Any]:
+    """Write the report and the end of the log, without secrets or names, into the Downloads folder."""
+    app = nexus(request)
+    downloads = Path.home() / "Downloads"
+    found = await diagnostics.report(app)
+    try:
+        target = await asyncio.to_thread(
+            diagnostics.export,
+            found,
+            app.paths.logs / "nexus.log",
+            downloads if downloads.is_dir() else app.paths.data / "diagnostics",
+        )
+    except OSError as error:
+        raise HTTPException(507, f"The report could not be written: {error}") from error
+    return {"path": str(target), "bytes": target.stat().st_size}
 
 
 # -- voice ------------------------------------------------------------------------------------

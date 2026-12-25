@@ -94,7 +94,8 @@ class Voices:
             options.num_steps, options.extra = 5, {"lang": speaker.language}
         found = self._engine.generate(text, options)
         sound = np.asarray(found.samples, np.float32)
-        if len(sound) < found.sample_rate // 5:
+        # A voice that cannot read a text gives nothing back, and that take is left out.
+        if found.sample_rate <= 0 or len(sound) < found.sample_rate // 5:
             return np.zeros(0, np.float32)
         if found.sample_rate != RATE:
             shared = int(np.gcd(found.sample_rate, RATE))

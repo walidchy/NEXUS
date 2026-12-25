@@ -130,7 +130,7 @@ test('every action is in the sealed log', async ({ page }) => {
   await expect(page.getByText(/nothing was changed/)).toBeVisible()
 })
 
-for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/model', 'settings/voice', 'settings/control', 'settings/alerts', 'settings/data', 'conversation'])
+for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/model', 'settings/voice', 'settings/control', 'settings/alerts', 'settings/data', 'settings/diagnostics', 'conversation'])
   test(`${screen} can be used by everyone`, async ({ page }) => {
     await open(page, screen)
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
@@ -151,4 +151,18 @@ test('without the key there is nothing to see', async ({ page, request }) => {
   await page.goto('/')
   await expect(page.getByText('This window has no key')).toBeVisible()
   expect((await request.get('/api/state')).status()).toBe(401)
+})
+
+test('diagnostics name every part, show the last order and save a report without names', async ({ page }) => {
+  await open(page)
+  await say(page, 'why is my computer slow?')
+  await expect(page.locator('[data-core]')).toHaveAttribute('data-core', 'completed')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Diagnostics' }).click()
+  for (const part of ['backend', 'database', 'microphone', 'wake', 'hearing', 'speech', 'model', 'engine']) await expect(page.locator(`[data-part="${part}"]`)).toBeVisible()
+  await expect(page.locator('[data-part="backend"]')).toHaveAttribute('data-state', 'ok')
+  await expect(page.locator('[data-part="microphone"]')).toHaveAttribute('data-state', 'off')
+  await expect(page.getByText('“why is my computer slow?”')).toBeVisible()
+  await page.getByRole('button', { name: 'Save a report' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'NEXUS-diagnostics-' })).toBeVisible()
 })

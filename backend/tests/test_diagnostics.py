@@ -1,0 +1,112 @@
+"""One look at what works, and a report that is safe to send to somebody."""
+
+import getpass
+import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import httpx
+import pytest
+
+from nexus.api.app import create_app
+from nexus.application import diagnostics
+from nexus.bootstrap import Nexus
+
+TOKEN = "t" * 43
+
+
+@pytest.fixture
+async def client(nexus: Nexus) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(create_app(nexus, TOKEN))
+    headers = {"authorization": f"Bearer {TOKEN}"}
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:5000", headers=headers) as found:
+        yield found
+
+
+async def test_every_part_is_named_with_its_state(nexus: Nexus) -> None:
+    found = await diagnostics.report(nexus)
+    parts = {part["id"]: part for part in found["parts"]}
+    assert list(parts) == ["backend", "database", "microphone", "wake", "hearing", "speech", "model", "engine"]
+    assert all(part["state"] in {"ok", "warn", "bad", "off"} and part["detail"] for part in parts.values())
+    assert parts["backend"]["state"] == parts["database"]["state"] == parts["engine"]["state"] == "ok"
+    # Nothing is on in a new installation, and that is said as it is, not as a fault.
+    assert parts["microphone"]["state"] == parts["wake"]["state"] == parts["model"]["state"] == "off"
+    assert found["last"] is None
+    assert found["usage"]["nexus_memory"] > 0
+    assert found["usage"]["memory_total"] > 0
+
+
+async def test_the_last_order_is_shown_with_its_result(nexus: Nexus, drive) -> None:
+    await drive("why is my computer slow?")
+    last = (await diagnostics.report(nexus))["last"]
+    assert last["request"] == "why is my computer slow?"
+    assert last["state"] == "completed"
+    assert last["reply"]
+    assert last["steps"]
+    assert all(step["state"] in {"done", "already"} for step in last["steps"])
+
+
+async def test_a_wake_phrase_without_its_detector_is_a_fault(nexus: Nexus, monkeypatch: pytest.MonkeyPatch) -> None:
+    nexus.settings.update({"voice": {"microphone": True, "wake_word": True}})
+    monkeypatch.setattr(nexus.voice, "wake_heads", lambda: [])
+    wake = next(part for part in (await diagnostics.report(nexus))["parts"] if part["id"] == "wake")
+    assert wake["state"] == "bad"
+    assert "not part of this build" in wake["detail"]
+
+
+async def test_recent_errors_are_kept_newest_first_and_without_secrets(nexus: Nexus) -> None:
+    diagnostics.recent.records.clear()
+    log = logging.getLogger("nexus.test")
+    log.warning("first")
+    log.error("the request had Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789 in it")
+    log.info("not kept")
+    errors = (await diagnostics.report(nexus))["errors"]
+    assert [error["level"] for error in errors] == ["error", "warning"]
+    assert "abcdefghijklmnopqrstuvwxyz" not in errors[0]["message"]
+    assert errors[1]["message"] == "first"
+
+
+def test_a_report_tells_nobody_who_or_where_the_user_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Path, "home", lambda: Path("/home/walidchy"))
+    monkeypatch.setattr(getpass, "getuser", lambda: "walidchy")
+    monkeypatch.setattr(diagnostics.socket, "gethostname", lambda: "WALID-LAPTOP")
+    text = (
+        "Opening /home/walidchy/Projects/sentinel for walidchy on WALID-LAPTOP, "
+        "mail chyboubwalid@example.com, server 192.168.1.20, service 127.0.0.1:47800, "
+        "password=hunter2secret token sk-abcdefghijklmnopqrstuvwxyz012345"
+    )
+    clean = diagnostics.sanitize(text)
+    for secret in ("walidchy", "WALID-LAPTOP", "example.com", "192.168.1.20", "hunter2secret", "sk-abcdefghij"):
+        assert secret not in clean, secret
+    assert "~/Projects/sentinel" in clean
+    assert "127.0.0.1:47800" in clean  # this computer itself is no secret, and it is what a report is about
+
+
+async def test_the_export_is_one_sanitised_file(
+    nexus: Nexus, client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    (home / "Downloads").mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(Path, "home", lambda: home)
+    nexus.paths.logs.mkdir(parents=True, exist_ok=True)
+    (nexus.paths.logs / "nexus.log").write_text(
+        f"2026-01-01 INFO nexus: opened {home}/Documents/cv.pdf\n2026-01-01 ERROR nexus: api_key=sk-abcdefghijklmnopqrstuvwxyz012345\n",
+        encoding="utf-8",
+    )
+    answer = await client.post("/api/diagnostics/export")
+    assert answer.status_code == 201
+    target = Path(answer.json()["path"])
+    assert target.parent == home / "Downloads"
+    assert target.name.startswith("NEXUS-diagnostics-")
+    text = target.read_text(encoding="utf-8")
+    assert answer.json()["bytes"] == target.stat().st_size
+    assert "PARTS" in text
+    assert "LAST ORDER" in text
+    assert "~/Documents/cv.pdf" in text
+    assert str(home) not in text
+    assert "sk-abcdefghij" not in text
+
+
+async def test_the_page_reads_it_through_the_api(client: httpx.AsyncClient) -> None:
+    found = (await client.get("/api/diagnostics")).json()
+    assert {"at", "version", "system", "uptime_seconds", "parts", "last", "errors", "usage"} <= set(found)

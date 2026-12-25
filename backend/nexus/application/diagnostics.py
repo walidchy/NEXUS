@@ -1,0 +1,276 @@
+"""What is working and what is not, in one look, and a report that is safe to send to somebody.
+
+Everything here is read from the parts themselves at the moment it is asked. Nothing is kept, and the
+report never holds a secret, a name of a person, or the place of the home folder.
+"""
+
+import contextlib
+import getpass
+import logging
+import os
+import platform
+import re
+import socket
+import time
+from collections import deque
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
+
+import psutil
+
+from nexus import __version__
+from nexus.infrastructure import sound
+from nexus.security.redaction import redact
+
+if TYPE_CHECKING:
+    from nexus.bootstrap import Nexus
+
+State = Literal["ok", "warn", "bad", "off"]
+
+_STARTED = time.monotonic()
+_KEPT_ERRORS = 60
+_LOG_LINES = 400
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_ADDRESS = re.compile(r"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b")
+
+
+class Recent(logging.Handler):
+    """The last warnings and errors, in memory, so they can be shown without reading a file."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.records: deque[dict[str, str]] = deque(maxlen=_KEPT_ERRORS)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            message = record.getMessage()
+            if record.exc_info and record.exc_info[1] is not None:
+                message = f"{message} ({type(record.exc_info[1]).__name__}: {record.exc_info[1]})"
+            self.records.append(
+                {
+                    "at": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="seconds"),
+                    "level": record.levelname.lower(),
+                    "source": record.name,
+                    "message": sanitize(message)[:600],
+                }
+            )
+        except Exception:  # a log line that cannot be kept must never stop the program
+            self.handleError(record)
+
+
+recent = Recent()
+
+
+def watch() -> None:
+    """Begin to keep warnings and errors. Safe to call more than once."""
+    root = logging.getLogger()
+    if recent not in root.handlers:
+        root.addHandler(recent)
+
+
+def _own_names() -> list[tuple[re.Pattern[str], str]]:
+    """What would tell a reader who and where the user is."""
+    found: list[tuple[re.Pattern[str], str]] = []
+    home = str(Path.home())
+    for spelling in {home, home.replace("\\", "/"), home.replace("\\", "\\\\")}:
+        if len(spelling) > 3:
+            found.append((re.compile(re.escape(spelling), re.IGNORECASE), "~"))
+    names: list[tuple[str, str]] = []
+    with contextlib.suppress(KeyError, OSError):
+        names.append((getpass.getuser(), "<user>"))
+    names.append((socket.gethostname(), "<computer>"))
+    for name, label in names:
+        # A short or ordinary word as a name would blank out half of every sentence.
+        if len(name) >= 4 and name.lower() not in {"root", "user", "admin", "home", "nexus", "localhost"}:
+            found.append((re.compile(rf"(?<![\w]){re.escape(name)}(?![\w])", re.IGNORECASE), label))
+    return found
+
+
+def sanitize(text: str) -> str:
+    """Without secrets, without the home folder, the user, the computer, mail addresses or network addresses."""
+    text = str(redact(text))
+    for pattern, label in _own_names():
+        text = pattern.sub(label, text)
+    return _ADDRESS.sub("<address>", _EMAIL.sub("<email>", text))
+
+
+def _part(id: str, name: str, state: State, detail: str) -> dict[str, str]:
+    return {"id": id, "name": name, "state": state, "detail": detail}
+
+
+async def report(app: "Nexus") -> dict[str, Any]:
+    """The state of every part, the last order and its result, recent errors, and what the computer has left."""
+    settings = app.settings.current
+    voice, view = app.voice.status(), app.assistant.view
+    native = sound.available()
+    parts = [_part("backend", "Service", "ok", f"NEXUS {__version__}, Python {platform.python_version()}")]
+
+    try:
+        revision, head = app.database.revision(), app.database.head()
+        audit = app.audit.verify()
+        fine = revision == head and audit.intact
+        detail = f"schema {revision}, sealed log of {audit.entries} entries " + ("intact" if audit.intact else "BROKEN")
+        parts.append(_part("database", "Database and sealed log", "ok" if fine else "bad", detail))
+    except Exception as error:
+        parts.append(_part("database", "Database and sealed log", "bad", sanitize(str(error))))
+
+    if not settings.voice.microphone:
+        parts.append(_part("microphone", "Microphone", "off", "Turned off in Settings"))
+    elif view.problem:
+        parts.append(_part("microphone", "Microphone", "bad", sanitize(view.problem)))
+    elif not native:
+        parts.append(
+            _part("microphone", "Microphone", "warn", "The service has no sound device. The window uses its own.")
+        )
+    else:
+        open_ = "open" if view.microphone else "closed until NEXUS is called"
+        parts.append(_part("microphone", "Microphone", "ok", f"{open_}, {view.mode.value}"))
+
+    heads = app.voice.wake_heads() if settings.voice.wake_word else []
+    ways = [name for name, on in (("phrase", settings.voice.wake_word), ("two claps", settings.voice.claps)) if on]
+    if not ways:
+        parts.append(_part("wake", "Waking by voice", "off", "Neither the wake phrase nor the claps are turned on"))
+    elif settings.voice.wake_word and not heads:
+        parts.append(_part("wake", "Waking by voice", "bad", "The wake phrase detector is not part of this build"))
+    elif not settings.voice.microphone:
+        parts.append(_part("wake", "Waking by voice", "warn", f"{', '.join(ways)}: needs the microphone"))
+    else:
+        phrases = ", ".join(settings.voice.phrases) if settings.voice.wake_word else ""
+        parts.append(
+            _part(
+                "wake",
+                "Waking by voice",
+                "ok",
+                " and ".join(filter(None, [phrases, "two claps" * settings.voice.claps])),
+            )
+        )
+
+    if not voice["available"]:
+        parts.append(_part("hearing", "Speech recognition", "bad", "The speech library is missing from this build"))
+        parts.append(_part("speech", "Text to speech", "bad", "The speech library is missing from this build"))
+    else:
+        loaded = "in memory" if app.voice.loaded else "on disk, loaded when needed"
+        parts.append(
+            _part("hearing", "Speech recognition", "ok", f"Parakeet, {loaded}")
+            if voice["ears"]
+            else _part("hearing", "Speech recognition", "warn", "Not downloaded yet. Get it in Settings, under Voice.")
+        )
+        parts.append(
+            _part("speech", "Text to speech", "ok", f"Supertonic, voice {settings.voice.speaker}")
+            if voice["voice"]
+            else _part("speech", "Text to speech", "warn", "Not downloaded yet. Get it in Settings, under Voice.")
+        )
+
+    try:
+        mind = await app.mind.status()
+        if mind["provider"] == "none":
+            parts.append(_part("model", "Language model", "off", "None chosen. Orders work without one."))
+        else:
+            state: State = "ok" if mind["ready"] else "warn"
+            where = "on this computer" if mind["private"] else "online"
+            parts.append(
+                _part(
+                    "model",
+                    "Language model",
+                    state,
+                    f"{mind['label']}, {where}, {'ready' if mind['ready'] else 'not ready'}",
+                )
+            )
+    except Exception as error:
+        parts.append(_part("model", "Language model", "bad", sanitize(str(error))))
+
+    active = app.runner.active
+    programs = sum(1 for run in app.supervisor.runs if run.view().state == "running")
+    parts.append(
+        _part(
+            "engine",
+            "Execution engine",
+            "ok",
+            f"{len(active)} plan{'s' * (len(active) != 1)} running, {programs} program{'s' * (programs != 1)} supervised, phase {app.operator.lifecycle.phase}",
+        )
+    )
+
+    last = None
+    if plans := app.plans.recent(1):
+        plan = plans[0]
+        last = {
+            "request": sanitize(plan.request),
+            "state": str(plan.state.value),
+            "reply": sanitize(plan.reply),
+            "by": plan.origin.by,
+            "channel": plan.origin.channel,
+            "created_at": plan.created_at,
+            "finished_at": plan.finished_at,
+            "steps": [
+                {"title": sanitize(step.title), "tool": step.tool, "state": str(step.state.value)}
+                for step in plan.steps
+            ],
+        }
+
+    vitals, process = app.monitor.latest, psutil.Process(os.getpid())
+    with process.oneshot():
+        own_memory, own_cpu = process.memory_info().rss, process.cpu_percent(None)
+    return {
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "version": __version__,
+        "system": f"{platform.system()} {platform.release()}",
+        "uptime_seconds": round(time.monotonic() - _STARTED),
+        "parts": parts,
+        "last": last,
+        "errors": list(recent.records)[::-1],
+        "usage": {
+            "cpu": vitals.cpu,
+            "memory": vitals.memory,
+            "memory_used": vitals.memory_used,
+            "memory_total": vitals.memory_total,
+            "nexus_cpu": round(own_cpu, 1),
+            "nexus_memory": own_memory,
+        },
+    }
+
+
+def written(found: dict[str, Any], log: Path) -> str:
+    """The report as plain text, followed by the end of the log. Sanitised once more as a whole."""
+    megabytes = 1024 * 1024
+    usage = found["usage"]
+    lines = [
+        f"NEXUS {found['version']} diagnostics, {found['at']}",
+        f"{found['system']}, running for {found['uptime_seconds']} s",
+        "",
+        "PARTS",
+        *(f"  [{part['state']:>4}] {part['name']}: {part['detail']}" for part in found["parts"]),
+        "",
+        "COMPUTER",
+        f"  processor {usage['cpu']:.0f}%, memory {usage['memory']:.0f}% of {usage['memory_total'] / megabytes / 1024:.1f} GB",
+        f"  NEXUS itself: processor {usage['nexus_cpu']:.1f}%, memory {usage['nexus_memory'] / megabytes:.0f} MB",
+        "",
+        "LAST ORDER",
+    ]
+    if last := found["last"]:
+        lines += [
+            f"  “{last['request']}” ({last['channel']}, read by the {last['by']})",
+            f"  {last['state']}: {last['reply']}",
+        ]
+        lines += [f"    {step['state']:>9}  {step['tool']}  {step['title']}" for step in last["steps"]]
+    else:
+        lines.append("  none yet")
+    lines += ["", "RECENT WARNINGS AND ERRORS"]
+    lines += [
+        f"  {error['at']} {error['level']} {error['source']}: {error['message']}" for error in found["errors"]
+    ] or ["  none"]
+    lines += ["", f"END OF THE LOG (last {_LOG_LINES} lines)"]
+    try:
+        with log.open(encoding="utf-8", errors="replace") as file:
+            lines += [line.rstrip("\n") for line in deque(file, maxlen=_LOG_LINES)]
+    except OSError:
+        lines.append("  no log file")
+    return sanitize("\n".join(lines)) + "\n"
+
+
+def export(found: dict[str, Any], log: Path, folder: Path) -> Path:
+    """Write the report where the user will find it, and say where."""
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"NEXUS-diagnostics-{datetime.now().strftime('%Y%m%d-%H%M%S')}.txt"
+    target.write_text(written(found, log), encoding="utf-8")
+    return target

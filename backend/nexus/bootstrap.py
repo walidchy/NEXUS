@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from nexus.application import diagnostics
 from nexus.application.automations import Automations
 from nexus.application.briefing import Briefing
 from nexus.application.bus import Bus
@@ -145,6 +146,7 @@ def build(
     loudspeaker: Loudspeaker | None = None,
     in_memory: bool = False,
 ) -> Nexus:
+    diagnostics.watch()
     paths = Paths(home)
     database = Database(None if in_memory else paths.database)
     bus = Bus()
