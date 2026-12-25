@@ -42,6 +42,10 @@ EVENTS = {
     "data.restored": "A backup was restored. Read everything again.",
     "vision.capture": "The screen is being read, or no longer is.",
     "desktop.target": "The rectangle of the control NEXUS is about to use.",
+    "voice.changed": "What the voice of the service is doing: resting, listening, hearing, thinking or speaking, and what was heard and said.",
+    "voice.heard": "How loud the microphone is, as sixteen bands every 40 ms. Never the sound itself.",
+    "voice.said": "How loud the voice of NEXUS will be while it speaks a sentence, in the same bands.",
+    "voice.trial": "What a trial of the wake phrases and the claps has counted so far.",
 }
 
 

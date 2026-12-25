@@ -124,6 +124,12 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | Request | What it does | Body or query |
 | :-- | :-- | :-- |
 | `POST /api/voice/speak` | Say a text as a WAV file | `text` string<br>`language`? `en`, `fr`, `ary` |
+| `GET /api/voice/devices` | The microphones of this computer |  |
+| `POST /api/voice/listen` | Wake NEXUS by hand. It listens at once, without a greeting | `by` `button`, `shortcut` |
+| `POST /api/voice/rest` | Stop listening and speaking, and wait for the next call |  |
+| `POST /api/voice/quiet` | Stop speaking, and listen |  |
+| `POST /api/voice/trial` | Count wake phrases and claps instead of waking, to see how well this room works |  |
+| `DELETE /api/voice/trial` | The counts of the trial that has just ended |  |
 
 ## Live events
 
@@ -155,6 +161,10 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `data.restored` | A backup was restored. Read everything again. |
 | `vision.capture` | The screen is being read, or no longer is. |
 | `desktop.target` | The rectangle of the control NEXUS is about to use. |
+| `voice.changed` | What the voice of the service is doing: resting, listening, hearing, thinking or speaking, and what was heard and said. |
+| `voice.heard` | How loud the microphone is, as sixteen bands every 40 ms. Never the sound itself. |
+| `voice.said` | How loud the voice of NEXUS will be while it speaks a sentence, in the same bands. |
+| `voice.trial` | What a trial of the wake phrases and the claps has counted so far. |
 
 ## Microphone
 
