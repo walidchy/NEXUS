@@ -68,6 +68,30 @@ The seal shows a change. It cannot stop someone with full access to the computer
 - The `Host` and `Origin` headers are checked, which stops other web pages and DNS rebinding.
 - Orders are limited to a steady rate, and the page has a strict content policy.
 
+### The second door, for a phone
+
+Phone Link is off until it is turned on under **Settings, Phone**. It never opens the door above to the network:
+it is a second, much smaller service with its own list of five messages, and none of the routes of the window
+can be reached through it.
+
+- It listens on one network card, on the network where it was turned on, which it recognises by its router. On
+  another network, or one that Windows calls public, it stays closed. A connection from outside that network is
+  closed before a byte of it is read.
+- It is encrypted with a certificate that the phone is told to trust once. The key that could sign anything is
+  thrown away after one signature. The key that stays can only vouch for this computer's local name and for
+  private addresses, so whoever steals it cannot pretend to be a website. They could pretend to be a device at
+  home to a phone that trusts it, which is why removing Phone Link also means removing the certificate from the
+  phone.
+- A phone is paired with a code that is good once, for two minutes and five tries, and only after somebody at
+  the computer has said that the six digits on both screens are the same.
+- Every message of a phone is signed with a key that cannot be copied out of it, and carries the time and a
+  number that only goes up. A copy, a late message and a removed phone are refused. Each phone is removed on
+  its own, and what phones did is in the sealed log.
+- A paired phone sees the state of the voice and of the machine, the running plan by its titles and the last
+  lines of the conversation, with secrets taken out. It gives no orders in this version.
+
+The design, and what was and was not tried, is in [PHONE_LINK.md](PHONE_LINK.md).
+
 ## Stopping it
 
 Press `Esc` twice, use “Stop everything” in the tray or in Guardian, or run `Stop-NEXUS.bat`. While NEXUS uses another application, moving the mouse or pressing `Esc` makes it let go at once.

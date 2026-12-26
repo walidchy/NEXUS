@@ -1,8 +1,8 @@
 # Phone Link (0.3)
 
 A phone on the same Wi-Fi sees what NEXUS is doing and, later, gives it orders. This file is the design and the
-plan. **The first step is built: a paired phone can watch. It is in `main`, off until it is turned on, not
-released, and no real phone has tried it.**
+plan. **The first step is built and in 0.3: a paired phone can watch. It is off until it is turned on, and no
+real phone has tried it.**
 
 ## What is built: step one
 
@@ -23,7 +23,10 @@ Where this section and the plan below differ, this section is what the code does
 
 **Tried:** every part by its tests; the whole way, from the first code to the removal, by a browser on the
 WebKit engine with the size and the name of an iPhone, against the real service over real TLS
-(`e2e/journeys.spec.ts`); and the certificate chain by OpenSSL, in Python and in Node.
+(`e2e/journeys.spec.ts`); the certificate chain by OpenSSL, in Python and in Node; and the installed program on
+the Windows machine of GitHub, where .NET plays the phone: the door opens on a private network and stays closed
+on a public one, Windows accepts this computer at its address once it trusts the certificate and not before, a
+phone is paired, reads the state with signed messages, and is removed (`scripts/windows/check-phone.ps1`).
 
 **Not tried:** a real iPhone. What iOS does with the certificate profile and its trust setting, what the Home
 Screen keeps, how Safari behaves in a pocket, and what the firewall of Windows does with a second device are

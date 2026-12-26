@@ -34,15 +34,22 @@ The picture is a real run. The order was “prepare Sentinel AI and check Postgr
 
 ### Without touching anything
 
-Coming in 0.2, and already in `main`: NEXUS waits near the clock for **“Hey Jarvis”**, **“Hey NEXUS”** or two
-claps, greets you by name, answers aloud and keeps listening for what you say next. “Go to sleep” ends the
-conversation and “mute your microphone” closes the microphone. Said to NEXUS itself: stop talking, cancel
-that, keep listening, repeat that, speak louder, speak more slowly, switch to French, what are you doing.
+NEXUS waits near the clock for **“Hey Jarvis”**, **“Hey NEXUS”** or two claps, greets you by name, answers
+aloud and keeps listening for what you say next. A small window comes over whatever you are doing, shows what
+it heard and what it says, and makes room again by itself. “Go to sleep” ends the conversation and “mute your
+microphone” closes the microphone. Said to NEXUS itself: stop talking, cancel that, keep listening, repeat
+that, speak louder, speak more slowly, switch to French, what are you doing.
 
 The microphone opens only after you said yes to it. A small detector on your computer waits for the phrase
 and drops everything else at once. Nothing is recorded and nothing is sent anywhere.
 
 It also opens applications, finds things inside your files, explains the error on your screen, moves and renames files, runs the tests of a project, remembers what you tell it, clicks and types in other programs, and repeats a job every morning.
+
+### From your phone
+
+A phone on your home network can watch what NEXUS is doing: the voice, the machine, the plan that runs. You
+open that door yourself under **Settings, Phone**, pair the phone with a code on the screen, and take its key
+back whenever you like. Giving orders from the phone comes next. [How it is built](docs/PHONE_LINK.md).
 
 ## How it works
 
@@ -90,6 +97,7 @@ Windows 10 or newer, 64-bit. No administrator rights.
 ## Your computer stays yours
 
 - The service listens on this computer only, and refuses every request without the key of the window that started it.
+- A phone reaches a second, much smaller door, which is closed until you open it and stays closed away from your home network.
 - The microphone, the screen, automations and control of other programs are off until you turn them on.
 - Sound and screenshots are read in memory and never saved. Keys go to Windows Credential Manager.
 - There is no telemetry. NEXUS goes online only to download a model you choose, or to reach an online model you set up.
