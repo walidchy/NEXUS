@@ -15,14 +15,14 @@ from nexus.application.bus import Bus
 from nexus.application.memory import own_name
 from nexus.application.planner import Planner
 from nexus.application.runner import Runner, public
-from nexus.application.say import join, say
+from nexus.application.say import closed, join, say
 from nexus.domain.clock import now, stamp
 from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
-from nexus.domain.language.text import fold, plain
+from nexus.domain.language.text import brief, fold, plain
 from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
@@ -485,11 +485,11 @@ class Operator:
             return (
                 say("refused", language)
                 if problem.decision != "deny"
-                else say("failed", language, problem=f"{problem.reason}.")
+                else say("failed", language, problem=closed(problem.reason))
             )
         if not finished:
-            return say("failed", language, problem=problem.error or "")
-        return say("partly", language, ok=len(finished), all=len(plan.steps), problem=problem.error or "")
+            return say("failed", language, problem=closed(problem.error or ""))
+        return say("partly", language, ok=len(finished), all=len(plan.steps), problem=closed(problem.error or ""))
 
     def _remember_episode(self, plan: Plan) -> None:
         """What was done, for "what did you do yesterday". Reading the machine is not worth keeping."""
@@ -715,7 +715,8 @@ class Operator:
 
     @staticmethod
     def _explain(item: Unclear, language: Language) -> str:
-        return say(f"unclear.{item.reason}", language, source=item.source, detail=item.detail)
+        # It is quoted back to be recognised, and may be read aloud: its beginning is enough.
+        return say(f"unclear.{item.reason}", language, source=brief(item.source), detail=brief(item.detail))
 
     async def _offer_automation(self, chat: str, reading: Understanding, language: Language) -> Reply:
         """A sentence with a schedule becomes a draft. It runs only after the user turns it on."""

@@ -49,6 +49,14 @@ def plain(text: str) -> str:
     return "".join(char for char in text.translate(_UNSEEN) if char in "\n\t" or unicodedata.category(char) != "Cc")
 
 
+def brief(text: str, most: int = 80) -> str:
+    """The beginning of a long text, cut between two words, to be quoted back."""
+    if len(text) <= most:
+        return text
+    cut = text[: most - 1]
+    return (cut[: cut.rindex(" ")] if " " in cut[most // 2 :] else cut).rstrip(" ,;:") + "…"
+
+
 def fold(text: str) -> str:
     """Lower-case, strip accents and unify apostrophes. Folding twice changes nothing."""
     text = text.replace("’", "'").replace("ʼ", "'").replace("œ", "oe").replace("Œ", "oe")

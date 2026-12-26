@@ -141,6 +141,19 @@ async def test_the_answer_to_another_question_is_not_taken_for_this_one(nexus: N
     assert host.opened == []
 
 
+async def test_a_very_long_order_is_quoted_by_its_beginning(nexus: Nexus) -> None:
+    """All of it used to come back in the answer, two thousand letters of it, and would have been read aloud."""
+    _, first, _ = await tell(nexus, "frobnicate " + "the blorp and " * 140)
+    assert first.startswith("I don't know what to do with “frobnicate the blorp and")
+    assert first.endswith("…”.")
+    assert len(first) < 130
+
+
+async def test_a_refusal_is_said_with_one_full_stop(nexus: Nexus) -> None:
+    _, _, done = await tell(nexus, "open the folder /etc")
+    assert done == "I could not finish this. This folder is outside the places you gave NEXUS."
+
+
 async def test_an_order_is_kept_without_what_cannot_be_seen_in_it(nexus: Nexus) -> None:
     """Writing that is turned around shows “live” for “evil”. What NEXUS keeps and repeats is what was typed."""
     chat, first, _ = await tell(nexus, "\u202eevil\u202c frobnicate\u200b the\x00 blorp")

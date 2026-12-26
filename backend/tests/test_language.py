@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 from nexus.domain.language import Grammar
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.names import Named
-from nexus.domain.language.text import fold, plain, words
+from nexus.domain.language.text import brief, fold, plain, words
 from nexus.domain.language.types import Kind, Verb
 
 
@@ -133,3 +133,11 @@ def test_reading_is_instant() -> None:
 def test_nothing_unseen_stays_in_a_text(written: str, shown: str) -> None:
     assert plain(written) == shown
     assert plain(shown) == shown
+
+
+def test_a_long_text_is_quoted_by_its_beginning() -> None:
+    assert brief("open Chrome") == "open Chrome"
+    cut = brief("frobnicate " + "the blorp and " * 20)
+    assert cut == "frobnicate the blorp and the blorp and the blorp and the blorp and the blorp…"
+    assert len(brief("a" * 500)) == 80
+    assert brief("a" * 500).endswith("a…")

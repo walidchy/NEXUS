@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from nexus.application.say import PHRASES, delay, say
+from nexus.application.say import PHRASES, closed, delay, say
 from nexus.domain.language.types import Language
 
 SOURCES = "\n".join(path.read_text(encoding="utf-8") for path in (Path(__file__).parents[1] / "nexus").rglob("*.py"))
@@ -40,3 +40,16 @@ def test_delays(minutes: float, text: str) -> None:
 
 def test_reply_in_darija() -> None:
     assert say("done", Language.DARIJA, facts="Redis khddam.") == "Safi. Redis khddam."
+
+
+@pytest.mark.parametrize(
+    ("reason", "sentence"),
+    [
+        ("This folder is outside the places you gave NEXUS.", "This folder is outside the places you gave NEXUS."),
+        ("The port is taken", "The port is taken."),
+        ("Is it plugged in?", "Is it plugged in?"),
+        ("  ", ""),
+    ],
+)
+def test_a_reason_ends_once(reason: str, sentence: str) -> None:
+    assert closed(reason) == sentence

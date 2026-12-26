@@ -576,3 +576,9 @@ def delay(minutes: float, language: Language) -> str:
 
 def join(facts: list[str]) -> str:
     return " ".join(dict.fromkeys(fact for fact in facts if fact))
+
+
+def closed(text: str) -> str:
+    """A reason as a sentence of its own: it ends once, whether it was written with a full stop or without."""
+    text = text.strip()
+    return text if not text or text[-1] in ".!?…" else f"{text}."
