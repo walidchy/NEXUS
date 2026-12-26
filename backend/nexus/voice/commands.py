@@ -18,6 +18,8 @@ as it answers its name. A NEXUS that waits for its name hears only its name.
 import re
 from typing import Literal
 
+from rapidfuzz.distance import Levenshtein
+
 from nexus.domain.language import arabic
 from nexus.domain.language.text import fold, words
 from nexus.domain.language.verbs import bones, skeleton
@@ -118,6 +120,10 @@ _WORDS = {
     for phrase in (" ".join(re.findall(r"[^\W_]+", fold(part))) for part in re.split(r"[|\n]", phrases))
     if phrase
 }
+# The hearing drops or changes a letter now and then: “Sto everything you started”. A long phrase that is one
+# letter away from one of these is that phrase. A short one is not: “no” and “now” are one letter apart.
+_LONG = 12
+_LONGER = [phrase for phrase in _WORDS if len(phrase) >= _LONG]
 # Politeness and the name of the one who is addressed change nothing.
 _AROUND = (
     r"(?:please|now|nexus|jarvis|hey|can you|could you|s il te plait|stp|maintenant|tu peux|3afak|daba"
@@ -153,7 +159,15 @@ def command_of(text: str) -> Word | None:
     if word := find(plain):
         return word
     bare = re.sub(rf"^(?:{_AROUND}\s)+|(?:\s{_AROUND})+$", "", plain)
-    return find(bare) or _all_the_same(bare.split(), in_arabic)
+    return find(bare) or _all_the_same(bare.split(), in_arabic) or (None if in_arabic else _nearly(bare))
+
+
+def _nearly(plain: str) -> Word | None:
+    """What was heard with one letter missing, added or wrong, if that can only be one thing."""
+    if len(plain) < _LONG:
+        return None
+    close = {_WORDS[phrase] for phrase in _LONGER if Levenshtein.distance(phrase, plain, score_cutoff=1) <= 1}
+    return next(iter(close)) if len(close) == 1 else None
 
 
 def _written(plain: str) -> Word | None:

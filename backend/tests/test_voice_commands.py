@@ -1,6 +1,6 @@
 import pytest
 
-from nexus.voice.commands import command_of
+from nexus.voice.commands import _LONG, _WORDS, command_of
 
 
 @pytest.mark.parametrize(
@@ -62,3 +62,33 @@ from nexus.voice.commands import command_of
 )
 def test_what_is_said_to_nexus_itself(said: str, means: str | None) -> None:
     assert command_of(said) == means
+
+
+@pytest.mark.parametrize(
+    ("heard", "means"),
+    [
+        ("Sto everything you started.", "halt"),  # what the hearing wrote one time in three, in the room test
+        ("Stop everything you start it.", None),  # two letters and a space away: that is another sentence
+        ("Speak more slowy.", "slower"),
+        ("Keep listenin.", "stay"),
+        ("Answer in my langage.", "speak_same"),
+        ("Go to sleeep.", None),  # “go to sleep” is short: a guess there would be a guess
+        ("Stop the musik", None),
+        ("Now.", None),  # one letter from “no”, and far too short to guess
+        ("Yess", None),
+    ],
+)
+def test_a_long_phrase_is_known_with_one_letter_wrong(heard: str, means: str | None) -> None:
+    assert command_of(heard) == means
+
+
+def test_one_wrong_letter_never_turns_a_phrase_into_another_word() -> None:
+    """Every long phrase, with each of its letters left out in turn: it means what it meant, or nothing."""
+    wrong = [
+        (phrase, changed, command_of(changed))
+        for phrase, word in _WORDS.items()
+        if len(phrase) >= _LONG
+        for at in range(len(phrase))
+        if (changed := phrase[:at] + phrase[at + 1 :]) and command_of(changed) not in {word, None}
+    ]
+    assert not wrong
