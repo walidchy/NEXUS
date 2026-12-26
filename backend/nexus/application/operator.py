@@ -22,7 +22,7 @@ from nexus.domain.language.closest import closest
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
-from nexus.domain.language.text import fold
+from nexus.domain.language.text import fold, plain
 from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
@@ -227,7 +227,7 @@ class Operator:
         addressed: bool = True,
     ) -> Reply:
         """`addressed` is false for a sentence that was heard without the name of NEXUS, in a conversation left open."""
-        text = text.strip()
+        text = plain(text).strip()
         chat = self._conversations.open(conversation, title=text)
         if (
             self.lifecycle.phase not in RESTING

@@ -1,11 +1,16 @@
 """A plan is a graph of typed steps. It is complete before anything runs."""
 
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from nexus.domain.language.text import plain
 from nexus.domain.language.types import Language, Unclear
+
+# Words a person reads before saying yes, or afterwards to know what was done. The name of a file or of a
+# window comes from outside, and may hold characters that show it in another order than it is written in.
+Shown = Annotated[str, AfterValidator(plain)]
 
 
 class Risk(StrEnum):
@@ -53,8 +58,8 @@ class Evidence(BaseModel):
     """What was observed after a step, in words the user can check."""
 
     ok: bool
-    label: str
-    detail: str = ""
+    label: Shown
+    detail: Shown = ""
     took_ms: float = 0.0
 
 
@@ -78,25 +83,28 @@ class Origin(BaseModel):
 
 
 class Step(BaseModel):
+    # A step is filled in while it runs, and what is written into it then is checked like the rest.
+    model_config = ConfigDict(validate_assignment=True)
+
     id: str
     tool: str
     params: dict[str, Any]
-    title: str
+    title: Shown
     needs: list[str] = Field(default_factory=list)
     risk: Risk
     scope: str
-    scope_label: str
+    scope_label: Shown
     fingerprint: str
     decision: Literal["allow", "ask", "deny"] = "ask"
-    reason: str = ""
+    reason: Shown = ""
     rememberable: bool = False
     # The user said yes before the step's turn came.
     allowed: bool = False
     state: StepState = StepState.PENDING
     attempts: int = 0
-    summary: str = ""
-    error: str | None = None
-    hint: str | None = None
+    summary: Shown = ""
+    error: Shown | None = None
+    hint: Shown | None = None
     evidence: list[Evidence] = Field(default_factory=list)
     data: dict[str, Any] = Field(default_factory=dict)
     undoable: bool = False
@@ -105,15 +113,17 @@ class Step(BaseModel):
 
 
 class Plan(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+
     id: str
     conversation: str
-    request: str
+    request: Shown
     language: Language
     origin: Origin
     state: PlanState = PlanState.PLANNED
     steps: list[Step] = Field(default_factory=list)
     unclear: list[Unclear] = Field(default_factory=list)
-    reply: str = ""
+    reply: Shown = ""
     created_at: str
     finished_at: str | None = None
 

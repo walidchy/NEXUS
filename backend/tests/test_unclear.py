@@ -139,3 +139,10 @@ async def test_the_answer_to_another_question_is_not_taken_for_this_one(nexus: N
     await tell(nexus, "my blog is example.org", chat)
     assert nexus.memory.owned() == {"blog": "address:https://example.org"}
     assert host.opened == []
+
+
+async def test_an_order_is_kept_without_what_cannot_be_seen_in_it(nexus: Nexus) -> None:
+    """Writing that is turned around shows “live” for “evil”. What NEXUS keeps and repeats is what was typed."""
+    chat, first, _ = await tell(nexus, "\u202eevil\u202c frobnicate\u200b the\x00 blorp")
+    assert first == "I don't know what to do with “evil frobnicate the blorp”."
+    assert next(message["text"] for message in nexus.conversations.messages(chat)) == "evil frobnicate the blorp"

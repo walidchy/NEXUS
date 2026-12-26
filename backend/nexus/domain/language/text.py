@@ -39,6 +39,16 @@ class Word:
         return self.key in {",", ";", ".", ":", "!", "?"}
 
 
+# Characters that turn the writing around, so that a name reads in another order than its letters have,
+# and the ones that take no room at all. A joiner stays: Arabic writing and emoji are made with it.
+_UNSEEN = dict.fromkeys(map(ord, "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200b\u2060\ufeff"))
+
+
+def plain(text: str) -> str:
+    """The same text with nothing unseen in it, so what is shown is what is there."""
+    return "".join(char for char in text.translate(_UNSEEN) if char in "\n\t" or unicodedata.category(char) != "Cc")
+
+
 def fold(text: str) -> str:
     """Lower-case, strip accents and unify apostrophes. Folding twice changes nothing."""
     text = text.replace("’", "'").replace("ʼ", "'").replace("œ", "oe").replace("Œ", "oe")

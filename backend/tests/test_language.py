@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 from nexus.domain.language import Grammar
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.names import Named
-from nexus.domain.language.text import fold, words
+from nexus.domain.language.text import fold, plain, words
 from nexus.domain.language.types import Kind, Verb
 
 
@@ -116,3 +116,20 @@ def test_reading_is_instant() -> None:
     for case in SENTENCES:
         grammar.read(str(case["say"]))
     assert (time.perf_counter() - started) / len(SENTENCES) < 0.02
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        ("invoice\u202efdp.exe", "invoicefdp.exe"),
+        ("\u2066a\u2069 \u202bb\u202c", "a b"),
+        ("no\u200bspace\ufeff", "nospace"),
+        ("bell\x07 and escape\x1b[31m", "bell and escape[31m"),
+        ("two\nlines\tand a tab", "two\nlines\tand a tab"),
+        ("حلّ ليا كروم", "حلّ ليا كروم"),
+        ("\U0001f468\u200d\U0001f469\u200d\U0001f467", "\U0001f468\u200d\U0001f469\u200d\U0001f467"),
+    ],
+)
+def test_nothing_unseen_stays_in_a_text(written: str, shown: str) -> None:
+    assert plain(written) == shown
+    assert plain(shown) == shown

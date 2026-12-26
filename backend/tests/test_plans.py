@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 
 from nexus.bootstrap import Nexus
 from nexus.domain.lifecycle import IllegalTransition, Lifecycle, Phase, transitions
-from nexus.domain.plan import PlanState, Risk, Step, StepState, order
+from nexus.domain.plan import Evidence, PlanState, Risk, Step, StepState, order
 from nexus.security.policy import Approval, Mismatch
 
 
@@ -17,6 +17,40 @@ def step(id: str, *needs: str) -> Step:
     return Step(
         id=id, tool="x", params={}, title=id, needs=list(needs), risk=Risk.LOW, scope="", scope_label="", fingerprint=""
     )
+
+
+# -- what is shown ------------------------------------------------------------------------------
+
+
+def test_a_name_that_is_written_backwards_is_shown_as_it_is_written() -> None:
+    """`invoice[turn around]fdp.exe` looks like `invoiceexe.pdf` on a screen. A question must show the real end."""
+    asked = Step(
+        id="s1",
+        tool="files.open",
+        params={"path": "invoice\u202efdp.exe"},
+        title="Open invoice\u202efdp.exe",
+        risk=Risk.LOW,
+        scope="",
+        scope_label="invoice\u202efdp.exe in Downloads",
+        fingerprint="",
+    )
+    assert asked.title == "Open invoicefdp.exe"
+    assert asked.scope_label == "invoicefdp.exe in Downloads"
+    # The file itself keeps its name: it is the one that is opened.
+    assert asked.params == {"path": "invoice\u202efdp.exe"}
+
+    # What is written into a step while it runs is shown later, and is treated the same.
+    asked.summary, asked.error = "Opened invoice\u202efdp.exe", "No program opens \u2066exe\u2069 files"
+    asked.evidence = [Evidence(ok=True, label="The window of \u202egpj.exe is open", detail="\u200bC:\\tmp")]
+    assert (asked.summary, asked.error) == ("Opened invoicefdp.exe", "No program opens exe files")
+    assert (asked.evidence[0].label, asked.evidence[0].detail) == ("The window of gpj.exe is open", "C:\\tmp")
+
+
+def test_writing_that_is_only_itself_is_left_alone() -> None:
+    arabic, family = "حل ليا كروم", "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    said = step("s1")
+    said.summary = f"{arabic}\n{family}\tété"
+    assert said.summary == f"{arabic}\n{family}\tété"
 
 
 # -- order ------------------------------------------------------------------------------------
