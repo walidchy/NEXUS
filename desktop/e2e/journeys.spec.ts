@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { devices, expect, type Page, test, webkit } from '@playwright/test'
-import { createHash } from 'node:crypto'
+import { createHash, X509Certificate } from 'node:crypto'
 import { get } from 'node:https'
 import { networkInterfaces as cards } from 'node:os'
 import { resolve } from 'node:path'
@@ -251,7 +251,8 @@ test('a phone is added at the desk, sees what NEXUS does, and is removed', async
   await expect(page.getByLabel('Code to type on the phone')).toHaveText(pairing.code)
 
   // What a phone checks before it says a word: that the computer is the one it was told to trust.
-  const trusted = `-----BEGIN CERTIFICATE-----\n${certificate.toString('base64').replace(/(.{64})/g, '$1\n')}\n-----END CERTIFICATE-----\n`
+  // Written out by Node itself. Lines cut by hand left an empty one whenever the certificate filled its last line.
+  const trusted = new X509Certificate(certificate).toString()
   const seen = await new Promise<{ status: number; authorized: boolean }>((done, fail) => {
     get({ host: address!, port, path: '/', ca: trusted }, (answer) => {
       done({ status: answer.statusCode ?? 0, authorized: answer.socket instanceof TLSSocket && answer.socket.authorized })

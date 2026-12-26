@@ -11,7 +11,8 @@ export default defineConfig({
   workers: 1,
   timeout: 45_000,
   expect: { timeout: 10_000 },
-  retries: process.env['CI'] ? 1 : 0,
+  // The journeys follow one another in one home folder, so a second try would begin where the first one failed.
+  retries: 0,
   reporter: process.env['CI'] ? [['github'], ['list']] : 'list',
   use: {
     ...devices['Desktop Chrome'],
