@@ -31,23 +31,19 @@ export default function Flat(props: SceneProps) {
     const board = canvas.current
     const pen = board?.getContext('2d')
     if (!board || !pen) return
-    const resize = new ResizeObserver(() => {
-      board.width = board.clientWidth
-      board.height = board.clientHeight
-    })
-    resize.observe(board)
     let frame = 0
     let last = 0
     let time = 0
     const now = { ...POSES.idle }
     let was = latest.current.phase
     let woke = 0
-    const draw = (stamp: number): void => {
-      frame = requestAnimationFrame(draw)
+    /** `again` draws the picture as it stands, without letting time pass. */
+    const draw = (stamp: number, again = false): void => {
+      if (!again) frame = requestAnimationFrame(draw)
       const { phase, around, done, still, marks } = latest.current
-      if (stamp - last < (still ? 250 : 41)) return
-      const step = Math.min((stamp - last) / 1000, 0.1)
-      last = stamp
+      if (!again && stamp - last < (still ? 250 : 41)) return
+      const step = again ? 0 : Math.min((stamp - last) / 1000, 0.1)
+      if (!again) last = stamp
       if (!still) time += step
       if (phase !== was) {
         // Called from rest: one ring leaves the core, so the eye sees that it woke.
@@ -188,6 +184,14 @@ export default function Flat(props: SceneProps) {
         place(marks.current.get(satellite.id), width / 2 + at[0] * size, height / 2 - at[1] * size)
       })
     }
+    const resize = new ResizeObserver(() => {
+      // A new size empties the picture. It is drawn again at once, before the screen is, so that the
+      // core does not go blank while the window is dragged larger or smaller.
+      board.width = board.clientWidth
+      board.height = board.clientHeight
+      draw(performance.now(), true)
+    })
+    resize.observe(board)
     frame = requestAnimationFrame(draw)
     return () => {
       cancelAnimationFrame(frame)

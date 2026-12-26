@@ -1,4 +1,4 @@
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
+import { Canvas, useFrame, useStore, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef } from 'react'
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, Line, LineBasicMaterial, LineLoop, type Material, MathUtils,
@@ -62,6 +62,18 @@ function Ticker({ phase, preset, still, count }: { phase: Phase; preset: Preset;
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
   }, [phase, preset, still, count, invalidate])
+  return null
+}
+
+/**
+ * A new size empties the picture, and the next one is drawn a frame later. Dragged larger or smaller,
+ * the window would show no core at all. So it is drawn again at once, as it stands.
+ */
+function Steady() {
+  const store = useStore()
+  useEffect(() => store.subscribe((now, before) => {
+    if (now.size !== before.size) now.gl.render(now.scene, now.camera)
+  }), [store])
   return null
 }
 
@@ -374,6 +386,7 @@ export default function Scene(props: SceneProps & { onFail: () => void }) {
       aria-hidden
     >
       <Ticker phase={props.phase} preset={preset} still={props.still} count={props.around.length} />
+      <Steady />
       <Field {...props} />
     </Canvas>
   )
