@@ -58,6 +58,13 @@ class Evidence(BaseModel):
     took_ms: float = 0.0
 
 
+# How much NEXUS does without asking first. The user chooses it once, on the first day or in the settings.
+#   ask      every new change is shown and waits for a yes
+#   trusted  what the user asks for is done; only what cannot be undone is asked, and a spoken yes is enough
+#   full     what the user asks for is done, whatever it is
+Trust = Literal["ask", "trusted", "full"]
+
+
 class Origin(BaseModel):
     """Where a request came from. It limits which permissions count."""
 
@@ -66,6 +73,8 @@ class Origin(BaseModel):
     channel: Literal["typed", "voice", "automation"] = "typed"
     by: Literal["grammar", "model"] = "grammar"
     automation: str | None = None
+    # False for a sentence heard in an open conversation that did not name NEXUS: it may not have been an order.
+    addressed: bool = True
 
 
 class Step(BaseModel):

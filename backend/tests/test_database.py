@@ -75,6 +75,18 @@ def test_settings_of_another_version_keep_what_still_makes_sense(database: Datab
     assert found.editor == "code"
 
 
+def test_staying_awake_reaches_an_installation_that_never_chose(database: Database) -> None:
+    """Before 0.2 was published a conversation ended by itself, and that was saved with every other setting."""
+    table = SettingsTable(database)
+    table.set("settings", {"voice": {"microphone": True, "keep_listening": False}, "editor": "code"})
+    store = SettingsStore(table)
+    assert (store.current.voice.keep_listening, store.current.voice.microphone) == (True, True)
+    assert store.current.trust == "ask", "what NEXUS does without asking is never widened by an update"
+    # From here on the choice is the user's own, and it is kept.
+    store.update({"voice": {"keep_listening": False}})
+    assert SettingsStore(table).current.voice.keep_listening is False
+
+
 def test_the_data_is_not_in_the_folder_of_the_program(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NEXUS_HOME", raising=False)
     paths = Paths()

@@ -1,8 +1,9 @@
-**NEXUS** understands an order in English, French or Darija, shows its plan, asks before it changes anything, and checks that it worked. It runs on your computer, without an account.
+**NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
 ## New in 0.2: call it by its name
 
-- **Hands-free.** NEXUS waits near the clock for “Hey Jarvis”, “Wake up Jarvis”, “Hey NEXUS” or two claps, also when its window is closed. It greets you, answers aloud, and keeps listening for a minute after each answer, or until “go to sleep” if you tell it to keep listening. It asks before it ever opens the microphone.
+- **Hands-free.** NEXUS waits near the clock for “Hey Jarvis”, “Wake up Jarvis”, “Hey NEXUS” or two claps, also when its window is closed. It greets you, answers aloud, and from then on keeps listening until you say “go to sleep”. It asks before it ever opens the microphone.
+- **Permission, given once.** On the first day, or under Settings, Permissions, you choose how much NEXUS does without asking: every change is asked, only what cannot be undone, or nothing. What it only overheard is asked before it changes or closes anything, whatever you chose.
 - **Said to NEXUS itself:** stop talking, cancel that, stop everything you started, keep listening, repeat that, speak louder, speak more slowly, switch to French, what are you doing, go to sleep, mute your microphone.
 - **A new core:** a web of nerves around a small sun. Signals run along it while NEXUS thinks, your voice lifts it, and it turns amber while it waits for your answer.
 - **Near the clock:** microphone on and off, go to sleep, stop everything. `Ctrl+Alt+Backspace` stops everything from any application.

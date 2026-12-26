@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from nexus.bootstrap import Nexus
 from nexus.domain.clock import now, stamp
-from nexus.domain.plan import Origin, PlanState, Risk, StepState
+from nexus.domain.plan import Origin, PlanState, Risk, StepState, Trust
 from nexus.infrastructure.database import Database
 from nexus.security import Approval, Forbidden, Mismatch, Places, Policy, Scope, fingerprint
 from nexus.security.limits import RateLimiter
@@ -104,6 +104,85 @@ def test_a_voice_cannot_allow_a_change(policy: Policy, risk: Risk) -> None:
 def test_a_voice_can_refuse_anything(policy: Policy) -> None:
     refusal = Approval(choice="refuse", fingerprint="anything", channel="voice")
     assert policy.accept(refusal, "f", "x", Risk.DESTRUCTIVE, SCOPE, rememberable=False) is False
+
+
+# -- what the user chose to be asked ----------------------------------------------------------
+
+SPOKEN = Origin(channel="voice")
+OVERHEARD = Origin(channel="voice", addressed=False)
+
+
+def trusting(level: Trust) -> Policy:
+    return Policy(Database(), lambda: level)
+
+
+@pytest.mark.parametrize(
+    ("level", "risk", "kind"),
+    [
+        ("trusted", Risk.LOW, "allow"),
+        ("trusted", Risk.SENSITIVE, "allow"),
+        ("trusted", Risk.DESTRUCTIVE, "ask"),
+        ("full", Risk.SENSITIVE, "allow"),
+        ("full", Risk.DESTRUCTIVE, "allow"),
+    ],
+)
+def test_what_the_user_asks_for_is_done_as_far_as_they_chose(level: Trust, risk: Risk, kind: str) -> None:
+    assert trusting(level).decide("x", risk, SCOPE, TYPED).kind == kind
+    assert trusting(level).decide("x", risk, SCOPE, SPOKEN).kind == kind
+
+
+@pytest.mark.parametrize("level", ["ask", "trusted", "full"])
+def test_no_choice_reaches_what_is_never_done(level: Trust) -> None:
+    policy = trusting(level)
+    blocked = SCOPE.model_copy(update={"forbidden": "The system needs this program"})
+    assert policy.decide("x", Risk.PROHIBITED, SCOPE, TYPED).kind == "deny"
+    assert policy.decide("x", Risk.DESTRUCTIVE, blocked, TYPED).kind == "deny"
+    assert policy.decide("x", Risk.LOW, SCOPE, TYPED, enabled=False).kind == "deny"
+
+
+@pytest.mark.parametrize("level", ["ask", "trusted", "full"])
+@pytest.mark.parametrize("risk", [Risk.SENSITIVE, Risk.DESTRUCTIVE])
+def test_what_was_only_heard_in_the_room_always_asks(level: Trust, risk: Risk) -> None:
+    policy = trusting(level)
+    policy.accept(Approval(choice="always", fingerprint="f"), "f", "x", Risk.SENSITIVE, SCOPE, rememberable=True)
+    decision = policy.decide("x", risk, SCOPE, OVERHEARD)
+    assert (decision.kind, decision.rememberable) == ("ask", False)
+    assert "by its name" in decision.reason
+
+
+def test_what_was_only_heard_may_still_open_something() -> None:
+    assert trusting("ask").decide("x", Risk.LOW, SCOPE, OVERHEARD, instant=True).kind == "allow"
+
+
+def test_a_model_is_trusted_less_than_the_user() -> None:
+    proposed = Origin(by="model")
+    assert trusting("trusted").decide("x", Risk.LOW, SCOPE, proposed).kind == "allow"
+    assert trusting("trusted").decide("x", Risk.SENSITIVE, SCOPE, proposed).kind == "ask"
+    assert trusting("full").decide("x", Risk.SENSITIVE, SCOPE, proposed).kind == "allow"
+    assert trusting("full").decide("x", Risk.DESTRUCTIVE, SCOPE, proposed).kind == "ask"
+
+
+def test_an_automation_still_only_does_what_was_approved() -> None:
+    robot = Origin(channel="automation", automation="a")
+    assert trusting("full").decide("x", Risk.LOW, SCOPE, robot).kind == "ask"
+    assert trusting("full").decide("x", Risk.DESTRUCTIVE, SCOPE, robot).kind == "ask"
+    assert trusting("full").decide("x", Risk.DESTRUCTIVE, SCOPE, robot, approved_ahead=True).kind == "allow"
+    assert trusting("trusted").decide("x", Risk.DESTRUCTIVE, SCOPE, robot, approved_ahead=True).kind == "ask"
+
+
+@pytest.mark.parametrize("level", ["trusted", "full"])
+@pytest.mark.parametrize("risk", [Risk.SENSITIVE, Risk.DESTRUCTIVE])
+def test_a_spoken_yes_is_enough_once_the_user_chose_so(level: Trust, risk: Risk) -> None:
+    yes = Approval(choice="once", fingerprint="f", channel="voice")
+    assert trusting(level).accept(yes, "f", "x", risk, SCOPE, rememberable=False) is True
+
+
+def test_the_choice_is_read_each_time() -> None:
+    level: list[Trust] = ["ask"]
+    policy = Policy(Database(), lambda: level[0])
+    assert policy.decide("x", Risk.SENSITIVE, SCOPE, TYPED).kind == "ask"
+    level[0] = "trusted"
+    assert policy.decide("x", Risk.SENSITIVE, SCOPE, TYPED).kind == "allow"
 
 
 @given(st.dictionaries(st.text(max_size=8), st.integers() | st.text(max_size=8), max_size=4), st.text(max_size=12))

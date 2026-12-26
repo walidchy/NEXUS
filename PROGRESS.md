@@ -31,7 +31,9 @@ room: that has to be tried by a person before 0.2 is published.
 | Waking with two claps, with a sensitivity setting | Done | `test_assistant.py`, `nexus selftest` |
 | The service listens by itself, so the window can be closed | Done | `test_assistant.py`; on Windows, started without a window (`check-install.ps1`) |
 | “Hey Jarvis, open my downloads folder” in one breath | Done | `test_room.py` |
-| A conversation without the wake phrase: a minute after each answer, or until “go to sleep” | Done | `test_assistant.py`, `test_room.py` |
+| Called once, NEXUS goes on listening until “go to sleep”. A conversation that ends by itself after a minute is a setting | Done | `test_assistant.py`, `test_room.py` |
+| What NEXUS may do without asking is chosen once, on the first day or in Settings: every change is asked, only what cannot be undone, or nothing | Done | `test_guardian.py`, `test_assistant.py`, `e2e/journeys.spec.ts` |
+| An order that was only overheard is asked before it changes or closes anything, whatever was chosen | Done | `test_guardian.py`, `test_assistant.py` |
 | What the people in the room say to each other is not taken for an order | Done | `test_assistant.py`, `test_room.py` |
 | Interrupting NEXUS while it speaks | Partly: by its name. Speech alone does not stop it, because nothing takes its own voice out of the microphone | `test_room.py` |
 | Stop talking, cancel that, stop everything you started, keep listening, repeat that, speak louder or more slowly, switch to French, what are you doing, go to sleep, mute your microphone | Done, in English and French. The Darija forms are written but cannot be heard | `test_voice_commands.py`, `test_assistant.py`, `test_room.py` |
@@ -39,6 +41,7 @@ room: that has to be tried by a person before 0.2 is published.
 | A key of your choice to call it, a key for the emergency stop, start with Windows, one NEXUS at a time | Done | On Windows: the emergency key pressed with no window on the screen, and a second start (`check-install.ps1`) |
 | Near the clock: microphone on and off, go to sleep, stop everything, quit, and an icon that shows the state | Built and compiled. No test clicks the icon | `cargo clippy`, `cargo test` |
 | A microphone that is unplugged, changed in Settings, or goes silent | Done with a pretend microphone. Sleep and wake of Windows itself were not tried | `test_assistant.py` |
+| The microphone that was chosen is opened, and the usual one when it is not there | Fixed after the first trial on a real computer, where a name kept from 0.1 left NEXUS deaf. Tested with the list of devices Windows reports, not yet tried again on that computer | `test_sound.py` |
 | The core: a web of nerves that follows what NEXUS hears, says and does | Done | `tests/web.test.ts`, [the architecture](docs/ARCHITECTURE.md) |
 | Speech models leave the memory when they are not used | Done | `test_assistant.py` |
 | A page that names every part and saves a report without names | Done | `test_diagnostics.py`, `e2e/journeys.spec.ts` |
@@ -53,7 +56,8 @@ After 0.2 comes the phone: [the plan](docs/PHONE_LINK.md). Nothing of it is buil
 
 - **Spoken Darija is not understood.** Typed Darija is, and NEXUS answers in it aloud. The hearing model knows 25 European languages.
 - **While NEXUS speaks, only its name stops it.** For a third of a second after its last word it hears nothing, because the room still holds its voice.
-- **In a conversation that stays open, an order heard in the room is an order.** A television that says “turn the volume up” is obeyed. Anything that changes or removes something still asks first.
+- **NEXUS goes on listening after it was called, so an order heard in the room is an order.** A television that says “turn the volume up” is obeyed. What changes or closes something is asked first when it was not said to NEXUS by its name, whatever was chosen under Permissions.
+- **With “Never ask”, whoever speaks to NEXUS by its name is obeyed at once.** It does not know one voice from another.
 - **The wake phrases were measured with synthetic voices.** French and Arabic accents and noisy rooms are heard less well. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).
 - **Using other applications works on Windows only.** Everything else also runs on Linux. macOS is untested.
 - **The built-in models are small.** They explain an error or a paragraph well. They are not a replacement for a large model.

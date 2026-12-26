@@ -312,6 +312,8 @@ export interface Settings {
   vision: boolean
   desktop_control: boolean
   automations_paused: boolean
+  /** How much is done without asking first: every change is asked, only what cannot be undone, or nothing. */
+  trust: 'ask' | 'trusted' | 'full'
   shortcut: string
   /** The emergency stop, from any application. */
   stop_shortcut: string

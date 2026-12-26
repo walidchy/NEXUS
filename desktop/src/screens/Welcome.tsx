@@ -1,19 +1,23 @@
 import { motion } from 'motion/react'
 import { ArrowRight, Check, Download, FolderOpen, Mic } from 'lucide-react'
 import { type SubmitEvent, useState } from 'react'
+import { ALWAYS, Trust } from '@/components/Trust'
 import { Button, cx, INPUT, Switch } from '@/components/ui'
 import { Core } from '@/core/Core'
 import { api, inTauri } from '@/lib/api'
 import { bytes, plural } from '@/lib/format'
 import { shell } from '@/lib/shell'
-import type { Download as Pack, Project } from '@/lib/types'
+import type { Download as Pack, Project, Settings } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { rememberAsked } from '@/lib/voice'
 import { attempt, change, useStore } from '@/state/store'
 
-const STEPS = 4
+const STEPS = 5
 
-/** The first minutes: a name, the folder with the code, the optional parts, and whether NEXUS may listen for its name. */
+/**
+ * The first minutes: a name, the folder with the code, the optional parts, how much NEXUS may do without asking, and
+ * whether it may listen for its name. What is allowed here is allowed once, and not asked again every day.
+ */
 export function Welcome() {
   const [step, setStep] = useState(0)
   const [name, setName] = useState('')
@@ -21,6 +25,10 @@ export function Welcome() {
   const [found, setFound] = useState<Project[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [startup, setStartup] = useState(false)
+  const [trust, setTrust] = useState<Settings['trust']>('trusted')
+  const [hands, setHands] = useState(true)
+  // The service says which computer this is. The window may be a browser on another one.
+  const windows = useStore((state) => state.machine?.system.startsWith('Windows') ?? false)
   const version = useStore((state) => state.changes.downloads)
   const live = useStore((state) => state.downloads)
   const [packs] = useLoad(() => api.get<Pack[]>('/downloads'), 'welcome', version)
@@ -55,7 +63,7 @@ export function Welcome() {
           {step === 0 && (
             <form onSubmit={(event: SubmitEvent) => { event.preventDefault(); void change({ interface: { name: name.trim() } }).then(next) }}>
               <h1 className="wide text-[44px] leading-[1.05] font-medium tracking-[-0.025em] text-balance">Your computer, one sentence away</h1>
-              <p className="mt-4 max-w-md text-[17px] text-soft">Say what you need. NEXUS shows its plan, asks before it changes anything, and checks that it worked.</p>
+              <p className="mt-4 max-w-md text-[17px] text-soft">Say what you need. NEXUS shows its plan, does it, and checks that it worked.</p>
               <div className="mt-8 flex max-w-sm gap-2">
                 <input value={name} autoFocus onChange={(event) => setName(event.target.value)} maxLength={40} placeholder="Your name" aria-label="Your name" className={cx(INPUT, 'h-11')} />
                 <Button type="submit" tone="main" className="h-11" icon={ArrowRight}>Begin</Button>
@@ -106,11 +114,21 @@ export function Welcome() {
           )}
           {step === 3 && (
             <>
+              <h1 className="wide text-[34px] leading-tight font-medium tracking-[-0.02em]">How much may it do without asking?</h1>
+              <p className="mt-3 max-w-md text-soft">You choose it once, here. NEXUS does not ask again every time, and you can change it in Settings.</p>
+              <div className="mt-5 max-w-md"><Trust level={trust} onChange={setTrust} /></div>
+              {windows && trust !== 'ask' && <div className="mt-2 max-w-md border-t border-line"><Switch on={hands} label="Also in other applications" detail="It may press buttons and type in the windows of other programs, and read the screen when you ask." onChange={setHands} /></div>}
+              <p className="mt-4 max-w-md text-[13px] text-faint">{ALWAYS}</p>
+              <div className="mt-6"><Button tone="main" className="h-11" icon={ArrowRight} onClick={() => void change({ trust, ...(windows && trust !== 'ask' && hands ? { desktop_control: true, vision: true } : {}) }).then(next)}>Continue</Button></div>
+            </>
+          )}
+          {step === 4 && (
+            <>
               <h1 className="wide text-[34px] leading-tight font-medium tracking-[-0.02em]">Call it by its name</h1>
-              <p className="mt-3 max-w-md text-soft">With hands-free on, NEXUS waits for “Hey Jarvis”, answers aloud, and keeps listening for what you say next. You never press the microphone.</p>
+              <p className="mt-3 max-w-md text-soft">With hands-free on, you call NEXUS once with “Hey Jarvis”. From then on it listens for what you say next, until you say “go to sleep”. You never press the microphone.</p>
               <ul className="mt-5 max-w-md space-y-2.5 text-[14px] text-soft">
                 <li>The microphone stays open while NEXUS runs, also when its window is closed. A mark shows it, here and near the clock, and one click turns it off.</li>
-                <li>A small detector looks for the phrase on this computer and drops everything else at once. Nothing is recorded, and nothing is sent anywhere.</li>
+                <li>Until it is called, a small detector looks for the phrase and drops everything else at once. After that, what is said is understood on this computer. Nothing is recorded, and nothing is sent anywhere.</li>
                 <li>“Go to sleep” ends a conversation. “Mute your microphone” closes the microphone.</li>
               </ul>
               {inTauri && <div className="mt-4 max-w-md border-t border-line"><Switch on={startup} label="Start with Windows" detail="In the tray, without a window, so it is there when you call it." onChange={setStartup} /></div>}

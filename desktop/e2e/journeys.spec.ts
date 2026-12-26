@@ -32,14 +32,21 @@ test('the first minutes: a name, a folder, and the command center', async ({ pag
   await expect(page.getByText('1 project found')).toBeVisible()
   await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
+  // What NEXUS may do without asking is chosen once, in so many words. This journey keeps every question.
+  await expect(page.getByRole('heading', { name: 'How much may it do without asking?' })).toBeVisible()
+  await expect(page.getByRole('radio', { name: /Do what I ask/ })).toBeChecked()
+  await accessible(page)
+  await page.getByRole('radio', { name: /Ask me first/ }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
   // The microphone is asked for in so many words, and stays closed for whoever says no.
   await expect(page.getByRole('heading', { name: 'Call it by its name' })).toBeVisible()
   await expect(page.getByText('Nothing is recorded, and nothing is sent anywhere.')).toBeVisible()
   await accessible(page)
   await page.getByRole('button', { name: 'Not now' }).click()
   await expect(page.getByRole('button', { name: 'Prepare Shop' })).toBeVisible()
-  const saved = (await (await request.get('/api/settings', { headers: { authorization: `Bearer ${TOKEN}` } })).json()) as { voice: object }
+  const saved = (await (await request.get('/api/settings', { headers: { authorization: `Bearer ${TOKEN}` } })).json()) as { voice: object; trust: string; desktop_control: boolean }
   expect(saved.voice).toMatchObject({ microphone: false, wake_word: false })
+  expect(saved).toMatchObject({ trust: 'ask', desktop_control: false })
   // The key does not stay in the address.
   expect(page.url()).not.toContain('token')
 })
@@ -80,6 +87,28 @@ test('Escape twice stops everything NEXUS started', async ({ page, request }) =>
   await page.keyboard.press('Escape')
   await expect(page.getByText('Everything NEXUS was doing has stopped.')).toBeVisible()
   await expect(request.get('http://127.0.0.1:47912/')).rejects.toThrow()
+})
+
+test('permission given once: what is asked for is done without a question', async ({ page, request }) => {
+  const running = async (): Promise<string> => request.get('http://127.0.0.1:47912/').then((reply) => reply.text(), () => 'nothing')
+  const choose = async (level: RegExp): Promise<void> => {
+    await page.getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Permissions' }).click()
+    await page.getByRole('radio', { name: level }).click()
+    await expect(page.getByRole('radio', { name: level })).toBeChecked()
+  }
+  await open(page)
+  await choose(/Do what I ask/)
+  await page.getByRole('button', { name: 'Center' }).click()
+  expect(await running()).toBe('nothing')
+  await say(page, 'start the backend of shop')
+  await expect.poll(running).toBe('tea')
+  await expect(page.getByRole('button', { name: 'Allow once' })).toHaveCount(0)
+  await say(page, 'stop the backend of shop')
+  await expect.poll(running).toBe('nothing')
+  // The journeys that follow are asked again.
+  await choose(/Ask me first/)
+  expect(await (await request.get('/api/settings', { headers: { authorization: `Bearer ${TOKEN}` } })).json()).toMatchObject({ trust: 'ask' })
 })
 
 test('a document is found, quoted, and cannot give orders', async ({ page, request }) => {

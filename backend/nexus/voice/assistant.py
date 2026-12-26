@@ -573,7 +573,7 @@ class Assistant:
         elif word is not None and word not in {"yes", "no"}:
             await self._obey(word)
         else:
-            await self._order(order)
+            await self._order(order, meant)
         if self._watching and not self.view.asking:
             # It was interrupted while it worked, and the work went on. Its end is still to be told.
             await self._see_through(self._watching, announced=True)
@@ -627,8 +627,9 @@ class Assistant:
             text = say("voice.speaks_same" if chosen == "auto" else "voice.speaks", language)
         await self._speak(text, language)
 
-    async def _order(self, text: str) -> None:
-        reply = await self._operator.submit(text, self.view.conversation, "voice")
+    async def _order(self, text: str, meant: bool = True) -> None:
+        """`meant` is false for what was heard in the room without the name: such an order may only do what is harmless."""
+        reply = await self._operator.submit(text, self.view.conversation, "voice", addressed=meant)
         self.view.conversation = reply.conversation
         language = Language(reply.message["language"])
         if reply.plan is None:
@@ -650,7 +651,8 @@ class Assistant:
             elif waiting:
                 steps = [step for step in plan.steps if step.decision == "ask" and step.state in _TO_COME]
                 self._watching, self.view.asking = None, plan.id
-                await self._speak(question(steps, plan.language), plan.language, keep=True)
+                aloud = self._settings.current.trust != "ask"
+                await self._speak(question(steps, plan.language, aloud), plan.language, keep=True)
                 return
             elif not announced and self._clock() - started > _QUICK:
                 announced = True
@@ -665,7 +667,7 @@ class Assistant:
             await asyncio.sleep(0.05)
 
     def _allow(self, plan: Plan) -> bool:
-        """What a spoken yes may allow. Anything that changes or removes something needs a click."""
+        """What a spoken yes may allow. A change needs a click, unless the user chose to be asked less."""
         for step in plan.steps:
             if step.decision == "ask" and step.state in _TO_COME and not step.allowed:
                 try:
@@ -811,10 +813,10 @@ def thresholds(heads: list[Head], phrases: Sequence[str], sensitivity: float) ->
     return {name: level for name in names if name in phrases}
 
 
-def question(steps: list[Any], language: Language) -> str:
-    """“I need your permission to…”, with the steps by their names."""
+def question(steps: list[Any], language: Language, aloud: bool = False) -> str:
+    """“I need your permission to…”, with the steps by their names. `aloud` says that a spoken yes will do."""
     final = [step for step in steps if step.risk is Risk.DESTRUCTIVE]
-    if final and final[0] is steps[0]:
+    if final and final[0] is steps[0] and not aloud:
         return say("wake.on_screen", language, step=final[0].title)
     titles = [step.title for step in steps[:2]]
     more = len(steps) - len(titles)

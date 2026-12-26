@@ -617,6 +617,8 @@ async def change_settings(request: Request, body: dict[str, Any]) -> dict[str, A
             app.audit.write(f"settings.{name}", {"enabled": getattr(updated, name)})
     if before.voice.microphone != updated.voice.microphone:
         app.audit.write("settings.microphone", {"enabled": updated.voice.microphone})
+    if before.trust != updated.trust:
+        app.audit.write("settings.trust", {"before": before.trust, "now": updated.trust})
     shell = ("shortcut", "stop_shortcut", "start_with_system")
     if any(getattr(before, name) != getattr(updated, name) for name in shell):
         app.configure_shell()

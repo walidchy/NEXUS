@@ -8,6 +8,7 @@ from typing import Any, Literal
 from platformdirs import user_data_path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from nexus.domain.plan import Trust
 from nexus.infrastructure.database.repositories import SettingsTable
 
 # On Windows, programs of one user are installed in the same place as their data. This name keeps the two apart:
@@ -67,10 +68,10 @@ class Voice(_Section):
     wake_view: Literal["overlay", "full"] = "overlay"
     greeting: bool = True
     chime: bool = True
-    # How long NEXUS goes on listening after an answer, without its name. Then it waits for a call again.
+    # Once called, NEXUS goes on listening until it hears “go to sleep”. Turned off, it waits for its name again
+    # after `follow_up_seconds` without a word.
+    keep_listening: bool = True
     follow_up_seconds: int = Field(default=60, ge=3, le=600)
-    # The conversation only ends with “go to sleep”. The same as saying “keep listening” every time.
-    keep_listening: bool = False
     device: str = ""
     speed: float = Field(default=1.0, ge=0.6, le=1.8)
     volume: float = Field(default=0.9, ge=0, le=1)
@@ -109,6 +110,8 @@ class Settings(_Section):
     vision: bool = False
     desktop_control: bool = False
     automations_paused: bool = False
+    # How much is done without asking first. The rules are in `nexus.security.policy`.
+    trust: Trust = "ask"
 
 
 class SettingsStore:
@@ -130,6 +133,10 @@ class SettingsStore:
 def readable(saved: dict[str, Any]) -> Settings:
     """Settings written by any version. What this one does not accept takes its default, and the rest is kept."""
     kept = copy.deepcopy(saved)
+    if kept and "trust" not in kept and isinstance(kept.get("voice"), dict):
+        # Written before 0.2 was published. Every setting is saved with the others, so these hold "do not stay
+        # awake" although nobody chose it: it was only what a new installation did at the time.
+        kept["voice"].pop("keep_listening", None)
     while True:
         try:
             return Settings.model_validate(kept)

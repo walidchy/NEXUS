@@ -224,7 +224,9 @@ class Operator:
         text: str,
         conversation: str | None = None,
         channel: Literal["typed", "voice"] = "typed",
+        addressed: bool = True,
     ) -> Reply:
+        """`addressed` is false for a sentence that was heard without the name of NEXUS, in a conversation left open."""
         text = text.strip()
         chat = self._conversations.open(conversation, title=text)
         if (
@@ -241,7 +243,7 @@ class Operator:
         reading = grammar.read(text)
         language = self._language(reading.language)
         self._say("user", chat, str(redact(text)), language, channel)
-        origin = Origin(channel=channel)
+        origin = Origin(channel=channel, addressed=addressed)
         goals, unclear = list(reading.goals), list(reading.unclear)
 
         if reading.trigger:
@@ -267,7 +269,7 @@ class Operator:
             if proposed and proposed.goals:
                 read = self._resolve(proposed.goals, grammar)
                 if read:
-                    goals, unclear, origin = read, [], Origin(channel=channel, by="model")
+                    goals, unclear, origin = read, [], Origin(channel=channel, by="model", addressed=addressed)
                     self._remember_context(chat, goals, unclear)
             elif proposed and proposed.reply and not goals:
                 return self._answer(

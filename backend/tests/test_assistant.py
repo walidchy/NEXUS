@@ -250,7 +250,7 @@ async def test_an_order_right_after_the_call_is_not_answered_with_a_greeting(roo
 
 async def test_the_conversation_goes_on_without_the_wake_phrase(room: Room) -> None:
     await awake(room)
-    await room.set(follow_up_seconds=8)
+    await room.set(follow_up_seconds=8, keep_listening=False)
     await room.ask("why is my computer slow?")
     first = room.assistant.view.conversation
     assert room.mode is Mode.LISTENING
@@ -268,8 +268,26 @@ def asked(room: Room) -> list[str]:
     return [message["text"] for message in room.nexus.conversations.messages(chat) if message["role"] == "user"]
 
 
-async def test_the_conversation_stays_open_for_a_minute(room: Room) -> None:
+async def test_once_called_it_listens_until_it_is_told_to_sleep(room: Room) -> None:
+    """The way it comes: one call, and NEXUS is there for the rest of the day."""
     await awake(room)
+    assert room.assistant.view.staying
+    await room.ask("how much RAM is free?")
+    room.clock.now += 3600
+    await room.quiet(1)
+    assert room.mode is Mode.LISTENING
+    await room.ask("how much RAM is free?")
+    assert asked(room) == ["how much RAM is free?", "how much RAM is free?"], "no name was needed"
+    await room.ask("Go to sleep.")
+    assert room.mode is Mode.SLEEPING
+    room.clock.now += 3600
+    await room.quiet(1)
+    assert room.mode is Mode.SLEEPING, "and it waits for its name again"
+
+
+async def test_a_conversation_can_be_set_to_end_by_itself_after_a_minute(room: Room) -> None:
+    await awake(room)
+    await room.set(keep_listening=False)
     await room.ask("how much RAM is free?")
     room.clock.now += 50
     await room.quiet(1)
@@ -292,6 +310,7 @@ async def test_soon_after_an_answer_whatever_is_said_is_for_nexus(room: Room) ->
 async def test_what_is_said_in_the_room_later_is_not_taken_for_an_order(room: Room) -> None:
     """A minute of listening hears the television and the people in the room too. They are not talking to NEXUS."""
     await awake(room)
+    await room.set(keep_listening=False)
     await room.ask("how much RAM is free?")
     spoken, shown = len(room.engine.spoken), room.assistant.view.heard
     room.clock.now += 20
@@ -322,6 +341,7 @@ async def test_an_order_its_name_or_a_word_for_nexus_is_heard_all_through_the_co
 
 async def test_keep_listening_ends_only_with_go_to_sleep(room: Room) -> None:
     await awake(room)
+    await room.set(keep_listening=False)
     await room.ask("Keep listening.")
     assert "keep listening" in room.engine.spoken[-1]
     assert room.assistant.view.staying
@@ -554,6 +574,65 @@ async def test_a_spoken_yes_allows_what_is_easy_to_undo(room: Room, shop: str) -
         while room.nexus.operator.busy:
             await asyncio.sleep(0.05)
     assert [run.view().state for run in room.nexus.supervisor.runs] == ["running"]
+
+
+async def said_and_asked(room: Room, order: str) -> str:
+    """Say an order and wait for the question NEXUS asks before it does it."""
+    room.engine.next.append(order)
+    await room.quiet(0.5)
+    await room.hear(SPEECH, SPEECH, 0)
+    async with asyncio.timeout(5):
+        while not room.assistant.view.asking:
+            await asyncio.sleep(0.01)
+    await room.until(Mode.LISTENING)
+    return room.engine.spoken[-1]
+
+
+async def test_what_is_asked_for_is_done_without_a_question_once_the_user_chose_so(room: Room, shop: str) -> None:
+    room.nexus.settings.update({"trust": "trusted"})
+    await awake(room)
+    await room.ask("start the backend of shop")
+    async with asyncio.timeout(20):
+        while room.nexus.operator.busy:
+            await asyncio.sleep(0.05)
+    assert not room.assistant.view.asking
+    assert [run.view().state for run in room.nexus.supervisor.runs] == ["running"]
+    await room.nexus.operator.halt()
+
+
+async def test_closing_a_program_is_asked_aloud_and_a_spoken_yes_is_enough(room: Room) -> None:
+    room.nexus.settings.update({"trust": "trusted"})
+    await awake(room)
+    question = await said_and_asked(room, "close frobnicator")
+    assert "permission" in question, "it cannot be undone, so this one is still asked"
+    assert "screen" not in question, "and no click is needed for it"
+    await room.ask("Yes.")
+    assert not room.assistant.view.asking
+    assert "not running" in " ".join(room.engine.spoken[-2:]), "it went to do it, and found no such program"
+
+
+async def test_with_every_permission_given_a_program_is_closed_at_once(room: Room) -> None:
+    room.nexus.settings.update({"trust": "full"})
+    await awake(room)
+    await room.ask("close frobnicator")
+    assert not room.assistant.view.asking
+    assert "not running" in " ".join(room.engine.spoken[-2:])
+
+
+async def test_an_order_heard_without_its_name_is_asked_before_it_changes_anything(room: Room) -> None:
+    """NEXUS goes on listening, so it hears the room. What nobody said to it may not close or change anything."""
+    room.nexus.settings.update({"trust": "full"})
+    await awake(room)
+    await room.ask("how much RAM is free?")
+    room.clock.now += 20  # past the moment in which whatever is said is meant for NEXUS
+    question = await said_and_asked(room, "close frobnicator")
+    assert "permission" in question
+    await room.ask("No.")
+    assert not room.nexus.runner.active
+    room.clock.now += 20
+    await room.ask("Jarvis, close frobnicator")
+    assert not room.assistant.view.asking, "said to NEXUS by its name, it is an order like any other"
+    assert "not running" in " ".join(room.engine.spoken[-2:])
 
 
 async def test_a_spoken_no_leaves_everything_as_it_is(room: Room, shop: str) -> None:

@@ -7,6 +7,7 @@ changed in between, the permission no longer applies.
 
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import timedelta
 from typing import Any, Literal
 
@@ -14,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import delete, select
 
 from nexus.domain.clock import new_id, now, stamp
-from nexus.domain.plan import Origin, Risk
+from nexus.domain.plan import Origin, Risk, Trust
 from nexus.infrastructure.database.engine import Database, changed
 from nexus.infrastructure.database.tables import Permission
 
@@ -56,8 +57,12 @@ def fingerprint(tool: str, params: dict[str, Any], scope: str, plan: str = "", s
 
 
 class Policy:
-    def __init__(self, database: Database) -> None:
+    """The order of the rules is the order of their weight: what is never done comes before what the user chose."""
+
+    def __init__(self, database: Database, trust: Callable[[], Trust] = lambda: "ask") -> None:
         self._database = database
+        # Read each time: the choice can change while NEXUS runs.
+        self._trust = trust
 
     def decide(
         self,
@@ -78,20 +83,31 @@ class Policy:
             return Decision(kind="deny", reason="You turned this tool off")
         if risk is Risk.READ_ONLY:
             return Decision(kind="allow", reason="Reads only")
+        trust = self._trust()
+        automated = origin.channel == "automation"
+        if origin.channel == "voice" and not origin.addressed and risk is not Risk.LOW:
+            # A voice in the room is not proof of who spoke, or to whom. No choice of the user covers this.
+            return Decision(kind="ask", reason="Heard in the room, and not said to NEXUS by its name")
         if risk is Risk.DESTRUCTIVE:
+            if trust == "full" and origin.by == "grammar" and (approved_ahead or not automated):
+                return Decision(kind="allow", reason="You let NEXUS act without asking")
             return Decision(kind="ask", reason="Cannot be undone")
-        if origin.channel == "automation":
+        if automated:
             if approved_ahead:
                 return Decision(kind="allow", reason="Approved with the automation")
             return Decision(kind="ask", reason="Changed since the automation was approved")
         if origin.by == "model":
             # A stored permission covers what the user says, not what a model proposes.
+            if trust == "full" or (trust == "trusted" and risk is Risk.LOW):
+                return Decision(kind="allow", reason="You let NEXUS act on what it understands")
             return Decision(kind="ask", reason="Proposed by the language model")
         if instant and risk is Risk.LOW:
             # Opening, launching, searching, volume and the like: what NEXUS is for. They just run.
             return Decision(kind="allow", reason="An everyday action")
         if self._valid(tool, scope.key):
             return Decision(kind="allow", reason="You allowed this", rememberable=True)
+        if trust != "ask":
+            return Decision(kind="allow", reason="You let NEXUS act on what you ask")
         reason = "Opens, starts or stops something" if risk is Risk.LOW else "Changes something"
         return Decision(kind="ask", reason=reason, rememberable=True)
 
@@ -110,8 +126,8 @@ class Policy:
             return False
         if approval.fingerprint != expected:
             raise Mismatch("The step changed after you saw it. Review it again.")
-        if approval.channel == "voice" and risk is not Risk.LOW:
-            # Any sound in the room can say yes. Changes need a hand on the keyboard.
+        if approval.channel == "voice" and risk is not Risk.LOW and self._trust() == "ask":
+            # Any sound in the room can say yes. Changes need a hand on the keyboard, unless the user chose otherwise.
             raise Mismatch("Confirm this one on screen.")
         if approval.choice != "once":
             if not rememberable or risk is Risk.DESTRUCTIVE:

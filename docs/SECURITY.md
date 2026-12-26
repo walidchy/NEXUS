@@ -6,7 +6,7 @@ NEXUS acts on a computer in someone's name. These are the rules it follows, and 
 
 There is a closed list of tools (`backend/nexus/tools`). None of them runs a command line that came from a sentence or a model. Programs start from argument lists that NEXUS built or found in a project's own manifest, never through a shell.
 
-| Risk | Example | Permission |
+| Risk | Example | Asked, with “Ask me first” |
 | :-- | :-- | :-- |
 | Reads | which program uses port 3000 | never asks |
 | Easy to undo | open a project, start or stop its backend | once, an hour or always |
@@ -18,6 +18,30 @@ There is a closed list of tools (`backend/nexus/tools`). None of them runs a com
 - An automation runs with exactly the steps that were reviewed. If one changes, it stops and asks.
 - What a model proposed never uses a standing permission.
 - Any tool can be turned off in Guardian.
+
+## How much it asks
+
+The user chooses this once: on the first day, or under Settings, Permissions. It is the setting `trust`, and
+`security/policy.py` reads it each time a step is planned.
+
+| Choice | Runs without a question | Still asked |
+| :-- | :-- | :-- |
+| Ask me first | reading, and everyday actions such as opening a program | every new change, as in the table above. What cannot be undone is confirmed on the screen |
+| Do what I ask | everything the user asks for that can be undone | what cannot be undone. A spoken yes is enough |
+| Never ask | everything the user asks for | nothing |
+
+A new installation suggests “Do what I ask”. One that was never asked keeps “Ask me first”.
+
+No choice reaches further than the user's own orders:
+
+- What is never allowed stays refused. So do the places that are off limits and the tools that were turned off.
+- **An order that was only overheard is asked.** NEXUS goes on listening after it was called, so it hears the room.
+  A sentence without its name, said a while after its last answer, may open something. Before it changes or closes
+  anything, NEXUS asks. A voice in a room is not proof of who spoke, or to whom.
+- What a model made of a sentence is asked, unless it only opens or starts something. With “Never ask” it runs. A
+  model can still not propose to close, stop, delete or move anything (`providers/mind.py`).
+- An automation runs the steps that were reviewed with it, and nothing else.
+- Every step is written in the sealed log with the reason it was allowed. A change of this choice is written there too.
 
 ## What it may touch
 

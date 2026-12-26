@@ -1,5 +1,6 @@
 import { Check, CloudOff, Download, Hand, KeyRound, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { ALWAYS, Trust } from '@/components/Trust'
 import { Button, Card, Choices, cx, INPUT, Loading, Screen, Switch, TextField } from '@/components/ui'
 import { PHRASES, Wave } from '@/components/Voice'
 import { api } from '@/lib/api'
@@ -13,7 +14,7 @@ import { attempt, change, open, toast, useStore } from '@/state/store'
 import Diagnostics from './Diagnostics'
 import Updates from './Updates'
 
-const PAGES = { general: 'General', model: 'Language model', voice: 'Voice', control: 'Desktop control', alerts: 'Alerts', data: 'Your data', diagnostics: 'Diagnostics', updates: 'Updates' } as const
+const PAGES = { general: 'General', model: 'Language model', voice: 'Voice', control: 'Permissions', alerts: 'Alerts', data: 'Your data', diagnostics: 'Diagnostics', updates: 'Updates' } as const
 type Page = keyof typeof PAGES
 
 function Row({ label, detail, children }: { label: string; detail?: ReactNode; children: ReactNode }) {
@@ -255,8 +256,8 @@ function Voices() {
           <Row label="When it is called, show"><Choices label="When called" value={wake_view} onChange={(next) => void change({ voice: { wake_view: next } })} options={[{ value: 'overlay', label: 'The small window' }, { value: 'full', label: 'The whole window' }]} /></Row>
           <Switch on={greeting} label="Greet me" detail="By your name, when you call it and say nothing else." onChange={(on) => void change({ voice: { greeting: on } })} />
           <Switch on={chime} label="A soft sound when it wakes and rests" onChange={(on) => void change({ voice: { chime: on } })} />
-          <Row label="Keeps listening after an answer" detail="For what you say next, without its name. In the first seconds everything you say is for NEXUS. After them it only answers an order it knows, or its name, so the people in the room are left alone."><Slider label="Follow-up seconds" value={Math.min(300, follow_up_seconds)} min={5} max={300} step={5} show={lasting} onChange={(value) => void change({ voice: { follow_up_seconds: value } })} /></Row>
-          <Switch on={keep_listening} label="Stay in the conversation until I say “go to sleep”" detail="The same as saying “keep listening” every time. The microphone mark stays lit for as long as it listens." onChange={(on) => void change({ voice: { keep_listening: on } })} />
+          <Switch on={keep_listening} label="Once called, keep listening until I say “go to sleep”" detail="You call it once, and it is there for what you say next. In the first seconds everything you say is for NEXUS. After them it only answers an order it knows, or its name, so the people in the room are left alone. The microphone mark stays lit for as long as it listens." onChange={(on) => void change({ voice: { keep_listening: on } })} />
+          {!keep_listening && <Row label="Wait for its name again after" detail="Without a word for this long, the conversation ends by itself."><Slider label="Follow-up seconds" value={Math.min(300, follow_up_seconds)} min={5} max={300} step={5} show={lasting} onChange={(value) => void change({ voice: { follow_up_seconds: value } })} /></Row>}
           <div className="py-3">
             <p className="text-sm">What you can say to NEXUS itself</p>
             <p className="mt-1 text-[13px] leading-relaxed text-soft">{SAID.map((line) => `“${line}”`).join(' · ')}</p>
@@ -296,12 +297,18 @@ function Control() {
   const machine = useStore((state) => state.machine)
   const windows = machine?.system.startsWith('Windows') ?? false
   return (
-    <Card>
+    <div className="grid gap-3">
+      <Card title="Without asking">
+        <Trust level={settings.trust} onChange={(trust) => void change({ trust })} />
+        <p className="mt-3 text-[13px] text-faint">{ALWAYS}</p>
+      </Card>
+      <Card title="What it may use">
       <div className="divide-y divide-line">
         <Switch on={settings.desktop_control} disabled={!windows} label="Use other applications for me" detail={windows ? 'NEXUS presses buttons and types by name, through the accessibility layer of Windows. It draws a ring around what it is about to use, and asks first. Move the mouse or press Escape twice to stop it.' : 'This works on Windows only.'} onChange={(on) => void change({ desktop_control: on })} />
         <Switch on={settings.vision} label="Read the screen when I ask" detail="One picture, taken when you say so, read on this computer and thrown away. A mark is shown while it looks." onChange={(on) => void change({ vision: on })} />
       </div>
-    </Card>
+      </Card>
+    </div>
   )
 }
 

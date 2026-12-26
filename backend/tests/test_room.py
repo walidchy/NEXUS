@@ -318,6 +318,8 @@ async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room
     await room.until(
         "resting with the microphone open", lambda: room.view.mode is Mode.SLEEPING and room.view.microphone
     )
+    # A conversation that ends by itself, so that “keep listening” has something to change.
+    room.nexus.bus.publish("settings.changed", room.nexus.settings.update({"voice": {"keep_listening": False}}))
     voice = lambda: room.nexus.settings.current.voice  # noqa: E731
     room.say("Hey Jarvis.")
     await room.until("waking to its name", lambda: room.view.mode in AWAKE, 8)

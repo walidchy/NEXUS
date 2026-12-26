@@ -58,13 +58,13 @@ flowchart LR
 ```
 
 - **The rules decide, not a language model.** Orders are read by a grammar, so the same sentence always means the same thing and the answer comes at once.
-- **A model is optional.** It writes text and suggests what an unusual sentence could mean. It cannot run anything, and what it suggests always asks you first.
+- **A model is optional.** It writes text and suggests what an unusual sentence could mean. It cannot run anything. What it suggests asks you first, unless you chose otherwise under Permissions, and it can never suggest to close, stop, delete or move something.
 - **Nothing is called done until it is checked.** A server is up when it answers. A file is moved when it is found in its new place. Otherwise NEXUS says that it did not finish, and why.
 - **Everything can be read afterwards.** Each step is written to a log that shows if someone changes it.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/permission.webp" alt="A plan that waits for permission"><br><b>It asks first.</b> Once, for an hour, or always. What cannot be undone asks every time.</td>
+<td width="50%"><img src="docs/images/permission.webp" alt="A plan that waits for permission"><br><b>It asks as much as you want.</b> Before every change, only before what cannot be undone, or never: you choose once. What it only overheard is always asked.</td>
 <td width="50%"><img src="docs/images/project.webp" alt="A project with its commands and the services it needs"><br><b>It knows your projects.</b> It reads their files to learn how they start. It runs nothing to find out.</td>
 </tr>
 <tr>
