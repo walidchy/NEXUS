@@ -12,6 +12,7 @@ import logging
 import re
 import threading
 import wave
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
@@ -36,6 +37,13 @@ _FOLLOW_UP_SECONDS = 8.0
 _BEFORE, _AFTER, _KEPT = RATE * 2 // 5, RATE // 5, RATE * 24
 # More steps sound cleaner and take longer. Five answers in about a sixth of the time it takes to say.
 _STEPS = 5
+# A pause this short does not end an order. It is long enough to see that nothing follows a name.
+_PAUSE = 0.25
+# Short sentences are said again and again: “Yes?”, “On it.”, “Done.” Once made, they are kept as sound.
+_SHORT, _SOUNDS = 64, 24
+# The voice puts about half a second of silence before and after everything it says. What is kept of it, in
+# seconds: a moment before the first sound, the pause after a sentence, and the shorter one after a comma.
+_LEAD, _PAUSE_AFTER, _BREATH = 0.03, 0.25, 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +93,8 @@ class VoiceEngine:
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
         self.reads: Callable[[str], bool] = lambda text: True
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
+        self._sounds: OrderedDict[tuple[str, str, str, float], tuple[np.ndarray, int]] = OrderedDict()
+        self._kept = threading.Lock()
 
     def status(self) -> dict[str, Any]:
         try:
@@ -110,11 +120,18 @@ class VoiceEngine:
         return self._heads
 
     def warm(self) -> None:
+        """Reads both large models, the hearing first: it is needed first."""
         with self._hearing:
             self._load_ears()
+        if self._downloads.ready("voice"):
+            with self._speaking:
+                self._load_voice()
 
     def release(self) -> None:
-        """Gives the memory of the large models back. They are read again when they are needed."""
+        """Gives the memory of the large models back. They are read again when they are needed.
+
+        The short sentences that were already made stay: they are what answers a call before anything is read.
+        """
         with self._hearing:
             self._recogniser = None
         with self._speaking:
@@ -169,7 +186,18 @@ class VoiceEngine:
         config.silero_vad.min_speech_duration = 0.2
         config.silero_vad.max_speech_duration = 20.0
         config.sample_rate = RATE
-        return Session(self, sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=40), mode)
+        pause = sherpa_onnx.VadModelConfig()
+        pause.silero_vad.model = config.silero_vad.model
+        pause.silero_vad.threshold = 0.5
+        pause.silero_vad.min_silence_duration = _PAUSE
+        pause.silero_vad.min_speech_duration = 0.1
+        pause.sample_rate = RATE
+        return Session(
+            self,
+            sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=40),
+            mode,
+            sherpa_onnx.VoiceActivityDetector(pause, buffer_size_in_seconds=10),
+        )
 
     # -- speaking -----------------------------------------------------------------------------
 
@@ -202,6 +230,11 @@ class VoiceEngine:
         import sherpa_onnx
 
         chosen = self._settings.current.voice
+        key = (text, language, chosen.speaker, chosen.speed)
+        with self._kept:
+            if key in self._sounds:
+                self._sounds.move_to_end(key)
+                return self._sounds[key]
         config = sherpa_onnx.GenerationConfig()
         config.sid = next(index for index, person in enumerate(PEOPLE) if person.id == chosen.speaker)
         config.speed, config.num_steps = chosen.speed, _STEPS
@@ -210,11 +243,29 @@ class VoiceEngine:
             audio = self._load_voice().generate(spoken(text, language), config)
         if not audio.samples:
             raise VoiceError("There is nothing to say.")
-        return np.asarray(audio.samples, dtype=np.float32), int(audio.sample_rate)
+        rate = int(audio.sample_rate)
+        made = trimmed(np.asarray(audio.samples, dtype=np.float32), rate, text), rate
+        if len(text) <= _SHORT:
+            made[0].setflags(write=False)  # it is played more than once
+            with self._kept:
+                self._sounds[key] = made
+                while len(self._sounds) > _SOUNDS:
+                    self._sounds.popitem(last=False)
+        return made
 
     async def sound(self, text: str, language: str) -> tuple[np.ndarray, int]:
         """The samples of a sentence and their rate."""
         return await asyncio.to_thread(self._say, text[:1200], language)
+
+    async def prepare(self, text: str, language: str) -> None:
+        """Makes a short sentence before it is needed, so that saying it later takes no time."""
+        await self.sound(text, language)
+
+    def ready(self, text: str, language: str) -> bool:
+        """Whether this sentence can be said at once, in the voice and at the speed that are chosen now."""
+        chosen = self._settings.current.voice
+        with self._kept:
+            return (text[:1200], language, chosen.speaker, chosen.speed) in self._sounds
 
     async def speak(self, text: str, language: str) -> bytes:
         return to_wav(*await self.sound(text, language))
@@ -223,8 +274,13 @@ class VoiceEngine:
 class Session:
     """One open microphone. Feed it sound, read what it understood."""
 
-    def __init__(self, engine: VoiceEngine, detector: Any, mode: Literal["push", "wake"]) -> None:
+    def __init__(self, engine: VoiceEngine, detector: Any, mode: Literal["push", "wake"], pause: Any = None) -> None:
         self._engine, self._detector, self.mode = engine, detector, mode
+        # A second, impatient detector. It ends nothing: it says whether somebody is speaking right now.
+        self._pause = pause
+        self.talking = False
+        # Seconds in which somebody spoke since `mark`.
+        self.after = 0.0
         self._left = np.zeros(0, dtype=np.float32)
         # The last seconds, so an utterance can be taken from just before the detector noticed it.
         self._recent = np.zeros(0, dtype=np.float32)
@@ -241,6 +297,13 @@ class Session:
         whole = len(samples) - len(samples) % _WINDOW
         for start in range(0, whole, _WINDOW):
             self._detector.accept_waveform(samples[start : start + _WINDOW])
+            if self._pause is not None:
+                self._pause.accept_waveform(samples[start : start + _WINDOW])
+        if self._pause is not None:
+            while not self._pause.empty():
+                self._pause.pop()
+            self.talking = bool(self._pause.is_speech_detected())
+            self.after += whole / RATE if self.talking else 0.0
         self._left = samples[whole:]
         self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
         self._heard += whole
@@ -248,6 +311,10 @@ class Session:
         change = speech if speech != self._speech else None
         self._speech = speech
         return change, list(self._finished())
+
+    def mark(self) -> None:
+        """From here on, `after` counts the seconds in which somebody speaks."""
+        self.after = 0.0
 
     def flush(self) -> list[np.ndarray]:
         """The user let go of the button: what was said so far is the whole order."""
@@ -300,6 +367,24 @@ def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
             )
             unsure = (text[skipped:].strip(_EDGES), "maybe")
     return unsure
+
+
+def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:
+    """A sentence without the silence the voice puts around it, which made every answer begin half a second late.
+
+    What follows the last sound is the pause that belongs there: a short one where the text goes on after a comma.
+    """
+    size = max(1, rate // 100)
+    frames = sound[: len(sound) - len(sound) % size].reshape(-1, size)
+    loud = np.sqrt((frames.astype(np.float64) ** 2).mean(axis=1)) if len(frames) else np.zeros(0)
+    voiced = np.flatnonzero(loud > max(1e-4, 0.01 * float(loud.max(initial=0.0))))
+    if not len(voiced):
+        return sound
+    pause = int((_BREATH if text.rstrip().endswith((",", ";", ":")) else _PAUSE_AFTER) * rate)
+    begin, last = max(0, int(voiced[0]) * size - int(_LEAD * rate)), (int(voiced[-1]) + 1) * size
+    kept = sound[begin : last + pause]
+    # A voice that ends sooner than its pause is given the rest of it.
+    return np.concatenate([kept, np.zeros(last + pause - begin - len(kept), np.float32)])
 
 
 _EDGES = " ,.!?;:-–"

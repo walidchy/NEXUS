@@ -17,7 +17,7 @@ from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.types import Verb
 from nexus.voice import engine
 from nexus.voice.darija import _LOANS, in_arabic_script
-from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, spoken, to_wav
+from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, spoken, to_wav, trimmed
 
 
 @pytest.mark.parametrize(
@@ -147,6 +147,103 @@ async def test_letting_go_of_the_button_ends_the_order() -> None:
     session = Session(FakeEngine("stop"), FakeDetector(), "push")  # type: ignore[arg-type]
     session.feed(pcm(0.5, 9000))
     assert len(session.flush()) == 1
+
+
+async def test_a_second_detector_says_whether_somebody_is_speaking_right_now() -> None:
+    """The one that ends orders waits. The impatient one tells a call that nothing follows the name."""
+    session = Session(FakeEngine(), FakeDetector(), "push", FakeDetector())  # type: ignore[arg-type]
+    session.feed(pcm(0.512, 9000))
+    assert session.talking
+    session.mark()
+    session.feed(pcm(0.256, 9000))
+    session.feed(pcm(0.256, 0))
+    assert not session.talking
+    assert session.after == pytest.approx(0.256), "a quarter of a second of voice since the mark"
+    session.feed(pcm(0.512, 0))
+    assert session.after == pytest.approx(0.256), "silence is not counted"
+    assert len(session._pause.done) == 0, "what it heard is not kept twice"
+
+
+def voice(before: float, speaking: float, after: float, rate: int = 44_100) -> np.ndarray:
+    tone = 0.3 * np.sin(2 * np.pi * 220 * np.arange(int(speaking * rate)) / rate)
+    return np.concatenate([np.zeros(int(before * rate)), tone, np.zeros(int(after * rate))]).astype(np.float32)
+
+
+def test_the_silence_the_voice_puts_around_a_sentence_is_cut() -> None:
+    """Supertonic begins and ends everything with about half a second of nothing. Every answer began that much late."""
+    rate = 44_100
+    sentence = trimmed(voice(0.5, 0.4, 0.6), rate, "Chrome is open.")
+    assert len(sentence) / rate == pytest.approx(0.03 + 0.4 + 0.25, abs=0.011)
+    assert np.abs(sentence[: int(0.02 * rate)]).max() == 0, "a moment of silence stays before the first sound"
+    assert np.abs(sentence[int(0.04 * rate) : int(0.4 * rate)]).max() > 0.29, "and nothing of the voice is lost"
+    clause = trimmed(voice(0.5, 0.4, 0.6), rate, "Memory is at 20%,")
+    assert len(clause) / rate == pytest.approx(0.03 + 0.4 + 0.1, abs=0.011), "a comma is a shorter pause"
+
+
+def test_a_voice_that_ends_at_once_is_given_its_pause() -> None:
+    rate = 44_100
+    assert len(trimmed(voice(0.0, 0.4, 0.0), rate, "Yes?")) / rate == pytest.approx(0.4 + 0.25, abs=0.011)
+
+
+def test_silence_and_nothing_are_left_as_they_are() -> None:
+    assert len(trimmed(np.zeros(4410, np.float32), 44_100)) == 4410
+    assert len(trimmed(np.zeros(0, np.float32), 44_100)) == 0
+
+
+class FakeVoice:
+    """Stands where Supertonic stands: counts what it is asked to say."""
+
+    def __init__(self) -> None:
+        self.made: list[str] = []
+
+    def generate(self, text: str, config: object) -> SimpleNamespace:
+        self.made.append(text)
+        return SimpleNamespace(samples=[0.0] * 100 + [0.5, -0.5] * 2000 + [0.0] * 100, sample_rate=44_100)
+
+
+@pytest.fixture
+def speaking(nexus: Nexus, monkeypatch: pytest.MonkeyPatch) -> FakeVoice:
+    pytest.importorskip("sherpa_onnx")
+    made = FakeVoice()
+    nexus.voice._voice = made
+    monkeypatch.setattr(nexus.voice, "_load_voice", lambda: made)
+    return made
+
+
+async def test_a_short_sentence_is_made_once_and_then_kept_as_sound(nexus: Nexus, speaking: FakeVoice) -> None:
+    assert not nexus.voice.ready("Yes?", "en")
+    first = await nexus.voice.sound("Yes?", "en")
+    assert nexus.voice.ready("Yes?", "en")
+    again = await nexus.voice.sound("Yes?", "en")
+    assert speaking.made == ["Yes?"]
+    assert again[0] is first[0]
+    assert not first[0].flags.writeable, "it is played more than once, so nobody may change it"
+    # Giving the memory of the large models back does not lose it: it is what answers the next call.
+    nexus.voice.release()
+    assert nexus.voice.ready("Yes?", "en")
+
+
+async def test_another_voice_or_speed_or_language_is_another_sound(nexus: Nexus, speaking: FakeVoice) -> None:
+    await nexus.voice.prepare("Yes?", "en")
+    other = next(person.id for person in PEOPLE if person.id != nexus.settings.current.voice.speaker)
+    nexus.settings.update({"voice": {"speaker": other}})
+    assert not nexus.voice.ready("Yes?", "en")
+    await nexus.voice.prepare("Yes?", "en")
+    nexus.settings.update({"voice": {"speed": 1.2}})
+    assert not nexus.voice.ready("Yes?", "en")
+    assert not nexus.voice.ready("Yes?", "fr")
+    assert len(speaking.made) == 2
+
+
+async def test_a_long_answer_is_not_kept_and_the_kept_ones_are_few(nexus: Nexus, speaking: FakeVoice) -> None:
+    long = "The processor is at 12 percent, the memory at 61 percent and the disk at 70 percent."
+    await nexus.voice.sound(long, "en")
+    assert not nexus.voice.ready(long, "en")
+    for number in range(30):
+        await nexus.voice.sound(f"Sentence {number}.", "en")
+    assert len(nexus.voice._sounds) == 24
+    assert not nexus.voice.ready("Sentence 0.", "en"), "the one that was not said for the longest time left"
+    assert nexus.voice.ready("Sentence 29.", "en")
 
 
 SOUND = np.zeros(1600, dtype=np.float32)
