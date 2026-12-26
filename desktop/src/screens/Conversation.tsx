@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import { FileText, Mic, Plus, Trash2 } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { CommandBar } from '@/components/CommandBar'
 import { PlanCard } from '@/components/PlanCard'
 import { Button, cx, Empty, IconButton } from '@/components/ui'
@@ -36,8 +36,8 @@ export function Source({ passage, number }: { passage: Passage; number?: number 
   )
 }
 
-function Line({ message, picked, onPick }: { message: Message; picked: string | null; onPick: (step: string | null) => void }) {
-  const plan = useStore((state) => (message.data.plan ? state.plans[message.data.plan] : undefined))
+function Line({ message, card, picked, onPick }: { message: Message; card: boolean; picked: string | null; onPick: (step: string | null) => void }) {
+  const plan = useStore((state) => (card && message.data.plan ? state.plans[message.data.plan] : undefined))
   const { suggestion, sources, automation, by } = message.data
   if (message.role === 'user')
     return (
@@ -67,6 +67,12 @@ export default function Conversation() {
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' })
   }, [messages.length, piece])
+  // An order is announced and then answered, and both messages carry its plan. The plan is drawn with the first.
+  const announced = useMemo(() => {
+    const first = new Map<string, string>()
+    for (const { id, data } of messages) if (data.plan && !first.has(data.plan)) first.set(data.plan, id)
+    return new Set(first.values())
+  }, [messages])
   const remove = async (id: string): Promise<void> => {
     await attempt(api.remove(`/conversations/${id}`))
     useStore.setState((state) => ({ chats: state.chats.filter((other) => other.id !== id) }))
@@ -104,7 +110,7 @@ export default function Conversation() {
             )}
             {messages.map((message) => (
               <motion.div key={message.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24 }}>
-                <Line message={message} picked={picked} onPick={setPicked} />
+                <Line message={message} card={announced.has(message.id)} picked={picked} onPick={setPicked} />
               </motion.div>
             ))}
             {piece && <p className="selectable max-w-[88%] text-[15px] leading-relaxed whitespace-pre-line">{piece}<span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-cyan" aria-hidden /></p>}

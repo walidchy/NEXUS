@@ -1,0 +1,45 @@
+import { render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import Conversation from '@/screens/Conversation'
+import { useStore } from '@/state/store'
+import { message, plan, step } from './samples'
+
+beforeEach(() => {
+  sessionStorage.setItem('nexus', JSON.stringify({ base: 'http://127.0.0.1:1', token: 'key' }))
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))))
+})
+
+describe('a conversation', () => {
+  it('shows the plan of an order once, between “On it.” and the answer', () => {
+    const done = plan([step('a', { state: 'done' })], { state: 'completed', request: 'create a folder called notes' })
+    useStore.setState({
+      chat: 'chat_1',
+      plans: { [done.id]: done },
+      messages: [
+        message('m1', { role: 'user', text: 'create a folder called notes' }),
+        message('m2', { text: 'On it.', data: { plan: done.id } }),
+        message('m3', { text: 'Done.', data: { plan: done.id } }),
+      ],
+    })
+    render(<Conversation />)
+    const cards = screen.getAllByRole('article', { name: 'Plan: create a folder called notes' })
+    expect(cards).toHaveLength(1)
+    const [said, answer] = [screen.getByText('On it.'), screen.getByText('Done.')]
+    // In the order things happened: the announcement, what was done, then the answer.
+    expect(said.compareDocumentPosition(cards[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(cards[0]!.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('shows each plan of a conversation', () => {
+    const first = plan([step('a', { state: 'done' })], { id: 'plan_1', state: 'completed', request: 'prepare Shop' })
+    const second = plan([step('b', { state: 'done' })], { id: 'plan_2', state: 'completed', request: 'stop Shop' })
+    useStore.setState({
+      chat: 'chat_1',
+      plans: { plan_1: first, plan_2: second },
+      messages: [message('m1', { text: 'On it.', data: { plan: 'plan_1' } }), message('m2', { text: 'Stopped.', data: { plan: 'plan_2' } })],
+    })
+    render(<Conversation />)
+    expect(screen.getByRole('article', { name: 'Plan: prepare Shop' })).toBeDefined()
+    expect(screen.getByRole('article', { name: 'Plan: stop Shop' })).toBeDefined()
+  })
+})
