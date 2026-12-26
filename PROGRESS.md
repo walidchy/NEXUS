@@ -8,7 +8,6 @@ What works, what does not yet, and what comes next. A line is marked done only w
 | :-- | :-- | :-- |
 | 1. Foundation: service, database, migrations, settings, checks | Done | `test_database.py`, CI |
 | 2. Language: orders in English, French and Darija | Done | `test_language.py`, `test_heard.py`, 91 sentences in `sentences.json` |
-| Darija in Arabic letters is read like Darija in Latin letters, and Darija counts: `khamsa d9ay9`, `sa3a w ness`, `ف التسعود ونص` | Done. 117 of 123 spellings that were set aside before the rules were written, 333 of 333 after the six were looked at | `test_arabic.py`, `darija_twins.json`, [`docs/REPORT-0.2.md`](docs/REPORT-0.2.md) |
 | 3. Plans, permissions and the sealed log | Done | `test_plans.py`, `test_guardian.py`, `test_audit.py` |
 | 4. Projects, services, programs and files | Done | `test_system.py` starts a real PostgreSQL and a real Redis |
 | 5. Memory and library | Done | `test_memory.py`, `test_files.py` |
@@ -21,9 +20,10 @@ What works, what does not yet, and what comes next. A line is marked done only w
 
 ## 0.2, voice first
 
-NEXUS rests in the tray, wakes when it is called, answers aloud and keeps listening. **Not released yet.**
-Everything below is in `main` and passes its checks. What no check here can show is a real microphone in a real
-room: that has to be tried by a person before 0.2 is published.
+NEXUS rests in the tray, wakes when it is called, answers aloud and keeps listening. **Released as 0.2.0 on
+26 December 2026.** Everything below passes its checks. What no check here can show is a real microphone in a
+real room. The one trial by a person so far found that the microphone did not open after an update from 0.1.
+That was fixed, and it had not been tried again when 0.2.0 was published.
 
 | Part | State | Shown by |
 | :-- | :-- | :-- |
@@ -33,6 +33,7 @@ room: that has to be tried by a person before 0.2 is published.
 | The service listens by itself, so the window can be closed | Done | `test_assistant.py`; on Windows, started without a window (`check-install.ps1`) |
 | “Hey Jarvis, open my downloads folder” in one breath | Done | `test_room.py` |
 | Called once, NEXUS goes on listening until “go to sleep”. A conversation that ends by itself after a minute is a setting | Done | `test_assistant.py`, `test_room.py` |
+| Darija in Arabic letters is read like Darija in Latin letters, and Darija counts: `khamsa d9ay9`, `sa3a w ness`, `ف التسعود ونص` | Done. 117 of 123 spellings that were set aside before the rules were written, 333 of 333 after the six were looked at | `test_arabic.py`, `darija_twins.json`, [`docs/REPORT-0.2.md`](docs/REPORT-0.2.md) |
 | What NEXUS may do without asking is chosen once, on the first day or in Settings: every change is asked, only what cannot be undone, or nothing | Done | `test_guardian.py`, `test_assistant.py`, `e2e/journeys.spec.ts` |
 | An order that was only overheard is asked before it changes or closes anything, whatever was chosen | Done | `test_guardian.py`, `test_assistant.py` |
 | What the people in the room say to each other is not taken for an order | Done | `test_assistant.py`, `test_room.py` |

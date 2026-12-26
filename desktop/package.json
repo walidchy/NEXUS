@@ -1,7 +1,7 @@
 {
   "name": "nexus-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The window of NEXUS: a command center for this computer.",
   "license": "MIT",
   "type": "module",
