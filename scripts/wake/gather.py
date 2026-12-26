@@ -2,15 +2,19 @@
 
     python gather.py <folder>
 
-It leaves five folders there:
+It leaves nine folders there:
 
     voices/       the voices that say the phrases (speak.py), from Hugging Face and one release of sherpa-onnx
     people/       ordinary speech that holds no wake phrase, to train with   (LibriSpeech dev-clean)
     people-test/  the same, from other people, to test with                  (LibriSpeech test-clean)
     noise/        sounds of a home and a street, to train with               (ESC-50, folds 1 to 4)
     noise-test/   the same, from other recordings, to test with              (ESC-50, fold 5)
+    music/        ten kinds of music, to train with                          (GTZAN, seven recordings of eight)
+    music-test/   the same, from other recordings, to test with              (GTZAN, every eighth recording)
+    television/   people talking over music, as a television does, to train with
+    television-test/  the same, from the people and the music kept for testing
 
-About 5 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
+About 8 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
 It needs `huggingface_hub`, `soundfile` and `scipy`. Nothing of this is part of NEXUS: only the small
 detector that comes out of train.py is.
 """
@@ -25,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 import soundfile
-from huggingface_hub import snapshot_download
+from huggingface_hub import hf_hub_download, snapshot_download
 from scipy.signal import resample_poly
 
 RATE = 16000
@@ -56,6 +60,7 @@ VOICES = [
 SUPERTONIC = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
 SPEECH = "https://www.openslr.org/resources/12/{}.tar.gz"
 SOUNDS = "https://github.com/karolpiczak/ESC-50/archive/master.zip"
+MUSIC = ("marsyas/gtzan", "data/genres.tar.gz")
 
 
 def write(path: Path, sound: np.ndarray, rate: int) -> None:
@@ -141,8 +146,64 @@ def sounds(root: Path) -> None:
     print("noise", count, "recordings", flush=True)
 
 
+def music(root: Path) -> None:
+    if (root / "music").is_dir():
+        return
+    packed = root / "packed" / "genres.tar.gz"
+    if not packed.exists():
+        try:
+            fetched_to = hf_hub_download(MUSIC[0], MUSIC[1], repo_type="dataset", local_dir=root / "packed" / "gtzan")
+        except (OSError, ValueError, RuntimeError) as error:
+            print("MISSING", MUSIC[0], type(error).__name__, str(error)[:120], flush=True)
+            return
+        packed = Path(fetched_to)
+    count = 0
+    with tarfile.open(packed) as archive:
+        for member in archive:
+            name = Path(member.name).name
+            # A Mac left files beside the recordings that only look like them. One recording is known to be broken.
+            if not name.endswith(".wav") or name.startswith(".") or not (file := archive.extractfile(member)):
+                continue
+            try:
+                sound, rate = soundfile.read(io.BytesIO(file.read()), dtype="float32")
+            except soundfile.LibsndfileError:
+                continue
+            # Every eighth recording of each kind is never trained with.
+            write(root / ("music-test" if int(name.split(".")[-2]) % 8 == 0 else "music") / name, sound, rate)
+            count += 1
+    print("music", count, "recordings", flush=True)
+
+
+def television(root: Path) -> None:
+    """People talking over music: as loud as it, and twice as loud as it. Half a minute each."""
+    for people, songs, target, count in (
+        ("people", "music", "television", 240),
+        ("people-test", "music-test", "television-test", 60),
+    ):
+        said, played = sorted((root / people).glob("*.wav")), sorted((root / songs).glob("*.wav"))
+        if (root / target).is_dir() or not said or not played:
+            continue
+        chance = np.random.default_rng(13)
+        for index in range(count):
+            talk: list[np.ndarray] = []
+            while sum(map(len, talk)) < RATE * 30:
+                sound, _ = soundfile.read(said[chance.integers(len(said))], dtype="float32")
+                talk.append(sound)
+            spoken = np.concatenate(talk)[: RATE * 30]
+            under, _ = soundfile.read(played[chance.integers(len(played))], dtype="float32")
+            under = np.resize(under, len(spoken))
+            level = float(np.sqrt((spoken**2).mean()) / max(1e-5, np.sqrt((under**2).mean()))) * (
+                1.0 if index % 2 else 0.5
+            )
+            mixed = spoken + under * level
+            write(root / target / f"{index:04d}.wav", mixed / max(1.0, float(np.abs(mixed).max())), RATE)
+        print(target, count, "recordings", flush=True)
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     voices(folder)
     speech(folder)
     sounds(folder)
+    music(folder)
+    television(folder)
