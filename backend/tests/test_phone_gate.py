@@ -50,12 +50,14 @@ async def opened(inner: Inner, **settings: object) -> tuple[Gate, int]:
     return gate, port
 
 
-async def gone(reader: asyncio.StreamReader) -> bool:
-    """Whether the other side has ended the connection."""
+async def gone(reader: asyncio.StreamReader, within: float = 2.0) -> bool:
+    """Whether the other side has ended the connection. One that is only silent has not."""
     try:
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(within):
             return await reader.read(100) == b""
-    except (ConnectionError, OSError):
+    except TimeoutError:
+        return False
+    except OSError:
         return True
 
 
@@ -177,6 +179,7 @@ async def test_a_server_that_is_not_there_ends_the_connection(inner: Inner) -> N
     await gate.open("127.0.0.1", port, ("127.0.0.1", free_port()))
     reader, writer = await asyncio.open_connection("127.0.0.1", port)
     writer.write(b"hello")
-    assert await gone(reader)
+    # Windows tries a port where nobody listens for two seconds before it gives up.
+    assert await gone(reader, within=8)
     assert gate.connections == 0
     await gate.close()
