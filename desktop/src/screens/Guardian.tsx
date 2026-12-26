@@ -2,24 +2,11 @@ import { CheckCircle2, Download, OctagonX, ShieldAlert, ShieldCheck, Trash2 } fr
 import { useState } from 'react'
 import { Button, Card, Choices, cx, Empty, Failure, IconButton, Loading, RISKS, Screen, Switch } from '@/components/ui'
 import { api, save } from '@/lib/api'
+import { KINDS, told } from '@/lib/audit'
 import { plural, when } from '@/lib/format'
 import type { AuditCheck, AuditEntry, Guardian as Guards, Risk } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { attempt, stopEverything, toast, useStore } from '@/state/store'
-
-const KINDS: Record<string, string> = {
-  'plan.created': 'Plan made', 'plan.cancelled': 'Plan cancelled', 'permission.granted': 'You allowed', 'permission.refused': 'You refused',
-  'permission.revoked': 'Permission removed', 'step.started': 'Started', 'step.done': 'Verified', 'step.already': 'Already so', 'step.failed': 'Failed',
-  'step.denied': 'Blocked by a rule', 'step.refused': 'Refused', 'step.blocked': 'Not started', 'step.cancelled': 'Cancelled', 'step.undone': 'Undone',
-  'projects.scanned': 'Looked for projects', 'tool.enabled': 'Tool turned on', 'tool.disabled': 'Tool turned off', 'settings.microphone': 'Microphone',
-  'settings.vision': 'Screen reading', 'settings.desktop_control': 'Desktop control', 'settings.automations_paused': 'Automations paused',
-}
-
-function told(body: Record<string, unknown>): string {
-  for (const key of ['request', 'scope', 'summary', 'error', 'tool', 'folder', 'reason'] as const) if (typeof body[key] === 'string' && body[key]) return body[key]
-  if (typeof body['enabled'] === 'boolean') return body['enabled'] ? 'Turned on' : 'Turned off'
-  return ''
-}
 
 function Permissions({ guards, reload }: { guards: Guards; reload: () => void }) {
   const names = new Map(guards.tools.map((tool) => [tool.name, tool]))
@@ -95,7 +82,7 @@ function Audit() {
               <td className="num w-16 py-2 text-faint">{entry.seq}</td>
               <td className="w-36 py-2 text-note text-soft">{when(entry.at)}</td>
               <td className={cx('w-48 py-2 font-medium', entry.kind.includes('failed') || entry.kind.includes('denied') ? 'text-red' : entry.kind.startsWith('permission') ? 'text-amber' : 'text-ink')}>{KINDS[entry.kind] ?? entry.kind}</td>
-              <td className="selectable max-w-0 truncate py-2 text-soft" title={told(entry.body)}>{told(entry.body)}</td>
+              <td className="selectable max-w-0 truncate py-2 text-soft" title={told(entry.kind, entry.body)}>{told(entry.kind, entry.body)}</td>
               <td className="num w-24 py-2 text-right text-faint" title={entry.digest}>{entry.digest.slice(0, 8)}</td>
             </tr>
           ))}

@@ -1,0 +1,33 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { KINDS, told } from '@/lib/audit'
+
+/** Every Python file of the service, as one text. */
+function service(folder = join(__dirname, '../../backend/nexus')): string {
+  return readdirSync(folder, { withFileTypes: true })
+    .map((entry) => (entry.isDirectory() ? service(join(folder, entry.name)) : entry.name.endsWith('.py') ? readFileSync(join(folder, entry.name), 'utf8') : ''))
+    .join('\n')
+}
+
+describe('the sealed log, in words', () => {
+  it('has a name for every kind of entry the service writes', () => {
+    const source = service()
+    const written = new Set([...source.matchAll(/audit\.write\(\s*"([a-z_.]+)"/g)].map((match) => match[1]!))
+    // A kind chosen where it is written: one of two, or put together from a name.
+    for (const match of source.matchAll(/audit\.write\(\s*"([a-z_.]+)" if [^\n]+ else "([a-z_.]+)"/g)) written.add(match[1]!).add(match[2]!)
+    for (const name of ['vision', 'desktop_control', 'automations_paused']) written.add(`settings.${name}`)
+    for (const state of ['done', 'already', 'failed', 'refused', 'blocked', 'cancelled']) written.add(`step.${state}`)
+    expect(written.size).toBeGreaterThan(35)
+    expect([...written].filter((kind) => !(kind in KINDS))).toEqual([])
+  })
+
+  it('says the one detail of an entry in a line', () => {
+    expect(told('settings.trust', { before: 'ask', now: 'trusted' })).toBe('Ask me first, now Do what I ask')
+    expect(told('project.edited', { project: 'p1', role: 'backend', command: ['npm', 'run', 'dev'] })).toBe('npm run dev')
+    expect(told('phone.paired', { phone: 'p1', name: 'Walid’s iPhone', address: '192.168.1.20' })).toBe('Walid’s iPhone')
+    expect(told('update.installed', { from: '0.3.0', to: '0.4.0', sha256: 'abc' })).toBe('0.3.0 to 0.4.0')
+    expect(told('settings.vision', { enabled: false })).toBe('Turned off')
+    expect(told('phone.off', {})).toBe('')
+  })
+})

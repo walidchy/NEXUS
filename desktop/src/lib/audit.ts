@@ -1,0 +1,34 @@
+/** The sealed log in words: what each kind of entry is called, and the one detail worth showing beside it. */
+
+import { LEVELS } from '@/components/Trust'
+
+/** Every kind the service writes. `tests/audit.test.ts` reads the service to make sure none is missing. */
+export const KINDS: Record<string, string> = {
+  'plan.created': 'Plan made', 'plan.cancelled': 'Plan cancelled',
+  'permission.granted': 'You allowed', 'permission.refused': 'You refused', 'permission.revoked': 'Permission removed',
+  'step.started': 'Started', 'step.done': 'Verified', 'step.already': 'Already so', 'step.failed': 'Failed', 'step.denied': 'Blocked by a rule',
+  'step.refused': 'Refused', 'step.blocked': 'Not started', 'step.cancelled': 'Cancelled', 'step.undone': 'Undone',
+  'emergency.stop': 'Everything stopped', 'nexus.recovered': 'Found unfinished after a restart',
+  'projects.scanned': 'Looked for projects', 'project.edited': 'Command of a project changed', 'knowledge.folder_added': 'Folder added to the library',
+  'automation.enabled': 'Automation turned on', 'tool.enabled': 'Tool turned on', 'tool.disabled': 'Tool turned off',
+  'settings.trust': 'Permissions changed', 'settings.microphone': 'Microphone', 'settings.vision': 'Screen reading',
+  'settings.desktop_control': 'Desktop control', 'settings.automations_paused': 'Automations paused',
+  'secret.saved': 'Key saved', 'download.started': 'Download started', 'update.installed': 'Update installed',
+  'phone.on': 'Phone Link turned on', 'phone.off': 'Phone Link turned off',
+  'phone.certificate': 'Certificate made', 'phone.certificate.renewed': 'New certificate made',
+  'phone.welcome.opened': 'Certificate page opened', 'phone.pairing.opened': 'Pairing code made',
+  'phone.pairing.asked': 'A phone asked to be paired', 'phone.pairing.wrong_code': 'Wrong pairing code', 'phone.pairing.refused': 'You refused a phone',
+  'phone.paired': 'Phone paired', 'phone.connected': 'Phone connected', 'phone.removed': 'Phone removed',
+}
+
+const level = (id: unknown): string => LEVELS.find((item) => item.id === id)?.name ?? String(id)
+
+/** The detail of an entry, in one line. The whole entry is in the export. */
+export function told(kind: string, body: Record<string, unknown>): string {
+  if (kind === 'settings.trust') return `${level(body['before'])}, now ${level(body['now'])}`
+  if (kind === 'update.installed') return `${String(body['from'])} to ${String(body['to'])}`
+  if (Array.isArray(body['command'])) return body['command'].join(' ')
+  for (const key of ['request', 'scope', 'summary', 'error', 'name', 'tool', 'folder', 'pack', 'address', 'reason'] as const) if (typeof body[key] === 'string' && body[key]) return body[key]
+  if (typeof body['enabled'] === 'boolean') return body['enabled'] ? 'Turned on' : 'Turned off'
+  return ''
+}
