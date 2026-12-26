@@ -89,6 +89,28 @@ wrong is written down here, fixed, and shown by a test or a run. This list is ke
 | 10 | The hearing drops a letter now and then: “Sto everything you started”. A word for NEXUS itself was only known when every letter was right, so the emergency stop was ignored one time in three in the room test | `voice/commands.py` | Medium | Fixed: a long phrase is known with one letter wrong, and never as another word. `test_voice_commands.py` |
 | 11 | The test of interrupting NEXUS said the name one second after the answer was shown, which was before its voice began. It never tried the name over the voice. Over the voice the name is heard only some of the time | `tests/test_room.py`, `voice/assistant.py` | Medium: the limit is real and was not stated in numbers | The test says the name in the middle of a sentence, with headphones. The numbers are under “Known limits”. Taking the voice of NEXUS out of the microphone is the cure, and an idea below |
 | 12 | Four new tests expected “Hello” and failed after six in the evening, when NEXUS says “Good evening” | `tests/test_assistant.py` | Low: a test | Fixed, and run in two time zones |
+| 13 | In a conversation the same plan is drawn twice: under “On it.” and again under the answer | `screens/Conversation.tsx` | Medium: it is the first thing seen after an order | Open |
+| 14 | An order NEXUS does not know is repeated whole in its answer, up to 2000 letters, and would be read aloud | `application/say.py` | Medium | Open |
+| 15 | “I could not finish this. … NEXUS..”: two full stops when the reason already ends with one | `application/say.py` | Low | Open |
+| 16 | Characters that turn the writing direction around are kept in an order: “evil” is shown as “live”, and one of them stays in the answer. In the name of a file they could make a question show another name than the real one | the door for orders, and where a step is described | Medium: it is a question of trust | Open |
+| 17 | While the window is resized the core goes blank: the picture is cleared at every new size and drawn again up to a quarter of a second later | `core/Flat.tsx` | Low | Open |
+| 18 | A text field shows the keyboard’s place with a thin border, every button with a clear ring | `components/ui.tsx` | Low | Open, with 9 |
+| 19 | Numbers are set at 0.82 of the text around them, which is under 11 px inside a 13 px line | `styles/app.css` | Medium: these are the readings people look for | Open, with 9 |
+| 20 | Sizes, corners, shadows, durations and two hover colours are written by hand in some thirty files. Only the colours and the fonts are named once | `desktop/src` | Medium: it is why the screens drifted apart | Open, with 9 |
+| 21 | An empty screen is a dashed box with centred words, the same on every screen. One of them says NEXUS “asks before it changes anything”, which is no longer true for somebody who chose “Do what I ask” | `components/ui.tsx`, `screens/Conversation.tsx` | Medium | Open, with 9 |
+| 22 | The build prints two warnings: the 3D library is larger than the limit written for it, and a directive of a library “may not be preserved” | `desktop/vite.config.ts` | Low | Open |
+| 23 | The journey with a phone wrote the certificate out by hand, and left an empty line whenever the certificate filled its last line. With a computer name of thirteen letters, which the machines of GitHub have, that is one run in five: 44 of 200 here. Node then trusts nothing and says nothing. A second try could never pass either, because the journeys share one home folder | `desktop/e2e/journeys.spec.ts`, `playwright.config.ts` | Medium: a red run that says nothing about the product | Fixed: Node writes the certificate out, and a run is tried once |
+
+### How it was looked at
+
+Every screen was opened against the real service at 900 by 620, 1320 by 840 and 1920 by 1080, with nothing in it
+and with work in it, and each picture was looked at: 91 pictures. Every screen was walked with the Tab key alone.
+The line for orders was given nothing, spaces, HTML, 6000 letters, a path that climbs out of its folder, a shell
+command, fifty emoji and writing turned around. Folders that do not exist were given to Projects and to the
+Library. The window was made smaller and larger while it ran, and opened for somebody who asked their system for
+less motion. No screen wrote an error or a warning to the console, and nothing typed was run as HTML or as a
+command. What cannot be looked at from here is the installed program on Windows with its tray, its small window
+over other applications and a real microphone.
 
 ### Decisions that are Walid's
 
