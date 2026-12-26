@@ -112,6 +112,8 @@ class Settings(_Section):
     automations_paused: bool = False
     # How much is done without asking first. The rules are in `nexus.security.policy`.
     trust: Trust = "ask"
+    # Whether the user ever made that choice. Somebody who did not is offered it once, where NEXUS asks.
+    trust_chosen: bool = False
 
 
 class SettingsStore:
@@ -137,6 +139,9 @@ def readable(saved: dict[str, Any]) -> Settings:
         # Written before 0.2 was published. Every setting is saved with the others, so these hold "do not stay
         # awake" although nobody chose it: it was only what a new installation did at the time.
         kept["voice"].pop("keep_listening", None)
+    if kept and "trust_chosen" not in kept and kept.get("trust") in {"trusted", "full"}:
+        # Written by 0.2.0, which did not record the choice. Nobody is asked less without having chosen it.
+        kept["trust_chosen"] = True
     while True:
         try:
             return Settings.model_validate(kept)

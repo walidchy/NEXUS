@@ -314,6 +314,8 @@ export interface Settings {
   automations_paused: boolean
   /** How much is done without asking first: every change is asked, only what cannot be undone, or nothing. */
   trust: 'ask' | 'trusted' | 'full'
+  /** Whether that choice was ever made. Somebody who never made it is offered it once, where NEXUS asks. */
+  trust_chosen: boolean
   shortcut: string
   /** The emergency stop, from any application. */
   stop_shortcut: string

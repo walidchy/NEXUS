@@ -300,7 +300,7 @@ function Control() {
   return (
     <div className="grid gap-3">
       <Card title="Without asking">
-        <Trust level={settings.trust} onChange={(trust) => void change({ trust })} />
+        <Trust level={settings.trust} onChange={(trust) => void change({ trust, trust_chosen: true })} />
         <p className="mt-3 text-[13px] text-faint">{ALWAYS}</p>
       </Card>
       <Card title="What it may use">

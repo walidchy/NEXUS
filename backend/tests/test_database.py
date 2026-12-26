@@ -87,6 +87,25 @@ def test_staying_awake_reaches_an_installation_that_never_chose(database: Databa
     assert SettingsStore(table).current.voice.keep_listening is False
 
 
+@pytest.mark.parametrize(
+    ("saved", "chosen"),
+    [
+        ({"editor": "code"}, False),  # from 0.1: never asked
+        ({"trust": "ask", "editor": "code"}, False),  # from 0.2.0, which wrote the default down with everything else
+        ({"trust": "trusted"}, True),  # from 0.2.0: nobody gets there without choosing it
+        ({"trust": "full"}, True),
+        ({"trust": "ask", "trust_chosen": True}, True),  # chose to be asked, and is not offered it again
+    ],
+)
+def test_who_never_chose_what_nexus_may_do_unasked_is_known(database: Database, saved: dict, chosen: bool) -> None:
+    """The choice is offered once, where NEXUS asks. An update from a version that never offered it must not hide it."""
+    table = SettingsTable(database)
+    table.set("settings", saved)
+    store = SettingsStore(table)
+    assert store.current.trust_chosen is chosen
+    assert store.current.trust == saved.get("trust", "ask"), "and nothing is widened by reading it"
+
+
 def test_the_data_is_not_in_the_folder_of_the_program(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("NEXUS_HOME", raising=False)
     paths = Paths()

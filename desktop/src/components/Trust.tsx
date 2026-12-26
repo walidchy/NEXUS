@@ -1,5 +1,6 @@
-import { cx } from '@/components/ui'
-import type { Settings } from '@/lib/types'
+import { Button, cx } from '@/components/ui'
+import type { Plan, Settings, Step } from '@/lib/types'
+import { answer, change, useStore } from '@/state/store'
 
 type Level = Settings['trust']
 
@@ -27,6 +28,31 @@ export function Trust({ level, onChange }: { level: Level; onChange: (level: Lev
           <span className="mt-0.5 block max-w-[62ch] text-[13px] text-soft">{detail}</span>
         </button>
       ))}
+    </div>
+  )
+}
+
+/**
+ * The same choice, offered once to somebody who never made it: where NEXUS asks, because that is where being
+ * asked every time is felt. Whatever is answered, it is not offered again. The step that waits goes ahead when
+ * the answer covers it.
+ */
+export function TrustOffer({ plan, step, className }: { plan: Plan; step: Step; className?: string }) {
+  const settings = useStore((state) => state.settings)
+  if (!settings || settings.trust !== 'ask' || settings.trust_chosen) return null
+  const choose = async (level: Level): Promise<void> => {
+    if (!(await change({ trust: level, trust_chosen: true }))) return
+    if (level === 'full' || (level === 'trusted' && step.risk !== 'destructive')) await answer(plan, step, 'once')
+  }
+  const [, trusted, full] = LEVELS
+  return (
+    <div role="group" aria-label="Choose once what NEXUS does without asking" className={cx('text-[13px]', className)}>
+      <p className="text-soft">Asked every time? Choose once what NEXUS does on its own. It stays in Settings, under Permissions.</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <Button small title={trusted!.detail} onClick={() => void choose('trusted')}>{trusted!.name}</Button>
+        <Button small title={full!.detail} onClick={() => void choose('full')}>{full!.name}</Button>
+        <Button small tone="ghost" onClick={() => void choose('ask')}>Keep asking me</Button>
+      </div>
     </div>
   )
 }

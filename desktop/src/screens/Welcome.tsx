@@ -119,7 +119,7 @@ export function Welcome() {
               <div className="mt-5 max-w-md"><Trust level={trust} onChange={setTrust} /></div>
               {windows && trust !== 'ask' && <div className="mt-2 max-w-md border-t border-line"><Switch on={hands} label="Also in other applications" detail="It may press buttons and type in the windows of other programs, and read the screen when you ask." onChange={setHands} /></div>}
               <p className="mt-4 max-w-md text-[13px] text-faint">{ALWAYS}</p>
-              <div className="mt-6"><Button tone="main" className="h-11" icon={ArrowRight} onClick={() => void change({ trust, ...(windows && trust !== 'ask' && hands ? { desktop_control: true, vision: true } : {}) }).then(next)}>Continue</Button></div>
+              <div className="mt-6"><Button tone="main" className="h-11" icon={ArrowRight} onClick={() => void change({ trust, trust_chosen: true, ...(windows && trust !== 'ask' && hands ? { desktop_control: true, vision: true } : {}) }).then(next)}>Continue</Button></div>
             </>
           )}
           {step === 4 && (

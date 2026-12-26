@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { took } from '@/lib/format'
 import type { Plan, Step, StepState } from '@/lib/types'
 import { answer, attempt, cancelPlan, toast } from '@/state/store'
+import { TrustOffer } from './Trust'
 import { Button, cx, IconButton, RiskTag } from './ui'
 
 const STATES: Record<StepState, string> = {
@@ -71,6 +72,7 @@ function Approval({ plan, step }: { plan: Plan; step: Step }) {
           )}
           <Button small tone="ghost" disabled={sent} onClick={() => give('refuse')}>Refuse</Button>
         </div>
+        <TrustOffer plan={plan} step={step} className="mt-3 border-t border-amber/20 pt-2.5" />
       </div>
     </motion.div>
   )

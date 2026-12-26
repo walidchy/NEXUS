@@ -8,6 +8,7 @@ import { LOOKS, progress } from '@/core/pose'
 import { useStill } from '@/lib/motion'
 import { shell } from '@/lib/shell'
 import type { Assistant } from '@/lib/types'
+import { TrustOffer } from '@/components/Trust'
 import { VoiceLine } from '@/components/Voice'
 import { corePhase, hush, isAwake, useVoice, voiceAnswer } from '@/lib/voice'
 import { answer, cancelPlan, start, stop, useStore } from '@/state/store'
@@ -168,6 +169,7 @@ export function Overlay() {
                     <span className="ml-auto flex min-w-0 items-center gap-3 text-[13px] text-soft"><span className="truncate" title={waiting.scope_label}>{waiting.scope_label}</span><RiskTag risk={waiting.risk} /></span>
                   </div>
                 )}
+                {plan && waiting && <TrustOffer plan={plan} step={waiting} className="mt-3 border-t border-line pt-2.5" />}
               </div>
               <div className="-mt-1.5 -mr-1.5 flex flex-col">
                 <IconButton icon={X} size={15} label="Hide (Esc)" onClick={() => setStage('leaving')} />

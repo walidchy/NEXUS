@@ -2,6 +2,8 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PlanCard } from '@/components/PlanCard'
+import type { Settings } from '@/lib/types'
+import { useStore } from '@/state/store'
 import { plan, step } from './samples'
 
 const sent = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
@@ -36,6 +38,50 @@ describe('permission', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow all once' }))
     await waitFor(() => expect(calls()).toHaveLength(2))
     expect(calls().map(({ url }) => url)).toEqual(['/plans/plan_1/steps/b/answer', '/plans/plan_1/steps/a/answer'])
+  })
+})
+
+describe('the choice of what NEXUS does without asking, for somebody who never made it', () => {
+  const settings = (more: Partial<Settings> = {}): void => {
+    useStore.setState({ settings: { trust: 'ask', trust_chosen: false, ...more } as Settings })
+    // The service answers a change with the settings as they are afterwards.
+    sent.mockImplementation((_, init) => Promise.resolve(init?.method === 'PATCH' ? Response.json({ ...useStore.getState().settings, ...(JSON.parse(init.body as string) as object) }) : new Response(null, { status: 204 })))
+  }
+  const offer = () => screen.queryByRole('group', { name: 'Choose once what NEXUS does without asking' })
+
+  it('is offered where NEXUS asks, and the step goes ahead when the answer covers it', async () => {
+    settings()
+    show([step('a', { state: 'waiting', risk: 'low' })])
+    await userEvent.click(within(offer()!).getByRole('button', { name: 'Do what I ask' }))
+    await waitFor(() => expect(calls()).toHaveLength(2))
+    expect(calls()).toEqual([
+      { url: '/settings', body: { trust: 'trusted', trust_chosen: true } },
+      { url: '/plans/plan_1/steps/a/answer', body: { choice: 'once', fingerprint: 'print-a' } },
+    ])
+    expect(offer()).toBeNull()
+  })
+
+  it('does not allow what cannot be undone unless nothing is to be asked any more', async () => {
+    settings()
+    show([step('a', { state: 'waiting', risk: 'destructive', rememberable: false })])
+    await userEvent.click(within(offer()!).getByRole('button', { name: 'Do what I ask' }))
+    await waitFor(() => expect(offer()).toBeNull())
+    expect(calls()).toEqual([{ url: '/settings', body: { trust: 'trusted', trust_chosen: true } }])
+  })
+
+  it('is answered with “keep asking” once, and not offered again', async () => {
+    settings()
+    show([step('a', { state: 'waiting' })])
+    await userEvent.click(within(offer()!).getByRole('button', { name: 'Keep asking me' }))
+    await waitFor(() => expect(offer()).toBeNull())
+    expect(calls()).toEqual([{ url: '/settings', body: { trust: 'ask', trust_chosen: true } }])
+    expect(screen.getByRole('button', { name: 'Allow once' })).toBeDefined()
+  })
+
+  it.each([{ trust_chosen: true }, { trust: 'trusted' as const }, { trust: 'full' as const }])('is not offered to somebody who chose: %o', (chosen) => {
+    settings(chosen)
+    show([step('a', { state: 'waiting' })])
+    expect(offer()).toBeNull()
   })
 })
 
