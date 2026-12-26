@@ -63,13 +63,18 @@ leaves a service behind that listens. Shown on Windows both ways.
 
 ## What is shown, and how
 
-**By tests, on Linux and on Windows.** 1091 tests of the service, strict types, lint. 37 tests of the window, 24
+**By tests, on Linux and on Windows.** 1129 tests of the service, strict types, lint. 37 tests of the window, 25
 journeys through the real interface, with an accessibility check on its main screens. The shell: `clippy` with
 warnings as errors, 8 tests.
 
 **In a simulated room, with the real detector, hearing and voice** (`backend/tests/test_room.py`, 4 tests, three
 minutes). A person and NEXUS share the air: what NEXUS says comes back into its own microphone at half its
 loudness.
+
+These four are not part of CI, because they need the speech models, and they do not pass every time. Of five
+whole runs on 26 December, three passed. Two failed on one sentence each, which the hearing model wrote wrongly:
+“wrath” for “RAM”, and “Spearly” for “Speak more slowly”. The sentences are said by a synthetic voice, so this
+says little about a person, and nothing good about how sure a single spoken order is.
 
 - An ordinary sentence does not wake it. “Hey Jarvis” does, said by a voice the detector never met.
 - It greets by name. “What is consuming my RAM?” is heard and answered aloud.
@@ -137,13 +142,21 @@ The last three, and everything behind them, are in [`scripts/wake/README.md`](..
 
 - **The detector is in the repository.** 567 kB, beside the clap detector and the embedding the installer
   already carries. What it was trained from, several gigabytes, is not, and neither are the speech models.
-- **A minute of conversation, and a rule for it.** For twelve seconds after its own words, whatever is said is
-  for NEXUS. After that only its name, an order it knows, or a word for itself counts. The rest of the room is
-  not answered, not shown, and not kept.
+- **Called once, it listens on, with a rule for it.** For twelve seconds after its own words, whatever is said
+  is for NEXUS. After that only its name, an order it knows, or a word for itself counts. The rest of the room
+  is not answered, not shown, and not kept. The conversation ended by itself after a minute until 26 December.
+  Walid asked for one call and a NEXUS that stays, so that is how it comes now, and the minute is a setting.
 - **One change of state at a time.** A block of sound, a setting and a request from the window no longer
   interleave. That is what closed finding 8.
 - **The voice may change small settings** (how loud, how fast, which language it answers in) and nothing that
-  matters. Anything that changes or removes something still asks.
+  matters.
+- **How much is asked is chosen once.** The first specification said that what cannot be undone is confirmed
+  every time. Walid asked for permission given once instead of a question for every order. Both are there now:
+  “Ask me first” is the old rule, “Do what I ask” asks only for what cannot be undone and takes a spoken yes, and
+  “Never ask” asks nothing. Two things no choice changes. What is never allowed stays refused. And an order
+  that was only overheard, without the name of NEXUS and a while after its last answer, is asked before it
+  changes or closes anything, because NEXUS now hears the room for as long as it runs
+  ([`SECURITY.md`](SECURITY.md)).
 - **Phone Link is HTTPS only**, with a certificate of its own that can only vouch for this computer. Plain HTTP
   with encryption written in the page was considered and refused. It is a plan: [`PHONE_LINK.md`](PHONE_LINK.md).
 
@@ -154,8 +167,25 @@ The last three, and everything behind them, are in [`scripts/wake/README.md`](..
 - A wake phrase of your own choice is not possible.
 - The wake phrases were only ever said by synthetic voices. French and Arabic accents and noisy rooms are
   heard less well.
-- With the conversation left open, an order heard in the room is an order.
+- An order heard in the room is an order, when it only opens or starts something. What changes or closes
+  something is asked first, unless it was said to NEXUS by its name.
+- With “Never ask”, whoever says its name is obeyed at once. NEXUS does not know one voice from another.
 - The icon near the clock, a real restart, and sleep and wake of Windows were tried by no one.
+
+## The first trial on a real computer
+
+On 26 December Walid ran it on his own computer. The microphone did not open:
+`The microphone did not open: No input device matching 'default'`.
+
+His settings came from 0.1, where the window recorded through the browser, and they still held the word a browser
+uses for the usual microphone. The service handed that word to the sound library as the name of a device, and no
+microphone of Windows is called that. No test had a list of devices as Windows reports it, so none could see it.
+
+The service now looks the chosen microphone up itself, in the list it shows in the settings, and opens it by its
+number. A name that fits nothing opens the usual microphone (`infrastructure/sound.py`, `test_sound.py`). The
+tests use a list of devices as Windows gives it, with one microphone under three sound systems, and they fail on
+the old code. **Not yet tried again on his computer.** That a named microphone could not be opened either is
+read from how the library looks names up. It was not seen.
 
 ## Spoken Darija: what was tried
 
@@ -185,7 +215,8 @@ that it understands spoken Darija.
 
 1. On GitHub: **Actions**, the newest green run on `main`, **Artifacts**, `NEXUS-installer`. Run
    `NEXUS-Setup.exe` over the NEXUS you have. Windows warns that it does not know the publisher.
-2. **Settings, Voice**: download Hearing and Speech, and turn on hands-free.
+2. **Settings, Voice**: download Hearing and Speech, and turn on hands-free. **Settings, Permissions**: choose
+   how much NEXUS does without asking.
 3. Close the window. Then, one after the other:
 
    | Say or do | It should |
@@ -195,7 +226,9 @@ that it understands spoken Darija.
    | “What is consuming my RAM?”, without its name | Answer aloud |
    | “Hey Jarvis”, while it answers | Stop talking and listen |
    | “Repeat that”, “speak more slowly” | Do it |
-   | Nothing, for a minute | Go back to rest by itself |
+   | Nothing, for a few minutes, then an order without its name | Still be there, and do it |
+   | “Close Notepad”, a few minutes later and without its name | Ask before it closes it |
+   | “Go to sleep” | Go back to rest. Only its name wakes it |
    | “Hey Jarvis, open my downloads folder”, in one breath | Open it without greeting first |
    | Music or a video for ten minutes, saying nothing | Stay at rest |
    | “Hey Jarvis”, then “mute your microphone” | Close the microphone. “Hey Jarvis” then does nothing |
