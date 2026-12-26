@@ -46,4 +46,8 @@ python scripts/reference.py --check
 
 **A table.** Change `tables.py`, write an Alembic migration, then run `python scripts/reference.py`.
 
-**A screen.** Give it its loading, empty and error states, and a line in `e2e/journeys.spec.ts` that checks its accessibility.
+**A screen.** Give it its loading, empty and error states, and a line in `e2e/journeys.spec.ts` that checks its accessibility. Build it from `Screen`, `Heading`, `Card`, `Empty` and `Failure` in `components/ui.tsx`, so it opens like every other one.
+
+**A value.** A size, a corner, a shadow, a colour or a duration is named once, in `desktop/src/styles/app.css`, and a screen picks from those names. The eight sizes of text are `display`, `title`, `lead`, `heading`, `body`, `note`, `meta` and `micro`; numbers that are measurements take `num`, or `figure` when they are the point of their block. What React moves takes `QUICK` or `MOVE` from `lib/motion.ts`. If a screen needs a value that has no name, the value gets a name first.
+
+**A kind of entry in the sealed log.** Give it its words in `desktop/src/lib/audit.ts`. A test reads the service and fails when one is missing.
