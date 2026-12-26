@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>NEXUS · Trust this computer</title>
+<title>NEXUS: trust this computer</title>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; background: #07090b; color: #e6eef2; font: 400 17px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; }
   main { max-width: 34rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
-  .kicker { color: #41e4f4; font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 .4rem; }
+  /* Where this page stands among the steps: the same two bars the computer shows on its first day. */
+  .steps { display: flex; gap: .4rem; margin: 0 0 1.5rem; padding: 0; list-style: none; }
+  .steps li { width: 2.5rem; height: 2px; margin: 0; border-radius: 1px; background: #35434c; }
+  .steps li.done { background: #41e4f4; }
   h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 1rem; }
   p { color: #a3b3bd; margin: 0 0 1rem; }
   ol { margin: 0 0 1.5rem; padding-left: 1.3rem; }
@@ -23,7 +26,7 @@
 </head>
 <body>
 <main>
-  <p class="kicker">NEXUS · Phone Link · step 1 of 2</p>
+  <ol class="steps" aria-label="Step 1 of 2"><li class="done"></li><li></li></ol>
   <h1>Let this phone trust {computer}</h1>
   <p>Your phone and your computer talk in a way nobody else on the Wi-Fi can read or change. For that, the phone
      has to know your computer. You do this once.</p>

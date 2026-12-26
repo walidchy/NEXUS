@@ -20,7 +20,10 @@ h1 { font-size: 1.55rem; line-height: 1.2; margin: 0 0 .8rem; letter-spacing: -.
 p { margin: 0 0 1rem; color: var(--soft); }
 b { color: var(--ink); font-weight: 600; }
 .quiet { color: var(--faint); }
-.kicker { color: var(--cyan); font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 .4rem; }
+/* Where a page stands among the steps: the same bars the computer shows on its first day. */
+.steps { display: flex; gap: .4rem; margin: 0 0 1.5rem; padding: 0; list-style: none; }
+.steps li { width: 2.5rem; height: 2px; border-radius: 1px; background: var(--line-strong); }
+.steps li.done { background: var(--cyan); }
 
 .top { display: flex; align-items: center; gap: .55rem; margin-bottom: 1.6rem; min-height: 2rem; }
 .brand { font-weight: 700; letter-spacing: .14em; font-size: .9rem; }
@@ -28,7 +31,7 @@ b { color: var(--ink); font-weight: 600; }
 .link { font-size: .78rem; color: var(--faint); display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
 .link:empty { display: none; }
 .link::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: var(--line-strong); }
-.link[data-state="live"]::before { background: var(--cyan); box-shadow: 0 0 .6rem var(--cyan); }
+.link[data-state="live"]::before { background: var(--cyan); }
 .link[data-state="lost"]::before { background: var(--amber); }
 
 label { display: block; font-size: .85rem; color: var(--soft); margin: 1rem 0 .35rem; }
@@ -79,8 +82,10 @@ button.plain { background: transparent; color: var(--faint); border: 1px solid v
 #doing-more { text-align: center; min-height: 1.5rem; margin-bottom: 1.4rem; }
 
 .vitals { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin: 0 0 1.4rem; }
+/* A computer without a battery has three readings: they share one row, and none stands alone. */
+.vitals:has(#battery-box[hidden]) { grid-template-columns: repeat(3, 1fr); }
 .vitals > div { padding: .7rem .8rem .75rem; border: 1px solid var(--line); border-radius: .8rem; background: var(--graphite); }
-.vitals dt { font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.vitals dt { font-size: .85rem; color: var(--soft); }
 .vitals dd { margin: .1rem 0 0; }
 .vitals .value { display: block; margin-bottom: .45rem; font: 600 1.25rem/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
 .bar { display: block; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
@@ -90,12 +95,13 @@ button.plain { background: transparent; color: var(--faint); border: 1px solid v
 .plan { border: 1px solid var(--line); border-radius: .8rem; background: var(--graphite); padding: .85rem .9rem; margin-bottom: .8rem; }
 .plan h2 { font-size: 1rem; margin: 0 0 .6rem; font-weight: 600; }
 .plan ol { list-style: none; margin: 0; padding: 0; }
-.plan li { display: flex; gap: .6rem; align-items: baseline; padding: .22rem 0; color: var(--soft); font-size: .93rem; }
-.plan li::before { content: "○"; color: var(--line-strong); flex: none; width: 1rem; text-align: center; }
-.plan li[data-state="running"]::before, .plan li[data-state="verifying"]::before { content: "◐"; color: var(--amber); }
-.plan li[data-state="waiting"]::before { content: "?"; color: var(--amber); font-weight: 700; }
-.plan li[data-state="done"]::before, .plan li[data-state="already"]::before { content: "●"; color: var(--cyan); }
-.plan li[data-state="failed"]::before, .plan li[data-state="refused"]::before, .plan li[data-state="blocked"]::before { content: "×"; color: var(--red); font-weight: 700; }
+.plan li { display: flex; gap: .7rem; align-items: center; padding: .22rem 0; color: var(--soft); font-size: .93rem; }
+/* The mark of a step, as on the computer: empty until its turn, amber while it runs or waits, full once it was seen. */
+.plan li::before { content: ""; flex: none; width: .6rem; height: .6rem; border-radius: 50%; border: 1.5px solid var(--line-strong); }
+.plan li[data-state="running"]::before, .plan li[data-state="verifying"]::before { border-color: var(--amber); background: var(--amber); }
+.plan li[data-state="waiting"]::before { border-color: var(--amber); }
+.plan li[data-state="done"]::before, .plan li[data-state="already"]::before { border-color: var(--cyan); background: var(--cyan); }
+.plan li[data-state="failed"]::before, .plan li[data-state="refused"]::before, .plan li[data-state="blocked"]::before { border-color: var(--red); background: var(--red); }
 .plan li[data-state="running"], .plan li[data-state="verifying"], .plan li[data-state="waiting"] { color: var(--ink); }
 
 .said { display: flex; flex-direction: column; gap: .5rem; margin-bottom: 1.6rem; }
