@@ -269,7 +269,7 @@ async def test_a_voice_that_needs_a_moment_sends_a_chime_ahead(room: Room) -> No
         while len(room.loudspeaker.played) < 2:
             await asyncio.sleep(0.005)
     await room.until(Mode.LISTENING)
-    assert room.engine.spoken == ["Hello. What do you need?"]
+    assert first_greeting(room.engine.spoken)
 
 
 @pytest.mark.parametrize("tail", ["Jarvis.", "vis.", "Harvest", ""])
@@ -743,6 +743,11 @@ async def test_the_large_models_leave_the_memory_after_a_while(room: Room) -> No
 # -- what Walid found with 0.2.0: it listened on, and a second call was met with silence --------------------------
 
 
+def first_greeting(spoken: list[str]) -> bool:
+    """One sentence and no other: the greeting of the first call in hours, whatever the hour says it with."""
+    return len(spoken) == 1 and spoken[0].endswith(". What do you need?")
+
+
 def summons(room: Room) -> int:
     return len(room.shell.did("summon"))
 
@@ -833,7 +838,7 @@ async def test_a_call_is_answered_without_reading_anything(room: Room) -> None:
         while not room.engine.spoken:
             await asyncio.sleep(0.005)
     await room.until(Mode.LISTENING)
-    assert room.engine.spoken == ["Hello. What do you need?"]
+    assert first_greeting(room.engine.spoken)
 
 
 async def test_a_word_in_one_breath_with_the_name_is_obeyed_though_the_call_was_answered(room: Room) -> None:
@@ -860,9 +865,21 @@ async def test_the_end_of_the_name_read_while_the_call_is_answered_changes_nothi
     await room.until(Mode.SPEAKING, Mode.LISTENING)
     await room.until(Mode.LISTENING)
     await room.settle()
-    assert room.engine.spoken == ["Hello. What do you need?"]
+    assert first_greeting(room.engine.spoken)
     assert not room.engine.next, "it was read"
     assert not room.nexus.conversations.recent()
+
+
+async def test_a_name_that_ends_a_moment_late_is_still_answered_without_reading_it(room: Room) -> None:
+    """The detector knows the name before its last syllable is over. That is no order in the same breath."""
+    room.engine.patience, room.engine.reading = 8, 30.0
+    await room.set(microphone=True, wake_word=True)
+    await room.hear(CALL, SPEECH, SPEECH, SPEECH, SPEECH)
+    await room.quiet(0.5)
+    async with asyncio.timeout(2):
+        while not room.engine.spoken:
+            await asyncio.sleep(0.005)
+    assert first_greeting(room.engine.spoken), "though the hearing has not read a word yet"
 
 
 async def test_an_order_in_one_breath_with_the_name_is_not_met_with_a_greeting(room: Room) -> None:
@@ -888,7 +905,7 @@ async def test_a_sound_too_short_to_be_a_word_after_the_name_does_not_leave_the_
     async with asyncio.timeout(2):
         while not room.engine.spoken:
             await asyncio.sleep(0.005)
-    assert room.engine.spoken == ["Hello. What do you need?"]
+    assert first_greeting(room.engine.spoken)
 
 
 async def test_the_answers_to_a_call_are_made_before_anybody_calls(room: Room) -> None:
@@ -938,7 +955,7 @@ async def test_the_words_are_shown_when_they_are_heard(room: Room) -> None:
     turn = asyncio.create_task(room.assistant._speak(LONG, room.assistant._language, keep=True))
     await asyncio.sleep(0.05)
     assert (room.mode, room.assistant.view.said) == (Mode.THINKING, ""), "nothing is shown while nothing is heard"
-    assert room.engine.spoken == ["Hello. What do you need?"], "nothing new has been made yet"
+    assert first_greeting(room.engine.spoken), "nothing new has been made yet"
     await turn
     watching.cancel()
     said = [text for mode, text in seen if mode is Mode.SPEAKING]

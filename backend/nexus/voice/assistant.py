@@ -43,6 +43,8 @@ _BLOCK_SECONDS = BLOCK / RATE
 _KEPT = 9  # blocks from just before, 0.72 s: the order may follow the name at once
 _PATIENCE = 0.55  # seconds in which an order may follow the name, before NEXUS greets
 _NAME_ONLY = 0.36  # seconds of speech after the call that are the end of the name, and nothing else
+_A_WORD = 0.65  # seconds of speech after the call that can be one word at most: “stop”, “louder”
+_GRACE = 0.3  # seconds past the patience in which a name that ended late may still go quiet
 _TAIL = 0.3  # seconds in which the room still holds the voice of NEXUS
 _ANSWER_WITHIN = 25.0  # how long a question of NEXUS stays open
 _MEANT = 12.0  # seconds after its own words in which whatever is said is meant for NEXUS
@@ -402,17 +404,22 @@ class Assistant:
         elif change is False and not finished:
             self._change(Mode.LISTENING)
             self._until = max(self._until, now + 3)
-        patient = bool(self._greet_at) and now >= self._greet_at
-        if patient:
-            self._greet_at = 0.0
-        # Somebody who is still speaking when the patience ends says an order in the same breath as the name.
-        # What it is shows when it has been read. A sound too short to be a word is the end of the name.
-        too_short = self._greeting_due and not self._greet_at and change is False and not finished
-        if (patient and not session.talking) or too_short:
-            # Called, and the room is quiet: the call is answered now, and nothing has to be read for that.
-            # What the hearing holds is the name. If more than its last syllable came after it, a word such
-            # as “stop”, that is read while NEXUS answers, and obeyed.
-            self._greeting_due, self._session = False, None
+        answer = False
+        if self._greet_at and now >= self._greet_at:
+            # The patience is over. A quiet room after the name, or after the name and one short word, is answered.
+            brief = session.after <= _A_WORD
+            if brief and not session.talking:
+                answer = True
+            elif not brief or now >= self._greet_at + _GRACE:
+                # Somebody says an order in the same breath as the name. What it is shows when it has been read.
+                self._greet_at = 0.0
+        elif self._greeting_due and not self._greet_at and change is False and not finished:
+            # What followed the name was too short to be a word, and the hearing let it go.
+            answer = True
+        if answer:
+            # Nothing has to be read to answer a call. What the hearing holds is the name. If more than its last
+            # syllable came after it, a word such as “stop”, that is read while NEXUS answers, and obeyed.
+            self._greet_at, self._greeting_due, self._session = 0.0, False, None
             more = session.after > _NAME_ONLY
             heard = [*finished, *await asyncio.to_thread(session.flush)] if more else []
             self._change(Mode.THINKING)
