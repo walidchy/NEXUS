@@ -120,6 +120,37 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `POST /api/backups` | Copy the database now |  |
 | `POST /api/backups/{name}/restore` | Replace the database by a copy |  |
 
+## Diagnostics
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/diagnostics` | Every part and whether it works, the last order and its result, recent errors, processor and memory |  |
+| `POST /api/diagnostics/export` | Write the report and the end of the log, without secrets or names, into the Downloads folder |  |
+
+## Updates
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/updates` | Where an update stands. Reading this never goes online |  |
+| `POST /api/updates/check` | Ask GitHub for the latest release and its notes. Only when the user asks |  |
+| `POST /api/updates/download` | Fetch the installer and compare it with its published SHA-256. Progress comes as `update.changed` |  |
+| `POST /api/updates/install` | The user has confirmed this version: start its installer. NEXUS closes and comes back updated | `version` string |
+
+## Phone
+
+| Request | What it does | Body or query |
+| :-- | :-- | :-- |
+| `GET /api/phone` | Whether a phone can reach NEXUS, where, and which phones are paired |  |
+| `POST /api/phone/on` | Open the door on the network this computer is on now. Only on that network, until it is turned off |  |
+| `POST /api/phone/off` | Close the door, and every connection through it, now. Paired phones stay paired |  |
+| `POST /api/phone/welcome` | Offer the certificate to a phone that does not trust this computer yet, while a phone is being added |  |
+| `DELETE /api/phone/welcome` | Stop offering the certificate |  |
+| `POST /api/phone/pairing` | A new code for one phone. It counts once, for two minutes |  |
+| `DELETE /api/phone/pairing` | Take the code back |  |
+| `POST /api/phone/pairing/answer` | The answer of the desk to a phone that gave the code. Nothing else pairs a phone | `yes` boolean |
+| `DELETE /api/phone/phones/{id}` | Remove a phone. Its key is worth nothing from this moment, and what it had open is closed |  |
+| `POST /api/phone/certificate` | Make a new certificate. Every phone is removed, and has to trust this computer and be paired again | `confirmed` `True` |
+
 ## Voice
 
 | Request | What it does | Body or query |
@@ -167,6 +198,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `voice.heard` | How loud the microphone is, as sixteen bands every 40 ms. Never the sound itself. |
 | `voice.said` | How loud the voice of NEXUS will be while it speaks a sentence, in the same bands. |
 | `voice.trial` | What a trial of the wake phrases and the claps has counted so far. |
+| `phone.changed` | Phone Link changed: turned on or off, a phone asked to be paired, was paired or removed, or began or stopped watching. |
 
 ## Microphone
 

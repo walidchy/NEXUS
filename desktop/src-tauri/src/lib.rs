@@ -100,6 +100,7 @@ fn obey(app: &AppHandle, ask: Ask) {
             }
             tray::microphone(app, open, &mode);
         }
+        Ask::Phone { open, watching } => tray::phone(app, open, watching),
         Ask::Configure {
             shortcut,
             stop_shortcut,

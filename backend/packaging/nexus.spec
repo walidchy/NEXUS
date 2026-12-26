@@ -9,9 +9,9 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_sub
 
 here = Path(SPECPATH)
 # The detectors of the voice are small files beside the code. Without them NEXUS cannot be called by voice.
-datas = collect_data_files(
-    "nexus", includes=["**/*.py", "**/*.mako", "**/*.sql", "**/*.npz", "**/*.onnx"], include_py_files=True
-)
+# The page a phone is shown is there too: without it Phone Link has nothing to serve.
+kinds = ["py", "mako", "sql", "npz", "onnx", "html", "js", "css", "webmanifest", "png", "svg"]
+datas = collect_data_files("nexus", includes=[f"**/*.{kind}" for kind in kinds], include_py_files=True)
 binaries = []
 hidden = [
     *collect_submodules("nexus"),

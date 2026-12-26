@@ -3,8 +3,8 @@ import { api, ApiError, connect, forgetConnection, inTauri, socket } from '@/lib
 import { levels, show, silence } from '@/lib/levels'
 import { shell } from '@/lib/shell'
 import type {
-  Assistant, Chat, Download, KnowledgeProgress, LiveEvent, MachineFacts, Message, Mind, Notice, Phase, Plan, Reply, Run, Settings, State,
-  Trial, Update, Vitals, VoiceStatus,
+  Assistant, Chat, Download, KnowledgeProgress, LiveEvent, MachineFacts, Message, Mind, Notice, Phase, PhoneLink, Plan, Reply, Run, Settings,
+  State, Trial, Update, Vitals, VoiceStatus,
 } from '@/lib/types'
 
 export const SCREENS = [
@@ -45,6 +45,8 @@ interface Store {
   assistant: Assistant | null
   trial: Trial | null
   update: Update | null
+  /** Phone Link. Null with a service that has none. */
+  phone: PhoneLink | null
   notices: Notice[]
   downloads: Record<string, Partial<Download>>
   indexing: KnowledgeProgress | null
@@ -80,6 +82,7 @@ const EMPTY: Store = {
   assistant: null,
   trial: null,
   update: null,
+  phone: null,
   notices: [],
   downloads: {},
   indexing: null,
@@ -95,6 +98,17 @@ const set = useStore.setState
 const get = useStore.getState
 
 export const reset = (): void => set(EMPTY, true)
+
+/**
+ * What the service says about Phone Link, from an answer or from the news. An answer can arrive after the news
+ * of a later change, so the one with the lower number is dropped.
+ */
+export function seePhone(found: PhoneLink | undefined): boolean {
+  if (!found) return false
+  const known = get().phone
+  if (!known || found.revision >= known.revision) set({ phone: found })
+  return true
+}
 
 // -- moving around ---------------------------------------------------------------------------
 
@@ -196,6 +210,7 @@ export async function refresh(): Promise<void> {
       mind: state.mind,
       voice: state.voice,
       assistant: state.assistant ?? null,
+      phone: state.phone ?? null,
       notices: state.notifications,
       firstRun: state.first_run,
       chats,
@@ -298,6 +313,9 @@ export function receive(event: LiveEvent): void {
     case 'voice.changed':
       set({ assistant: event.data })
       if (event.data.mode === 'off' || event.data.mode === 'sleeping') silence(levels.heard)
+      break
+    case 'phone.changed':
+      seePhone(event.data)
       break
     case 'voice.heard':
       show(levels.heard, event.data.levels)

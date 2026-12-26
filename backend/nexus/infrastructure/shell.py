@@ -14,6 +14,7 @@ class Shell:
         """Without a window, in a browser or a terminal, nothing is sent."""
         self._out, self._lock = out, threading.Lock()
         self._microphone: tuple[bool, str] | None = None
+        self._phone: tuple[bool, int] | None = None
 
     def attach(self) -> None:
         self._out = sys.stdout
@@ -33,6 +34,12 @@ class Shell:
         if (open, mode) != self._microphone:
             self._microphone = (open, mode)
             self._tell(do="microphone", open=open, mode=mode)
+
+    def phone(self, open: bool, watching: int) -> None:
+        """For the icon near the clock: a door that is open, or a phone that watches, is never a surprise."""
+        if (open, watching) != self._phone:
+            self._phone = (open, watching)
+            self._tell(do="phone", open=open, watching=watching)
 
     def configure(self, shortcut: str, stop_shortcut: str, start_with_system: bool) -> None:
         self._tell(do="configure", shortcut=shortcut, stop_shortcut=stop_shortcut, start_with_system=start_with_system)

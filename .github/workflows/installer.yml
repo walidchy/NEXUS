@@ -65,6 +65,10 @@ jobs:
       - name: Ten orders of an ordinary day, in the installed program
         shell: pwsh
         run: scripts\windows\check-commands.ps1
+      # Phone Link, with Windows itself as the phone: its TLS, its certificate checks, its keys.
+      - name: A phone is paired with the installed program, sees it, and is removed
+        shell: pwsh
+        run: scripts\windows\check-phone.ps1
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -75,6 +79,7 @@ jobs:
             check-install.png
             check-commands.json
             check-commands.png
+            check-phone.json
           retention-days: 30
       - name: Install it over a NEXUS that has been used
         shell: pwsh

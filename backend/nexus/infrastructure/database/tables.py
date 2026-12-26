@@ -4,6 +4,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     CheckConstraint,
     Float,
     ForeignKey,
@@ -361,6 +362,22 @@ class Notification(Base):
     created_at: Mapped[str] = mapped_column(String(32), index=True)
     due_at: Mapped[str | None] = mapped_column(String(32), index=True)
     read_at: Mapped[str | None] = mapped_column(String(32))
+
+
+class Phone(Base):
+    """A phone that was paired at the desk. Its key is the public half: nothing here lets anyone sign as it."""
+
+    __tablename__ = "phones"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    key: Mapped[str] = mapped_column(String(120), unique=True)
+    permissions: Mapped[list[str]] = mapped_column(default=list)
+    paired_at: Mapped[str] = mapped_column(String(32))
+    seen_at: Mapped[str | None] = mapped_column(String(32))
+    address: Mapped[str | None] = mapped_column(String(45))
+    # The number of the last message that counted. A message with this number or a lower one is a copy.
+    counter: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 class Setting(Base):

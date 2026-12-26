@@ -19,7 +19,8 @@ export default defineConfig({
     viewport: { width: 1360, height: 860 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    launchOptions: process.env['CHROME'] ? { executablePath: process.env['CHROME'], args: ['--no-sandbox'] } : {},
+    // Every address in the journeys is on this machine. A proxy of the machine has no business with them.
+    launchOptions: process.env['CHROME'] ? { executablePath: process.env['CHROME'], args: ['--no-sandbox', '--no-proxy-server'] } : { args: ['--no-proxy-server'] },
   },
   webServer: {
     command: `node e2e/home.mjs && ${python} -m nexus serve --port ${PORT}`,

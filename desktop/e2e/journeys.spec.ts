@@ -1,7 +1,15 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, type Page, test } from '@playwright/test'
+import { devices, expect, type Page, test, webkit } from '@playwright/test'
+import { createHash } from 'node:crypto'
+import { get } from 'node:https'
+import { networkInterfaces as cards } from 'node:os'
 import { resolve } from 'node:path'
+import { TLSSocket } from 'node:tls'
+import type { PhoneLink } from '../src/lib/types'
 import { TOKEN } from '../playwright.config'
+
+/** The IPv4 addresses of this machine. */
+const networkInterfaces = (): string[] => Object.values(cards()).flatMap((found) => found ?? []).filter((card) => card.family === 'IPv4').map((card) => card.address)
 
 const home = resolve('test-results/home')
 const open = async (page: Page, screen = ''): Promise<void> => {
@@ -166,7 +174,7 @@ test('every action is in the sealed log', async ({ page }) => {
   await expect(page.getByText(/nothing was changed/)).toBeVisible()
 })
 
-for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/model', 'settings/voice', 'settings/control', 'settings/alerts', 'settings/data', 'settings/diagnostics', 'settings/updates', 'conversation'])
+for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/model', 'settings/voice', 'settings/control', 'settings/phone', 'settings/alerts', 'settings/data', 'settings/diagnostics', 'settings/updates', 'conversation'])
   test(`${screen} can be used by everyone`, async ({ page }) => {
     await open(page, screen)
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
@@ -201,4 +209,127 @@ test('diagnostics name every part, show the last order and save a report without
   await expect(page.getByText('“why is my computer slow?”')).toBeVisible()
   await page.getByRole('button', { name: 'Save a report' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'NEXUS-diagnostics-' })).toBeVisible()
+})
+
+test('a phone is added at the desk, sees what NEXUS does, and is removed', async ({ page, request, browser }) => {
+  const key = { authorization: `Bearer ${TOKEN}` }
+  const link = async (): Promise<PhoneLink> => (await (await request.get('/api/phone', { headers: key })).json()) as PhoneLink
+  expect(await link()).toMatchObject({ enabled: false, state: 'off', address: null, phones: [] })
+  test.skip(!networkInterfaces().some((card) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(card)), 'This machine has no address of a private network')
+
+  // Off until somebody turns it on, on a page that says what it opens.
+  await open(page)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Phone' }).click()
+  const door = page.getByRole('switch', { name: 'Let a phone on this network see NEXUS' })
+  await expect(door).not.toBeChecked()
+  await expect(page.getByText('nothing of NEXUS listens on the network')).toBeVisible()
+  await accessible(page)
+  await door.click()
+  await expect(page.locator('[data-phone]')).toHaveAttribute('data-phone', 'on')
+  const { address, port, fingerprint } = await link()
+  await expect(page.getByText(`Open at ${address}`)).toBeVisible()
+
+  // Step one: the phone fetches the certificate in the clear, and it is the one whose fingerprint is on the screen.
+  await page.getByRole('button', { name: 'Add a phone' }).click()
+  await expect(page.getByRole('img', { name: 'Code that opens the page with the certificate' })).toBeVisible()
+  const shown = (await page.getByLabel('Fingerprint of the certificate').innerText()).replace(/\s+/g, '')
+  expect(shown).toBe(fingerprint)
+  await accessible(page)
+  const welcome = (await link()).welcome!.page
+  const offered = await (await fetch(welcome)).text()
+  expect(offered).toContain('Let this phone trust')
+  const file = /href="([^"]+\.crt)"/.exec(offered)![1]
+  const certificate = Buffer.from(await (await fetch(new URL(file!, welcome))).arrayBuffer())
+  expect(createHash('sha256').update(certificate).digest('hex').toUpperCase()).toBe(fingerprint)
+
+  // Step two: the code. The certificate page is gone as soon as it is not needed.
+  await page.getByRole('button', { name: 'It is trusted: next' }).click()
+  await expect(page.getByLabel('Code to type on the phone')).toBeVisible()
+  await expect(fetch(welcome)).rejects.toThrow()
+  const pairing = (await link()).pairing!
+  await expect(page.getByLabel('Code to type on the phone')).toHaveText(pairing.code)
+
+  // What a phone checks before it says a word: that the computer is the one it was told to trust.
+  const trusted = `-----BEGIN CERTIFICATE-----\n${certificate.toString('base64').replace(/(.{64})/g, '$1\n')}\n-----END CERTIFICATE-----\n`
+  const seen = await new Promise<{ status: number; authorized: boolean }>((done, fail) => {
+    get({ host: address!, port, path: '/', ca: trusted }, (answer) => {
+      done({ status: answer.statusCode ?? 0, authorized: answer.socket instanceof TLSSocket && answer.socket.authorized })
+      answer.resume()
+    }).on('error', fail)
+  })
+  expect(seen).toEqual({ status: 200, authorized: true })
+  await expect(new Promise((done, fail) => get({ host: address!, port, path: '/' }, done).on('error', fail))).rejects.toThrow(/certificate|issuer/i)
+
+  // The phone: a small screen that opens the address the code holds.
+  // The size, the touch and the name of an iPhone, in WebKit, the engine an iPhone has. It is not an iPhone:
+  // what iOS itself does with the certificate and the Home Screen is not tried here. The certificate was
+  // checked above by Node; a browser has no setting for "trust this one", so here it is told not to look.
+  const direct = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/proxy/i.test(name))) as Record<string, string>
+  // Its own arguments: the ones in the configuration are for Chromium, and WebKit does not start with them.
+  const start = { env: direct, args: [] }
+  const safari = process.env['CI'] ? await webkit.launch(start) : await webkit.launch(start).catch((problem: unknown) => {
+    console.warn(`WebKit did not start here, so Chromium plays the phone: ${String(problem).split('\n')[0]}`)
+    return null
+  })
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 15']
+  const pocket = await (safari ?? browser).newContext({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, ignoreHTTPSErrors: true })
+  test.info().annotations.push({ type: 'phone', description: safari ? `WebKit ${safari.version()}` : 'Chromium: WebKit is not installed here' })
+  const phone = await pocket.newPage()
+  await phone.goto(pairing.page)
+  await expect(phone.getByRole('heading', { name: 'Pair this phone' })).toBeVisible()
+  await expect(phone.getByLabel('Code on the computer')).toHaveValue(pairing.code)
+  expect(phone.url()).not.toContain(pairing.code)
+  await accessible(phone)
+  await phone.getByLabel('A name for this phone').fill('Walid’s iPhone')
+  await phone.getByRole('button', { name: 'Pair' }).click()
+
+  // Both screens show six digits, and only the desk can say yes.
+  await expect(phone.getByRole('heading', { name: 'Look at your computer' })).toBeVisible()
+  const digits = (await phone.getByLabel('Six digits to compare').innerText()).trim()
+  expect(digits).toMatch(/^\d{3} \d{3}$/)
+  const question = page.getByRole('alertdialog', { name: 'A phone asks to be paired' })
+  await expect(question.getByText('Walid’s iPhone')).toBeVisible()
+  await expect(question.getByLabel('Six digits to compare')).toHaveText(digits)
+  expect((await link()).phones).toEqual([])
+  await accessible(page)
+  await question.getByRole('button', { name: 'They are the same: pair it' }).click()
+  await expect(page.getByText('Walid’s iPhone is paired.')).toBeVisible()
+  await page.getByRole('button', { name: 'Done' }).click()
+
+  // The phone sees the computer, live, and the desk shows that it is watched.
+  await expect(phone.getByRole('heading', { name: 'The microphone is off' })).toBeVisible()
+  await expect(phone.locator('#link')).toHaveText('Live')
+  await expect(phone.locator('#cpu')).toHaveText(/^\d+%$/)
+  await expect(page.getByRole('button', { name: 'Walid’s iPhone is watching' })).toBeVisible()
+  await expect(page.getByText('Watching now')).toBeVisible()
+  await accessible(phone)
+  await page.getByRole('button', { name: 'Center' }).click()
+  await say(page, 'why is my computer slow?')
+  await expect(phone.locator('#said p[data-by="user"]').last()).toHaveText('why is my computer slow?')
+  await expect(phone.locator('#said p[data-by="nexus"]').last()).toContainText(/processor|memory|Nothing/i)
+
+  // The key stays in the phone: after the page is opened again it is still known, without a code.
+  await phone.reload()
+  await expect(phone.locator('#link')).toHaveText('Live')
+  await expect(phone.locator('#said p[data-by="user"]').last()).toHaveText('why is my computer slow?')
+
+  // Removed at the desk: from that moment the phone is a stranger.
+  await page.getByRole('button', { name: 'Walid’s iPhone is watching' }).click()
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await page.getByRole('button', { name: 'Remove' }).click()
+  await expect(phone.getByRole('heading', { name: 'This phone is no longer paired' })).toBeVisible()
+  await expect(page.getByText('No phone is paired.')).toBeVisible()
+  expect((await link()).phones).toEqual([])
+
+  // Turned off: nothing listens any more.
+  await door.click()
+  await expect(page.locator('[data-phone]')).toHaveAttribute('data-phone', 'off')
+  await expect(new Promise((done, fail) => get({ host: address!, port, path: '/', ca: trusted }, done).on('error', fail))).rejects.toThrow()
+  const written = (await (await request.get('/api/audit?kind=phone', { headers: key })).json()) as { kind: string }[]
+  expect(written.map((entry) => entry.kind).reverse()).toEqual([
+    'phone.certificate', 'phone.on', 'phone.welcome.opened', 'phone.pairing.opened', 'phone.pairing.asked', 'phone.paired', 'phone.connected', 'phone.removed', 'phone.off',
+  ])
+  await pocket.close()
+  await safari?.close()
 })

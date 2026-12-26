@@ -1,0 +1,345 @@
+"""The few things a phone may ask for, and nothing else.
+
+This is not a copy of the interface the window uses. It is a list, written out below, and whatever is not on
+it does not exist: no route can be reached through it by guessing. The page itself says nothing about the
+computer. Everything that does is behind a signature (`messages`), except the two messages a phone needs to
+become known, which are behind the code on the screen (`pairing`).
+"""
+
+import asyncio
+import contextlib
+import json
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from starlette.types import Receive, Scope, Send
+
+from nexus.phone import messages
+from nexus.phone.pairing import Refused
+from nexus.security.limits import RateLimiter
+
+if TYPE_CHECKING:
+    from nexus.phone.link import PhoneLink
+
+log = logging.getLogger(__name__)
+PAGE = Path(__file__).parent / "page"
+MAX_BODY = 4096
+HEARTBEAT = 15.0
+# How long changes are gathered into one picture: a phone is never sent more than one a second.
+GATHER = 1.0
+STREAMS, STREAMS_EACH = 8, 2
+# What makes the picture on a phone change.
+_WATCHED = frozenset(
+    {"machine.vitals", "plan.changed", "plan.finished", "message.added", "phase.changed", "voice.changed"}
+)
+_SAID = frozenset({"message.added"})
+_KINDS = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".webmanifest": "application/manifest+json",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+}
+_FILES = {
+    "/": "index.html",
+    "/app.js": "app.js",
+    "/app.css": "app.css",
+    "/manifest.webmanifest": "manifest.webmanifest",
+    "/icon.svg": "icon.svg",
+    "/icon-180.png": "icon-180.png",
+    "/icon-512.png": "icon-512.png",
+}
+_POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+    "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+_ALWAYS = [
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"content-security-policy", _POLICY.encode()),
+    (b"cross-origin-opener-policy", b"same-origin"),
+    (b"cross-origin-resource-policy", b"same-origin"),
+    (b"permissions-policy", b"camera=(), geolocation=(), microphone=(), payment=(), usb=()"),
+]
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Pair(_Body):
+    code: str = Field(min_length=1, max_length=24)
+    name: str = Field(default="", max_length=120)
+    # 65 bytes in base64 without padding.
+    key: str = Field(pattern=r"^[A-Za-z0-9_-]{87}$")
+
+
+class Wait(_Body):
+    waiting: str = Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class _Refusal(Exception):
+    def __init__(self, status: int, error: str, **more: Any) -> None:
+        super().__init__(error)
+        self.status, self.body = status, {"error": error, **more}
+
+
+def pages() -> dict[str, tuple[bytes, bytes]]:
+    """The page, read once. A request never touches a file, so no path can lead out of the folder."""
+    return {path: (_KINDS[Path(name).suffix].encode(), (PAGE / name).read_bytes()) for path, name in _FILES.items()}
+
+
+class Door:
+    """The ASGI application behind the gate."""
+
+    def __init__(
+        self,
+        link: "PhoneLink",
+        came_from: Callable[[int], str | None],
+        hosts: frozenset[str],
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._link, self._came_from, self._hosts, self._clock = link, came_from, hosts, clock
+        self._pages = pages()
+        self._calls = RateLimiter(per_second=4, burst=30)
+        self._pairings = RateLimiter(per_second=0.5, burst=8)
+        self._streams: dict[str, int] = {}
+        self._asks: dict[tuple[str, str], Callable[[Scope, Receive, str], Awaitable[Any]]] = {
+            ("POST", "/pair"): self._pair,
+            ("POST", "/pair/wait"): self._wait,
+            ("GET", "/state"): self._state,
+            ("POST", "/bye"): self._bye,
+        }
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return
+        client = scope.get("client")
+        address = self._came_from(int(client[1])) if client else None
+        try:
+            if address is None:
+                # Not through the gate: a program on this computer that found the inner port.
+                raise _Refusal(403, "outside")
+            await self._answer(scope, receive, send, address)
+        except _Refusal as refusal:
+            await _reply(send, refusal.status, refusal.body)
+
+    async def _answer(self, scope: Scope, receive: Receive, send: Send, address: str) -> None:
+        headers = {key.decode("latin-1"): value.decode("latin-1") for key, value in scope["headers"]}
+        method, path = str(scope["method"]), str(scope["path"])
+        host = headers.get("host", "")
+        if host not in self._hosts:
+            raise _Refusal(421, "host")
+        # A page of another site, open on the phone, must not be able to talk to this computer.
+        if headers.get("origin", f"https://{host}") != f"https://{host}":
+            raise _Refusal(403, "origin")
+        if headers.get("sec-fetch-site", "same-origin") not in {"same-origin", "none"}:
+            raise _Refusal(403, "origin")
+        if not self._calls.allow(address):
+            raise _Refusal(429, "slow")
+        if scope.get("query_string"):
+            raise _Refusal(404, "nothing")
+        if method == "GET" and path in self._pages:
+            kind, body = self._pages[path]
+            await _send(send, 200, kind, body, cache=b"no-cache")
+        elif (method, path) == ("GET", "/stream"):
+            await self._stream(scope, receive, send, address)
+        elif (method, path) in self._asks:
+            await _reply(send, 200, await self._asks[method, path](scope, receive, address))
+        else:
+            raise _Refusal(404, "nothing")
+
+    # -- becoming known ---------------------------------------------------------------------------
+
+    async def _pair(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
+        if not self._pairings.allow(address):
+            raise _Refusal(429, "slow")
+        asked = _parsed(Pair, await _body(scope, receive))
+        window = self._link.pairing
+        if window is None:
+            raise _Refusal(403, "closed")
+        try:
+            request = window.ask(asked.code, asked.name, messages.decode(asked.key), address)
+        except Refused as refused:
+            self._link.refused(address, refused.why)
+            raise _Refusal(403, refused.why) from refused
+        self._link.asked(request)
+        return {"door": self._link.door, "computer": self._link.computer, "waiting": request.waiting}
+
+    async def _wait(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
+        asked = _parsed(Wait, await _body(scope, receive))
+        window = self._link.waited(asked.waiting)
+        if window is None:
+            raise _Refusal(403, "closed")
+        window.tick()
+        if window.state == "paired":
+            return {"state": "paired", "phone": window.phone}
+        return {"state": "waiting" if window.state == "asked" else window.state}
+
+    # -- once known -------------------------------------------------------------------------------
+
+    def _known(self, scope: Scope, address: str, body: bytes = b"", may: str | None = "see") -> dict[str, Any]:
+        """The phone that signed this message, or a refusal that says as little as it can."""
+        try:
+            stamp = messages.read(_headers(scope).get("authorization", ""))
+            phone = self._link.phones.get(stamp.phone)
+            if phone is None:
+                raise messages.Unsigned
+            said = messages.signed(self._link.door, stamp, str(scope["method"]), str(scope["path"]), body)
+            messages.verify(phone["key"], stamp, said)
+            messages.fresh(stamp, int(self._clock() * 1000))
+        except messages.Unsigned:
+            raise _Refusal(401, "unknown") from None
+        except messages.Late as late:
+            raise _Refusal(409, "clock", now=late.hint) from None
+        if not self._link.phones.advance(phone["id"], stamp.number, address):
+            again = self._link.phones.get(phone["id"])
+            if again is None:
+                raise _Refusal(401, "unknown")
+            # A copy of a message that already counted, or a phone whose numbers started again.
+            raise _Refusal(409, "number", after=again["counter"])
+        if may is not None and may not in phone["permissions"]:
+            raise _Refusal(403, "permission")
+        return phone
+
+    async def _state(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
+        self._known(scope, address)
+        self._link.said()
+        return self._link.sight()
+
+    async def _bye(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
+        """A phone takes itself off the list. It can remove nobody else."""
+        phone = self._known(scope, address, await _body(scope, receive), may=None)
+        self._link.remove(str(phone["id"]), by="phone")
+        return {"state": "removed"}
+
+    async def _stream(self, scope: Scope, receive: Receive, send: Send, address: str) -> None:
+        """The same picture, sent again each time it changes, until the phone goes or is removed."""
+        phone = self._known(scope, address)
+        id = str(phone["id"])
+        if sum(self._streams.values()) >= STREAMS or self._streams.get(id, 0) >= STREAMS_EACH:
+            raise _Refusal(429, "busy")
+        self._streams[id] = self._streams.get(id, 0) + 1
+        removed = self._link.joined(id)
+        try:
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 200,
+                    "headers": [
+                        (b"content-type", b"application/x-ndjson"),
+                        (b"cache-control", b"no-store"),
+                        *_ALWAYS,
+                    ],
+                }
+            )
+
+            async def goodbye() -> None:
+                while (await receive())["type"] != "http.disconnect":
+                    continue
+
+            ways = [
+                asyncio.ensure_future(self._tell(send)),
+                asyncio.ensure_future(goodbye()),
+                asyncio.ensure_future(removed.wait()),
+            ]
+            try:
+                await asyncio.wait(ways, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for way in ways:
+                    way.cancel()
+                await asyncio.gather(*ways, return_exceptions=True)
+            with contextlib.suppress(OSError):
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+        finally:
+            self._streams[id] -= 1
+            if not self._streams[id]:
+                del self._streams[id]
+            self._link.left(id, removed)
+
+    async def _tell(self, send: Send) -> None:
+        last, sent = "", 0.0
+        moment = asyncio.get_running_loop().time
+        self._link.said()
+        async with self._link.bus.subscribe() as queue:
+            while True:
+                line = json.dumps(self._link.sight(), ensure_ascii=False, separators=(",", ":"))
+                body = None
+                if line != last:
+                    body = line.encode() + b"\n"
+                elif moment() - sent >= HEARTBEAT:
+                    # An empty line says "still here": the phone knows the link is alive, and so does the gate.
+                    body = b"\n"
+                if body is not None:
+                    try:
+                        await send({"type": "http.response.body", "body": body, "more_body": True})
+                    except OSError:
+                        return
+                    last, sent = line, moment()
+                with contextlib.suppress(TimeoutError):
+                    async with asyncio.timeout(max(0.2, HEARTBEAT - (moment() - sent))):
+                        while True:
+                            event = await queue.get()
+                            if event.type in _SAID:
+                                self._link.said()
+                            if event.type in _WATCHED:
+                                break
+                    # Many changes at once make one picture, and never more than one a second.
+                    await asyncio.sleep(GATHER)
+                    while not queue.empty():
+                        if queue.get_nowait().type in _SAID:
+                            self._link.said()
+
+
+def _headers(scope: Scope) -> dict[str, str]:
+    return {key.decode("latin-1"): value.decode("latin-1") for key, value in scope["headers"]}
+
+
+def _parsed[T: BaseModel](model: type[T], body: bytes) -> T:
+    try:
+        return model.model_validate_json(body)
+    except ValidationError:
+        raise _Refusal(400, "shape") from None
+
+
+async def _body(scope: Scope, receive: Receive) -> bytes:
+    """What was sent, counted as it arrives: the length a sender claims is not believed."""
+    claimed = _headers(scope).get("content-length", "0")
+    if not claimed.isdigit() or int(claimed) > MAX_BODY:
+        raise _Refusal(413, "large")
+    parts, size = [], 0
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            raise _Refusal(400, "shape")
+        size += len(message.get("body", b""))
+        if size > MAX_BODY:
+            raise _Refusal(413, "large")
+        parts.append(message.get("body", b""))
+        if not message.get("more_body"):
+            return b"".join(parts)
+
+
+async def _send(send: Send, status: int, kind: bytes, body: bytes, cache: bytes = b"no-store") -> None:
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", kind),
+                (b"content-length", str(len(body)).encode()),
+                (b"cache-control", cache),
+                *_ALWAYS,
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+async def _reply(send: Send, status: int, body: dict[str, Any]) -> None:
+    await _send(send, status, b"application/json", json.dumps(body, separators=(",", ":")).encode())

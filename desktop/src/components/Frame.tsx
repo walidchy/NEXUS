@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  Bell, BookOpen, Brain, Command, Copy, Cpu, FolderGit2, History, MessagesSquare, Minus, Settings2, ShieldCheck, Workflow, X,
+  Bell, BookOpen, Brain, Command, Copy, Cpu, FolderGit2, History, MessagesSquare, Minus, Settings2, ShieldCheck, Smartphone, Workflow, X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { api, inTauri } from '@/lib/api'
@@ -94,7 +94,8 @@ function Notices() {
 }
 
 export function TitleBar() {
-  const { machine, mind, watching, settings } = useStore((state) => state)
+  const { machine, mind, watching, settings, phone } = useStore((state) => state)
+  const phones = phone?.phones.filter((row) => row.connected) ?? []
   return (
     <header data-tauri-drag-region className="z-40 flex h-11 shrink-0 items-center justify-between border-b border-line bg-graphite pr-1.5 pl-3.5">
       <div className="pointer-events-none flex items-center gap-2.5">
@@ -104,6 +105,11 @@ export function TitleBar() {
       </div>
       <div className="flex items-center gap-1">
         {watching && <span className="mr-2 flex items-center gap-2 text-[13px] text-amber"><span className="size-2 rounded-full bg-amber" aria-hidden />Looking at the screen</span>}
+        {phones.length > 0 && (
+          <button type="button" onClick={() => open('settings', 'phone')} className="mr-1 flex h-7 items-center gap-1.5 rounded-lg px-2 text-[13px] text-cyan hover:bg-raised" title="A paired phone sees what NEXUS is doing">
+            <Smartphone size={14} aria-hidden />{phones.length === 1 ? `${phones[0]?.name} is watching` : `${phones.length} phones are watching`}
+          </button>
+        )}
         {settings?.desktop_control && <span className="mr-2 text-[13px] text-soft max-sm:hidden">Desktop control is on</span>}
         <button type="button" onClick={() => open('settings', 'model')} className="mr-1 flex h-7 items-center gap-2 rounded-lg px-2 text-[13px] text-soft hover:bg-raised hover:text-ink">
           <span className={cx('size-1.5 rounded-full', mind?.ready ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />

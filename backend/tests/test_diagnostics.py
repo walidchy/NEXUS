@@ -26,7 +26,7 @@ async def client(nexus: Nexus) -> AsyncIterator[httpx.AsyncClient]:
 async def test_every_part_is_named_with_its_state(nexus: Nexus) -> None:
     found = await diagnostics.report(nexus)
     parts = {part["id"]: part for part in found["parts"]}
-    assert list(parts) == ["backend", "database", "microphone", "wake", "hearing", "speech", "model", "engine"]
+    assert list(parts) == ["backend", "database", "microphone", "wake", "hearing", "speech", "model", "phone", "engine"]
     assert all(part["state"] in {"ok", "warn", "bad", "off"} and part["detail"] for part in parts.values())
     assert parts["backend"]["state"] == parts["database"]["state"] == parts["engine"]["state"] == "ok"
     # Nothing is on in a new installation, and that is said as it is, not as a fault.

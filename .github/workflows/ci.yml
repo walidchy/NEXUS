@@ -109,7 +109,7 @@ jobs:
       - run: pip install -e "backend[documents]"
       - run: npm ci
         working-directory: desktop
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
         working-directory: desktop
       - run: npm run e2e
         working-directory: desktop

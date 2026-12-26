@@ -165,3 +165,19 @@ def test_no_search_text_is_a_syntax_error(database: Database, query: str) -> Non
     if match:
         with database.session() as session:
             raw(session, "SELECT rowid FROM memories_search WHERE memories_search MATCH :match", match=match)
+
+
+def test_lines_written_in_the_same_millisecond_keep_their_order(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An answer follows its question, even when both were written in one tick of the clock."""
+    from nexus.infrastructure.database import repositories
+
+    monkeypatch.setattr(repositories, "stamp", lambda: "2026-12-26T12:00:00.000+00:00")
+    chats = Conversations(database)
+    chat = chats.open()
+    written = [f"line {number}" for number in range(40)]
+    for line in written:
+        chats.add(chat, "user", line)
+    assert [row["text"] for row in chats.messages(chat)] == written
+    assert [row["text"] for row in chats.messages(chat, 6)] == written[-6:]

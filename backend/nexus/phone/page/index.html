@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07090b">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NEXUS">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="stylesheet" href="/app.css">
+<title>NEXUS</title>
+</head>
+<body>
+<main id="app" data-view="start">
+  <header class="top">
+    <img src="/icon.svg" alt="" width="28" height="28">
+    <span class="brand">NEXUS</span>
+    <span id="computer" class="computer"></span>
+    <span id="link" class="link" role="status" aria-live="polite"></span>
+  </header>
+
+  <section id="start" class="view" aria-busy="true">
+    <p class="quiet">One moment…</p>
+  </section>
+
+  <section id="pair" class="view" hidden>
+    <p class="kicker">Phone Link · step 2 of 2</p>
+    <h1>Pair this phone</h1>
+    <p>Type the code that your computer shows under <b>Settings, Phone</b>. It counts once, for two minutes.</p>
+    <form id="pair-form" novalidate>
+      <label for="code">Code on the computer</label>
+      <input id="code" name="code" class="code" autocomplete="off" autocapitalize="characters" autocorrect="off"
+             spellcheck="false" inputmode="text" maxlength="12" placeholder="ABCD-EFGH" required>
+      <label for="name">A name for this phone</label>
+      <input id="name" name="name" autocomplete="off" maxlength="40" required>
+      <button id="pair-go" type="submit">Pair</button>
+    </form>
+    <p id="pair-problem" class="problem" role="alert" hidden></p>
+    <p id="home-tip" class="tip" hidden>On an iPhone, first add this page to your Home Screen: tap Share, then
+       <b>Add to Home Screen</b>. Open NEXUS from there and pair there. Safari and the Home Screen keep their keys
+       apart.</p>
+  </section>
+
+  <section id="confirm" class="view" hidden>
+    <p class="kicker">Almost there</p>
+    <h1>Look at your computer</h1>
+    <p>It asks whether to pair this phone, and shows six digits. Say yes there <b>only if they are these</b>:</p>
+    <output id="digits" class="digits" aria-label="Six digits to compare"></output>
+    <p id="confirm-note" class="quiet" role="status">Waiting for the answer at the computer…</p>
+  </section>
+
+  <section id="watch" class="view" hidden>
+    <div class="core" id="core" data-voice="off" data-phase="idle" aria-hidden="true"><i></i><i></i><i></i></div>
+    <h1 id="doing" class="doing" aria-live="polite"></h1>
+    <p id="doing-more" class="quiet"></p>
+
+    <dl class="vitals" aria-label="The computer right now">
+      <div><dt>Processor</dt><dd><span id="cpu" class="value">–</span><span class="bar"><i id="cpu-bar"></i></span></dd></div>
+      <div><dt>Memory</dt><dd><span id="memory" class="value">–</span><span class="bar"><i id="memory-bar"></i></span></dd></div>
+      <div><dt>Disk</dt><dd><span id="disk" class="value">–</span><span class="bar"><i id="disk-bar"></i></span></dd></div>
+      <div id="battery-box"><dt>Battery</dt><dd><span id="battery" class="value">–</span><span class="bar"><i id="battery-bar"></i></span></dd></div>
+    </dl>
+
+    <section id="plans" aria-label="What NEXUS is working on"></section>
+    <section id="said" class="said" aria-label="The last things that were said"></section>
+
+    <footer class="foot">
+      <button id="forget" type="button" class="plain">Forget this computer</button>
+    </footer>
+  </section>
+
+  <section id="trouble" class="view" hidden>
+    <h1 id="trouble-title"></h1>
+    <p id="trouble-text"></p>
+    <button id="trouble-go" type="button"></button>
+  </section>
+</main>
+<noscript><p class="problem">This page needs JavaScript to keep a key for this phone.</p></noscript>
+<script src="/app.js" defer></script>
+</body>
+</html>

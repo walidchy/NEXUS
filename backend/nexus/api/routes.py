@@ -21,6 +21,7 @@ from nexus.infrastructure import sound
 from nexus.infrastructure.database import RestoreError
 from nexus.infrastructure.detect import git_state
 from nexus.infrastructure.machine import Machine
+from nexus.phone.link import LinkError, View
 from nexus.providers import ModelError
 from nexus.providers.ollama import Ollama
 from nexus.security import Approval, Forbidden, Mismatch
@@ -64,6 +65,7 @@ async def state(request: Request) -> dict[str, Any]:
         "mind": await app.mind.status(),
         "voice": {**app.voice.status(), "native": sound.available()},
         "assistant": app.assistant.view.model_dump(mode="json"),
+        "phone": app.phone.view.model_dump(mode="json"),
         "notifications": app.notifications.recent(30),
         "first_run": not app.projects.all()
         and not app.settings.current.file_roots
@@ -789,6 +791,98 @@ async def install_update(request: Request, body: Confirmed) -> dict[str, Any]:
         "update.installed", {"from": app.updates.view.current, "to": body.version, "sha256": app.updates.view.sha256}
     )
     return app.updates.view.model_dump()
+
+
+# -- phone link -------------------------------------------------------------------------------
+#
+# What the window may do about phones. A phone itself never comes here: it has a door of its own, with a list
+# of its own (`nexus.phone.door`).
+
+
+def _phone(view: View) -> dict[str, Any]:
+    return view.model_dump(mode="json")
+
+
+@router.get("/phone", tags=["phone"])
+async def phone(request: Request) -> dict[str, Any]:
+    """Whether a phone can reach NEXUS, where, and which phones are paired."""
+    return _phone(nexus(request).phone.view)
+
+
+@router.post("/phone/on", tags=["phone"])
+async def phone_on(request: Request) -> dict[str, Any]:
+    """Open the door on the network this computer is on now. Only on that network, until it is turned off."""
+    try:
+        return _phone(await nexus(request).phone.turn_on())
+    except LinkError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.post("/phone/off", tags=["phone"])
+async def phone_off(request: Request) -> dict[str, Any]:
+    """Close the door, and every connection through it, now. Paired phones stay paired."""
+    return _phone(await nexus(request).phone.turn_off())
+
+
+@router.post("/phone/welcome", tags=["phone"])
+async def phone_welcome(request: Request) -> dict[str, Any]:
+    """Offer the certificate to a phone that does not trust this computer yet, while a phone is being added."""
+    try:
+        return _phone(await nexus(request).phone.open_welcome())
+    except LinkError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.delete("/phone/welcome", tags=["phone"])
+async def phone_welcome_over(request: Request) -> dict[str, Any]:
+    """Stop offering the certificate."""
+    return _phone(await nexus(request).phone.close_welcome())
+
+
+@router.post("/phone/pairing", tags=["phone"])
+async def phone_pairing(request: Request) -> dict[str, Any]:
+    """A new code for one phone. It counts once, for two minutes."""
+    try:
+        return _phone(nexus(request).phone.open_pairing())
+    except LinkError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.delete("/phone/pairing", tags=["phone"])
+async def phone_pairing_over(request: Request) -> dict[str, Any]:
+    """Take the code back."""
+    return _phone(nexus(request).phone.close_pairing())
+
+
+class Answer(Body):
+    yes: bool
+
+
+@router.post("/phone/pairing/answer", tags=["phone"])
+async def phone_pairing_answer(request: Request, body: Answer) -> dict[str, Any]:
+    """The answer of the desk to a phone that gave the code. Nothing else pairs a phone."""
+    try:
+        return _phone(nexus(request).phone.answer(body.yes))
+    except LinkError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.delete("/phone/phones/{id}", tags=["phone"], status_code=204)
+async def phone_remove(request: Request, id: str) -> None:
+    """Remove a phone. Its key is worth nothing from this moment, and what it had open is closed."""
+    if not nexus(request).phone.remove(id):
+        raise HTTPException(404, "This phone is not paired any more.")
+
+
+class NewCertificate(Body):
+    # Every phone has to trust this computer again. The window asks, and says so, before it sends this.
+    confirmed: Literal[True]
+
+
+@router.post("/phone/certificate", tags=["phone"])
+async def phone_certificate(request: Request, body: NewCertificate) -> dict[str, Any]:
+    """Make a new certificate. Every phone is removed, and has to trust this computer and be paired again."""
+    return _phone(await nexus(request).phone.renew())
 
 
 # -- voice ------------------------------------------------------------------------------------

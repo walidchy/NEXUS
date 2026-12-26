@@ -1,8 +1,33 @@
-# Phone Link (0.3): the plan
+# Phone Link (0.3)
 
-A phone on the same Wi-Fi sees what NEXUS is doing and gives it orders. This file is the design and the plan.
-**Nothing of it is built yet**, and nothing will be before hands-free voice (0.2) has passed its checks on a
-real microphone.
+A phone on the same Wi-Fi sees what NEXUS is doing and, later, gives it orders. This file is the design and the
+plan. **The first step is built: a paired phone can watch. It is in `main`, off until it is turned on, not
+released, and no real phone has tried it.**
+
+## What is built: step one
+
+Where this section and the plan below differ, this section is what the code does (`backend/nexus/phone/`).
+
+| Part | What it does | Checked by |
+| :-- | :-- | :-- |
+| Off by default | Nothing listens on the network until it is turned on in **Settings, Phone**, on a page that says what it opens. It is turned off there, or from the icon near the clock, and that closes every connection at once | `test_phone_link.py`, `test_phone_real.py` |
+| Only at home | It listens on one network card, on the network where it was turned on, recognised by its router. On another network it stays closed. On Windows it also stays closed on a network that Windows calls public | `test_phone_link.py`, `test_phone_network.py` |
+| The gate | A connection from outside that network is closed before a byte of it is read. The server that answers phones listens on this computer only. A connection that says nothing, a flood, or too many from one address are dropped | `test_phone_gate.py` |
+| The certificate | A root that the phone is told to trust once, and whose key is thrown away after one signature. The key that stays can only vouch for this computer's local name and for private addresses. Checked with OpenSSL: a stolen key cannot vouch for a website | `test_phone_identity.py` |
+| Two codes | The first opens a plain page that hands out the certificate, with the fingerprint to compare on the screen of the computer. The second holds the address and a code of eight characters, good once, for two minutes, five tries | `test_phone_pairing.py`, `test_phone_door.py` |
+| A yes at the desk | The phone and the computer each work out six digits. Nothing is paired until somebody at the computer has said that they are the same | `test_phone_door.py`, `e2e/journeys.spec.ts` |
+| Signed messages | Each message is signed with a key that cannot be copied out of the phone, and carries the time and a number that only goes up. A copy, a late message and a removed phone are refused | `test_phone_messages.py`, `test_phone_door.py` |
+| What a phone may ask | A list of five messages and the page. Nothing else exists there: no route of the window can be reached | `test_phone_door.py` |
+| What a phone sees | The state of the voice, the processor, memory, disk and battery, the running plan by its titles, and the last six lines of the conversation, with secrets taken out | `test_phone_sight.py` |
+| Never unnoticed | A mark in the window and in what the icon near the clock says, a notice the first time each day, and the sealed log | `test_phone_link.py` |
+
+**Tried:** every part by its tests; the whole way, from the first code to the removal, by a browser on the
+WebKit engine with the size and the name of an iPhone, against the real service over real TLS
+(`e2e/journeys.spec.ts`); and the certificate chain by OpenSSL, in Python and in Node.
+
+**Not tried:** a real iPhone. What iOS does with the certificate profile and its trust setting, what the Home
+Screen keeps, how Safari behaves in a pocket, and what the firewall of Windows does with a second device are
+unknown until somebody tries them.
 
 ## What it is, and what it is not
 

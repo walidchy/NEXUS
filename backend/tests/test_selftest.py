@@ -23,6 +23,7 @@ def test_the_detectors_work_on_sound_made_here() -> None:
         "Cost of waiting for a call",
         "Sound system",
         "Microphone",
+        "Phone Link",
     ]
     for name in ("Speech library", "Sound to numbers", "Two claps", "Wake phrases"):
         assert found[name].fine, found[name].detail
@@ -32,6 +33,8 @@ def test_the_detectors_work_on_sound_made_here() -> None:
     cost = found["Cost of waiting for a call"]
     assert cost.fine and not cost.needed, cost.detail
     assert float(cost.detail.split("which is ")[1].split("%")[0]) < 50
+    assert found["Phone Link"].fine and found["Phone Link"].needed, found["Phone Link"].detail
+    assert "7 files of the page" in found["Phone Link"].detail
     # A computer may have no microphone. That is said, and it is not a fault of the program.
     assert not found["Microphone"].needed
     assert found["Sound system"].needed == (sys.platform == "win32")
@@ -58,8 +61,19 @@ def test_the_command_passes_when_every_needed_part_works() -> None:
 def test_the_installer_carries_every_file_that_lives_beside_the_code() -> None:
     """PyInstaller copies only the kinds of file it is told about. A new kind must be named there."""
     spec = (BACKEND / "packaging" / "nexus.spec").read_text(encoding="utf-8")
-    carried = set(re.findall(r'"\*\*/\*(\.\w+)"', spec))
+    kinds = re.search(r"kinds = \[([^\]]+)\]", spec)
+    assert kinds is not None
+    carried = {f".{kind}" for kind in re.findall(r'"(\w+)"', kinds[1])}
     beside = {
         path.suffix for path in (BACKEND / "nexus").rglob("*") if path.is_file() and "__pycache__" not in path.parts
     }
     assert beside - {".pyc"} <= carried, f"not in the installer: {sorted(beside - carried)}"
+
+
+def test_a_page_left_out_of_the_build_fails_the_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from nexus.phone import door
+
+    monkeypatch.setattr(door, "PAGE", tmp_path)
+    found = {check.name: check for check in selftest.run()}
+    assert not found["Phone Link"].fine and found["Phone Link"].needed
+    assert CliRunner().invoke(app, ["selftest"]).exit_code == 1

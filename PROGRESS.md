@@ -49,10 +49,10 @@ That was fixed, and it had not been tried again when 0.2.0 was published.
 | A page that names every part and saves a report without names | Done | `test_diagnostics.py`, `e2e/journeys.spec.ts` |
 | Looking for a newer NEXUS, checking it and installing it after a yes | Done | `test_updates.py`, `check-upgrade.ps1` from the released 0.1.0 |
 | Ten orders of an ordinary day in the installed program | Done | `check-commands.ps1` |
-| Processor, memory and start measured on Windows | Done on the machine of GitHub: ready in 2.4 s, 368 MB for the window and the service, 0.16% of the processor at rest, and 2.1% of one core while it waits for its name | `check-install.json`, `nexus selftest` |
-| Tried by a person, with a real microphone | **Not yet** | |
+| Processor, memory and start measured on Windows | Done on the machine of GitHub, over the last five builds: ready in 2.3 to 5.0 s, 360 to 369 MB for the window and the service, 0.16 to 0.37% of the processor at rest. Waiting for its name: 2.1 to 2.6% of one core | `check-install.json`, `nexus selftest` |
+| Tried by a person, with a real microphone | **Once.** The microphone did not open after an update from 0.1. Fixed in 0.2.0, and not tried again since | `docs/REPORT-0.2.md` |
 
-After 0.2 comes the phone: [the plan](docs/PHONE_LINK.md). Nothing of it is built.
+After 0.2 comes the phone: [Phone Link](docs/PHONE_LINK.md). Its first step, a paired phone that can watch, is in `main`: off until it is turned on, not released, and not tried with a real phone.
 
 ## Known limits
 

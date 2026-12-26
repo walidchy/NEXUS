@@ -335,6 +335,36 @@ export interface Update {
   checked_at: string
 }
 
+/** A phone that was paired at the desk. */
+export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean }
+
+/** Phone Link: whether a phone can reach NEXUS, where, and who is paired. */
+export interface PhoneLink {
+  /** Goes up with every change, so the older of two answers is recognised. */
+  revision: number
+  enabled: boolean
+  state: 'off' | 'on' | 'no_network' | 'public' | 'elsewhere' | 'port' | 'identity'
+  problem: string
+  address: string | null
+  port: number
+  card: string | null
+  /** The network is recognised by its router, and not only by its range of addresses. */
+  exact: boolean
+  fingerprint: string | null
+  /** False when the key lasts only until NEXUS closes. */
+  kept: boolean
+  phones: PhoneRow[]
+  welcome: { page: string; seconds: number } | null
+  pairing: {
+    state: 'open' | 'asked' | 'paired' | 'refused' | 'closed'
+    page: string
+    code: string
+    seconds: number
+    tries: number
+    request: { name: string; address: string; digits: string } | null
+  } | null
+}
+
 export type PartState = 'ok' | 'warn' | 'bad' | 'off'
 
 /** What `/diagnostics` answers. */
@@ -412,6 +442,7 @@ export interface State {
   mind: Mind
   voice: VoiceStatus
   assistant?: Assistant
+  phone?: PhoneLink
   notifications: Notice[]
   first_run: boolean
 }
@@ -449,6 +480,7 @@ export interface Events {
   'voice.heard': { levels: number[][] }
   'voice.said': { seconds: number; levels: number[][] }
   'voice.trial': Trial
+  'phone.changed': PhoneLink
   'desktop.target': { label: string; left: number; top: number; width: number; height: number }
 }
 export type LiveEvent = { [Type in keyof Events]: { type: Type; at: string; data: Events[Type] } }[keyof Events]

@@ -51,6 +51,11 @@ pub enum Ask {
         stop_shortcut: String,
         start_with_system: bool,
     },
+    /// Phone Link changed: whether its door is open, and how many phones are watching.
+    Phone {
+        open: bool,
+        watching: u32,
+    },
     /// The user has confirmed an update that the service has downloaded and checked.
     Install {
         path: PathBuf,
@@ -212,6 +217,11 @@ impl Service {
         self.send("POST", "/api/voice/rest", "{}")
     }
 
+    /// Closes the door of Phone Link at once. It is only ever opened in Settings, where it says what it opens.
+    pub fn close_phone_link(&self) -> Result<(), String> {
+        self.send("POST", "/api/phone/off", "{}")
+    }
+
     /// From the icon near the clock, so it works while every window is closed.
     pub fn set_microphone(&self, on: bool) -> Result<(), String> {
         let change = format!("{{\"voice\":{{\"microphone\":{on}}}}}");
@@ -344,7 +354,8 @@ mod tests {
         let asked = std::cell::RefCell::new(Vec::new());
         Service::new().listen(
             &b"{\"port\": 1}\n{\"do\": \"summon\", \"view\": \"overlay\"}\nnot json\n{\"do\": \"format_disk\"}\n\
-               {\"do\": \"microphone\", \"open\": true, \"mode\": \"sleeping\"}\n{\"do\": \"dismiss\"}\n"[..],
+               {\"do\": \"microphone\", \"open\": true, \"mode\": \"sleeping\"}\n{\"do\": \"dismiss\"}\n\
+               {\"do\": \"phone\", \"open\": true, \"watching\": 1}\n"[..],
             |ask| asked.borrow_mut().push(ask),
         );
         assert_eq!(
@@ -357,7 +368,11 @@ mod tests {
                     open: true,
                     mode: "sleeping".into()
                 },
-                Ask::Dismiss
+                Ask::Dismiss,
+                Ask::Phone {
+                    open: true,
+                    watching: 1
+                }
             ]
         );
     }

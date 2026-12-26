@@ -24,6 +24,7 @@ from nexus.infrastructure.database.repositories import (
     Conversations,
     Metrics,
     Notifications,
+    Phones,
     Plans,
     Projects,
     SettingsTable,
@@ -37,6 +38,9 @@ from nexus.infrastructure.shell import Shell
 from nexus.infrastructure.sound import Loudspeaker, Microphone, SystemLoudspeaker, SystemMicrophone
 from nexus.infrastructure.supervisor import Supervisor
 from nexus.infrastructure.vision import Camera, Reader, Vision
+from nexus.phone.link import PhoneLink
+from nexus.phone.network import Network
+from nexus.phone.sight import Sight
 from nexus.providers import LanguageModel, Mind
 from nexus.security import AuditTrail, Policy
 from nexus.security.secrets import SecretStore
@@ -82,6 +86,7 @@ class Nexus:
     shell: Shell
     assistant: Assistant
     updates: Updates
+    phone: PhoneLink
     _background: list[asyncio.Task[Any]] = field(default_factory=list)
 
     async def start(self) -> None:
@@ -97,6 +102,7 @@ class Nexus:
             (self.reminders.watch(), "reminders"),
             (self.automations.watch(), "automations"),
             (self.assistant.run(), "assistant"),
+            (self.phone.run(), "phone link"),
         ):
             task = asyncio.create_task(work, name=name)
             task.add_done_callback(_report)
@@ -133,6 +139,7 @@ class Nexus:
         for task in self._background:
             task.cancel()
         await asyncio.gather(*self._background, return_exceptions=True)
+        await self.phone.close()
         await self.automations.close()
         for plan in self.runner.active:
             await self.runner.cancel(plan.id)
@@ -158,6 +165,7 @@ def build(
     applications: list[Application] | None = None,
     microphone: Microphone | None = None,
     loudspeaker: Loudspeaker | None = None,
+    network: Network | None = None,
     in_memory: bool = False,
 ) -> Nexus:
     diagnostics.watch()
@@ -215,6 +223,19 @@ def build(
         microphone or SystemMicrophone(),
         loudspeaker or SystemLoudspeaker(),
     )
+    sight = Sight(monitor, runner, operator, assistant, conversations)
+    phone = PhoneLink(
+        SettingsTable(database),
+        Phones(database),
+        secrets,
+        bus,
+        audit,
+        notifications,
+        sight.now,
+        sight.forget,
+        network,
+        tray=shell.phone,
+    )
     return Nexus(
         paths,
         database,
@@ -248,4 +269,5 @@ def build(
         shell,
         assistant,
         Updates(paths.data / "updates", bus, shell),
+        phone,
     )

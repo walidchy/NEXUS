@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>NEXUS · Trust this computer</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #07090b; color: #e6eef2; font: 400 17px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 34rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+  .kicker { color: #41e4f4; font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; margin: 0 0 .4rem; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 1rem; }
+  p { color: #a3b3bd; margin: 0 0 1rem; }
+  ol { margin: 0 0 1.5rem; padding-left: 1.3rem; }
+  li { margin: 0 0 .8rem; }
+  b { color: #e6eef2; font-weight: 600; }
+  a.get { display: block; text-align: center; background: #41e4f4; color: #07090b; font-weight: 600; text-decoration: none;
+          padding: .9rem 1rem; border-radius: .8rem; margin: 0 0 1.5rem; }
+  h2 { font-size: 1rem; margin: 1.6rem 0 .7rem; }
+  small { color: #8496a1; display: block; margin-top: 1.5rem; }
+</style>
+</head>
+<body>
+<main>
+  <p class="kicker">NEXUS · Phone Link · step 1 of 2</p>
+  <h1>Let this phone trust {computer}</h1>
+  <p>Your phone and your computer talk in a way nobody else on the Wi-Fi can read or change. For that, the phone
+     has to know your computer. You do this once.</p>
+  <a class="get" href="{link}">Get the certificate</a>
+  <h2>On an iPhone or iPad, in Safari</h2>
+  <ol>
+    <li><b>Install it.</b> Allow the download. Open <b>Settings</b>, tap <b>Profile Downloaded</b>, then
+        <b>Install</b>.</li>
+    <li><b>Compare.</b> The details of the certificate show a fingerprint (SHA-256). It must be the one on the
+        screen of your computer, letter for letter. If it is not, stop here and remove the profile.</li>
+    <li><b>Turn it on.</b> In Settings: <b>General</b>, <b>About</b>, <b>Certificate Trust Settings</b>. Turn on
+        the line that starts with <b>NEXUS on</b>.</li>
+  </ol>
+  <h2>On Android</h2>
+  <p>The place differs from phone to phone. In <b>Settings</b>, search for <b>CA certificate</b>, choose to install
+     one, and pick the file you just downloaded. Compare the fingerprint there too.</p>
+  <small>When this is done, press Next on your computer and scan the second code. This page stays only while you
+         add a phone, and it knows nothing about you.</small>
+</main>
+</body>
+</html>

@@ -1,12 +1,19 @@
 """Stand-ins for the operating system, other applications and language models."""
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
 from nexus.infrastructure.hands import Control, Hands, Window
 from nexus.infrastructure.hosts import Application, Host, HostError
+from nexus.phone import messages
+from nexus.phone.network import Card, Network
 from nexus.providers.base import LanguageModel, Turn
 
 
@@ -127,3 +134,115 @@ class FakeModel(LanguageModel):
         for piece in (self.answers.pop(0) if self.answers else "").split(" "):
             await asyncio.sleep(0)
             yield piece + " "
+
+
+# -- phone link ---------------------------------------------------------------------------------
+
+
+class FakeNetwork(Network):
+    """A computer whose connections are what the test says they are."""
+
+    def __init__(self, *cards: Card, routers: dict[str, str] | None = None) -> None:
+        self.found = list(cards)
+        self.routers = routers if routers is not None else {card.name: "aa:bb:cc:00:00:01" for card in cards}
+        # What Windows was told about the network: True for one's own, False for a public place.
+        self.own: bool | None = True
+        self.asked = 0
+
+    def cards(self) -> list[Card]:
+        return list(self.found)
+
+    def usual(self) -> Card | None:
+        return self.found[0] if self.found else None
+
+    def router(self, card: Card) -> str | None:
+        return self.routers.get(card.name)
+
+    def shared(self, card: Card) -> bool | None:
+        self.asked += 1
+        return self.own
+
+
+HOME = Card("Wi-Fi", "192.168.1.20", "192.168.1.0/24")
+CAFE = Card("Wi-Fi", "192.168.1.20", "192.168.1.0/24")
+OFFICE = Card("Ethernet", "10.4.0.7", "10.4.0.0/16")
+
+
+class FakeGate:
+    """Says where a connection came from, without a network."""
+
+    def __init__(self) -> None:
+        self.origin: str | None = "192.168.1.50"
+
+    def came_from(self, port: int) -> str | None:
+        return self.origin
+
+
+class FakeOpen:
+    """What `listen` gives back: the application that would be served, and whether it still is."""
+
+    def __init__(self, application: Any, card: Card, port: int, context: Any) -> None:
+        self.address, self.port, self.context = card.address, port, context
+        self.gate = FakeGate()
+        self.app = application(self.gate)
+        self.alive = True
+
+    async def close(self) -> None:
+        self.alive = False
+
+
+class FakeListen:
+    def __init__(self) -> None:
+        self.opened: list[FakeOpen] = []
+        self.taken: set[int] = set()
+
+    async def __call__(self, application: Any, card: Card, port: int, context: Any) -> FakeOpen:
+        if port in self.taken:
+            raise OSError("The port is taken")
+        self.opened.append(FakeOpen(application, card, port, context))
+        return self.opened[-1]
+
+    @property
+    def door(self) -> FakeOpen:
+        """The last thing that was opened with a certificate."""
+        return next(found for found in reversed(self.opened) if found.context is not None)
+
+    @property
+    def welcome(self) -> FakeOpen:
+        return next(found for found in reversed(self.opened) if found.context is None)
+
+
+class FakePhone:
+    """What the page does with WebCrypto, done with the same numbers."""
+
+    def __init__(self, name: str = "Walid's iPhone") -> None:
+        self.name = name
+        self.id = "phone_0123456789ab"
+        self.door = ""
+        self.number = 0
+        self._key = ec.generate_private_key(ec.SECP256R1())
+        self.raw = self._key.public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+        )
+        self.key = messages.encode(self.raw)
+
+    def sign(self, message: bytes) -> bytes:
+        r, s = decode_dss_signature(self._key.sign(message, ec.ECDSA(hashes.SHA256())))
+        return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+
+    def header(
+        self,
+        method: str,
+        path: str,
+        body: bytes = b"",
+        *,
+        at: int | None = None,
+        number: int | None = None,
+        door: str | None = None,
+    ) -> dict[str, str]:
+        moment = int(time.time() * 1000) if at is None else at
+        if number is None:
+            self.number = number = max(moment, self.number + 1)
+        blank = messages.Stamp(self.id, moment, number, b"")
+        said = messages.signed(self.door if door is None else door, blank, method, path, body)
+        return {"authorization": f"NEXUS-PHONE {self.id}.{moment}.{number}.{messages.encode(self.sign(said))}"}

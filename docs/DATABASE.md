@@ -282,6 +282,21 @@ erDiagram
 - index on `expires_at`
 - unique `tool`, `scope`
 
+## phones
+
+| Column | Type | |
+| :-- | :-- | :-- |
+| `id` | varchar(32) | primary key |
+| `name` | varchar(60) |  |
+| `key` | varchar(120) |  |
+| `permissions` | json |  |
+| `paired_at` | varchar(32) |  |
+| `seen_at` | varchar(32) | may be empty |
+| `address` | varchar(45) | may be empty |
+| `counter` | bigint |  |
+
+- unique `key`
+
 ## project_services
 
 | Column | Type | |

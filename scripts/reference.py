@@ -16,7 +16,7 @@ from nexus.bootstrap import build
 from nexus.infrastructure.database.tables import Base
 
 ROOT = Path(__file__).resolve().parents[1]
-GROUPS = ["assistant", "plans", "machine", "projects", "knowledge", "memory", "automations", "guardian", "notifications", "settings", "voice"]
+GROUPS = ["assistant", "plans", "machine", "projects", "knowledge", "memory", "automations", "guardian", "notifications", "settings", "diagnostics", "updates", "phone", "voice"]
 EVENTS = {
     "phase.changed": "The lifecycle moved: `phase`, and the plan that caused it.",
     "plan.changed": "A step changed. The whole plan is sent, so a window never has to patch one.",
@@ -47,6 +47,7 @@ EVENTS = {
     "voice.heard": "How loud the microphone is, as sixteen bands every 40 ms. Never the sound itself.",
     "voice.said": "How loud the voice of NEXUS will be while it speaks a sentence, in the same bands.",
     "voice.trial": "What a trial of the wake phrases and the claps has counted so far.",
+    "phone.changed": "Phone Link changed: turned on or off, a phone asked to be paired, was paired or removed, or began or stopped watching.",
 }
 
 

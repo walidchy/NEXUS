@@ -2,6 +2,7 @@
 
 It is for the built program: a detector whose file was left out of the installer passes every test of the
 source, and fails only on the computer of the user. `nexus selftest` runs this in the packaged service.
+The same goes for the page of Phone Link and for the library that makes its certificate, so they are tried too.
 """
 
 import sys
@@ -103,6 +104,20 @@ def _devices() -> str:
     return f"{len(found)} microphone{'s' * (len(found) != 1)}"
 
 
+def _phone() -> str:
+    """The page a phone is shown is in this build, and a certificate can be made and used here."""
+    from nexus.phone.door import pages
+    from nexus.phone.identity import Identity
+    from nexus.phone.welcome import PAGE
+
+    if not PAGE.is_file():
+        raise FileNotFoundError("the page with the certificate is not part of this build")
+    found = pages()
+    identity = Identity.create("selftest")
+    identity.context("192.168.1.20")
+    return f"{len(found)} files of the page, a certificate was made and loaded"
+
+
 def run() -> list[Check]:
     return [
         _tried("Speech library", True, _speech),
@@ -113,4 +128,5 @@ def run() -> list[Check]:
         # On Windows the sound system comes with NEXUS. Elsewhere it belongs to the computer.
         _tried("Sound system", sys.platform == "win32", _system),
         _tried("Microphone", False, _devices),
+        _tried("Phone Link", True, _phone),
     ]

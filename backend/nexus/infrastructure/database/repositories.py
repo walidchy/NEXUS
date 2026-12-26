@@ -18,6 +18,7 @@ from nexus.infrastructure.database.tables import (
     ExecutionStep,
     Message,
     Notification,
+    Phone,
     ProjectRow,
     ProjectService,
     Setting,
@@ -79,7 +80,8 @@ class Conversations(Repository):
             rows = session.scalars(
                 select(Message)
                 .where(Message.conversation_id == conversation)
-                .order_by(Message.created_at.desc(), Message.id.desc())
+                # Two lines of one millisecond stay in the order they were written: an answer after its question.
+                .order_by(Message.created_at.desc(), text("rowid DESC"))
                 .limit(limit)
             ).all()
             return [_message(row) for row in reversed(rows)]
@@ -518,6 +520,70 @@ def _notification(row: Notification) -> dict[str, Any]:
         "created_at": row.created_at,
         "due_at": row.due_at,
         "read_at": row.read_at,
+    }
+
+
+class Phones(Repository):
+    """The phones that may come to the door, and the number each one has counted to."""
+
+    def add(self, name: str, key: str, permissions: list[str]) -> dict[str, Any]:
+        with self.database.session() as session:
+            row = Phone(
+                id=new_id("phone"),
+                name=name[:60],
+                key=key,
+                permissions=list(permissions),
+                paired_at=stamp(),
+                counter=0,
+            )
+            session.add(row)
+            return _phone(row)
+
+    def all(self) -> list[dict[str, Any]]:
+        with self.database.session() as session:
+            return [_phone(row) for row in session.scalars(select(Phone).order_by(Phone.paired_at))]
+
+    def get(self, id: str) -> dict[str, Any] | None:
+        with self.database.session() as session:
+            row = session.get(Phone, id)
+            return _phone(row) if row else None
+
+    def count(self) -> int:
+        with self.database.session() as session:
+            return session.scalar(select(func.count()).select_from(Phone)) or 0
+
+    def advance(self, id: str, counter: int, address: str) -> bool:
+        """Count one message. False when its number does not go up, or when the phone is gone.
+
+        One statement, so two copies of a message that arrive together cannot both count.
+        """
+        query = (
+            update(Phone)
+            .where(Phone.id == id, Phone.counter < counter)
+            .values(counter=counter, seen_at=stamp(), address=address[:45])
+        )
+        with self.database.session() as session:
+            return bool(changed(session.execute(query)))
+
+    def remove(self, id: str) -> bool:
+        with self.database.session() as session:
+            return bool(changed(session.execute(delete(Phone).where(Phone.id == id))))
+
+    def clear(self) -> int:
+        with self.database.session() as session:
+            return int(changed(session.execute(delete(Phone))))
+
+
+def _phone(row: Phone) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "name": row.name,
+        "key": row.key,
+        "permissions": list(row.permissions),
+        "paired_at": row.paired_at,
+        "seen_at": row.seen_at,
+        "address": row.address,
+        "counter": row.counter,
     }
 
 

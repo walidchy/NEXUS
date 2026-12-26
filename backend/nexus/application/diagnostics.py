@@ -183,6 +183,24 @@ async def report(app: "Nexus") -> dict[str, Any]:
     except Exception as error:
         parts.append(_part("model", "Language model", "bad", sanitize(str(error))))
 
+    phone = app.phone.view
+    paired = f"{len(phone.phones)} phone{'s' * (len(phone.phones) != 1)} paired"
+    if not phone.enabled:
+        parts.append(_part("phone", "Phone Link", "off", f"Off: nothing listens on the network. {paired}"))
+    elif phone.state == "on":
+        watching = sum(1 for row in phone.phones if row.connected)
+        known = "by its router" if phone.exact else "by its range of addresses only"
+        parts.append(
+            _part(
+                "phone",
+                "Phone Link",
+                "ok",
+                f"Open on {phone.card}, a network known {known}. {paired}, {watching} watching",
+            )
+        )
+    else:
+        parts.append(_part("phone", "Phone Link", "warn", f"Closed: {phone.problem} {paired}"))
+
     active = app.runner.active
     programs = sum(1 for run in app.supervisor.runs if run.view().state == "running")
     parts.append(
