@@ -1,18 +1,31 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { ExternalLink, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CommandBar } from '@/components/CommandBar'
 import { Button, cx, IconButton, RiskTag } from '@/components/ui'
 import { Core } from '@/core/Core'
 import { LOOKS, progress } from '@/core/pose'
+import { useStill } from '@/lib/motion'
 import { shell } from '@/lib/shell'
+import type { Assistant } from '@/lib/types'
 import { VoiceLine } from '@/components/Voice'
 import { corePhase, hush, isAwake, useVoice, voiceAnswer } from '@/lib/voice'
 import { answer, cancelPlan, start, stop, useStore } from '@/state/store'
 
 const OPEN = new Set(['planned', 'waiting', 'running'])
-/** How long an answer stays before the window makes room again. */
-const REST = 9000
+const BUSY = new Set<Assistant['mode']>(['hearing', 'thinking', 'speaking'])
+/** How long the window stays once nothing is going on: long enough to read what it says. */
+export const rest = (text: string): number => Math.min(20_000, 6000 + 50 * text.length)
+/** After “go to sleep”, and the fade before the window is hidden. */
+const GOODBYE = 900
+const FADE = 160
+
+/** What the card says. A spoken turn shows the words of NEXUS as they are heard, not before. */
+export function shownText(aloud: boolean, assistant: Assistant | null, written: string): { text: string; heard: boolean } {
+  if (!aloud || !assistant) return { text: written, heard: false }
+  if (assistant.said) return { text: assistant.said, heard: false }
+  return { text: assistant.mode === 'thinking' && assistant.heard ? `“${assistant.heard}”` : '', heard: true }
+}
 
 /** NEXUS over any application: a line to write or speak on, and only what matters now above it. */
 export function Overlay() {
@@ -20,8 +33,16 @@ export function Overlay() {
   const phase = corePhase(working, assistant)
   const plan = useStore((state) => (state.current ? state.plans[state.current] : undefined))
   const ear = useVoice((state) => state.ear)
+  const still = useStill()
   const [held, setHeld] = useState(false)
   const [opened, setOpened] = useState(0)
+  // Called by voice, it came without the keyboard and leaves again by itself. Opened by hand, it waits.
+  const [byVoice, setByVoice] = useState(false)
+  // Whose words the card shows: what NEXUS says aloud, or the last answer of the conversation.
+  const [aloud, setAloud] = useState(false)
+  const [stage, setStage] = useState<'here' | 'leaving' | 'away'>('here')
+  const [calls, setCalls] = useState(0)
+  const engaged = useRef(false)
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent'
@@ -30,14 +51,34 @@ export function Overlay() {
     return stop
   }, [])
   useEffect(() => {
-    const off = shell.on('overlay', () => setOpened((count) => count + 1))
-    return () => void off.then((end) => end())
+    const show = (voice: boolean) => (): void => {
+      setStage('here')
+      setByVoice(voice)
+      setCalls((count) => count + 1)
+      if (voice) setAloud(true)
+      else setOpened((count) => count + 1)
+    }
+    let goodbye: ReturnType<typeof setTimeout> | undefined
+    // NEXUS went back to rest. A window that somebody holds, or in which something still runs, stays.
+    const go = (): void => {
+      clearTimeout(goodbye)
+      goodbye = setTimeout(() => setStage((now) => (now === 'here' && !engaged.current ? 'leaving' : now)), GOODBYE)
+    }
+    const heard = [shell.on('overlay', show(false)), shell.on('called', show(true)), shell.on('dismiss', go)]
+    // However the window came back, what is on it must be seen.
+    const back = (): void => setStage('here')
+    addEventListener('focus', back)
+    return () => {
+      clearTimeout(goodbye)
+      removeEventListener('focus', back)
+      for (const off of heard) void off.then((end) => end())
+    }
   }, [])
   useEffect(() => {
     const press = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return
       hush()
-      void shell.hide()
+      setStage('leaving')
     }
     addEventListener('keydown', press)
     return () => removeEventListener('keydown', press)
@@ -46,7 +87,13 @@ export function Overlay() {
     () =>
       useStore.subscribe((now, before) => {
         const latest = now.messages.at(-1)
-        if (latest && latest !== before.messages.at(-1) && now.messages.length === before.messages.length + 1) voiceAnswer(latest)
+        if (latest && latest !== before.messages.at(-1) && now.messages.length === before.messages.length + 1) {
+          voiceAnswer(latest)
+          // An answer follows its question: spoken by the service when the question was, written otherwise.
+          if (latest.role === 'user') setAloud(latest.channel === 'voice' && Boolean(now.voice?.native))
+        }
+        const [said, heard] = [now.assistant?.said ?? '', now.assistant?.heard ?? '']
+        if ((said || heard) && (said !== (before.assistant?.said ?? '') || heard !== (before.assistant?.heard ?? ''))) setAloud(true)
       }),
     [],
   )
@@ -55,19 +102,45 @@ export function Overlay() {
   const waiting = running ? plan.steps.find((step) => step.state === 'waiting') : undefined
   const active = running ? plan.steps.find((step) => step.state === 'running' || step.state === 'verifying') : undefined
   const last = messages.at(-1)
-  const said = piece || (last?.role === 'nexus' ? last.text : '')
-  const quiet = !running && !held && ear === 'off' && !isAwake(assistant) && (phase === 'completed' || phase === 'failed')
+  const { text: said, heard } = shownText(aloud, assistant, piece || (last?.role === 'nexus' ? last.text : ''))
+  // Listening for the next sentence is not being busy: NEXUS does that all day, and the mark near the clock shows it.
+  const busy = assistant != null && (BUSY.has(assistant.mode) || assistant.asking != null)
+  const settled = working === 'completed' || working === 'failed' || (byVoice && working === 'idle')
+  const quiet = stage === 'here' && link === 'live' && !running && !held && ear === 'off' && !busy && settled
+  useEffect(() => {
+    engaged.current = running || held
+  }, [running, held])
   useEffect(() => {
     if (!quiet) return
-    const later = setTimeout(() => void shell.hide(), REST)
+    const leave = (): void => {
+      const field = document.activeElement
+      // Somebody who is in the middle of a sentence is not left alone with it.
+      if (document.hasFocus() && field instanceof HTMLInputElement && field.value) later = setTimeout(leave, rest(said))
+      else setStage('leaving')
+    }
+    let later = setTimeout(leave, rest(said))
     return () => clearTimeout(later)
-  }, [quiet, last?.id])
+  }, [quiet, said, last?.id, calls])
+  useEffect(() => {
+    if (stage !== 'leaving') return
+    const later = setTimeout(() => void shell.hide().finally(() => setStage((now) => (now === 'leaving' ? 'away' : now))), still ? 0 : FADE)
+    return () => clearTimeout(later)
+  }, [stage, still])
 
   const marks = useMemo(() => plan?.steps ?? [], [plan])
+  const shown = link === 'lost' ? problem : (active?.title ?? waiting?.title ?? said)
   return (
-    <div className="flex h-full flex-col justify-end p-3" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
+    <motion.div
+      className="flex h-full flex-col justify-end p-3"
+      data-overlay={stage}
+      initial={false}
+      animate={stage === 'here' ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
+      transition={{ duration: still ? 0 : stage === 'here' ? 0.2 : FADE / 1000, ease: [0.2, 0.8, 0.2, 1] }}
+      onPointerEnter={() => { setHeld(true); setStage('here') }}
+      onPointerLeave={() => setHeld(false)}
+    >
       <AnimatePresence>
-        {(said || waiting || link === 'lost') && (
+        {(shown || waiting) && (
           <motion.section
             key="now"
             layout
@@ -81,7 +154,7 @@ export function Overlay() {
             <div className="flex gap-4 p-4">
               <div className="relative size-16 shrink-0"><Core phase={phase} labels={false} /></div>
               <div className="min-w-0 flex-1">
-                <p className="selectable line-clamp-4 text-[15px] leading-snug whitespace-pre-line">{link === 'lost' ? problem : (active?.title ?? waiting?.title ?? said)}</p>
+                <p className={cx('selectable line-clamp-4 text-[15px] leading-snug whitespace-pre-line', heard && !active && !waiting && link !== 'lost' && 'text-soft')} data-overlay-text={heard ? 'heard' : 'said'}>{shown}</p>
                 {marks.length > 1 && (
                   <div className="mt-2.5 flex items-center gap-1" role="img" aria-label={`${Math.round(progress(plan) * marks.length)} of ${marks.length} steps verified`}>
                     {marks.map((step) => <span key={step.id} title={step.title} className="h-1 flex-1 rounded-full transition-colors duration-300" style={{ background: LOOKS[step.state].css }} />)}
@@ -97,7 +170,7 @@ export function Overlay() {
                 )}
               </div>
               <div className="-mt-1.5 -mr-1.5 flex flex-col">
-                <IconButton icon={X} size={15} label="Hide (Esc)" onClick={() => void shell.hide()} />
+                <IconButton icon={X} size={15} label="Hide (Esc)" onClick={() => setStage('leaving')} />
                 <IconButton icon={ExternalLink} size={14} label="Open NEXUS" onClick={() => void shell.openMain()} />
               </div>
             </div>
@@ -105,8 +178,8 @@ export function Overlay() {
           </motion.section>
         )}
       </AnimatePresence>
-      <div className={cx('rounded-2xl bg-slab shadow-2xl shadow-black/70', link !== 'live' && 'pointer-events-none opacity-60')}>{isAwake(assistant) && <div className="px-2 pt-2"><VoiceLine /></div>}<CommandBar key={opened} /></div>
-    </div>
+      <div className={cx('rounded-2xl bg-slab shadow-2xl shadow-black/70', link !== 'live' && 'pointer-events-none opacity-60')}>{isAwake(assistant) && <div className="px-2 pt-2"><VoiceLine brief={Boolean(shown)} /></div>}<CommandBar key={opened} autoFocus={!byVoice} /></div>
+    </motion.div>
   )
 }
 

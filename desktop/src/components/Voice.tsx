@@ -80,8 +80,8 @@ export function MicBadge() {
   )
 }
 
-/** What NEXUS hears and says while it is awake, above the line to write on. */
-export function VoiceLine() {
+/** What NEXUS hears and says while it is awake, above the line to write on. `brief` leaves the words to whoever shows them. */
+export function VoiceLine({ brief = false }: { brief?: boolean }) {
   const assistant = useStore((state) => state.assistant)
   const voice = useStore((state) => state.settings?.voice)
   const native = useStore((state) => Boolean(state.voice?.native))
@@ -123,7 +123,7 @@ export function VoiceLine() {
               <Wave from={said ? levels.said : levels.heard} className={said ? 'text-blue' : 'text-cyan'} />
               <span className="shrink-0 text-cyan">{MODES[assistant.mode].label}</span>
               {assistant.staying && <span className="shrink-0 rounded-md border border-line px-1.5 py-0.5 text-[12px] text-soft" title="It listens until you say “go to sleep”">Stays awake</span>}
-              <span className="selectable min-w-0 flex-1 truncate text-soft">{assistant.problem || (said ? assistant.said : assistant.heard ? `“${assistant.heard}”` : assistant.asking ? 'Say yes or no' : 'Go on')}</span>
+              <span className="selectable min-w-0 flex-1 truncate text-soft">{assistant.problem || (brief ? (assistant.asking ? 'Say yes or no' : '') : said ? assistant.said : assistant.heard ? `“${assistant.heard}”` : assistant.asking ? 'Say yes or no' : 'Go on')}</span>
               <button type="button" onClick={() => void callNexus()} className="pointer-events-auto shrink-0 rounded-lg px-2 py-1 text-[13px] text-faint hover:bg-raised hover:text-ink">Go to sleep</button>
             </>
           ) : assistant.mode === 'error' ? (

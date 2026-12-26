@@ -34,9 +34,15 @@ export const shell = {
     if (!inTauri) return null
     return (await import('@tauri-apps/api/core')).invoke<Taken>('shortcuts')
   },
-  /** Something the shell noticed: the global shortcut, for one. */
-  async on(event: 'overlay' | 'update-failed', act: () => void): Promise<() => void> {
-    if (!inTauri) return () => undefined
+  /**
+   * Something the shell says: the shortcut opened the small window, NEXUS was called by voice, it went back to
+   * rest. A browser has no shell. There the same word can be said on the window itself, as `nexus:called`.
+   */
+  async on(event: Heard, act: () => void): Promise<() => void> {
+    if (!inTauri) {
+      addEventListener(`nexus:${event}`, act)
+      return () => removeEventListener(`nexus:${event}`, act)
+    }
     return (await import('@tauri-apps/api/event')).listen(event, act)
   },
   /** Told again whenever the keys are registered anew. */
@@ -47,3 +53,4 @@ export const shell = {
 }
 
 export interface Taken { call: boolean; stop: boolean }
+type Heard = 'overlay' | 'called' | 'dismiss' | 'update-failed'
