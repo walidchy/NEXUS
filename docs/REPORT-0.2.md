@@ -106,9 +106,9 @@ a single spoken order is.
 
 | What | Value | Where |
 | :-- | :-- | :-- |
-| Ready after the first click | 2.4 s | Windows runner |
-| Window and service together, at rest | 368 MB | Windows runner |
-| Processor at rest | 0.16% of four processors | Windows runner |
+| Ready after the first click | 2.3 to 5.0 s over five builds (2.4 s when this was first written) | Windows runner |
+| Window and service together, at rest | 360 to 369 MB over five builds | Windows runner |
+| Processor at rest | 0.16 to 0.37% of four processors over five builds | Windows runner |
 | Waiting for its name: both detectors | 2.1% of one processor core | Windows runner, built program |
 | Installer, and installed | 118.8 MB, 342.9 MB | Windows runner |
 | Awake after the last sound of “Hey Jarvis” | within a tenth of a second | simulated room, two cores |

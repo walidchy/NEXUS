@@ -33,5 +33,5 @@ Open the new `NEXUS-Setup.exe` over the version you have. It asks once and updat
 
 - `Ctrl+Alt+Space` opens NEXUS over any application. `Esc` twice, or `Ctrl+Alt+Backspace` from anywhere, stops everything.
 - Closing the window keeps NEXUS in the tray. Quit from the tray icon.
-- On the Windows machine of GitHub it is ready between two and three seconds after the first click. At rest, the window and the service together use about 370 MB of memory and less than 1% of the processor. Waiting for its name costs about 2% of one processor core.
+- On the Windows machine of GitHub it is ready two to five seconds after the first click (2.3 to 5.0 seconds in the last five builds). At rest, the window and the service together use about 370 MB of memory and less than 1% of the processor. Waiting for its name costs about 2% of one processor core.
 - What works and what does not yet is in [PROGRESS.md](https://github.com/walidchy/NEXUS/blob/main/PROGRESS.md).
