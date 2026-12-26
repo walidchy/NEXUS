@@ -150,12 +150,36 @@ The last three, and everything behind them, are in [`scripts/wake/README.md`](..
 ## What it does not do
 
 - Speech alone does not interrupt NEXUS. Its name does. Nothing removes its own voice from the microphone.
-- Spoken Darija is not understood. Other hearing models were not compared.
+- Spoken Darija is not understood. A first trial of another hearing is described below. It is not good enough.
 - A wake phrase of your own choice is not possible.
 - The wake phrases were only ever said by synthetic voices. French and Arabic accents and noisy rooms are
   heard less well.
 - With the conversation left open, an order heard in the room is an order.
 - The icon near the clock, a real restart, and sleep and wake of Windows were tried by no one.
+
+## Spoken Darija: what was tried
+
+The hearing NEXUS ships does not know Darija. On 26 December a first look was taken at what would.
+
+- **Recognisers for Darija exist**: Whisper models of every size trained on it, one that writes Darija in Latin
+  letters, and a streaming one made for voice assistants. The one that could be run here without converting
+  anything was a large Whisper (`kawtarBld/Morocco-Darija-STT-large-ct2`).
+- **What it heard.** The thirteen Darija orders of `backend/tests/sentences.json`, said aloud by the voice of
+  NEXUS itself. That voice is not a Moroccan one, so this says whether the pieces fit, not how well a person is
+  heard. It wrote real Darija in Arabic letters: “chno derti lbar7?” and “kteb salam” came back word for word.
+  Names were what it lost: postgres, PC, the number ten.
+- **What NEXUS made of it: 2 of 13 orders.** Some of that is the recogniser. Some is NEXUS: three sentences
+  that were written correctly were still read as something else. Darija in Arabic letters is read less well
+  than Darija in Latin letters, and that concerns typing too.
+- **How long it took: 8.7 seconds for an order of 2.7 seconds**, on two processor cores. Far too slow to talk
+  to. A smaller model is needed, and they exist.
+- **What could not be measured.** The benchmark that fits best is behind an agreement only its user can
+  accept, and the small models need a conversion that was not set up.
+
+So spoken Darija is three pieces of work: a model small enough for a laptop, Arabic letters read as well as
+Latin ones, and recordings of real people to measure with. Twenty orders recorded by the person who will use
+NEXUS would be the best test there is. Until a model has been measured on such recordings, NEXUS does not say
+that it understands spoken Darija.
 
 ## Trying it
 
