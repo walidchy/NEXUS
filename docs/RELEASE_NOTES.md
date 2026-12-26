@@ -1,5 +1,16 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, asks before it changes anything, and checks that it worked. It runs on your computer, without an account.
 
+## New in 0.2: call it by its name
+
+- **Hands-free.** NEXUS waits near the clock for “Hey Jarvis”, “Wake up Jarvis”, “Hey NEXUS” or two claps, also when its window is closed. It greets you, answers aloud, and keeps listening for a minute after each answer, or until “go to sleep” if you tell it to keep listening. It asks before it ever opens the microphone.
+- **Said to NEXUS itself:** stop talking, cancel that, stop everything you started, keep listening, repeat that, speak louder, speak more slowly, switch to French, what are you doing, go to sleep, mute your microphone.
+- **A new core:** a web of nerves around a small sun. Signals run along it while NEXUS thinks, your voice lifts it, and it turns amber while it waits for your answer.
+- **Near the clock:** microphone on and off, go to sleep, stop everything. `Ctrl+Alt+Backspace` stops everything from any application.
+- **Diagnostics** names every part of NEXUS, and saves a report without your name in it. **Updates** looks for a newer NEXUS and installs it after you said yes.
+- Calculator, Settings and every application of the Store open by any of their names. The hearing can be installed again: its archive had been replaced where it is kept.
+
+Spoken English and French are understood. While NEXUS speaks, say its name to stop it. The wake phrases were measured with synthetic voices, and with music and a television in the room: [the numbers](https://github.com/walidchy/NEXUS/blob/main/scripts/wake/README.md).
+
 ## Install
 
 1. Download `NEXUS-Setup.exe` below and open it.
@@ -16,7 +27,7 @@ Open the new `NEXUS-Setup.exe` over the version you have. It asks once and updat
 
 ## Good to know
 
-- `Ctrl+Alt+Space` opens NEXUS over any application. `Esc` twice stops everything.
+- `Ctrl+Alt+Space` opens NEXUS over any application. `Esc` twice, or `Ctrl+Alt+Backspace` from anywhere, stops everything.
 - Closing the window keeps NEXUS in the tray. Quit from the tray icon.
-- On the Windows machine of GitHub it is ready 3.6 seconds after the first click. At rest, the window and the service together use about 370 MB of memory and less than 1% of the processor.
+- On the Windows machine of GitHub it is ready 2.4 seconds after the first click. At rest, the window and the service together use about 370 MB of memory and less than 1% of the processor. Waiting for its name costs about 2% of one processor core.
 - What works and what does not yet is in [PROGRESS.md](https://github.com/walidchy/NEXUS/blob/main/PROGRESS.md).

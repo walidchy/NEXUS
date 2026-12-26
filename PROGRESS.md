@@ -20,24 +20,41 @@ What works, what does not yet, and what comes next. A line is marked done only w
 
 ## 0.2, voice first
 
-NEXUS rests in the tray and wakes when it is called.
+NEXUS rests in the tray, wakes when it is called, answers aloud and keeps listening. **Not released yet.**
+Everything below is in `main` and passes its checks. What no check here can show is a real microphone in a real
+room: that has to be tried by a person before 0.2 is published.
 
-| Part | State |
-| :-- | :-- |
-| Wake phrases of your choice, with a small keyword model instead of the full recogniser | Planned |
-| Waking with two claps, with a sensitivity setting | Planned |
-| The service listens by itself, so the window can be closed | Planned |
-| Follow-up orders without the wake phrase | Planned |
-| Interrupting NEXUS while it speaks | Planned |
-| “Go to sleep”, “stop”, “mute the microphone” | Planned |
-| Shortcut of your choice, start with Windows | Planned |
-| Speaking and sleeping states, waveform, energy in the core | Planned |
-| Speech models unloaded when they are not used | Planned |
-| Processor, memory, delay and wake accuracy measured on Windows | Planned |
+| Part | State | Shown by |
+| :-- | :-- | :-- |
+| “Hey Jarvis”, “Wake up Jarvis”, “Hey NEXUS”, heard by a small detector that is part of the program | Done, measured on voices and sounds it never met | [`scripts/wake/README.md`](scripts/wake/README.md), `test_room.py` with the real models |
+| A wake phrase of your own choice | Not done: it needs a detector trained for it | |
+| Waking with two claps, with a sensitivity setting | Done | `test_assistant.py`, `nexus selftest` |
+| The service listens by itself, so the window can be closed | Done | `test_assistant.py`; on Windows, started without a window (`check-install.ps1`) |
+| “Hey Jarvis, open my downloads folder” in one breath | Done | `test_room.py` |
+| A conversation without the wake phrase: a minute after each answer, or until “go to sleep” | Done | `test_assistant.py`, `test_room.py` |
+| What the people in the room say to each other is not taken for an order | Done | `test_assistant.py`, `test_room.py` |
+| Interrupting NEXUS while it speaks | Partly: by its name. Speech alone does not stop it, because nothing takes its own voice out of the microphone | `test_room.py` |
+| Stop talking, cancel that, stop everything you started, keep listening, repeat that, speak louder or more slowly, switch to French, what are you doing, go to sleep, mute your microphone | Done, in English and French. The Darija forms are written but cannot be heard | `test_voice_commands.py`, `test_assistant.py`, `test_room.py` |
+| Hands-free is asked for, in so many words, before the microphone opens | Done | `e2e/journeys.spec.ts` |
+| A key of your choice to call it, a key for the emergency stop, start with Windows, one NEXUS at a time | Done | On Windows: the emergency key pressed with no window on the screen, and a second start (`check-install.ps1`) |
+| Near the clock: microphone on and off, go to sleep, stop everything, quit, and an icon that shows the state | Built and compiled. No test clicks the icon | `cargo clippy`, `cargo test` |
+| A microphone that is unplugged, changed in Settings, or goes silent | Done with a pretend microphone. Sleep and wake of Windows itself were not tried | `test_assistant.py` |
+| The core: a web of nerves that follows what NEXUS hears, says and does | Done | `tests/web.test.ts`, [the architecture](docs/ARCHITECTURE.md) |
+| Speech models leave the memory when they are not used | Done | `test_assistant.py` |
+| A page that names every part and saves a report without names | Done | `test_diagnostics.py`, `e2e/journeys.spec.ts` |
+| Looking for a newer NEXUS, checking it and installing it after a yes | Done | `test_updates.py`, `check-upgrade.ps1` from the released 0.1.0 |
+| Ten orders of an ordinary day in the installed program | Done | `check-commands.ps1` |
+| Processor, memory and start measured on Windows | Done on the machine of GitHub: ready in 2.4 s, 368 MB for the window and the service, 0.16% of the processor at rest, and 2.1% of one core while it waits for its name | `check-install.json`, `nexus selftest` |
+| Tried by a person, with a real microphone | **Not yet** | |
+
+After 0.2 comes the phone: [the plan](docs/PHONE_LINK.md). Nothing of it is built.
 
 ## Known limits
 
 - **Spoken Darija is not understood.** Typed Darija is, and NEXUS answers in it aloud. The hearing model knows 25 European languages.
+- **While NEXUS speaks, only its name stops it.** For a third of a second after its last word it hears nothing, because the room still holds its voice.
+- **In a conversation that stays open, an order heard in the room is an order.** A television that says “turn the volume up” is obeyed. Anything that changes or removes something still asks first.
+- **The wake phrases were measured with synthetic voices.** French and Arabic accents and noisy rooms are heard less well. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).
 - **Using other applications works on Windows only.** Everything else also runs on Linux. macOS is untested.
 - **The built-in models are small.** They explain an error or a paragraph well. They are not a replacement for a large model.
 - **The installer is not signed**, so Windows shows a warning the first time.

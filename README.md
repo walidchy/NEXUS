@@ -32,6 +32,16 @@ The picture is a real run. The order was “prepare Sentinel AI and check Postgr
 | what did you do yesterday | fais le point | chno derti lbar7? |
 | stop everything you started | arrête tout | 7bes kolchi |
 
+### Without touching anything
+
+Coming in 0.2, and already in `main`: NEXUS waits near the clock for **“Hey Jarvis”**, **“Hey NEXUS”** or two
+claps, greets you by name, answers aloud and keeps listening for what you say next. “Go to sleep” ends the
+conversation and “mute your microphone” closes the microphone. Said to NEXUS itself: stop talking, cancel
+that, keep listening, repeat that, speak louder, speak more slowly, switch to French, what are you doing.
+
+The microphone opens only after you said yes to it. A small detector on your computer waits for the phrase
+and drops everything else at once. Nothing is recorded and nothing is sent anywhere.
+
 It also opens applications, finds things inside your files, explains the error on your screen, moves and renames files, runs the tests of a project, remembers what you tell it, clicks and types in other programs, and repeats a job every morning.
 
 ## How it works

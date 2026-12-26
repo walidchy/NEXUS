@@ -1,0 +1,110 @@
+# Phone Link (0.3): the plan
+
+A phone on the same Wi-Fi sees what NEXUS is doing and gives it orders. This file is the design and the plan.
+**Nothing of it is built yet**, and nothing will be before hands-free voice (0.2) has passed its checks on a
+real microphone.
+
+## What it is, and what it is not
+
+| It does | It does not |
+| :-- | :-- |
+| Show the state of the computer and the progress of a plan | Reach the computer from outside the home network |
+| Take an order, typed or spoken into the phone | Give the phone a way around the permissions of the desktop |
+| Approve a step that is easy to undo | Approve a step that changes or removes something: that stays a click on the computer |
+| Lock, sleep, restart or shut down the computer, after a second tap | Switch the computer **on** (see below) |
+| Send an address or a file to the computer | Read files of the computer that were not offered to it |
+
+**Switching the computer on** needs Wake-on-LAN: a special packet sent on the local network to a computer whose
+network card stays awake. A web page cannot send it, and a sleeping NEXUS cannot receive an order. It works
+only if the computer supports it and something else that is always on sends the packet (a router, or a small
+always-on device). That is a separate piece of work, and it is not promised here.
+
+It is a web page that the phone adds to its home screen (a PWA). No App Store, no account, no cloud.
+
+## The door
+
+The service of NEXUS listens on `127.0.0.1` only, with a key that changes at every start. **That does not
+change.** The phone never talks to that service.
+
+A second, small listener, the *door*, is added:
+
+- **Off by default.** It is turned on in Settings, by hand, on a page that says what it opens. It can be turned
+  off at any moment, and that closes the listener.
+- It listens on the address of one network card on the local network, never on all of them, and answers only
+  to addresses of a private network. A port that was forwarded on the router by mistake reaches nothing.
+  NEXUS never opens a port on a router itself.
+- It knows about fifteen messages and nothing else. It is not a copy of the local interface: there is no way to
+  call an arbitrary route through it.
+- Every message that asks for something becomes an order with its origin written on it (`phone`, and which
+  phone), and goes through the same reading, plan, permission and sealed log as an order typed at the desk.
+
+```
+iPhone (PWA) ──HTTPS, signed messages──▶ door ──order, origin: phone──▶ operator ▶ planner ▶ policy ▶ runner
+                                           │                                              │
+                                           └────────── state, progress, questions ◀───────┘
+```
+
+## Encryption and who is who
+
+A page on a phone can only keep keys, speak into a microphone and work as an installed app when it was loaded
+over HTTPS. Encryption written in the page itself, over plain HTTP, would not help against somebody on the
+same Wi-Fi who changes the page on its way. So the door speaks **HTTPS only**.
+
+1. **A certificate authority of its own, with a short reach.** The first time the door is turned on, NEXUS
+   makes one. Its certificate is limited by name: it can only vouch for this computer's local name and for
+   private addresses, never for a website. Its key stays on the computer, in the keyring of Windows.
+2. **Trusted once, by hand.** The phone installs that certificate as a profile. NEXUS shows the beginning and
+   the end of its fingerprint, and iOS shows the same when it asks. Comparing them is what rules out somebody
+   in between at that one moment. This is the only step with friction, and it is said plainly.
+3. **Pairing with a QR code.** NEXUS shows a code that holds the address and a secret that is good once, for
+   two minutes. The page makes a key pair that cannot be taken out of the phone (WebCrypto, not extractable),
+   sends its public half with the secret, and NEXUS asks at the desk: *“Pair Walid's iPhone? Both screens show
+   493 201.”* Only a click at the desk finishes it.
+4. **Every message is signed** with the key of that phone, and carries the time and a number that only goes
+   up. A message that is old, repeated, or signed by a phone that was removed is refused.
+
+## What a phone may do
+
+Chosen at the desk when the phone is paired, changed there at any time:
+
+| Permission | Lets the phone |
+| :-- | :-- |
+| See | Read the state of the computer, the running plan and the last answers |
+| Order | Send an order. It is planned and judged like any other |
+| Approve | Say yes to a step that is easy to undo. Never to one that changes or removes something |
+| Power | Lock, sleep, restart, shut down. Each asks again on the phone, and is written in the sealed log |
+| Send | Give the computer an address, or a file of at most 200 MB, into `Downloads\NEXUS` only |
+
+A phone can be removed in Settings with one click. From that moment its key is worth nothing.
+
+## What could go wrong, and what stands against it
+
+| Threat | Defence |
+| :-- | :-- |
+| Somebody on the Wi-Fi reads or changes the traffic | HTTPS with a certificate the phone was told to trust by hand |
+| The certificate authority is stolen from the computer | It can only vouch for local names and private addresses, so it cannot pose as a website. It is remade in Settings, and every phone is then paired again |
+| A stranger tries to pair | The secret lasts two minutes and works once, five wrong tries close pairing, and the desk has to confirm |
+| A stolen or copied message is sent again | Time and a rising number in every signed message |
+| A lost phone | Removed at the desk with one click. Its key cannot be copied out of it |
+| The page is tricked into sending an order (XSS, a hostile link) | A strict content policy, no outside scripts, and orders are signed by a key that scripts cannot read |
+| The phone asks for something dangerous | It is an order like any other: the policy decides, and what changes or removes something needs the desk |
+| A file with a path in its name, or a huge one | The name is reduced to its last part, the folder is fixed, the size is limited, nothing is overwritten |
+| A flood of requests | Limits per phone and per address, and a queue that does not grow |
+| Nobody notices that a phone is connected | A mark in the window and on the icon near the clock, a notice the first time each day, and the sealed log |
+| The door reachable from the internet | Private addresses only, no port forwarding by NEXUS, and off by default |
+
+Access from outside the home is a different feature with a threat model of its own. It is not part of this.
+
+## Steps
+
+Each step is finished, tested and released before the next one starts.
+
+1. **The door, the certificate, pairing, the list of phones, and a page that only shows.** State of the
+   computer and of the running plan. Tests: expiry, replay, removal, limits, a browser that plays the phone
+   over HTTPS.
+2. **Orders and answers.** Typed orders, live progress, approvals of steps that are easy to undo.
+3. **Power and addresses.** Lock, sleep, restart, shut down with a second tap. Send an address to the computer.
+4. **Voice and files.** Hold to talk on the phone, understood by the hearing of the computer. Drop a file.
+
+What can be checked without a phone is checked by tests. What cannot (installing the certificate on iOS, the
+home screen, a real Wi-Fi) is tried on a real iPhone, and written down as tried or not tried.
