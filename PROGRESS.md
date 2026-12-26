@@ -52,7 +52,20 @@ That was fixed, and it had not been tried again when 0.2.0 was published.
 | Processor, memory and start measured on Windows | Done on the machine of GitHub, over the last five builds: ready in 2.3 to 5.0 s, 360 to 369 MB for the window and the service, 0.16 to 0.37% of the processor at rest. Waiting for its name: 2.1 to 2.6% of one core | `check-install.json`, `nexus selftest` |
 | Tried by a person, with a real microphone | **Twice.** The first time the microphone did not open after an update from 0.1, which 0.2.0 fixed. With 0.2.0 it opened and NEXUS heard and answered, and four things were wrong: numbers 1 to 5 of the finishing pass below. Their fixes are not tried by a person yet | `docs/REPORT-0.2.md` |
 
-After 0.2 comes the phone: [Phone Link](docs/PHONE_LINK.md). Its first step, a paired phone that can watch, is in `main`: off until it is turned on, not released, and not tried with a real phone.
+## 0.3, it answers every time, and a phone can watch
+
+| What | State | Shown by |
+| :-- | :-- | :-- |
+| A call is answered in every state: asleep, or in a conversation that is already open | Done. Its name, two claps, the name read as words, “wake up” | `test_assistant.py`, `test_room.py` with the real models |
+| A call is answered at once | Done. In the room, on two cores, NEXUS begins to speak 0.5 to 0.6 s after the end of “Hey Jarvis”. It was 3.8 s. The answers to a call are made as sound before anybody calls | `test_room.py` prints the times |
+| The words of an answer are shown when they are heard | Done. The silence the voice put around every sentence is cut, and each piece is published when its sound begins | `test_voice.py`, `test_assistant.py`, `test_room.py`: within 0.1 s |
+| The small window comes for every call, order and answer, and makes room by itself | Done in the page and the service. Tried in a browser against the real service; the desktop shell around it is the one of 0.2 | `tests/overlay.test.tsx`, `test_assistant.py` |
+| The one-time choice of what NEXUS does without asking reaches people who updated | Done | `tests/plan-card.test.tsx`, `test_database.py` |
+| A long phrase for NEXUS itself is known with one letter misheard | Done | `test_voice_commands.py` |
+| [Phone Link](docs/PHONE_LINK.md), step one: a paired phone can watch | Done, off until it is turned on. Tried by programs that play the phone, on Linux and on the installed program on Windows. **No real phone has tried it** | `test_phone_*.py`, `e2e/journeys.spec.ts`, `scripts/windows/check-phone.ps1` |
+| Tried by a person, with a real microphone | **Not yet**, for anything in this table | |
+
+After 0.3 the phone gives orders: the next steps are in [Phone Link](docs/PHONE_LINK.md).
 
 ## The finishing pass, from 26 December 2026
 
@@ -94,7 +107,7 @@ None yet.
   Half as loud, as from a laptop with its volume up: on 17 of 48 at the loudness of that voice, 29 of 48 twice as
   loud, 40 of 48 four times as loud. The stop key, Escape and the button stop it always.
 - **Spoken Darija is not understood.** Typed Darija is, in Latin and in Arabic letters, and NEXUS answers in it aloud. The hearing model knows 25 European languages.
-- **While NEXUS speaks, only its name stops it.** For a third of a second after its last word it hears nothing, because the room still holds its voice.
+- **For a third of a second after its last word NEXUS hears nothing,** because the room still holds its voice.
 - **NEXUS goes on listening after it was called, so an order heard in the room is an order.** A television that says “turn the volume up” is obeyed. What changes or closes something is asked first when it was not said to NEXUS by its name, whatever was chosen under Permissions.
 - **With “Never ask”, whoever speaks to NEXUS by its name is obeyed at once.** It does not know one voice from another.
 - **The wake phrases were measured with synthetic voices.** French and Arabic accents and noisy rooms are heard less well. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).

@@ -1,19 +1,19 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
-## New in 0.2: call it by its name
+## New in 0.3: it answers every time, and a phone can watch
 
-- **Hands-free.** NEXUS waits near the clock for “Hey Jarvis”, “Wake up Jarvis”, “Hey NEXUS” or two claps, also when its window is closed. It greets you, answers aloud, and from then on keeps listening until you say “go to sleep”. It asks before it ever opens the microphone.
-- **Permission, given once.** On the first day, or under Settings, Permissions, you choose how much NEXUS does without asking: every change is asked, only what cannot be undone, or nothing. What it only overheard is asked before it changes or closes anything, whatever you chose.
-- **Darija in Arabic letters.** `حل ليا كروم` is read like `7ell liya chrome`, and Darija counts: `فكرني من بعد نص ساعة`, `khamsa d9ay9`, `f tes3oud w ness`.
-- **Said to NEXUS itself:** stop talking, cancel that, stop everything you started, keep listening, repeat that, speak louder, speak more slowly, switch to French, what are you doing, go to sleep, mute your microphone.
-- **A new core:** a web of nerves around a small sun. Signals run along it while NEXUS thinks, your voice lifts it, and it turns amber while it waits for your answer.
-- **Near the clock:** microphone on and off, go to sleep, stop everything. `Ctrl+Alt+Backspace` stops everything from any application.
-- **Diagnostics** names every part of NEXUS, and saves a report without your name in it. **Updates** looks for a newer NEXUS and installs it after you said yes.
-- Calculator, Settings and every application of the Store open by any of their names. The hearing can be installed again: its archive had been replaced where it is kept.
+- **Called twice, it answers twice.** NEXUS keeps listening after the first call. In 0.2 a second “Hey Jarvis” then met silence, and NEXUS looked deaf. Its name, two claps and “wake up” are now answered whenever they are said.
+- **A small window that comes and goes by itself.** It comes for every call, every order and every answer, shows what NEXUS heard and what it says, and makes room a few seconds after the last word. It stays for as long as NEXUS waits for your yes.
+- **The words come with the voice.** An answer used to stand on the screen a second or two before NEXUS began to say it. Each sentence is now shown when it is heard, the voice starts half a second sooner, and a call is answered about half a second after your last word instead of several seconds.
+- **Permission, once, also after an update.** Whoever installed 0.1 was never asked how much NEXUS may do on its own, and was still asked for every step. The question now comes once, on the card where NEXUS asks.
+- **Phone Link, the first step.** Under **Settings, Phone** you can open a door on your home network, pair a phone with a code on the screen, and watch on the phone what NEXUS is doing. The phone cannot give orders yet. The door is closed until you open it, stays closed on a network that is not the one where you opened it, and every phone has a key of its own that you can take back. How it is built: [PHONE_LINK.md](https://github.com/walidchy/NEXUS/blob/main/docs/PHONE_LINK.md).
+- “Stop everything you started” and the other long phrases for NEXUS itself are understood with one letter misheard.
 
-Spoken English and French are understood. Darija is understood when it is typed, not yet when it is spoken. While NEXUS speaks, say its name to stop it. The wake phrases were measured with synthetic voices, and with music and a television in the room: [the numbers](https://github.com/walidchy/NEXUS/blob/main/scripts/wake/README.md).
+New in 0.2 was the voice itself: “Hey Jarvis”, “Wake up Jarvis”, “Hey NEXUS” or two claps, also when the window is closed; permission given once; Darija in Arabic letters; what can be said to NEXUS itself; the new core; the icon near the clock with `Ctrl+Alt+Backspace` to stop everything; Diagnostics and Updates.
 
-**What was tried, and what was not.** Every part is tested, and the installed program is tried on a Windows machine of GitHub with each change. That machine has no microphone. The voice was tried in a simulated room with the real speech models, and once by a person on a real computer: there the microphone did not open after an update from 0.1. That is fixed in this version, and was not tried again before it was published. If the microphone does not open, **Settings, Diagnostics** says why.
+Spoken English and French are understood. Darija is understood when it is typed, not yet when it is spoken. Its name stops NEXUS in the middle of a sentence when its own voice is not loud in the microphone: always with headphones, less often with a loudspeaker turned up. `Esc`, the button and `Ctrl+Alt+Backspace` always stop it. The wake phrases were measured with synthetic voices, and with music and a television in the room: [the numbers](https://github.com/walidchy/NEXUS/blob/main/scripts/wake/README.md).
+
+**What was tried, and what was not.** Every part is tested, and the installed program is tried on a Windows machine of GitHub with each change. That machine has no microphone. The voice was tried in a simulated room with the real speech models, where NEXUS begins to speak 0.5 to 0.6 seconds after the end of “Hey Jarvis”. A person tried 0.2 with a real microphone, which is how the first four points above were found; their fixes have not been tried by a person yet. Phone Link was tried by programs that play the phone, on Linux and on the Windows machine, with the engines of Chrome and of Safari. No real phone has tried it. If the microphone does not open, **Settings, Diagnostics** says why.
 
 ## Install
 
