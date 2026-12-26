@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from 'react'
 import { LOOKS, progress } from '@/core/pose'
 import { api } from '@/lib/api'
 import { took } from '@/lib/format'
+import { QUICK } from '@/lib/motion'
 import type { Plan, Step, StepState } from '@/lib/types'
 import { answer, attempt, cancelPlan, toast } from '@/state/store'
 import { TrustOffer } from './Trust'
 import { Button, cx, IconButton, RiskTag } from './ui'
 
-const STATES: Record<StepState, string> = {
+/** How a step stands, in a word. */
+export const STATES: Record<StepState, string> = {
   pending: 'Next',
   waiting: 'Needs you',
   running: 'Working',
@@ -40,7 +42,7 @@ function Mark({ step, number }: { step: Step; number: number }) {
   const solid = step.state === 'done' || step.state === 'already'
   return (
     <span
-      className={cx('num relative z-10 grid size-6 shrink-0 place-items-center rounded-full border transition-colors duration-300', solid ? 'text-void' : 'bg-graphite')}
+      className={cx('num relative z-10 grid size-6 shrink-0 place-items-center rounded-full border transition-colors duration-(--move)', solid ? 'text-void' : 'bg-graphite')}
       style={{ borderColor: css, color: solid ? undefined : css, background: solid ? css : undefined }}
       aria-hidden
     >
@@ -56,13 +58,13 @@ function Approval({ plan, step }: { plan: Plan; step: Step }) {
     void answer(plan, step, choice).then(() => setSent(false))
   }
   return (
-    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }} className="overflow-hidden">
-      <div className="mt-2 rounded-xl border border-amber/35 bg-amber/[0.07] p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={QUICK} className="overflow-hidden">
+      <div className="mt-2.5 rounded-row border border-amber/35 bg-amber/[0.07] p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-note">
           <span className="min-w-0 truncate text-ink" title={step.scope_label}>{step.scope_label}</span>
           <RiskTag risk={step.risk} />
         </div>
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
+        <div className="mt-3 flex flex-wrap gap-1.5">
           <Button small tone="amber" disabled={sent} onClick={() => give('once')}>Allow once</Button>
           {step.rememberable && (
             <>
@@ -93,7 +95,7 @@ function Row({ plan, step, number, last, picked, onPick }: { plan: Plan; step: S
     setUndoing(false)
   }
   return (
-    <li ref={row} className="relative flex gap-3 pb-3.5 last:pb-0">
+    <li ref={row} className="relative flex gap-3 pb-4 last:pb-0">
       {!last && <span className="absolute top-6 bottom-0 left-3 w-px bg-line" aria-hidden />}
       <Mark step={step} number={number} />
       <div className="min-w-0 flex-1 pt-0.5">
@@ -101,17 +103,17 @@ function Row({ plan, step, number, last, picked, onPick }: { plan: Plan; step: S
           type="button"
           onClick={() => onPick(picked ? null : step.id)}
           aria-expanded={detail ? picked : undefined}
-          className="flex w-full items-baseline justify-between gap-3 text-left"
+          className="flex w-full items-baseline justify-between gap-3 rounded-tag text-left"
         >
-          <span className={cx('text-sm leading-snug', quiet && 'text-soft')}>{step.title}</span>
-          <span className="flex shrink-0 items-center gap-1.5 text-[13px]" style={{ color: quiet ? 'var(--color-faint)' : LOOKS[step.state].css }}>
+          <span className={cx('text-body leading-snug', quiet && 'text-soft')}>{step.title}</span>
+          <span className="flex shrink-0 items-center gap-1.5 text-note" style={{ color: quiet ? 'var(--color-faint)' : LOOKS[step.state].css }}>
             {step.state === 'pending' && step.allowed ? 'Allowed' : STATES[step.state]}
             {detail && <ChevronDown size={13} aria-hidden className={cx('text-faint transition-transform', picked && 'rotate-180')} />}
           </span>
         </button>
-        {step.summary && step.state !== 'failed' && <p className="mt-0.5 truncate text-[13px] text-soft" title={step.summary}>{step.summary}</p>}
+        {step.summary && step.state !== 'failed' && <p className="mt-0.5 truncate text-note text-soft" title={step.summary}>{step.summary}</p>}
         {step.error && (
-          <p className="mt-1 text-[13px] text-red">
+          <p className="mt-1 text-note text-red">
             {step.error}
             {step.hint && <span className="block text-soft">{step.hint}</span>}
           </p>
@@ -119,9 +121,9 @@ function Row({ plan, step, number, last, picked, onPick }: { plan: Plan; step: S
         <AnimatePresence initial={false}>
           {step.state === 'waiting' && <Approval key="ask" plan={plan} step={step} />}
           {picked && step.evidence.length > 0 && (
-            <motion.ul key="proof" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22 }} className="overflow-hidden">
+            <motion.ul key="proof" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={QUICK} className="overflow-hidden">
               {step.evidence.map((proof, index) => (
-                <li key={index} className="mt-1.5 flex items-start gap-2 text-[13px] text-soft">
+                <li key={index} className="mt-1.5 flex items-start gap-2 text-note text-soft">
                   {proof.ok ? <Check size={13} className="mt-1 shrink-0 text-cyan" aria-label="Seen" /> : <X size={13} className="mt-1 shrink-0 text-red" aria-label="Not seen" />}
                   <span className="min-w-0">
                     {proof.label}
@@ -161,10 +163,10 @@ export function PlanCard({ plan, picked, onPick, onClose, className }: {
   }
   return (
     <article className={cx('flex min-h-0 flex-col', className)} aria-label={`Plan: ${plan.request}`}>
-      <header className="flex items-start gap-2 px-4 pt-4 pb-3">
+      <header className="flex items-start gap-2 px-5 pt-4 pb-3.5">
         <div className="min-w-0 flex-1">
-          <p className="selectable text-[15px] leading-snug font-medium text-pretty">{plan.request}</p>
-          <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13px] text-soft">
+          <p className="selectable text-body leading-snug font-medium text-pretty">{plan.request}</p>
+          <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-note text-soft">
             <span className="inline-flex items-center gap-1.5">
               {plan.origin.channel === 'voice' ? <Mic size={13} aria-hidden /> : plan.origin.channel === 'automation' ? <Clock3 size={13} aria-hidden /> : <CornerDownLeft size={13} aria-hidden />}
               {plan.origin.channel === 'voice' ? 'Spoken' : plan.origin.channel === 'automation' ? 'Automation' : 'Typed'}
@@ -176,22 +178,22 @@ export function PlanCard({ plan, picked, onPick, onClose, className }: {
         </div>
         {onClose && !running && <IconButton icon={X} label="Close this plan" onClick={onClose} className="-mt-1 -mr-1.5" />}
       </header>
-      <div className="mx-4 h-px bg-line" aria-hidden>
-        <div className="h-full origin-left bg-cyan transition-transform duration-700 ease-settle" style={{ transform: `scaleX(${done})` }} />
+      <div className="mx-5 h-px bg-line" aria-hidden>
+        <div className="h-full origin-left bg-cyan transition-transform duration-(--move)" style={{ transform: `scaleX(${done})` }} />
       </div>
       {running && open.length > 1 && (
-        <div className="flex items-center justify-between gap-3 px-4 pt-3">
-          <span className="flex items-center gap-2 text-[13px] text-amber"><ShieldQuestion size={15} aria-hidden />{open.length} steps need you</span>
+        <div className="flex items-center justify-between gap-3 px-5 pt-3.5">
+          <span className="flex items-center gap-2 text-note text-amber"><ShieldQuestion size={15} aria-hidden />{open.length} steps need you</span>
           <Button small tone="amber" onClick={() => void allowAll()}>Allow all once</Button>
         </div>
       )}
-      <ol className="quiet-scroll min-h-0 flex-1 px-4 py-4">
+      <ol className="quiet-scroll min-h-0 flex-1 px-5 py-4">
         {plan.steps.map((step, index) => (
           <Row key={step.id} plan={plan} step={step} number={index + 1} last={index === plan.steps.length - 1} picked={picked === step.id} onPick={onPick} />
         ))}
       </ol>
       {running && (
-        <footer className="border-t border-line px-4 py-2.5">
+        <footer className="border-t border-line px-5 py-2.5">
           <Button small tone="ghost" icon={X} className="-ml-2" onClick={() => void cancelPlan(plan.id)}>Cancel this plan</Button>
         </footer>
       )}

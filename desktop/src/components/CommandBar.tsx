@@ -79,8 +79,9 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
     <form
       onSubmit={(event) => void send(event)}
       className={cx(
-        'glass flex h-14 items-center gap-2 rounded-2xl pr-2 pl-2 transition-colors duration-200',
-        listening ? 'border-cyan/60' : 'focus-within:border-line-strong',
+        // The line to write on shows where the keyboard is by its own edge: the field inside it has none.
+        'glass flex h-14 items-center gap-2 rounded-card pr-2 pl-2 transition-colors',
+        listening ? 'border-cyan/60' : 'hover:border-line-strong has-[input:focus-visible]:border-cyan/70',
       )}
     >
       <IconButton
@@ -89,11 +90,11 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
         aria-pressed={listening || isAwake(assistant)}
         size={19}
         onClick={() => void microphone()}
-        className={cx('size-10 rounded-xl', listening ? 'bg-cyan text-void hover:bg-cyan hover:text-void' : awake && 'text-cyan')}
+        className={cx('size-10 rounded-row', listening ? 'bg-cyan text-void hover:bg-cyan hover:text-void' : awake && 'text-cyan')}
       />
       {listening ? (
         <div className="flex flex-1 items-center gap-4 pl-1" role="status">
-          <span className="text-[15px]">{HEARING[ear]}</span>
+          <span className="text-body">{HEARING[ear]}</span>
           <Bars from={levels.heard} />
         </div>
       ) : (
@@ -113,11 +114,11 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
           spellCheck={false}
           autoComplete="off"
           maxLength={2000}
-          className="h-full min-w-0 flex-1 bg-transparent px-1 text-[16px] text-ink outline-none placeholder:text-faint select-text"
+          className="h-full min-w-0 flex-1 bg-transparent px-1 text-heading text-ink outline-none placeholder:text-faint select-text"
         />
       )}
       {speaking && (
-        <button type="button" onClick={hushVoice} className="flex items-center gap-2 rounded-lg px-2 text-[13px] text-soft hover:text-ink" aria-label="Stop speaking">
+        <button type="button" onClick={hushVoice} className="press flex h-10 items-center gap-2 rounded-control px-2 text-note text-soft hover:text-ink" aria-label="Stop speaking">
           <Bars from={levels.said} />
           <X size={14} aria-hidden />
         </button>
@@ -127,7 +128,7 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
           type="submit"
           disabled={!text.trim() || sending}
           aria-label="Send"
-          className="grid size-10 place-items-center rounded-xl bg-ink text-void transition-opacity hover:bg-white disabled:bg-raised disabled:text-faint"
+          className="press grid size-10 place-items-center rounded-row bg-ink text-void hover:bg-white disabled:bg-raised disabled:text-faint"
         >
           <ArrowUp size={19} strokeWidth={2.2} aria-hidden />
         </button>

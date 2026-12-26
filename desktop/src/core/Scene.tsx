@@ -7,7 +7,7 @@ import {
 } from 'three'
 import { BANDS, levels } from '@/lib/levels'
 import type { Phase } from '@/lib/types'
-import { CALM, CYAN, EMBER, LOOKS, MAX_SATELLITES, MOODS, onOrbit, POSES, type Preset, PRESETS, type Rgb, type Satellite } from './pose'
+import { CALM, CYAN, EMBER, LOOKS, MAX_SATELLITES, MOODS, onOrbit, ORBIT, POSES, type Preset, PRESETS, type Rgb, type Satellite } from './pose'
 import { reactor } from './reactor'
 
 export interface SceneProps {
@@ -112,12 +112,12 @@ function Field({ phase, around, done, preset, still, marks }: SceneProps) {
     }))
     const orbits = [0, 1, 2, 3].map((orbit) => {
       const points = Array.from({ length: 160 }, (_, index) => new Vector3(...onOrbit({ orbit, angle: (index / 160) * Math.PI * 2 }, 0)))
-      return new LineLoop(new BufferGeometry().setFromPoints(points), new LineBasicMaterial({ color: '#8fb4c8', transparent: true, opacity: 0, depthWrite: false }))
+      return new LineLoop(new BufferGeometry().setFromPoints(points), new LineBasicMaterial({ color: light(ORBIT), transparent: true, opacity: 0, depthWrite: false }))
     })
     const links = Array.from({ length: MAX_SATELLITES * 2 }, () => {
       const geometry = new BufferGeometry()
       geometry.setAttribute('position', new BufferAttribute(new Float32Array(LINK_POINTS * 3), 3))
-      return new Line(geometry, new LineBasicMaterial({ color: '#8fb4c8', transparent: true, opacity: 0, depthWrite: false }))
+      return new Line(geometry, new LineBasicMaterial({ color: light(ORBIT), transparent: true, opacity: 0, depthWrite: false }))
     })
     return { core: reactor(PRESETS[preset].sparks, PRESETS[preset].nodes), ring: new Mesh(new RingGeometry(1.395, 1.403, 256), ring), satellites, orbits, links }
   }, [preset])

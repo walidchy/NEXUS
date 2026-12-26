@@ -5,6 +5,7 @@ import {
 import { useState } from 'react'
 import { api, inTauri } from '@/lib/api'
 import { when } from '@/lib/format'
+import { MOVE, QUICK } from '@/lib/motion'
 import { shell } from '@/lib/shell'
 import { attempt, dismiss, open, type Screen, useStore } from '@/state/store'
 import { Glyph } from './Glyph'
@@ -27,7 +28,7 @@ const PLACES: { screen: Screen; label: string; icon: typeof Command }[] = [
 export function Rail() {
   const screen = useStore((state) => state.screen)
   return (
-    <nav aria-label="Screens" className="quiet-scroll flex w-[88px] shrink-0 flex-col gap-0.5 border-r border-line bg-graphite px-2 py-2 max-md:w-14">
+    <nav aria-label="Screens" className="quiet-scroll flex w-rail shrink-0 flex-col gap-0.5 border-r border-line bg-graphite px-2 py-2 max-md:w-14">
       {PLACES.map(({ screen: place, label, icon: Icon }) => {
         const here = place === screen
         return (
@@ -38,12 +39,12 @@ export function Rail() {
             onClick={() => open(place)}
             title={label}
             className={cx(
-              'relative flex h-[54px] shrink-0 flex-col items-center justify-center gap-1 rounded-xl text-[11.5px] transition-colors last:mt-auto',
-              here ? 'text-ink' : 'text-faint hover:text-ink',
+              'press relative flex h-13.5 shrink-0 flex-col items-center justify-center gap-1 rounded-row text-micro last:mt-auto',
+              here ? 'font-medium text-ink' : 'text-soft hover:bg-raised/50 hover:text-ink',
             )}
           >
-            {here && <motion.span layoutId="here" className="absolute inset-0 rounded-xl bg-raised" transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }} />}
-            <Icon size={19} strokeWidth={1.7} className={cx('relative', here && 'text-cyan')} aria-hidden />
+            {here && <motion.span layoutId="here" className="absolute inset-0 rounded-row bg-raised" transition={MOVE} />}
+            <Icon size={20} strokeWidth={1.7} className={cx('relative', here && 'text-cyan')} aria-hidden />
             <span className="relative max-md:sr-only">{label}</span>
           </button>
         )
@@ -73,15 +74,15 @@ function Notices() {
       {unread > 0 && <span className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full border border-graphite bg-amber" aria-hidden />}
       <AnimatePresence>
         {shown && (
-          <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }} className="absolute top-10 right-0 z-50 max-h-[70vh] w-80 overflow-auto rounded-2xl border border-line-strong bg-slab p-1.5 shadow-2xl shadow-black/60">
-            {notices.length === 0 && <p className="px-3 py-8 text-center text-sm text-soft">Nothing to tell you.</p>}
+          <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={QUICK} className="absolute top-10 right-0 z-50 max-h-[70vh] w-88 origin-top-right overflow-auto rounded-card border border-line-strong bg-slab p-1.5 shadow-float">
+            {notices.length === 0 && <p className="px-3.5 py-6 text-note text-soft">Nothing to tell you. Reminders, alerts and what an automation did are listed here.</p>}
             {notices.map((notice) => (
-              <div key={notice.id} className="group flex gap-2 rounded-xl px-3 py-2.5 hover:bg-raised">
+              <div key={notice.id} className="group flex gap-2 rounded-row px-3 py-2.5 hover:bg-raised">
                 <span className={cx('mt-1.5 size-1.5 shrink-0 rounded-full', notice.read_at ? 'bg-line-strong' : notice.kind === 'alert' ? 'bg-amber' : 'bg-cyan')} aria-hidden />
                 <div className="min-w-0 flex-1">
-                  <p className="selectable text-sm whitespace-pre-line">{notice.title}</p>
-                  {notice.body && <p className="selectable mt-0.5 text-[13px] whitespace-pre-line text-soft">{notice.body}</p>}
-                  <p className="mt-0.5 text-[13px] text-faint">{when(notice.created_at)}</p>
+                  <p className="selectable text-body whitespace-pre-line">{notice.title}</p>
+                  {notice.body && <p className="selectable mt-0.5 text-note whitespace-pre-line text-soft">{notice.body}</p>}
+                  <p className="mt-0.5 text-meta text-faint">{when(notice.created_at)}</p>
                 </div>
                 <IconButton icon={X} size={13} label="Remove" className="size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => remove(notice.id)} />
               </div>
@@ -100,18 +101,18 @@ export function TitleBar() {
     <header data-tauri-drag-region className="z-40 flex h-11 shrink-0 items-center justify-between border-b border-line bg-graphite pr-1.5 pl-3.5">
       <div className="pointer-events-none flex items-center gap-2.5">
         <Glyph size={20} />
-        <span className="wide text-[14px] font-semibold tracking-[0.02em]">NEXUS</span>
-        {machine && <span className="ml-2 text-[13px] text-faint max-sm:hidden">{machine.host}</span>}
+        <span className="wide text-note font-semibold tracking-wide">NEXUS</span>
+        {machine && <span className="ml-2 text-meta text-faint max-sm:hidden">{machine.host}</span>}
       </div>
       <div className="flex items-center gap-1">
-        {watching && <span className="mr-2 flex items-center gap-2 text-[13px] text-amber"><span className="size-2 rounded-full bg-amber" aria-hidden />Looking at the screen</span>}
+        {watching && <span className="mr-2 flex items-center gap-2 text-note text-amber"><span className="size-2 rounded-full bg-amber" aria-hidden />Looking at the screen</span>}
         {phones.length > 0 && (
-          <button type="button" onClick={() => open('settings', 'phone')} className="mr-1 flex h-7 items-center gap-1.5 rounded-lg px-2 text-[13px] text-cyan hover:bg-raised" title="A paired phone sees what NEXUS is doing">
+          <button type="button" onClick={() => open('settings', 'phone')} className="mr-1 flex h-7 items-center gap-1.5 rounded-control px-2 text-note text-cyan hover:bg-raised" title="A paired phone sees what NEXUS is doing">
             <Smartphone size={14} aria-hidden />{phones.length === 1 ? `${phones[0]?.name} is watching` : `${phones.length} phones are watching`}
           </button>
         )}
-        {settings?.desktop_control && <span className="mr-2 text-[13px] text-soft max-sm:hidden">Desktop control is on</span>}
-        <button type="button" onClick={() => open('settings', 'model')} className="mr-1 flex h-7 items-center gap-2 rounded-lg px-2 text-[13px] text-soft hover:bg-raised hover:text-ink">
+        {settings?.desktop_control && <span className="mr-2 text-note text-soft max-sm:hidden">Desktop control is on</span>}
+        <button type="button" onClick={() => open('settings', 'model')} className="mr-1 flex h-7 items-center gap-2 rounded-control px-2 text-note text-soft hover:bg-raised hover:text-ink">
           <span className={cx('size-1.5 rounded-full', mind?.ready ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />
           {mind?.provider === 'none' ? 'No model, all local' : `${mind?.label ?? ''}${mind?.private ? ', on this computer' : ', in the cloud'}`}
         </button>
@@ -141,8 +142,8 @@ export function Toasts() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97 }}
-            transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}
-            className={cx('pointer-events-auto flex max-w-[min(92vw,560px)] items-center gap-3 rounded-xl border bg-slab py-2 pr-2 pl-4 text-sm shadow-xl shadow-black/50', toast.tone === 'bad' ? 'border-red/45' : 'border-line-strong')}
+            transition={MOVE}
+            className={cx('pointer-events-auto flex max-w-[min(92vw,560px)] items-center gap-3 rounded-row border bg-slab py-2 pr-2 pl-4 text-body shadow-float', toast.tone === 'bad' ? 'border-red/45' : 'border-line-strong')}
           >
             <span>{toast.text}</span>
             {toast.undo && <button type="button" className="font-medium text-cyan" onClick={() => { toast.undo?.(); dismiss(toast.id) }}>Undo</button>}

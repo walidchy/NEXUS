@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { AudioLines, Ear, Mic, MicOff, Moon, TriangleAlert, Volume2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { BANDS, levels } from '@/lib/levels'
+import { QUICK } from '@/lib/motion'
 import type { Assistant, VoiceMode, WakePhrase } from '@/lib/types'
 import { callNexus, handsFreeAsked, isAwake, mute, rememberAsked } from '@/lib/voice'
 import { change, open, useStore } from '@/state/store'
@@ -63,7 +64,7 @@ export function MicBadge() {
         type="button"
         onClick={() => open('settings', 'voice')}
         title={assistant.problem || (assistant.mode === 'sleeping' ? `To call NEXUS, ${calls(assistant, settings.voice)}` : label)}
-        className={cx('flex h-7 items-center gap-2 rounded-l-lg pr-2 pl-2 text-[13px] hover:bg-raised', tone)}
+        className={cx('flex h-7 items-center gap-2 rounded-l-control pr-2 pl-2 text-note hover:bg-raised', tone)}
       >
         <span className="relative grid place-items-center">
           <Icon size={14} aria-hidden />
@@ -72,7 +73,7 @@ export function MicBadge() {
         <span className="max-md:sr-only">{label}</span>
       </button>
       {settings.voice.microphone && (
-        <button type="button" onClick={() => void mute()} aria-label="Turn the microphone off now" title="Turn the microphone off now" className="grid h-7 w-7 place-items-center rounded-r-lg text-faint hover:bg-red hover:text-void">
+        <button type="button" onClick={() => void mute()} aria-label="Turn the microphone off now" title="Turn the microphone off now" className="grid h-7 w-7 place-items-center rounded-r-control text-faint hover:bg-red hover:text-void">
           <MicOff size={13} aria-hidden />
         </button>
       )}
@@ -99,11 +100,11 @@ export function VoiceLine({ brief = false }: { brief?: boolean }) {
   return (
     <AnimatePresence initial={false}>
       {assistant && invited && (
-        <motion.div key="invited" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.22 }} className="pointer-events-auto mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 text-[14px]" role="group" aria-label="Hands-free" data-voice-line="invited">
+        <motion.div key="invited" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={QUICK} className="pointer-events-auto mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 text-note" role="group" aria-label="Hands-free" data-voice-line="invited">
           <Mic size={15} className="shrink-0 text-cyan" aria-hidden />
           <span className="min-w-0 flex-1 basis-80 text-soft">New: call NEXUS by its name. The microphone stays open and waits for “Hey Jarvis”. Sound stays on this computer, and nothing is recorded.</span>
-          <button type="button" onClick={() => answer(true)} className="shrink-0 rounded-lg border border-cyan/60 px-2.5 py-1 text-[13px] text-ink hover:bg-cyan/[0.1]">Turn on hands-free</button>
-          <button type="button" onClick={() => answer(false)} className="shrink-0 rounded-lg px-2 py-1 text-[13px] text-faint hover:bg-raised hover:text-ink">Not now</button>
+          <button type="button" onClick={() => answer(true)} className="press chosen shrink-0 rounded-control border px-2.5 py-1 text-note text-ink hover:bg-cyan/15">Turn on hands-free</button>
+          <button type="button" onClick={() => answer(false)} className="press shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Not now</button>
         </motion.div>
       )}
       {assistant && !invited && (awake || resting || assistant.mode === 'error') && (
@@ -112,8 +113,8 @@ export function VoiceLine({ brief = false }: { brief?: boolean }) {
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 4 }}
-          transition={{ duration: 0.22 }}
-          className="mb-2 flex min-h-9 items-center gap-3 px-2 text-[14px]"
+          transition={QUICK}
+          className="mb-2 flex min-h-9 items-center gap-3 px-2 text-note"
           role="status"
           aria-live="polite"
           data-voice-line={assistant.mode}
@@ -122,14 +123,14 @@ export function VoiceLine({ brief = false }: { brief?: boolean }) {
             <>
               <Wave from={said ? levels.said : levels.heard} className={said ? 'text-blue' : 'text-cyan'} />
               <span className="shrink-0 text-cyan">{MODES[assistant.mode].label}</span>
-              {assistant.staying && <span className="shrink-0 rounded-md border border-line px-1.5 py-0.5 text-[12px] text-soft" title="It listens until you say “go to sleep”">Stays awake</span>}
+              {assistant.staying && <span className="shrink-0 rounded-tag border border-line px-1.5 py-0.5 text-micro text-soft" title="It listens until you say “go to sleep”">Stays awake</span>}
               <span className="selectable min-w-0 flex-1 truncate text-soft">{assistant.problem || (brief ? (assistant.asking ? 'Say yes or no' : '') : said ? assistant.said : assistant.heard ? `“${assistant.heard}”` : assistant.asking ? 'Say yes or no' : 'Go on')}</span>
-              <button type="button" onClick={() => void callNexus()} className="pointer-events-auto shrink-0 rounded-lg px-2 py-1 text-[13px] text-faint hover:bg-raised hover:text-ink">Go to sleep</button>
+              <button type="button" onClick={() => void callNexus()} className="press pointer-events-auto shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Go to sleep</button>
             </>
           ) : assistant.mode === 'error' ? (
             <span className="flex items-center gap-2 text-amber"><TriangleAlert size={15} aria-hidden />{assistant.problem}</span>
           ) : (
-            <span className="flex items-center gap-2 text-faint"><Moon size={14} aria-hidden />Resting. To call NEXUS, {calls(assistant, voice)}.</span>
+            <span className="flex items-center gap-2 text-soft"><Moon size={15} aria-hidden />Resting. To call NEXUS, {calls(assistant, voice)}.</span>
           )}
         </motion.div>
       )}

@@ -1,4 +1,11 @@
-/** Numbers and times, written the way people read them. */
+/** Numbers, times and states, written the way people read them. */
+
+import type { PlanState } from './types'
+
+/** How a plan stands, in a word. */
+export const PLAN_STATE: Record<PlanState, string> = {
+  planned: 'Planned', waiting: 'Needs you', running: 'Working', completed: 'Done', failed: 'Not finished', cancelled: 'Cancelled', interrupted: 'Interrupted',
+}
 
 export const percent = (value: number): string => `${Math.round(value)}%`
 

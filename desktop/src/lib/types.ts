@@ -378,7 +378,7 @@ export interface Diagnosis {
   parts: { id: string; name: string; state: PartState; detail: string }[]
   last: {
     request: string
-    state: string
+    state: PlanState
     reply: string
     by: 'grammar' | 'model'
     channel: 'typed' | 'voice' | 'automation'

@@ -43,6 +43,8 @@ export const MOODS: Partial<Record<Phase, { hot: Rgb; cool: Rgb }>> = {
   failed: { hot: RED, cool: [0.5, 0.12, 0.16] },
 }
 export const CALM = { hot: CYAN, cool: [0.2, 0.42, 1] as Rgb }
+/** The paths the steps of a plan move on, and the lines between them: there, and never in the way. */
+export const ORBIT: Rgb = [0.561, 0.706, 0.784]
 /** The threads near the sun, while all is well. A mood of its own colours them as it colours the rest. */
 export const EMBER: Rgb = [1, 0.62, 0.2]
 

@@ -6,9 +6,9 @@ export const cx = (...names: (string | false | null | undefined)[]): string => n
 
 type Tone = 'plain' | 'main' | 'amber' | 'bad' | 'ghost'
 const TONES: Record<Tone, string> = {
-  plain: 'border-line bg-raised text-ink hover:border-line-strong',
-  main: 'border-transparent bg-cyan text-void hover:bg-[#7cf0fb]',
-  amber: 'border-transparent bg-amber text-void hover:bg-[#ffcb7d]',
+  plain: 'border-line-strong bg-raised text-ink hover:border-faint',
+  main: 'border-transparent bg-cyan text-void hover:bg-cyan-bright',
+  amber: 'border-transparent bg-amber text-void hover:bg-amber-bright',
   bad: 'border-red/40 bg-red/10 text-red hover:bg-red/20',
   ghost: 'border-transparent text-soft hover:bg-raised hover:text-ink',
 }
@@ -23,14 +23,14 @@ export function Button({ tone = 'plain', small, icon: Icon, className, children,
       type="button"
       {...rest}
       className={cx(
-        'inline-flex items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap transition-colors duration-150',
+        'press inline-flex items-center justify-center gap-2 rounded-control border font-medium whitespace-nowrap',
         'disabled:pointer-events-none disabled:opacity-45',
-        small ? 'h-7 px-2.5 text-[13px]' : 'h-9 px-3.5 text-sm',
+        small ? 'h-8 px-3 text-note' : 'h-10 px-4 text-body',
         TONES[tone],
         className,
       )}
     >
-      {Icon && <Icon size={small ? 14 : 16} strokeWidth={1.9} aria-hidden />}
+      {Icon && <Icon size={small ? 15 : 17} strokeWidth={1.9} aria-hidden />}
       {children}
     </button>
   )
@@ -48,7 +48,7 @@ export function IconButton({ icon: Icon, label, className, size = 17, ...rest }:
       aria-label={label}
       {...rest}
       className={cx(
-        'grid size-8 shrink-0 place-items-center rounded-lg text-soft transition-colors hover:bg-raised hover:text-ink disabled:pointer-events-none disabled:opacity-40',
+        'press grid size-8 shrink-0 place-items-center rounded-control text-soft hover:bg-raised hover:text-ink disabled:pointer-events-none disabled:opacity-45',
         className,
       )}
     >
@@ -57,67 +57,74 @@ export function IconButton({ icon: Icon, label, className, size = 17, ...rest }:
   )
 }
 
-/** A screen: its name, what it is for, its actions and its content, which scrolls on its own. */
+/**
+ * A screen opens the way the command center does: its name where the eye already is, one line about what is
+ * in it right now, and its actions on the same line. The content scrolls on its own.
+ */
 export function Screen({ title, lead, actions, children }: { title: string; lead?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex h-full min-w-0 flex-1 flex-col bg-void" aria-labelledby="screen-title">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 px-8 pt-7 pb-5 max-md:px-5">
+      <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4 px-edge pt-edge pb-7 max-md:px-4 max-md:pt-4">
         <div className="min-w-0">
-          <h1 id="screen-title" className="wide text-[26px] leading-tight font-medium tracking-[-0.01em]">{title}</h1>
-          {lead && <p className="mt-1 max-w-[68ch] text-sm text-soft">{lead}</p>}
+          <h1 id="screen-title" className="wide text-display font-medium max-md:text-title">{title}</h1>
+          {lead && <p className="mt-2 max-w-read text-body text-soft">{lead}</p>}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2 pt-1">{actions}</div>}
       </header>
-      <div className="quiet-scroll min-h-0 flex-1 px-8 pb-10 max-md:px-5">{children}</div>
+      <div className="quiet-scroll min-h-0 flex-1 px-edge pb-12 max-md:px-4">{children}</div>
     </section>
   )
 }
 
+/** The name of a group of things on a screen, with what can be done to the whole group. */
+export function Heading({ children, aside, className }: { children: ReactNode; aside?: ReactNode; className?: string }) {
+  return (
+    <div className={cx('flex min-h-8 items-center justify-between gap-4', className)}>
+      <h2 className="wide text-heading font-semibold">{children}</h2>
+      {aside}
+    </div>
+  )
+}
+
+/** A frame around things that belong together and are changed or read together. */
 export function Card({ title, aside, children, className }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx('rounded-2xl border border-line bg-graphite', className)}>
-      {title !== undefined && (
-        <header className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-1">
-          <h2 className="text-sm font-semibold">{title}</h2>
-          {aside}
-        </header>
-      )}
-      <div className="p-4">{children}</div>
+    <section className={cx('rounded-card border border-line bg-graphite', className)}>
+      {title !== undefined && <Heading aside={aside} className="px-5 pt-4">{title}</Heading>}
+      <div className={cx('px-5 pb-5', title === undefined ? 'pt-5' : 'pt-2')}>{children}</div>
     </section>
   )
 }
 
 export function Loading({ what }: { what: string }) {
   return (
-    <div role="status" className="grid min-h-40 place-items-center text-sm text-soft">
-      <div className="w-44">
-        <p className="mb-2 text-center">{what}</p>
+    <div role="status" className="grid min-h-40 place-items-center text-note text-soft">
+      <div className="w-48">
+        <p className="mb-2.5 text-center">{what}</p>
         <div className="h-px overflow-hidden bg-line"><div className="h-full w-1/3 -translate-x-full animate-sweep bg-cyan [--tw-translate-x:-100%]" /></div>
       </div>
     </div>
   )
 }
 
+/** Nothing here yet: said where the content would begin, with the one thing to do about it. */
 export function Empty({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="grid min-h-56 place-items-center rounded-2xl border border-dashed border-line px-6 py-10 text-center">
-      <div className="max-w-md">
-        <p className="wide text-lg font-medium">{title}</p>
-        <p className="mt-1.5 text-sm text-soft">{children}</p>
-        {action && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div>}
-      </div>
+    <div className="max-w-read pt-2">
+      <p className="wide text-title font-medium text-balance">{title}</p>
+      <p className="mt-2 text-body text-pretty text-soft">{children}</p>
+      {action && <div className="mt-6 flex flex-wrap gap-2">{action}</div>}
     </div>
   )
 }
 
+/** Something did not load: what happened, in the words of the service, and the way to try again. */
 export function Failure({ message, retry }: { message: string; retry: () => void }) {
   return (
-    <div role="alert" className="grid min-h-56 place-items-center text-center">
-      <div>
-        <TriangleAlert className="mx-auto text-red" size={22} aria-hidden />
-        <p className="mt-3 text-sm">{message}</p>
-        <Button className="mt-4" icon={RotateCw} onClick={retry}>Try again</Button>
-      </div>
+    <div role="alert" className="max-w-read pt-2">
+      <p className="wide flex items-center gap-2.5 text-title font-medium"><TriangleAlert className="shrink-0 text-red" size={22} aria-hidden />This did not load</p>
+      <p className="selectable mt-2 text-body text-soft">{message}</p>
+      <Button className="mt-6" icon={RotateCw} onClick={retry}>Try again</Button>
     </div>
   )
 }
@@ -133,7 +140,7 @@ export const RISKS: Record<Risk, { label: string; text: string; dot: string }> =
 export function RiskTag({ risk }: { risk: Risk }) {
   const { label, text, dot } = RISKS[risk]
   return (
-    <span className={cx('inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap', text)}>
+    <span className={cx('inline-flex items-center gap-1.5 text-note whitespace-nowrap', text)}>
       <span className={cx('size-1.5 rounded-full', dot)} aria-hidden />
       {label}
     </span>
@@ -149,10 +156,10 @@ export function Switch({ on, label, detail, onChange, disabled }: {
 }) {
   const id = useId()
   return (
-    <div className="flex items-start justify-between gap-6 py-3">
+    <div className="flex items-start justify-between gap-8 py-3.5">
       <div className="min-w-0">
-        <p id={id} className="text-sm font-medium">{label}</p>
-        {detail && <p id={`${id}-d`} className="mt-0.5 max-w-[60ch] text-[13px] text-soft">{detail}</p>}
+        <p id={id} className="text-body font-medium">{label}</p>
+        {detail && <p id={`${id}-d`} className="mt-1 max-w-read text-note text-pretty text-soft">{detail}</p>}
       </div>
       <button
         type="button"
@@ -163,11 +170,11 @@ export function Switch({ on, label, detail, onChange, disabled }: {
         disabled={disabled}
         onClick={() => onChange(!on)}
         className={cx(
-          'relative mt-0.5 h-6 w-10 shrink-0 rounded-full border transition-colors duration-200 disabled:opacity-40',
-          on ? 'border-transparent bg-cyan' : 'border-line-strong bg-raised',
+          'relative mt-0.5 h-6 w-10 shrink-0 rounded-full border transition-colors disabled:opacity-45',
+          on ? 'border-transparent bg-cyan hover:bg-cyan-bright' : 'border-line-strong bg-raised hover:border-faint',
         )}
       >
-        <span className={cx('absolute top-1/2 left-1 size-4 -translate-y-1/2 rounded-full transition-transform duration-200 ease-settle', on ? 'translate-x-3.5 bg-void' : 'bg-soft')} />
+        <span className={cx('absolute top-1/2 left-1 size-4 -translate-y-1/2 rounded-full transition-transform', on ? 'translate-x-3.5 bg-void' : 'bg-soft')} />
       </button>
     </div>
   )
@@ -180,7 +187,7 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
   onChange: (value: T) => void
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-0.5 rounded-xl border border-line bg-graphite p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex flex-wrap gap-0.5 rounded-row border border-line bg-graphite p-0.5">
       {options.map((option) => (
         <button
           key={option.value}
@@ -189,8 +196,8 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
           aria-checked={option.value === value}
           onClick={() => onChange(option.value)}
           className={cx(
-            'h-8 rounded-[9px] px-3 text-[13px] font-medium transition-colors',
-            option.value === value ? 'bg-raised text-ink shadow-[inset_0_0_0_1px_var(--color-line-strong)]' : 'text-soft hover:text-ink',
+            'press h-8 rounded-inset px-3.5 text-note font-medium',
+            option.value === value ? 'bg-raised text-ink shadow-edge' : 'text-soft hover:bg-raised/50 hover:text-ink',
           )}
         >
           {option.label}
@@ -200,16 +207,19 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
   )
 }
 
-export const INPUT =
-  'h-9 w-full min-w-0 rounded-lg border border-line bg-graphite px-3 text-sm text-ink placeholder:text-faint transition-colors hover:border-line-strong focus:border-cyan focus:outline-none select-text'
+/** A field to write in, without a width. Its place under the keyboard is shown by the same ring as a button's. */
+export const FIELD =
+  'h-10 min-w-0 rounded-control border border-line-strong bg-graphite px-3 text-body text-ink placeholder:text-faint transition-colors hover:border-faint select-text disabled:opacity-45'
+/** The same field, as wide as the place it stands in. */
+export const INPUT = `${FIELD} w-full`
 
 export function TextField({ label, hint, className, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
   const id = useId()
   return (
     <label htmlFor={id} className={cx('block', className)}>
-      <span className="mb-1.5 block text-[13px] font-medium text-soft">{label}</span>
+      <span className="mb-1.5 block text-note font-medium text-soft">{label}</span>
       <input id={id} spellCheck={false} autoComplete="off" {...rest} className={INPUT} />
-      {hint && <span className="mt-1 block text-[13px] text-faint">{hint}</span>}
+      {hint && <span className="mt-1.5 block text-note text-faint">{hint}</span>}
     </label>
   )
 }
@@ -262,7 +272,7 @@ export function Trace({ values, top = 100, tone = 'var(--color-cyan)', label, he
 export function Meter({ value, warn = 90, label }: { value: number; warn?: number; label: string }) {
   return (
     <div role="meter" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100} className="h-1 overflow-hidden rounded-full bg-line">
-      <div className={cx('h-full origin-left rounded-full transition-transform duration-500 ease-settle', value >= warn ? 'bg-amber' : 'bg-cyan')} style={{ transform: `scaleX(${Math.min(1, value / 100)})` }} />
+      <div className={cx('h-full origin-left rounded-full transition-transform duration-(--move)', value >= warn ? 'bg-amber' : 'bg-cyan')} style={{ transform: `scaleX(${Math.min(1, value / 100)})` }} />
     </div>
   )
 }

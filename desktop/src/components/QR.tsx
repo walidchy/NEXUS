@@ -13,8 +13,8 @@ export function QR({ text, label, size = 212 }: { text: string; label: string; s
     return { path, cells }
   }, [text])
   return (
-    <svg role="img" aria-label={label} viewBox={`0 0 ${cells} ${cells}`} width={size} height={size} shapeRendering="crispEdges" className="shrink-0 rounded-xl bg-white">
-      <path d={path} fill="#07090b" />
+    <svg role="img" aria-label={label} viewBox={`0 0 ${cells} ${cells}`} width={size} height={size} shapeRendering="crispEdges" className="shrink-0 rounded-row bg-white">
+      <path d={path} className="fill-void" />
     </svg>
   )
 }

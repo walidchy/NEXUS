@@ -5,7 +5,7 @@ import { CommandBar } from '@/components/CommandBar'
 import { Button, cx, IconButton, RiskTag } from '@/components/ui'
 import { Core } from '@/core/Core'
 import { LOOKS, progress } from '@/core/pose'
-import { useStill } from '@/lib/motion'
+import { MOVE, QUICK, SETTLE, useStill } from '@/lib/motion'
 import { shell } from '@/lib/shell'
 import type { Assistant } from '@/lib/types'
 import { TrustOffer } from '@/components/Trust'
@@ -136,7 +136,7 @@ export function Overlay() {
       data-overlay={stage}
       initial={false}
       animate={stage === 'here' ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
-      transition={{ duration: still ? 0 : stage === 'here' ? 0.2 : FADE / 1000, ease: [0.2, 0.8, 0.2, 1] }}
+      transition={{ duration: still ? 0 : stage === 'here' ? QUICK.duration : FADE / 1000, ease: SETTLE }}
       onPointerEnter={() => { setHeld(true); setStage('here') }}
       onPointerLeave={() => setHeld(false)}
     >
@@ -148,26 +148,29 @@ export function Overlay() {
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
-            transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
-            className="mb-2.5 overflow-hidden rounded-2xl border border-line-strong bg-slab shadow-2xl shadow-black/70"
+            transition={MOVE}
+            className="mb-2.5 overflow-hidden rounded-card border border-line-strong bg-slab shadow-float"
             aria-live="polite"
           >
             <div className="flex gap-4 p-4">
               <div className="relative size-16 shrink-0"><Core phase={phase} labels={false} /></div>
               <div className="min-w-0 flex-1">
-                <p className={cx('selectable line-clamp-4 text-[15px] leading-snug whitespace-pre-line', heard && !active && !waiting && link !== 'lost' && 'text-soft')} data-overlay-text={heard ? 'heard' : 'said'}>{shown}</p>
+                <p className={cx('selectable line-clamp-4 text-lead text-pretty whitespace-pre-line', heard && !active && !waiting && link !== 'lost' && 'text-soft')} data-overlay-text={heard ? 'heard' : 'said'}>{shown}</p>
                 {marks.length > 1 && (
                   <div className="mt-2.5 flex items-center gap-1" role="img" aria-label={`${Math.round(progress(plan) * marks.length)} of ${marks.length} steps verified`}>
-                    {marks.map((step) => <span key={step.id} title={step.title} className="h-1 flex-1 rounded-full transition-colors duration-300" style={{ background: LOOKS[step.state].css }} />)}
+                    {marks.map((step) => <span key={step.id} title={step.title} className="h-1 flex-1 rounded-full transition-colors duration-(--move)" style={{ background: LOOKS[step.state].css }} />)}
                   </div>
                 )}
                 {plan && waiting && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <Button small tone="amber" onClick={() => void answer(plan, waiting, 'once')}>Allow once</Button>
-                    {waiting.rememberable && <Button small onClick={() => void answer(plan, waiting, 'hour')}>For an hour</Button>}
-                    <Button small tone="ghost" onClick={() => void answer(plan, waiting, 'refuse')}>Refuse</Button>
-                    <span className="ml-auto flex min-w-0 items-center gap-3 text-[13px] text-soft"><span className="truncate" title={waiting.scope_label}>{waiting.scope_label}</span><RiskTag risk={waiting.risk} /></span>
-                  </div>
+                  <>
+                    {/* What the yes is for, then the yes. */}
+                    <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-note text-soft"><span className="min-w-0 truncate" title={waiting.scope_label}>{waiting.scope_label}</span><RiskTag risk={waiting.risk} /></p>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <Button small tone="amber" onClick={() => void answer(plan, waiting, 'once')}>Allow once</Button>
+                      {waiting.rememberable && <Button small onClick={() => void answer(plan, waiting, 'hour')}>For an hour</Button>}
+                      <Button small tone="ghost" onClick={() => void answer(plan, waiting, 'refuse')}>Refuse</Button>
+                    </div>
+                  </>
                 )}
                 {plan && waiting && <TrustOffer plan={plan} step={waiting} className="mt-3 border-t border-line pt-2.5" />}
               </div>
@@ -180,7 +183,7 @@ export function Overlay() {
           </motion.section>
         )}
       </AnimatePresence>
-      <div className={cx('rounded-2xl bg-slab shadow-2xl shadow-black/70', link !== 'live' && 'pointer-events-none opacity-60')}>{isAwake(assistant) && <div className="px-2 pt-2"><VoiceLine brief={Boolean(shown)} /></div>}<CommandBar key={opened} autoFocus={!byVoice} /></div>
+      <div className={cx('rounded-card bg-slab shadow-float', link !== 'live' && 'pointer-events-none opacity-60')}>{isAwake(assistant) && <div className="px-2 pt-2"><VoiceLine brief={Boolean(shown)} /></div>}<CommandBar key={opened} autoFocus={!byVoice} /></div>
     </motion.div>
   )
 }
@@ -193,7 +196,7 @@ export function Ring() {
   }, [])
   return (
     <div className="h-full p-0.5">
-      <motion.div className="size-full rounded-xl border-[3px] border-cyan shadow-[0_0_0_2px_rgb(7_9_11/0.6),inset_0_0_0_2px_rgb(7_9_11/0.35)]" initial={{ scale: 1.06, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }} />
+      <motion.div className="mark-ring size-full rounded-row" initial={{ scale: 1.06, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={QUICK} />
     </div>
   )
 }

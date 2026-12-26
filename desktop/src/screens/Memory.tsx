@@ -3,7 +3,8 @@ import { Download, Pencil, Pin, PinOff, Search, Trash2 } from 'lucide-react'
 import { type SubmitEvent, useState } from 'react'
 import { Button, Choices, cx, Empty, Failure, IconButton, INPUT, Loading, Screen } from '@/components/ui'
 import { api, save } from '@/lib/api'
-import { when } from '@/lib/format'
+import { plural, when } from '@/lib/format'
+import { QUICK } from '@/lib/motion'
 import type { Memory as Remembered } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { attempt, toast } from '@/state/store'
@@ -24,12 +25,12 @@ function Item({ memory, onChange }: { memory: Remembered; onChange: () => void }
     onChange()
   }
   return (
-    <motion.li layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.2 }} className="group flex items-start gap-3 border-t border-line py-3 first:border-0">
-      <span className={cx('mt-2 size-1.5 shrink-0 rounded-full', memory.pinned ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />
+    <motion.li layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -12 }} transition={QUICK} className="group flex items-start gap-3.5 border-t border-line py-3.5 first:border-0">
+      <span className={cx('mt-2 size-2 shrink-0 rounded-full', memory.pinned ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />
       {text === null ? (
         <div className="min-w-0 flex-1">
-          <p className="selectable text-[15px]">{memory.content}</p>
-          <p className="mt-0.5 text-[13px] text-faint">{KINDS[memory.type] ?? memory.type}, {memory.source === 'you' ? 'you said so' : 'NEXUS noted it'}, {when(memory.created_at)}</p>
+          <p className="selectable text-body">{memory.content}</p>
+          <p className="mt-1 text-note text-soft">{KINDS[memory.type] ?? memory.type}, {memory.source === 'you' ? 'you said so' : 'NEXUS noted it'}, {when(memory.created_at)}{memory.pinned && <span className="text-cyan">, always kept</span>}</p>
         </div>
       ) : (
         <form className="flex flex-1 gap-2" onSubmit={(event: SubmitEvent) => { event.preventDefault(); void edit({ content: text }) }}>
@@ -68,21 +69,24 @@ export default function Memory() {
       actions={<Button icon={Download} onClick={() => void attempt(save('/memories/export', 'nexus-memory.json'))}>Export</Button>}
     >
       <form onSubmit={(event) => void add(event)} className="flex max-w-3xl gap-2">
-        <input value={text} onChange={(event) => setText(event.target.value)} maxLength={1000} placeholder="Tell NEXUS something to remember" aria-label="Something to remember" className={INPUT} />
-        <Button type="submit" tone="main" disabled={!text.trim()}>Remember</Button>
+        <input value={text} onChange={(event) => setText(event.target.value)} maxLength={1000} placeholder="Tell NEXUS something to remember" aria-label="Something to remember" className={cx(INPUT, 'h-11')} />
+        <Button type="submit" tone="main" className="h-11" disabled={!text.trim()}>Remember</Button>
       </form>
-      <div className="mt-6 flex max-w-3xl flex-wrap items-center justify-between gap-3">
+      <div className="mt-8 flex max-w-3xl flex-wrap items-center justify-between gap-3">
         <Choices label="Kind" value={kind} onChange={setKind} options={[{ value: 'all', label: 'All' }, { value: 'fact', label: 'Facts' }, { value: 'preference', label: 'Preferences' }, { value: 'alias', label: 'Names' }, { value: 'episode', label: 'History' }]} />
         <label className="relative w-56">
-          <Search size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-faint" aria-hidden />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" aria-label="Search memories" className={cx(INPUT, 'pl-8')} />
+          <Search size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-faint" aria-hidden />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" aria-label="Search memories" className={cx(INPUT, 'h-9 pl-9 text-note')} />
         </label>
       </div>
-      <div className="mt-3 max-w-3xl">
+      <div className="mt-4 max-w-3xl">
         {found.state === 'loading' ? <Loading what="Remembering" /> : found.state === 'failed' ? <Failure message={found.message} retry={reload} /> : found.data.length === 0 ? (
-          <Empty title={query ? 'Nothing matches' : 'Nothing here yet'}>{query ? 'Try another word.' : 'Say “remember that my exam is in January”, or write it above.'}</Empty>
+          <Empty title={query ? `Nothing holds “${query}”` : kind === 'all' ? 'Nothing is remembered yet' : 'Nothing of this kind yet'}>{query ? 'Try another word, or fewer of them.' : 'Say “remember that my exam is in January”, or write it in the line above. NEXUS also notes what it did for you, so you can ask about it later.'}</Empty>
         ) : (
-          <ul><AnimatePresence initial={false}>{found.data.map((memory) => <Item key={memory.id} memory={memory} onChange={reload} />)}</AnimatePresence></ul>
+          <>
+            <p className="mb-1 text-note text-soft">{plural(found.data.length, 'memory', 'memories')}{query ? ` with “${query}”` : ''}</p>
+            <ul><AnimatePresence initial={false}>{found.data.map((memory) => <Item key={memory.id} memory={memory} onChange={reload} />)}</AnimatePresence></ul>
+          </>
         )}
       </div>
     </Screen>

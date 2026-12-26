@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { BANDS, levels } from '@/lib/levels'
-import { CALM, EMBER, LOOKS, MOODS, onOrbit, POSES, type Rgb } from './pose'
+import { CALM, EMBER, LOOKS, MOODS, onOrbit, ORBIT, POSES, type Rgb } from './pose'
 import type { SceneProps } from './Scene'
 import { along, type Point, weave } from './web'
 
@@ -168,7 +168,7 @@ export default function Flat(props: SceneProps) {
         if (woke >= 1) woke = 0
       }
       pen.lineWidth = 1.5
-      pen.strokeStyle = 'rgb(143 180 200 / 0.16)'
+      pen.strokeStyle = css(ORBIT, 0.16)
       pen.beginPath()
       pen.arc(0, 0, size * 1.4, 0, Math.PI * 2)
       pen.stroke()

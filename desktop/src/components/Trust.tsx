@@ -14,7 +14,7 @@ export const LEVELS: { id: Level; name: string; detail: string }[] = [
 /** One choice out of three. Each says in a sentence what will no longer be asked. */
 export function Trust({ level, onChange }: { level: Level; onChange: (level: Level) => void }) {
   return (
-    <div role="radiogroup" aria-label="What NEXUS does without asking" className="grid gap-1.5">
+    <div role="radiogroup" aria-label="What NEXUS does without asking" className="grid gap-2">
       {LEVELS.map(({ id, name, detail }) => (
         <button
           key={id}
@@ -22,10 +22,10 @@ export function Trust({ level, onChange }: { level: Level; onChange: (level: Lev
           role="radio"
           aria-checked={level === id}
           onClick={() => onChange(id)}
-          className={cx('rounded-xl border px-3.5 py-2.5 text-left transition-colors', level === id ? 'border-cyan/60 bg-cyan/[0.07]' : 'border-line hover:border-line-strong')}
+          className={cx('press rounded-row border px-4 py-3 text-left', level === id ? 'chosen' : 'border-line-strong hover:border-faint')}
         >
-          <span className="block text-sm font-medium">{name}</span>
-          <span className="mt-0.5 block max-w-[62ch] text-[13px] text-soft">{detail}</span>
+          <span className="block text-body font-medium">{name}</span>
+          <span className="mt-1 block max-w-read text-note text-pretty text-soft">{detail}</span>
         </button>
       ))}
     </div>
@@ -46,7 +46,7 @@ export function TrustOffer({ plan, step, className }: { plan: Plan; step: Step; 
   }
   const [, trusted, full] = LEVELS
   return (
-    <div role="group" aria-label="Choose once what NEXUS does without asking" className={cx('text-[13px]', className)}>
+    <div role="group" aria-label="Choose once what NEXUS does without asking" className={cx('text-note', className)}>
       <p className="text-soft">Asked every time? Choose once what NEXUS does on its own. It stays in Settings, under Permissions.</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
         <Button small title={trusted!.detail} onClick={() => void choose('trusted')}>{trusted!.name}</Button>

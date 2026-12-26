@@ -1,7 +1,7 @@
 import { Check, CloudOff, Download, Hand, KeyRound, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { ALWAYS, Trust } from '@/components/Trust'
-import { Button, Card, Choices, cx, INPUT, Loading, Screen, Switch, TextField } from '@/components/ui'
+import { Button, Card, Choices, cx, FIELD, Loading, Screen, Switch, TextField } from '@/components/ui'
 import { PHRASES, Wave } from '@/components/Voice'
 import { api } from '@/lib/api'
 import { bytes, percent, place, when } from '@/lib/format'
@@ -20,8 +20,8 @@ type Page = keyof typeof PAGES
 
 function Row({ label, detail, children }: { label: string; detail?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2 py-3.5">
-      <div className="min-w-0 max-w-[56ch]"><p className="text-sm font-medium">{label}</p>{detail && <p className="mt-0.5 text-[13px] text-soft">{detail}</p>}</div>
+    <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2.5 py-3.5">
+      <div className="min-w-0 max-w-brief"><p className="text-body font-medium">{label}</p>{detail && <p className="mt-1 text-note text-pretty text-soft">{detail}</p>}</div>
       {children}
     </div>
   )
@@ -37,8 +37,8 @@ function Slider({ label, value, min, max, step, show, onChange }: { label: strin
   return (
     <label className="flex items-center gap-3">
       <span className="sr-only">{label}</span>
-      <input type="range" min={min} max={max} step={step} value={now} onChange={(event) => setNow(Number(event.target.value))} onPointerUp={() => onChange(now)} onKeyUp={() => onChange(now)} className="h-1 w-44 cursor-pointer appearance-none rounded-full bg-line-strong accent-cyan" />
-      <span className="num w-14 text-right">{show(now)}</span>
+      <input type="range" min={min} max={max} step={step} value={now} onChange={(event) => setNow(Number(event.target.value))} onPointerUp={() => onChange(now)} onKeyUp={() => onChange(now)} className="h-1 w-48 cursor-pointer appearance-none rounded-full bg-line-strong accent-cyan" />
+      <span className="num w-16 text-right">{show(now)}</span>
     </label>
   )
 }
@@ -49,21 +49,21 @@ function PackRow({ pack }: { pack: Pack }) {
   const { state, done, total, error } = { ...pack, ...live }
   const busy = state === 'downloading' || state === 'unpacking'
   return (
-    <li className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line py-3 first:border-0">
+    <li className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line py-3.5 first:border-0 first:pt-1">
       <div className="min-w-52 flex-1">
-        <p className="text-sm font-medium">{pack.name}</p>
-        <p className="text-[13px] text-soft">{pack.detail} {pack.licence}.</p>
+        <p className="text-body font-medium">{pack.name}</p>
+        <p className="mt-0.5 text-note text-pretty text-soft">{pack.detail} {pack.licence}.</p>
         {busy && (
           <div className="mt-2 flex items-center gap-3" role="status">
-            <div className="h-1 flex-1 overflow-hidden rounded-full bg-line"><div className="h-full origin-left bg-cyan transition-transform duration-300" style={{ transform: `scaleX(${total ? done / total : 0})` }} /></div>
+            <div className="h-1 flex-1 overflow-hidden rounded-full bg-line"><div className="h-full origin-left bg-cyan transition-transform duration-(--move)" style={{ transform: `scaleX(${total ? done / total : 0})` }} /></div>
             <span className="num text-soft">{state === 'unpacking' ? 'Unpacking' : `${bytes(done)} of ${bytes(total)}`}</span>
           </div>
         )}
-        {state === 'failed' && <p className="mt-1 text-[13px] text-red">{error}</p>}
+        {state === 'failed' && <p className="mt-1 text-note text-red">{error}</p>}
       </div>
       {!busy && <span className="num text-faint">{bytes(state === 'ready' ? pack.bytes : pack.missing)}</span>}
       {state === 'ready' ? (
-        <><span className="flex items-center gap-1.5 text-[13px] text-cyan"><Check size={14} aria-hidden />Installed</span><Button small tone="ghost" icon={Trash2} onClick={() => void attempt(api.remove(`/downloads/${pack.id}`))}>Remove</Button></>
+        <><span className="flex items-center gap-1.5 text-note text-cyan"><Check size={14} aria-hidden />Installed</span><Button small tone="ghost" icon={Trash2} onClick={() => void attempt(api.remove(`/downloads/${pack.id}`))}>Remove</Button></>
       ) : busy ? <Button small onClick={() => void attempt(api.remove(`/downloads/${pack.id}`))}>Stop</Button> : <Button small icon={Download} onClick={() => void attempt(api.post(`/downloads/${pack.id}`))}>{state === 'failed' ? 'Try again' : 'Get it'}</Button>}
     </li>
   )
@@ -97,14 +97,14 @@ function General() {
   return (
     <Card>
       <div className="divide-y divide-line">
-        <Row label="Your name" detail="NEXUS uses it to greet you."><input value={name} onChange={(event) => setName(event.target.value)} onBlur={() => name !== settings.interface.name && void change({ interface: { name } })} aria-label="Your name" maxLength={40} className={cx(INPUT, 'w-56')} /></Row>
+        <Row label="Your name" detail="NEXUS uses it to greet you."><input value={name} onChange={(event) => setName(event.target.value)} onBlur={() => name !== settings.interface.name && void change({ interface: { name } })} aria-label="Your name" maxLength={40} className={cx(FIELD, 'w-64')} /></Row>
         <Row label="Answers in" detail="Automatic follows the language you used."><Choices label="Answers in" value={settings.interface.reply_in} onChange={(reply_in) => void change({ interface: { reply_in } })} options={[{ value: 'auto', label: 'Automatic' }, { value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'ary', label: 'Darija' }]} /></Row>
         <Row label="Core" detail="Eco draws fewer sparks and fewer pictures a second, for a laptop on battery."><Choices label="Core" value={settings.interface.preset} onChange={(preset) => void change({ interface: { preset } })} options={[{ value: 'eco', label: 'Eco' }, { value: 'balanced', label: 'Balanced' }, { value: 'high', label: 'High' }]} /></Row>
         <Row label="Motion"><Choices label="Motion" value={settings.interface.motion} onChange={(motion) => void change({ interface: { motion } })} options={[{ value: 'system', label: 'As the system' }, { value: 'full', label: 'Full' }, { value: 'reduced', label: 'Reduced' }]} /></Row>
-        <Row label="Call NEXUS over any application" detail={taken?.call ? <span className="text-amber">{TAKEN}</span> : 'A key with Ctrl, Alt or Shift, such as Ctrl+Alt+Space.'}><input value={shortcut} onChange={(event) => setShortcut(event.target.value)} onBlur={() => shortcut.trim() && shortcut !== settings.shortcut && void change({ shortcut: shortcut.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut" maxLength={40} spellCheck={false} className={cx(INPUT, 'num w-56')} /></Row>
-        <Row label="Stop everything, from any application" detail={taken?.stop ? <span className="text-amber">{TAKEN}</span> : 'Every plan ends, what NEXUS started is stopped, and it stops talking. It works with the window closed.'}><input value={stop} onChange={(event) => setStop(event.target.value)} onBlur={() => stop.trim() && stop !== settings.stop_shortcut && void change({ stop_shortcut: stop.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut to stop everything" maxLength={40} spellCheck={false} className={cx(INPUT, 'num w-56')} /></Row>
+        <Row label="Call NEXUS over any application" detail={taken?.call ? <span className="text-amber">{TAKEN}</span> : 'A key with Ctrl, Alt or Shift, such as Ctrl+Alt+Space.'}><input value={shortcut} onChange={(event) => setShortcut(event.target.value)} onBlur={() => shortcut.trim() && shortcut !== settings.shortcut && void change({ shortcut: shortcut.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut" maxLength={40} spellCheck={false} className={cx(FIELD, 'num w-64')} /></Row>
+        <Row label="Stop everything, from any application" detail={taken?.stop ? <span className="text-amber">{TAKEN}</span> : 'Every plan ends, what NEXUS started is stopped, and it stops talking. It works with the window closed.'}><input value={stop} onChange={(event) => setStop(event.target.value)} onBlur={() => stop.trim() && stop !== settings.stop_shortcut && void change({ stop_shortcut: stop.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut to stop everything" maxLength={40} spellCheck={false} className={cx(FIELD, 'num w-64')} /></Row>
         <Switch on={settings.start_with_system} label="Start with Windows" detail="NEXUS starts in the tray, without a window, and waits to be called." onChange={(on) => void change({ start_with_system: on })} />
-        <Row label="Shortcuts"><p className="text-[13px] text-soft"><kbd className="num text-ink">Ctrl K</kbd> order, <kbd className="num text-ink">F</kbd> immersive view, <kbd className="num text-ink">Esc Esc</kbd> stop everything</p></Row>
+        <Row label="Shortcuts"><p className="text-note text-soft"><kbd className="num text-ink">Ctrl K</kbd> order, <kbd className="num text-ink">F</kbd> immersive view, <kbd className="num text-ink">Esc Esc</kbd> stop everything</p></Row>
       </div>
     </Card>
   )
@@ -129,12 +129,12 @@ function Model() {
     setModel('')
   }
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-4">
       <Card>
         <Row label="Who answers open questions" detail="Orders never need a model. With one, NEXUS also answers questions, explains errors and reads unusual sentences. It can propose a step, never run one.">
           <Choices label="Model" value={provider} onChange={choose} options={[{ value: 'none', label: 'Nobody' }, { value: 'local', label: 'This computer' }, { value: 'ollama', label: 'Ollama' }, { value: 'openai', label: 'A service' }]} />
         </Row>
-        <p className={cx('flex items-center gap-2 border-t border-line pt-3 text-sm', mind?.private ? 'text-soft' : 'text-amber')}>
+        <p className={cx('flex items-center gap-2 border-t border-line pt-3 text-body', mind?.private ? 'text-soft' : 'text-amber')}>
           {mind?.private ? <CloudOff size={15} aria-hidden /> : <KeyRound size={15} aria-hidden />}
           {provider === 'none' ? 'Nothing leaves this computer.' : mind?.private ? `${mind.label}. ${mind.ready ? 'Ready, and nothing leaves this computer.' : 'Not ready yet.'}` : 'Your questions, and the passages needed to answer them, are sent to this service.'}
         </p>
@@ -183,7 +183,7 @@ function Trial() {
   return (
     <Card title="Try it" aside={running ? <Button small icon={Square} onClick={() => void end()}>Stop</Button> : <Button small tone="main" icon={Play} onClick={() => void begin()}>Start a trial</Button>}>
       {!running && !trial ? (
-        <p className="text-sm text-soft">Say the phrases and clap twice, from where you usually sit. NEXUS only counts what it hears, and wakes for nothing. Nothing is recorded.</p>
+        <p className="text-body text-soft">Say the phrases and clap twice, from where you usually sit. NEXUS only counts what it hears, and wakes for nothing. Nothing is recorded.</p>
       ) : (
         <div className="grid gap-4" role="status" aria-live="polite">
           <div className="flex items-center gap-4">
@@ -193,11 +193,11 @@ function Trial() {
           </div>
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(Object.keys(PHRASES) as WakePhrase[]).map((phrase) => (
-              <li key={phrase} className="rounded-xl border border-line px-3 py-2"><span className="block text-[13px] text-soft">“{PHRASES[phrase]}”</span><span className="num text-[22px] text-ink">{trial?.phrases[phrase] ?? 0}</span></li>
+              <li key={phrase} className="rounded-row border border-line px-3.5 py-3"><span className="block text-note text-soft">“{PHRASES[phrase]}”</span><span className="figure mt-2 block text-ink">{trial?.phrases[phrase] ?? 0}</span></li>
             ))}
-            <li className="rounded-xl border border-line px-3 py-2"><span className="flex items-center gap-1.5 text-[13px] text-soft"><Hand size={13} aria-hidden />Two claps</span><span className="num text-[22px] text-ink">{trial?.claps ?? 0}</span></li>
+            <li className="rounded-row border border-line px-3.5 py-3"><span className="flex items-center gap-1.5 text-note text-soft"><Hand size={14} aria-hidden />Two claps</span><span className="figure mt-2 block text-ink">{trial?.claps ?? 0}</span></li>
           </ul>
-          <p className="text-[13px] text-faint">Counted less often than you called? Make it keener below. Counted when you did not call? Make it more careful.</p>
+          <p className="text-note text-soft">Counted less often than you called? Make it keener below. Counted when you did not call? Make it more careful.</p>
         </div>
       )}
     </Card>
@@ -228,14 +228,14 @@ function Voices() {
     if (next.length) void change({ voice: { phrases: next } })
   }
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-4">
       <Card title="What it needs">{!packs ? <Loading what="Reading the list" /> : <ul>{packs.map((pack) => <PackRow key={pack.id} pack={pack} />)}</ul>}</Card>
       <Card title="Hearing">
         <div className="divide-y divide-line">
           <Switch on={microphone} label="Microphone" detail="Off means off: nothing is opened. Sound is understood on this computer and never saved." onChange={(on) => void change({ voice: { microphone: on } })} />
-          {assistant?.mode === 'error' && <p className="py-3 text-sm text-amber">{assistant.problem}</p>}
-          {devices.length > 1 && <Row label="Which microphone"><select value={devices.some((item) => item.id === device) ? device : ''} onChange={(event) => void change({ voice: { device: event.target.value } })} aria-label="Microphone" className={cx(INPUT, 'w-64')}><option value="">The usual one</option>{devices.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></Row>}
-          <p className="pt-3 text-[13px] text-faint">Understands spoken English and French. Darija works when you type it.</p>
+          {assistant?.mode === 'error' && <p className="py-3 text-body text-amber">{assistant.problem}</p>}
+          {devices.length > 1 && <Row label="Which microphone"><select value={devices.some((item) => item.id === device) ? device : ''} onChange={(event) => void change({ voice: { device: event.target.value } })} aria-label="Microphone" className={cx(FIELD, 'w-64')}><option value="">The usual one</option>{devices.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></Row>}
+          <p className="pt-3.5 text-note text-soft">Understands spoken English and French. Darija works when you type it.</p>
         </div>
       </Card>
       <Card title="Hands-free">
@@ -245,7 +245,7 @@ function Voices() {
             <>
               <Row label="Phrases">
                 <div className="flex flex-wrap gap-1.5" role="group" aria-label="Wake phrases">
-                  {(Object.keys(PHRASES) as WakePhrase[]).map((phrase) => <button key={phrase} type="button" aria-pressed={phrases.includes(phrase)} onClick={() => pick(phrase)} className={cx('h-8 rounded-lg border px-3 text-[13px] transition-colors', phrases.includes(phrase) ? 'border-cyan/60 bg-cyan/[0.07] text-ink' : 'border-line text-soft hover:border-line-strong')}>{PHRASES[phrase]}</button>)}
+                  {(Object.keys(PHRASES) as WakePhrase[]).map((phrase) => <button key={phrase} type="button" aria-pressed={phrases.includes(phrase)} onClick={() => pick(phrase)} className={cx('press h-8 rounded-control border px-3 text-note', phrases.includes(phrase) ? 'chosen text-ink' : 'border-line-strong text-soft hover:border-faint hover:text-ink')}>{PHRASES[phrase]}</button>)}
                 </div>
               </Row>
               <Row label="How easily the phrase wakes it" detail="Careful almost never wakes by mistake. Keen hears you from further away."><Slider label="Wake sensitivity" value={wake_sensitivity} min={0} max={1} step={0.05} show={sensitivity} onChange={(value) => void change({ voice: { wake_sensitivity: value } })} /></Row>
@@ -259,10 +259,10 @@ function Voices() {
           <Switch on={chime} label="A soft sound when it wakes and rests" onChange={(on) => void change({ voice: { chime: on } })} />
           <Switch on={keep_listening} label="Once called, keep listening until I say “go to sleep”" detail="You call it once, and it is there for what you say next. In the first seconds everything you say is for NEXUS. After them it only answers an order it knows, or its name, so the people in the room are left alone. The microphone mark stays lit for as long as it listens." onChange={(on) => void change({ voice: { keep_listening: on } })} />
           {!keep_listening && <Row label="Wait for its name again after" detail="Without a word for this long, the conversation ends by itself."><Slider label="Follow-up seconds" value={Math.min(300, follow_up_seconds)} min={5} max={300} step={5} show={lasting} onChange={(value) => void change({ voice: { follow_up_seconds: value } })} /></Row>}
-          <div className="py-3">
-            <p className="text-sm">What you can say to NEXUS itself</p>
-            <p className="mt-1 text-[13px] leading-relaxed text-soft">{SAID.map((line) => `“${line}”`).join(' · ')}</p>
-            <p className="mt-1 text-[13px] text-faint">While it speaks, say its name first: that is what stops it. “Mute your microphone” closes the microphone until you open it again from the icon near the clock.</p>
+          <div className="py-3.5">
+            <p className="text-body font-medium">What you can say to NEXUS itself</p>
+            <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Sentences NEXUS answers by itself">{SAID.map((line) => <li key={line} className="rounded-tag border border-line-strong px-2 py-0.5 text-note text-soft">{line}</li>)}</ul>
+            <p className="mt-3 max-w-read text-note text-pretty text-soft">While it speaks, say its name first: that is what stops it. “Mute your microphone” closes the microphone until you open it again from the icon near the clock.</p>
           </div>
         </div>
       </Card>
@@ -273,7 +273,7 @@ function Voices() {
           <Row label="Speed"><Slider label="Speed" value={speed} min={0.6} max={1.8} step={0.05} show={(value) => `${value.toFixed(2)}×`} onChange={(value) => void change({ voice: { speed: value } })} /></Row>
           <Row label="Volume"><Slider label="Volume" value={volume} min={0} max={1} step={0.05} show={(value) => percent(value * 100)} onChange={(value) => void change({ voice: { volume: value } })} /></Row>
         </div>
-        <div role="radiogroup" aria-label="Voice" className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
+        <div role="radiogroup" aria-label="Voice" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
           {status?.people.map((person) => (
             <button
               key={person.id}
@@ -281,10 +281,10 @@ function Voices() {
               role="radio"
               aria-checked={speaker === person.id}
               onClick={() => void change({ voice: { speaker: person.id } }).then((saved) => { if (saved && status.voice) void speak(`I am ${person.name}. This is how I sound.`, 'en') })}
-              className={cx('group flex items-center justify-between rounded-xl border px-3 py-2 text-left transition-colors', speaker === person.id ? 'border-cyan/60 bg-cyan/[0.07]' : 'border-line hover:border-line-strong')}
+              className={cx('press group flex items-center justify-between rounded-row border px-3.5 py-2.5 text-left', speaker === person.id ? 'chosen' : 'border-line-strong hover:border-faint')}
             >
-              <span><span className="block text-sm">{person.name}</span><span className="text-[12.5px] text-faint">{person.kind === 'man' ? 'Man' : 'Woman'}, {person.pitch} Hz</span></span>
-              <Play size={13} className="text-faint group-hover:text-ink" aria-hidden />
+              <span><span className="block text-body font-medium">{person.name}</span><span className="text-note text-soft">{person.kind === 'man' ? 'Man' : 'Woman'}, <span className="num">{person.pitch} Hz</span></span></span>
+              <Play size={14} className="text-faint group-hover:text-ink" aria-hidden />
             </button>
           ))}
         </div>
@@ -298,10 +298,10 @@ function Control() {
   const machine = useStore((state) => state.machine)
   const windows = machine?.system.startsWith('Windows') ?? false
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-4">
       <Card title="Without asking">
         <Trust level={settings.trust} onChange={(trust) => void change({ trust, trust_chosen: true })} />
-        <p className="mt-3 text-[13px] text-faint">{ALWAYS}</p>
+        <p className="mt-4 max-w-read text-note text-pretty text-soft">{ALWAYS}</p>
       </Card>
       <Card title="What it may use">
       <div className="divide-y divide-line">
@@ -331,7 +331,7 @@ function Data() {
   const [backups, reload] = useLoad(() => api.get<{ name: string; created_at: string; bytes: number }[]>('/backups'), 'backups')
   const [restoring, setRestoring] = useState<string | null>(null)
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-4">
       <Card title="What is kept">
         <div className="divide-y divide-line">
           <Row label="Readings of this computer"><Slider label="Days of readings" value={retention.metrics_days} min={1} max={30} step={1} show={(value) => `${value} d`} onChange={(metrics_days) => void change({ retention: { metrics_days } })} /></Row>
@@ -340,13 +340,13 @@ function Data() {
         </div>
       </Card>
       <Card title="Copies of the database" aside={<Button small onClick={() => void attempt(api.post('/backups')).then((done) => { if (done) toast('Copied.'); reload() })}>Make a copy</Button>}>
-        {backups.state !== 'ready' ? <Loading what="Looking for copies" /> : !backups.data.length ? <p className="text-sm text-soft">No copy yet. One is made by itself before every update of the database.</p> : (
+        {backups.state !== 'ready' ? <Loading what="Looking for copies" /> : !backups.data.length ? <p className="text-body text-soft">No copy yet. One is made by itself before every update of the database.</p> : (
           <ul>
             {backups.data.map((copy) => (
-              <li key={copy.name} className="flex items-center gap-4 border-t border-line py-2.5 text-sm first:border-0">
+              <li key={copy.name} className="flex items-center gap-4 border-t border-line py-2.5 text-body first:border-0 first:pt-1">
                 <span className="flex-1">{when(copy.created_at)}</span><span className="num text-faint">{bytes(copy.bytes)}</span>
                 {restoring === copy.name ? (
-                  <span className="flex items-center gap-2 text-[13px]">Replace what is here now?<Button small tone="bad" onClick={() => { setRestoring(null); void attempt(api.post(`/backups/${encodeURIComponent(copy.name)}/restore`)).then((done) => done && toast('Restored.')) }}>Replace</Button><Button small tone="ghost" onClick={() => setRestoring(null)}>Keep</Button></span>
+                  <span className="flex items-center gap-2 text-note">Replace what is here now?<Button small tone="bad" onClick={() => { setRestoring(null); void attempt(api.post(`/backups/${encodeURIComponent(copy.name)}/restore`)).then((done) => done && toast('Restored.')) }}>Replace</Button><Button small tone="ghost" onClick={() => setRestoring(null)}>Keep</Button></span>
                 ) : <Button small tone="ghost" icon={RotateCcw} onClick={() => setRestoring(copy.name)}>Restore</Button>}
               </li>
             ))}
@@ -355,7 +355,7 @@ function Data() {
       </Card>
       {roots.length > 0 && (
         <Card title="Folders with projects">
-          <ul>{roots.map((root) => <li key={root} className="flex items-center justify-between border-t border-line py-1.5 text-sm first:border-0"><span className="num" title={root}>{place(root)}</span><Button small tone="ghost" onClick={() => void change({ project_roots: roots.filter((other) => other !== root) })}>Forget</Button></li>)}</ul>
+          <ul>{roots.map((root) => <li key={root} className="flex items-center justify-between border-t border-line py-2 text-body first:border-0 first:pt-1"><span className="num" title={root}>{place(root)}</span><Button small tone="ghost" onClick={() => void change({ project_roots: roots.filter((other) => other !== root) })}>Forget</Button></li>)}</ul>
         </Card>
       )}
     </div>
@@ -368,12 +368,15 @@ export default function Settings() {
   if (!settings) return <Screen title="Settings"><Loading what="Reading your settings" /></Screen>
   return (
     <Screen title="Settings">
-      <div className="grid max-w-5xl items-start gap-6 lg:grid-cols-[180px_1fr]">
-        <nav aria-label="Settings" className="flex gap-0.5 overflow-auto lg:flex-col">
-          {(Object.keys(PAGES) as Page[]).map((name) => <button key={name} type="button" aria-current={name === page ? 'page' : undefined} onClick={() => open('settings', name)} className={cx('h-9 rounded-lg px-3 text-left text-sm whitespace-nowrap transition-colors', name === page ? 'bg-raised text-ink' : 'text-soft hover:text-ink')}>{PAGES[name]}</button>)}
-          <p className="num mt-4 px-3 text-faint max-lg:hidden">NEXUS {version}</p>
+      <div className="grid items-start gap-x-10 gap-y-6 lg:grid-cols-[12rem_minmax(0,48rem)]">
+        <nav aria-label="Settings" className="flex gap-0.5 max-lg:flex-wrap lg:flex-col">
+          {(Object.keys(PAGES) as Page[]).map((name) => <button key={name} type="button" aria-current={name === page ? 'page' : undefined} onClick={() => open('settings', name)} className={cx('press h-10 rounded-row px-3.5 text-left text-body whitespace-nowrap', name === page ? 'bg-raised font-medium text-ink' : 'text-soft hover:bg-graphite hover:text-ink')}>{PAGES[name]}</button>)}
+          <p className="num mt-5 px-3.5 text-faint max-lg:hidden">NEXUS {version}</p>
         </nav>
-        <div key={page}>{{ general: <General />, model: <Model />, voice: <Voices />, control: <Control />, phone: <Phone />, alerts: <Alerts />, data: <Data />, diagnostics: <Diagnostics />, updates: <Updates /> }[page]}</div>
+        <div key={page}>
+          <h2 className="wide mb-5 text-title font-medium">{PAGES[page]}</h2>
+          {{ general: <General />, model: <Model />, voice: <Voices />, control: <Control />, phone: <Phone />, alerts: <Alerts />, data: <Data />, diagnostics: <Diagnostics />, updates: <Updates /> }[page]}
+        </div>
       </div>
     </Screen>
   )

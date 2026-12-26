@@ -1,8 +1,9 @@
 import { CircleCheck, CircleMinus, CircleX, Download, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { STATES } from '@/components/PlanCard'
 import { Button, Card, cx, Failure, Loading, Meter } from '@/components/ui'
 import { api } from '@/lib/api'
-import { bytes, percent, when } from '@/lib/format'
+import { bytes, PLAN_STATE, percent, when } from '@/lib/format'
 import type { Diagnosis, PartState } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { attempt, toast } from '@/state/store'
@@ -40,49 +41,49 @@ export default function Diagnostics() {
   }
 
   return (
-    <div className="grid gap-3">
-      <Card title="Parts" aside={<span className="flex items-center gap-3"><span className="num text-faint">NEXUS {version}, {system}, up {lasted(uptime)}</span><Button small tone="ghost" icon={RefreshCw} onClick={reload}>Check again</Button></span>}>
+    <div className="grid gap-4">
+      <Card title="Parts" aside={<span className="flex items-center gap-3"><span className="num text-soft max-sm:hidden">NEXUS {version}, {system}, up {lasted(uptime)}</span><Button small tone="ghost" icon={RefreshCw} onClick={reload}>Check again</Button></span>}>
         <ul>
           {parts.map((part) => {
             const { icon: Icon, tone, word } = LOOK[part.state]
             return (
-              <li key={part.id} className="flex items-start gap-3 border-t border-line py-2.5 first:border-0" data-part={part.id} data-state={part.state}>
-                <Icon size={17} className={cx('mt-0.5 shrink-0', tone)} aria-hidden />
-                <div className="min-w-0 flex-1"><p className="text-sm font-medium">{part.name}</p><p className="selectable text-[13px] break-words text-soft">{part.detail}</p></div>
-                <span className={cx('shrink-0 text-[13px]', tone)}>{word}</span>
+              <li key={part.id} className="flex items-start gap-3.5 border-t border-line py-3 first:border-0 first:pt-1" data-part={part.id} data-state={part.state}>
+                <Icon size={18} className={cx('mt-0.5 shrink-0', tone)} aria-hidden />
+                <div className="min-w-0 flex-1"><p className="text-body font-medium">{part.name}</p><p className="selectable mt-0.5 text-note break-words text-soft">{part.detail}</p></div>
+                <span className={cx('shrink-0 text-note', tone)}>{word}</span>
               </li>
             )
           })}
         </ul>
       </Card>
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-2">
         <Card title="This computer">
-          <div className="grid gap-3 text-sm">
-            <div><div className="mb-1.5 flex justify-between"><span>Processor</span><span className="num text-soft">{percent(usage.cpu)}</span></div><Meter value={usage.cpu} label="Processor" /></div>
-            <div><div className="mb-1.5 flex justify-between"><span>Memory</span><span className="num text-soft">{bytes(usage.memory_used)} of {bytes(usage.memory_total)}</span></div><Meter value={usage.memory} label="Memory" /></div>
-            <p className="border-t border-line pt-3 text-[13px] text-soft">NEXUS itself: <span className="num text-ink">{usage.nexus_cpu.toFixed(1)}%</span> of one processor core, <span className="num text-ink">{bytes(usage.nexus_memory)}</span> of memory, without the window.</p>
+          <div className="grid gap-4 pt-1 text-body">
+            <div><div className="mb-2 flex justify-between"><span>Processor</span><span className="num text-soft">{percent(usage.cpu)}</span></div><Meter value={usage.cpu} label="Processor" /></div>
+            <div><div className="mb-2 flex justify-between"><span>Memory</span><span className="num text-soft">{bytes(usage.memory_used)} of {bytes(usage.memory_total)}</span></div><Meter value={usage.memory} label="Memory" /></div>
+            <p className="border-t border-line pt-3.5 text-note text-soft">NEXUS itself: <span className="num text-ink">{usage.nexus_cpu.toFixed(1)}%</span> of one processor core, <span className="num text-ink">{bytes(usage.nexus_memory)}</span> of memory, without the window.</p>
           </div>
         </Card>
         <Card title="Last order">
-          {!last ? <p className="text-sm text-soft">Nothing was asked yet.</p> : (
-            <div className="grid gap-2 text-sm">
-              <p className="selectable">“{last.request}”</p>
-              <p className={cx('selectable text-[13px]', last.state === 'completed' ? 'text-soft' : 'text-amber')}><span className="num mr-2 uppercase">{last.state}</span>{last.reply}</p>
-              <ul className="border-t border-line pt-2 text-[13px] text-soft">
-                {last.steps.map((step, index) => <li key={index} className="flex justify-between gap-3 py-0.5"><span className="truncate">{step.title}</span><span className={cx('num shrink-0', step.state === 'failed' ? 'text-red' : 'text-faint')}>{step.state}</span></li>)}
+          {!last ? <p className="text-body text-soft">Nothing was asked yet.</p> : (
+            <div className="grid gap-2.5 pt-1 text-body">
+              <p className="selectable font-medium">“{last.request}”</p>
+              <p className="selectable text-note text-soft"><span className={cx('mr-2 font-medium', last.state === 'completed' ? 'text-cyan' : 'text-amber')}>{PLAN_STATE[last.state]}</span>{last.reply}</p>
+              <ul className="border-t border-line pt-2.5 text-note text-soft">
+                {last.steps.map((step, index) => <li key={index} className="flex justify-between gap-3 py-0.5"><span className="truncate">{step.title}</span><span className={cx('shrink-0', step.state === 'failed' ? 'text-red' : 'text-faint')}>{STATES[step.state]}</span></li>)}
               </ul>
-              <p className="num text-faint">{when(last.finished_at ?? last.created_at)}, {last.channel === 'voice' ? 'spoken' : last.channel}, read by the {last.by}</p>
+              <p className="text-note text-faint">{when(last.finished_at ?? last.created_at)}, {last.channel === 'voice' ? 'spoken' : last.channel}, read by the {last.by}</p>
             </div>
           )}
         </Card>
       </div>
       <Card title="Recent warnings and errors">
-        {!errors.length ? <p className="text-sm text-soft">None since NEXUS started.</p> : (
+        {!errors.length ? <p className="text-body text-soft">None since NEXUS started.</p> : (
           <ul className="max-h-72 overflow-auto">
             {errors.map((error, index) => (
-              <li key={index} className="border-t border-line py-2 text-[13px] first:border-0">
-                <p className="selectable break-words"><span className={cx('num mr-2 uppercase', error.level === 'warning' ? 'text-amber' : 'text-red')}>{error.level}</span>{error.message}</p>
-                <p className="num text-faint">{when(error.at)}, {error.source}</p>
+              <li key={index} className="border-t border-line py-2.5 text-note first:border-0 first:pt-1">
+                <p className="selectable break-words"><span className={cx('mr-2 font-medium', error.level === 'warning' ? 'text-amber' : 'text-red')}>{error.level === 'warning' ? 'Warning' : 'Error'}</span>{error.message}</p>
+                <p className="mt-0.5 text-faint">{when(error.at)}, <span className="num">{error.source}</span></p>
               </li>
             ))}
           </ul>
@@ -90,10 +91,10 @@ export default function Diagnostics() {
       </Card>
       <Card title="Report a problem">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="max-w-[60ch] text-[13px] text-soft">Saves this page and the end of the log as one text file. Passwords, keys, your name, the name of this computer, your home folder, mail and network addresses are taken out first. Read it before you send it.</p>
+          <p className="max-w-read text-note text-pretty text-soft">Saves this page and the end of the log as one text file. Passwords, keys, your name, the name of this computer, your home folder, mail and network addresses are taken out first. Read it before you send it.</p>
           <Button tone="main" icon={Download} disabled={saving} onClick={() => void report()}>Save a report</Button>
         </div>
-        {saved && <p className="selectable num mt-3 border-t border-line pt-3 text-[13px] break-all text-cyan" role="status">{saved}</p>}
+        {saved && <p className="selectable num mt-4 border-t border-line pt-3.5 break-all text-cyan" role="status">{saved}</p>}
       </Card>
     </div>
   )
