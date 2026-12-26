@@ -1,4 +1,4 @@
-"""What is said to NEXUS itself: rest, be quiet, stop, stay, say it again, speak another way, yes and no.
+"""What is said to NEXUS itself: wake, rest, be quiet, stop, stay, say it again, speak another way, yes and no.
 
 These are answered from a fixed list, before anything is planned. A sentence that only contains one of them,
 such as “stop the backend”, is an order like any other.
@@ -10,6 +10,9 @@ Five of them end something, and they are not the same thing:
     halt    The emergency stop: every plan ends, and every program NEXUS started.
     sleep   The conversation is over. NEXUS waits for its name again.
     mute    The microphone is closed, and only a click or the shortcut opens it again.
+
+And one begins something: `wake` is a call without the name, said to a NEXUS that already listens. It answers
+as it answers its name. A NEXUS that waits for its name hears only its name.
 """
 
 import re
@@ -20,6 +23,7 @@ from nexus.domain.language.text import fold, words
 from nexus.domain.language.verbs import bones, skeleton
 
 Word = Literal[
+    "wake",
     "sleep",
     "quiet",
     "stop",
@@ -40,6 +44,9 @@ Word = Literal[
 ]
 
 _SAID: dict[Word, str] = {
+    "wake": """wake up|wake|are you there|are you awake|are you listening|you there|can you hear me|do you hear me
+        reveille toi|debout|tu es la|t'es la|es tu la|tu m'entends|tu m'ecoutes|tu ecoutes
+        fi9|fi9 m3aya|nod|noud|wach nta hna|wach hna|wach katsme3ni|katsme3ni|sme3ni""",
     "sleep": """go to sleep|go back to sleep|sleep|sleep now|that is all|that's all|that will be all|nothing|nothing else
         never mind|nevermind|goodbye|bye|good night|you can go|dismissed|see you later
         dors|rendors toi|va dormir|va te coucher|repose toi|c'est tout|ce sera tout|c'est bon|rien|rien d'autre

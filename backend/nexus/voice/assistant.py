@@ -42,6 +42,7 @@ log = logging.getLogger(__name__)
 _BLOCK_SECONDS = BLOCK / RATE
 _KEPT = 9  # blocks from just before, 0.72 s: the order may follow the name at once
 _PATIENCE = 0.55  # seconds in which an order may follow the name, before NEXUS greets
+_NAME_ONLY = 0.36  # seconds of speech after the call that are the end of the name, and nothing else
 _TAIL = 0.3  # seconds in which the room still holds the voice of NEXUS
 _ANSWER_WITHIN = 25.0  # how long a question of NEXUS stays open
 _MEANT = 12.0  # seconds after its own words in which whatever is said is meant for NEXUS
@@ -52,6 +53,7 @@ _REST = 180.0  # seconds without a word, after which the large models leave the 
 _AGAIN = 5.0  # seconds before a lost microphone is tried again
 _LONG_AGO = 3 * 3600.0
 _OPENINGS = ("wake.yes", "wake.here", "wake.listening")
+_PARTS = ("morning", "day", "evening")
 
 
 class Mode(StrEnum):
@@ -129,9 +131,18 @@ class Assistant:
         self._last_word = -_LONG_AGO
         self._last_wake = -_LONG_AGO
         self._own: list[tuple[float, float]] = []
-        self._summoned = False
         # Called, and not greeted yet. The end of the name is often heard as speech, which is no reason to stay silent.
         self._greeting_due = False
+        # Between the last word of the user and the first sound of the answer, a second call changes nothing:
+        # the answer is on its way.
+        self._settling = False
+        # What came in one breath with the name, read while the call is already being answered.
+        self._reading: asyncio.Task[None] | None = None
+        self._answering_call = False
+        # The sentences a call is answered with, made before anybody calls.
+        self._made: tuple[Any, ...] = ()
+        self._making: asyncio.Task[None] | None = None
+        self._look_at = 0.0
         self._openings = itertools.cycle(_OPENINGS)
         # One change at a time: a block of sound, a setting, or a request from the window.
         self._gate = asyncio.Lock()
@@ -162,6 +173,9 @@ class Assistant:
                     follow.cancel()
         finally:
             self._quit_turn()
+            self._stop_reading()
+            if self._making:
+                self._making.cancel()
             self._microphone.close()
             with contextlib.suppress(SoundError):
                 self._loudspeaker.stop()
@@ -224,6 +238,11 @@ class Assistant:
     def _stays(self) -> bool:
         return self._staying or self._settings.current.voice.keep_listening
 
+    @property
+    def _greets_aloud(self) -> bool:
+        voice = self._settings.current.voice
+        return voice.greeting and voice.speak and bool(self._engine.status()["voice"])
+
     async def _apply(self) -> None:
         """Make the microphone and the detectors fit the settings."""
         voice = self._settings.current.voice
@@ -231,6 +250,7 @@ class Assistant:
         if not voice.microphone:
             # Off means off, whatever was going on. Nothing that was heard is kept.
             self._quit_turn()
+            self._stop_reading()
             self._session, self._staying, self._watching = None, False, None
             self._shut()
             self._change(Mode.OFF, problem="", heard="", said="", asking=None, microphone=False)
@@ -243,6 +263,7 @@ class Assistant:
             return
         if self._stays_open:
             await self._open_microphone(Mode.SLEEPING)
+            self._make_ready()
         else:
             self._shut()
             self._change(Mode.OFF, problem="", microphone=False)
@@ -311,6 +332,7 @@ class Assistant:
 
     def _fail(self, problem: str) -> None:
         self._quit_turn()
+        self._stop_reading()
         self._session, self._staying, self._watching = None, False, None
         self._shut()
         self._retry_at = self._clock() + _AGAIN
@@ -324,30 +346,38 @@ class Assistant:
     async def _hear(self, block: Pcm) -> None:
         if not self.view.microphone:
             return  # it was on its way when the microphone was closed
-        self._recent.append(block)
-        now = self._clock()
+        now, mode = self._clock(), self.view.mode
         if self.trial:
             await self._try(block)
-        elif self.view.mode is Mode.SLEEPING:
-            called = await asyncio.to_thread(self._called, block)
+            return
+        if mode is Mode.SLEEPING or (mode in {Mode.LISTENING, Mode.HEARING} and now >= self._deaf_until):
+            # The room, and never the voice of NEXUS: a call looks back at the last moments for what followed the name.
+            self._recent.append(block)
+            # Its name is a call whenever it is said, also in a conversation that is open already. Somebody who
+            # hid the window, or was away, calls again and is answered again. Claps count while nobody speaks.
+            called = await asyncio.to_thread(self._called, block, mode is not Mode.HEARING)
             # A second call right after the first is its echo, or the same claps once more.
             if called and now - self._called_at >= self._settings.current.voice.wake_cooldown:
                 await self._wake(*called)
-            else:
+            elif mode is Mode.SLEEPING:
                 await self._rest_models(now)
-        elif self.view.mode in {Mode.SPEAKING, Mode.THINKING}:
-            if self._listener and await asyncio.to_thread(self._interrupted, block, now):
+                if now >= self._look_at:
+                    # The evening is greeted with other words than the morning, and a name can change.
+                    self._look_at = now + 60
+                    self._make_ready()
+            else:
+                await self._listen(block, now)
+        elif mode in {Mode.SPEAKING, Mode.THINKING}:
+            interrupted = bool(self._listener) and await asyncio.to_thread(self._interrupted, block, now)
+            if interrupted and not self._settling:
                 await self._wake("phrase", self.view.phrase, greet=False)
-        elif self.view.mode in {Mode.LISTENING, Mode.HEARING} and now >= self._deaf_until:
-            await self._listen(block, now)
 
-    def _called(self, block: Pcm) -> tuple[By, str] | None:
+    def _called(self, block: Pcm, claps: bool = True) -> tuple[By, str] | None:
         heard = self._listener.hear(block) if self._listener else None
+        clapped = bool(self._claps and self._claps.hear(block))
         if heard:
             return "phrase", heard.phrase
-        if self._claps and self._claps.hear(block):
-            return "claps", ""
-        return None
+        return ("claps", "") if clapped and claps else None
 
     def _interrupted(self, block: Pcm, now: float) -> bool:
         """A call over the voice of NEXUS. Where NEXUS itself says something like it, nobody called."""
@@ -365,19 +395,34 @@ class Assistant:
         if self._session is not session or self.view.mode not in {Mode.LISTENING, Mode.HEARING}:
             return  # the conversation moved on while this block was looked at
         if change:
-            self._greet_at, self._spoke_at = 0.0, now
+            self._spoke_at = now
             self._change(Mode.HEARING)
+            # After a rest, the large models are read while the user is still speaking.
+            self._warm_soon()
         elif change is False and not finished:
             self._change(Mode.LISTENING)
             self._until = max(self._until, now + 3)
+        patient = bool(self._greet_at) and now >= self._greet_at
+        if patient:
+            self._greet_at = 0.0
+        # Somebody who is still speaking when the patience ends says an order in the same breath as the name.
+        # What it is shows when it has been read. A sound too short to be a word is the end of the name.
+        too_short = self._greeting_due and not self._greet_at and change is False and not finished
+        if (patient and not session.talking) or too_short:
+            # Called, and the room is quiet: the call is answered now, and nothing has to be read for that.
+            # What the hearing holds is the name. If more than its last syllable came after it, a word such
+            # as “stop”, that is read while NEXUS answers, and obeyed.
+            self._greeting_due, self._session = False, None
+            more = session.after > _NAME_ONLY
+            heard = [*finished, *await asyncio.to_thread(session.flush)] if more else []
+            self._change(Mode.THINKING)
+            self._begin(self._greet(np.concatenate(heard) if heard else None))
+            return
         if finished:
             self._session = None
             self._begin(self._take(np.concatenate(finished), self._spoke_at))
         elif self.view.mode is Mode.LISTENING:
-            if self._greet_at and now >= self._greet_at:
-                self._greet_at, self._greeting_due = 0.0, False
-                self._begin(self._greet())
-            elif now >= self._until and not self._greet_at and not self._stays:
+            if now >= self._until and not self._greet_at and not self._greeting_due and not self._stays:
                 await self._sleep()
             else:
                 await self._rest_models(now)
@@ -395,12 +440,15 @@ class Assistant:
         if not voice.microphone:
             raise VoiceError("The microphone is off. Turn it on in Settings.")
         now = self._clock()
-        # At rest, the last sounds are the name and what follows it. In a conversation they are NEXUS itself.
-        before = list(self._recent) if by == "phrase" and self.view.mode is Mode.SLEEPING else []
+        # The last sounds of the room are the name and what follows it. While NEXUS spoke or thought, none were kept.
+        # The name is said into a silence or into a conversation, and what was kept is no older than either.
+        before = list(self._recent) if by == "phrase" else []
+        self._recent.clear()
         self._quit_turn()
-        if by in {"phrase", "claps"} and not self._summoned:
-            self._summoned = True
-            self._shell.summon(voice.wake_view)
+        self._stop_reading()
+        if by in {"phrase", "claps"}:
+            # Every call is answered where the user can see it, and not only the first one of a conversation.
+            self._show(called=True)
         if now - self._last_wake > _LONG_AGO:
             self.view.conversation = None
         self._session = None
@@ -411,24 +459,68 @@ class Assistant:
         if by in {"phrase", "claps"}:
             self._called_at = now
         self._change(Mode.LISTENING, by=by, phrase=phrase, heard="", said="", asking=self.view.asking, problem="")
-        self._chime(chimes.WAKE)
+        ears = bool(self._engine.status()["ears"])
+        if not (greet and ears and self._greets_aloud):
+            # Nothing else is about to say that the call was heard. Where a voice answers it, the room is left
+            # quiet instead: a chime in the microphone would be taken for the next word of the user.
+            self._chime(chimes.WAKE)
         self._deaf_until = 0.0
         self._until, self._meant_until = now + 2 + voice.follow_up_seconds, now + 2 + _MEANT
-        if not self._engine.status()["ears"]:
+        if not ears:
             self._begin(self._explain_ears())
             return
         self._greet_at = now + _PATIENCE if greet and voice.greeting else 0.0
         self._greeting_due = bool(self._greet_at)
-        asyncio.get_running_loop().run_in_executor(None, self._warm)
+        self._warm_soon()
         for block in before:
             await self._listen(block, now)
+        if self._session and self.view.mode in {Mode.LISTENING, Mode.HEARING}:
+            self._session.mark()
+
+    def _warm_soon(self) -> None:
+        asyncio.get_running_loop().run_in_executor(None, self._warm)
 
     def _warm(self) -> None:
-        """The large model is read from the disk while the user is still speaking."""
+        """The large models are read from the disk while the user is still speaking."""
         try:
             self._engine.warm()
         except Exception:
-            log.exception("The hearing model could not be loaded")
+            log.exception("The large models could not be loaded")
+
+    def _make_ready(self) -> None:
+        """Have the answers to a call ready as sound, so the first one does not wait for the voice to be read."""
+        voice, language = self._settings.current.voice, self._language
+        if not self._greets_aloud:
+            return
+        wanted = (language, self._settings.current.interface.name, voice.speaker, voice.speed, self._part_of_day())
+        if wanted == self._made or (self._making and not self._making.done()):
+            return
+        self._made = wanted
+        self._making = asyncio.create_task(self._make(language, wanted[-1]), name="voice ready")
+
+    async def _make(self, language: Language, part: str) -> None:
+        # The memory the voice takes for this is given back like after any conversation.
+        if not self._awake and self._clock() - self._last_word > _REST:
+            self._last_word = self._clock()
+        try:
+            for text in (*(self._greeting(language, opening) for opening in _OPENINGS), self._greeting(language, part)):
+                if self._awake:
+                    self._made = ()  # a conversation began: its own words come first, and the rest is made later
+                    return
+                for piece, _ in pieces(text):
+                    await self._engine.prepare(piece, language.value)
+        except Exception:
+            self._made = ()
+            log.exception("The answers to a call could not be made ahead")
+
+    def _show(self, called: bool = False) -> None:
+        """The small window, over whatever the user is doing: NEXUS was called, has taken an order, or speaks.
+
+        The full window takes the keyboard, so it comes only when NEXUS is called.
+        """
+        view = self._settings.current.voice.wake_view
+        if called or view == "overlay":
+            self._shell.summon(view)
 
     async def sleep(self) -> None:
         """The conversation is over, by a word or by hand. NEXUS waits for its name again."""
@@ -438,6 +530,7 @@ class Assistant:
     async def _sleep(self) -> None:
         was = self._awake
         self._quit_turn()
+        self._stop_reading()
         self._session, self._own, self._greet_at, self._greeting_due = None, [], 0.0, False
         self._staying, self._watching = False, None
         self.view.asking = None
@@ -447,8 +540,6 @@ class Assistant:
         if was:
             self._chime(chimes.SLEEP)
             self._last_word = self._clock()
-        if self._summoned:
-            self._summoned = False
             self._shell.dismiss()
         if self._stays_open:
             await self._open_microphone(Mode.SLEEPING)
@@ -516,23 +607,69 @@ class Assistant:
         chosen = self._settings.current.interface.reply_in
         return Language(self.view.language) if chosen == "auto" else Language(chosen)
 
-    async def _greet(self) -> None:
-        now, language = self._clock(), self._language
+    def _greeting(self, language: Language, part: str = "") -> str:
+        """What a call is answered with. With a part of the day, the longer one of the first call in hours."""
         name = self._settings.current.interface.name
         named = f", {name}" if name else ""
-        if now - self._last_wake > _LONG_AGO:
-            hour = time.localtime().tm_hour
-            part = "morning" if 5 <= hour < 12 else "day" if 12 <= hour < 18 else "evening"
-            text = say(f"greet.{part}", language, name=named, fact=say("greet.ready", language))
-        else:
-            text = say(next(self._openings), language, name=named)
+        if part in _PARTS:
+            return say(f"greet.{part}", language, name=named, fact=say("greet.ready", language))
+        return say(part or next(self._openings), language, name=named)
+
+    @staticmethod
+    def _part_of_day() -> str:
+        hour = time.localtime().tm_hour
+        return "morning" if 5 <= hour < 12 else "day" if 12 <= hour < 18 else "evening"
+
+    async def _greet(self, with_it: Wave | None = None) -> None:
+        """Answer a call. `with_it` is the name and what was said in the same breath, still to be read."""
+        now, language = self._clock(), self._language
+        text = self._greeting(language, self._part_of_day() if now - self._last_wake > _LONG_AGO else "")
         self._last_wake = now
-        await self._speak(text, language)
+        if with_it is not None:
+            self._reading = asyncio.create_task(self._read(with_it), name="voice after the call")
+        if self._greets_aloud and not self._engine.ready(pieces(text)[0][0], language.value):
+            # The voice needs a moment for these words. Until then, a chime says that the call was heard.
+            self._chime(chimes.WAKE)
+        self._answering_call = True
+        try:
+            await self._speak(text, language)
+        finally:
+            self._answering_call = False
         self._again()
 
+    async def _read(self, samples: Wave) -> None:
+        """A word said in one breath with the name, such as “Jarvis, stop”, while the call is being answered."""
+        mine = asyncio.current_task()
+        try:
+            heard = await self._engine.transcribe(samples)
+        except VoiceError:
+            return
+        order, called = after_wake_word(heard.text)
+        word = command_of(order) if order else None
+        if called != "yes" or (word is None and not (order and self._engine.reads(order))):
+            return  # the name and nothing else, or a sound of the room
+        async with self._gate:
+            if self._reading is not mine:
+                return
+            self._reading = None
+            idle = self.view.mode is Mode.LISTENING and not (self._session and self._session.talking)
+            if idle or self._answering_call:
+                self._begin(self._act(order, heard.language, word, True))
+            # Otherwise the user has gone on to something else, which counts.
+
+    def _stop_reading(self) -> None:
+        reading, self._reading = self._reading, None
+        if reading and reading is not asyncio.current_task() and not reading.done():
+            reading.cancel()
+
     async def _take(self, samples: Wave, began: float) -> None:
+        self._stop_reading()
         self._change(Mode.THINKING)
-        heard = await self._engine.transcribe(samples)
+        self._settling = True
+        try:
+            heard = await self._engine.transcribe(samples)
+        finally:
+            self._settling = False
         order, called = after_wake_word(heard.text)
         if called != "yes":
             order = heard.text
@@ -541,12 +678,13 @@ class Assistant:
         if due and called != "yes" and word is None and len(order.split()) <= 2 and not self._engine.reads(order):
             # Right after the call, a word or two that mean nothing are the end of the name: “…vis”.
             order = ""
-        if not order:
-            # Its name alone, a cough, a door: nothing was asked yet. Called and nothing more: it greets.
-            if due:
+        if not order or word == "wake":
+            # A cough, a door: nothing was asked. Its name and nothing more, or “wake up”: that is a call, and a
+            # call is answered, also in a conversation that was open already.
+            if due or called == "yes" or word == "wake":
+                if not due:
+                    self._show(called=True)
                 await self._greet()
-            elif called == "yes":
-                self._again()
             else:
                 self._carry_on()
             return
@@ -556,8 +694,14 @@ class Assistant:
             # It is not answered, not shown and not kept, and it does not make the conversation longer.
             self._carry_on()
             return
+        await self._act(order, heard.language, word, meant)
+
+    async def _act(self, order: str, language: str, word: Word | None, meant: bool) -> None:
+        """An order, or a word for NEXUS itself, that was heard and was meant for it."""
         self._last_wake = self._last_word = self._clock()
-        self._change(Mode.THINKING, heard=order, language=heard.language, said="")
+        self._change(Mode.THINKING, heard=order, language=language, said="")
+        if word != "sleep":
+            self._show()
         asking, self.view.asking = self.view.asking, None
         if asking and word in {"yes", "no", "stop"} and (plan := self._runner.find(asking)):
             if word != "yes":
@@ -565,6 +709,9 @@ class Assistant:
             await self._see_through(plan.id, allowed=word == "yes")
         elif word == "sleep":
             await self.sleep()
+            return
+        elif word == "wake":
+            await self._greet()
             return
         elif word == "mute":
             await self._speak(say("wake.muted", self._language), self._language)
@@ -682,34 +829,51 @@ class Assistant:
     # -- speaking -----------------------------------------------------------------------------
 
     async def _speak(self, text: str, language: Language, keep: bool = False) -> None:
+        """Say it, and show each piece when it is heard: the words do not run ahead of the voice."""
         if keep:
             self._said = (text, language)  # an answer, which “repeat that” says once more
-        self._change(Mode.SPEAKING, said=text, language=language.value)
+        self._show()
         if not self._settings.current.voice.speak or not self._engine.status()["voice"]:
             # The answer is on the screen. Give the user a moment to read it.
+            self._change(Mode.SPEAKING, said=text, language=language.value)
             await asyncio.sleep(min(3.0, 0.6 + len(text) / 60))
             return
-        ready: asyncio.Queue[tuple[Wave, int] | None] = asyncio.Queue(maxsize=2)
+        # Until its first sound NEXUS is still thinking, and a second call does not start it over.
+        self._change(Mode.THINKING, said="")
+        self._settling = True
+        ready: asyncio.Queue[tuple[int, Wave, int] | Exception | None] = asyncio.Queue(maxsize=2)
 
         async def prepare() -> None:
+            failed: Exception | None = None
             try:
-                for sentence in sentences(text):
-                    await ready.put(await self._engine.sound(sentence, language.value))
-            finally:
-                await ready.put(None)
+                for piece, end in pieces(text):
+                    await ready.put((end, *await self._engine.sound(piece, language.value)))
+            except (VoiceError, SoundError) as error:
+                failed = error
+            await ready.put(failed)
 
         preparing = asyncio.create_task(prepare(), name="speech")
+        whole = False
         try:
-            while piece := await ready.get():
-                await self._play(*piece)
-            await preparing
+            while (made := await ready.get()) is not None:
+                if isinstance(made, Exception):
+                    raise made
+                end, sound, rate = made
+                await self._play(sound, rate, text[:end], language)
+            whole = True
         except SoundError as error:
             log.warning("%s", error)
         finally:
+            self._settling = False
             preparing.cancel()
             self._own = []
+            task = asyncio.current_task()
+            if not whole and not (task and task.cancelling()):
+                # The voice failed. The answer is not lost with it: all of it is on the screen.
+                self._change(Mode.SPEAKING, said=text, language=language.value)
 
-    async def _play(self, sound: Wave, rate: int) -> None:
+    async def _play(self, sound: Wave, rate: int, said: str, language: Language) -> None:
+        """One piece, and the words up to its end, shown at the moment its sound begins."""
         self._own = await asyncio.to_thread(self._like_a_call, sound, rate)
         over = asyncio.Event()
 
@@ -719,6 +883,8 @@ class Assistant:
 
         begin = self._clock()
         self._own = [(begin + a - 0.2, begin + b + 0.9) for a, b in self._own]
+        self._settling = False
+        self._change(Mode.SPEAKING, said=said, language=language.value)
         self._bus.publish("voice.said", {"seconds": round(len(sound) / rate, 2), "levels": envelope(sound, rate)})
         try:
             self._loudspeaker.play(sound, rate, self._settings.current.voice.volume, done)
@@ -749,6 +915,10 @@ class Assistant:
     # -- telling ------------------------------------------------------------------------------
 
     def _change(self, mode: Mode, **changes: Any) -> None:
+        if mode is not self.view.mode and {mode, self.view.mode} != {Mode.LISTENING, Mode.HEARING}:
+            # The last moments of the room are kept for one purpose, the order that follows a call. They are
+            # never older than the state NEXUS is in.
+            self._recent.clear()
         changes.setdefault("staying", self._stays and mode in _AWAKE)
         after = self.view.model_copy(update={"mode": mode, **changes})
         if after != self.view:
@@ -824,16 +994,44 @@ def question(steps: list[Any], language: Language, aloud: bool = False) -> str:
     return say("wake.ask", language, steps=listed)
 
 
-def sentences(text: str) -> list[str]:
-    """Short pieces, so the first one is heard while the next is prepared."""
-    pieces = [piece.strip() for piece in re.split(r"(?<=[.!?…؟])\s+|\n+", text) if re.search(r"\w", piece)]
-    joined: list[str] = []
-    for piece in pieces:
-        if joined and len(joined[-1]) + len(piece) < 60:
-            joined[-1] += " " + piece
+_STOP, _COMMA = re.compile(r"(?<=[.!?…؟])\s+|\n+"), re.compile(r"(?<=[,;:])\s+")
+# The first piece is what the user waits for. Making a sentence takes a moment however short it is, so a short
+# answer is one piece. A longer one begins with its first sentence, and a long first sentence with its first clause.
+_FIRST, _LONG, _ENOUGH, _JOINED = 40, 80, 16, 60
+
+
+def pieces(text: str) -> list[tuple[str, int]]:
+    """Short pieces and where each one ends in the text, so the first is heard while the next is prepared."""
+    spans: list[list[int]] = []
+    begin = 0
+    for cut in [*(found.end() for found in _STOP.finditer(text)), len(text)]:
+        if re.search(r"\w", text[begin:cut]):
+            spans.append([begin, cut])
+            begin = cut
+    if not spans:
+        return []
+    head, rest = spans[0], spans[1:]
+    comma = None
+    if head[1] - head[0] > _LONG:
+        comma = next((found.end() for found in _COMMA.finditer(text, head[0] + _ENOUGH, head[1] - _ENOUGH)), None)
+    if comma:
+        head, rest = [head[0], comma], [[comma, head[1]], *rest]
+    else:
+        while rest and len(text[head[0] : rest[0][1]].strip()) <= _FIRST:
+            head = [head[0], rest.pop(0)[1]]
+    joined = [head]
+    for begin, end in rest:
+        if len(joined) > 1 and len(text[joined[-1][0] : end].strip()) < _JOINED:
+            joined[-1][1] = end
         else:
-            joined.append(piece)
-    return joined
+            joined.append([begin, end])
+    ends = [begin + len(text[begin:end].rstrip()) for begin, end in joined]
+    ends[-1] = len(text)
+    return [(" ".join(text[begin:end].split()), end) for (begin, _), end in zip(joined, ends, strict=True)]
+
+
+def sentences(text: str) -> list[str]:
+    return [piece for piece, _ in pieces(text)]
 
 
 def envelope(sound: np.ndarray[Any, Any], rate: int) -> list[list[int]]:

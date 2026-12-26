@@ -16,8 +16,8 @@ class Shell:
         self._microphone: tuple[bool, str] | None = None
         self._phone: tuple[bool, int] | None = None
 
-    def attach(self) -> None:
-        self._out = sys.stdout
+    def attach(self, out: TextIO | None = None) -> None:
+        self._out = out or sys.stdout
 
     @property
     def attached(self) -> bool:

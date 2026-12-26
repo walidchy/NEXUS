@@ -12,7 +12,10 @@ It needs the downloaded models and about two minutes:
 
 import asyncio
 import contextlib
+import io
+import json
 import os
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -36,6 +39,10 @@ pytestmark = pytest.mark.skipif(
 # How loud the loudspeaker is in its own microphone, next to a person at arm's length.
 ECHO = 0.5
 AWAKE = {Mode.LISTENING, Mode.HEARING, Mode.THINKING, Mode.SPEAKING}
+
+
+def words(text: str) -> list[str]:
+    return re.findall(r"[^\W_]+", text.lower())
 
 
 def at_16k(sound: Wave, rate: int) -> Wave:
@@ -92,11 +99,14 @@ class Loudspeaker:
         self.air, self.stopped = air, 0
         self.playing: list[tuple[asyncio.TimerHandle, Callable[[], None]]] = []
         self.seconds = 0.0
+        # When each sound began, on the clock of the computer, and how long it is.
+        self.began: list[tuple[float, float]] = []
 
     def play(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
         heard = at_16k(np.asarray(sound, np.float32), rate) * volume * ECHO
         self.air.add(self.air.echo, heard, 0.04)
         self.seconds += len(sound) / rate
+        self.began.append((time.monotonic(), len(sound) / rate))
         loop = asyncio.get_running_loop()
 
         def finished() -> None:
@@ -116,6 +126,18 @@ class Loudspeaker:
             done()
 
 
+class Told(io.StringIO):
+    """Stands where the desktop window reads what the service tells it: one line of JSON for each thing to do."""
+
+    def __init__(self, told: list[str]) -> None:
+        super().__init__()
+        self._told = told
+
+    def write(self, text: str) -> int:
+        self._told += [json.loads(line)["do"] for line in text.splitlines() if line.strip()]
+        return len(text)
+
+
 class Room:
     def __init__(
         self, nexus: Nexus, host: FakeHost, air: Air, microphone: Microphone, loudspeaker: Loudspeaker
@@ -124,29 +146,55 @@ class Room:
         self.lines: dict[str, Wave] = {}
         self.modes: list[tuple[str, str]] = []
         self.said: list[str] = []
+        # When NEXUS began to show each of its sentences, and what the desktop window was told to do.
+        self.shown: list[tuple[float, str]] = []
+        self.told: list[str] = []
         # Where in the air the person's last sentence ends, and where the air was when NEXUS woke to its name.
         self.ends = self.woke = 0
+        self.ended = 0.0
 
     @property
     def view(self) -> Any:
         return self.nexus.assistant.view
 
     async def learn(self, *lines: str) -> None:
-        """The person's sentences, in a voice that is not the one NEXUS speaks with."""
+        """The person's sentences, in a voice that is not the one NEXUS speaks with.
+
+        The voice that plays the person swallows a word now and then: one time in ten “Switch to French” comes
+        out as “Switch”. A sentence is made again until the hearing writes it as it was meant, so that what is
+        tried in this room is NEXUS, and not the diction of the one who speaks to it.
+        """
+        voice = self.nexus.voice
         own = self.nexus.settings.current.voice.speaker
         self.nexus.settings.update({"voice": {"speaker": "rigel"}})
         for line in lines:
-            sound, rate = await self.nexus.voice.sound(line, "en")
-            quiet = at_16k(sound, rate)
-            # Without the silence a voice leaves around a sentence, so that its end is where the last word ends.
-            loud = np.flatnonzero(np.abs(quiet) > 0.02 * float(np.abs(quiet).max()))
-            quiet = quiet[loud[0] : loud[-1] + 1]
-            self.lines[line] = quiet / max(1e-3, float(np.abs(quiet).max())) * 0.3
+            for _ in range(8):
+                voice._sounds.clear()  # the same words give the same sound otherwise
+                sound, rate = await voice.sound(line, "en")
+                quiet = at_16k(sound, rate)
+                # Without the silence a voice leaves around a sentence, so that its end is where the last word ends.
+                loud = np.flatnonzero(np.abs(quiet) > 0.02 * float(np.abs(quiet).max()))
+                quiet = quiet[loud[0] : loud[-1] + 1]
+                self.lines[line] = quiet / max(1e-3, float(np.abs(quiet).max())) * 0.3
+                still = np.zeros(RATE // 2, np.float32)
+                heard = await voice.transcribe(np.concatenate([still, self.lines[line], still]))
+                if words(heard.text) == words(line):
+                    break
+            else:
+                pytest.fail(f"The voice that plays the person never said “{line}” clearly: “{heard.text}”")
+        voice._sounds.clear()
         self.nexus.settings.update({"voice": {"speaker": own}})
+        # What reading these sentences left in memory is given back: NEXUS starts as it does on a real morning.
+        voice.release()
 
     def say(self, line: str, louder: float = 1.0) -> None:
         self.air.add(self.air.person, self.lines[line] * louder, 0.1)
         self.ends = self.air.at + int(0.1 * RATE) + len(self.lines[line])
+        self.ended = time.monotonic() + 0.1 + len(self.lines[line]) / RATE
+
+    def first_sound_after(self, moment: float, longer_than: float = 0.5) -> float:
+        """Seconds from a moment to the next thing NEXUS says. Its chimes are shorter than any word."""
+        return next(at for at, seconds in self.loudspeaker.began if at > moment and seconds > longer_than) - moment
 
     async def until(self, what: str, check: Callable[[], bool], seconds: float = 20.0) -> None:
         end = time.monotonic() + seconds
@@ -185,6 +233,7 @@ async def room(tmp_path: Path) -> AsyncIterator[Room]:
     nexus.downloads.folder = Path(str(FOLDER))
     nexus.settings.update({"interface": {"name": "Walid"}})
     found = Room(nexus, host, air, microphone, loudspeaker)
+    nexus.shell.attach(Told(found.told))
 
     async def follow() -> None:
         async with nexus.bus.subscribe() as events:
@@ -196,11 +245,13 @@ async def room(tmp_path: Path) -> AsyncIterator[Room]:
                     found.modes.append((event.data["mode"], event.data["by"]))
                     if event.data["said"] and event.data["said"] not in found.said[-1:]:
                         found.said.append(event.data["said"])
+                        found.shown.append((time.monotonic(), event.data["said"]))
 
     await found.learn(
         *("Hey Jarvis.", "What is consuming my RAM?", "Open my downloads folder.", "Who are you?", "Go to sleep."),
         *("Hey Jarvis, open my downloads folder.", "Repeat that.", "Speak more slowly.", "Keep listening."),
         *("I told her we would come on Sunday.", "Switch to French.", "Stop everything you started."),
+        *("Wake up Jarvis.", "Hey, wake up.", "Hey Jarvis, speak louder."),
     )
     tasks = [asyncio.create_task(work) for work in (follow(), microphone.run(), nexus.assistant.run())]
     await asyncio.sleep(0.2)
@@ -366,3 +417,79 @@ async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room
     room.say("Go to sleep.")
     await room.until("going back to rest", lambda: room.view.mode is Mode.SLEEPING, 20)
     assert not room.view.staying
+
+
+async def made_ahead(room: Room) -> None:
+    """As after a normal start: the answers to a call were made as sound before anybody called."""
+    await room.until(
+        "resting with the microphone open", lambda: room.view.mode is Mode.SLEEPING and room.view.microphone
+    )
+    await room.until("the answers to a call being made", lambda: bool(room.nexus.voice._sounds), 30)
+    making = room.nexus.assistant._making
+    assert making is not None
+    await making
+
+
+async def test_called_again_in_an_open_conversation_it_shows_itself_and_answers_again(
+    room: Room, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What Walid met with 0.2.0. NEXUS listens on after the first call, so a second call found it awake: no
+    window came, nothing was said, and it looked deaf. The words of an answer also stood on the screen for a
+    second or two before its voice began.
+    """
+    await made_ahead(room)
+    summons = lambda: room.told.count("summon")  # noqa: E731
+
+    # The first call of the day: the window at once, and its voice within a second of the name.
+    room.say("Hey Jarvis.")
+    await room.until("waking to its name", lambda: room.view.mode in AWAKE, 8)
+    assert summons() == 1
+    await room.until("greeting", lambda: room.view.mode is Mode.SPEAKING, 8)
+    first = room.first_sound_after(room.ended)
+    assert "Walid" in room.view.said
+    await room.rests()
+
+    room.say("What is consuming my RAM?")
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory" in room.view.said, 20)
+    answer = room.first_sound_after(room.ended)
+    await room.rests()
+
+    # The user hides the small window and does something else. NEXUS still listens: nothing ends by itself.
+    shown, said = summons(), len(room.said)
+    await asyncio.sleep(14)
+    assert room.view.mode is Mode.LISTENING
+
+    for call in ("Hey Jarvis.", "Wake up Jarvis.", "Hey, wake up."):
+        room.say(call)
+        await room.until(
+            f"answering “{call}”", lambda said=said: len(room.said) > said and room.view.mode is Mode.SPEAKING, 12
+        )
+        assert summons() > shown, f"no window came for “{call}”"
+        assert "Walid" in room.said[-1], f"“{call}” was answered with “{room.said[-1]}”"
+        again = room.first_sound_after(room.ended)
+        shown, said = summons(), len(room.said)
+        await room.rests()
+    assert not any("know what to do" in sentence for sentence in room.said), room.said
+
+    # Every sentence was shown when its sound began, and not while the voice was still being made.
+    ahead = [min(abs(at - began) for began, _ in room.loudspeaker.began) for at, _ in room.shown]
+    assert max(ahead) < 0.1, f"words were on the screen {max(ahead):.2f} s away from their sound"
+
+    room.say("Go to sleep.")
+    await room.until("going back to rest", lambda: room.view.mode is Mode.SLEEPING, 20)
+    assert room.told.count("dismiss") == 1
+
+    with capsys.disabled():
+        print(f"\n      its voice began {first:.2f} s after the end of the first “Hey Jarvis”, and {again:.2f} s after")
+        print(f"      “Hey, wake up”; an answer began {answer:.2f} s after the end of the question, in this room")
+    assert first < 1.2, "a call is answered at once: nothing has to be read for it"
+
+
+async def test_a_word_said_in_one_breath_with_the_name_is_obeyed(room: Room) -> None:
+    """“Hey Jarvis, speak louder” is over before NEXUS has decided whether anything follows its name."""
+    await made_ahead(room)
+    before = room.nexus.settings.current.voice.volume
+    room.say("Hey Jarvis, speak louder.")
+    await room.until("speaking louder", lambda: room.nexus.settings.current.voice.volume > before, 20)
+    await room.rests()
+    assert "louder" in room.said[-1]
