@@ -16,12 +16,15 @@ class Opening:
     verb: Verb
     language: Language
     size: int
+    # The verb as the lists spell it, where the sentence wrote it another way: `كتب` is `kteb`.
+    listed: tuple[str, ...] = ()
 
 
 _Phrase = tuple[str, ...]
 _VOWELS = frozenset("aeiou")
 # Darija puts the person before the verb and the object after it, in one word.
-_BEFORE = ("", "t", "n", "y", "ta", "te", "ti", "ka", "kat", "kan", "kay", "ghadi")
+# Arabic letters leave the vowel of `ka` out: `كتحل` is spelled `kt7l`.
+_BEFORE = ("", "t", "n", "y", "ta", "te", "ti", "ka", "kat", "kan", "kay", "kt", "kn", "ky", "ghadi")
 _AFTER = (
     "liya",
     "lia",
@@ -64,9 +67,27 @@ def _french(word: str) -> Iterator[str]:
 
 
 def bones(word: str) -> str:
-    """The consonants that carry a Darija word. Everyone writes the short vowels differently, or not at all."""
-    word = re.sub(r"(?<=.)e|(?<=[^\W\d_])'", "", word.replace("ea", "3").replace("x", "ch").replace("ou", "o"))
-    return re.sub(r"(.)\1+", r"\1", word.replace("q", "9").replace("sh", "ch"))
+    """What carries a Darija word. Everyone writes the short vowels differently, or not at all.
+
+    `chouf`, `chof` and `chuf` are one word, and so are `liya` and `lia`: the long vowels are kept, each in one
+    spelling. This is also where a word spelled out of Arabic letters meets the same word typed in Latin ones.
+    """
+    word = re.sub(r"(?<=.)e|(?<=[^\W\d_])'", "", word.replace("ea", "3").replace("x", "ch"))
+    word = re.sub(r"ou|[ou]", "w", word.replace("q", "9").replace("sh", "ch")).replace("i", "y")
+    return re.sub(r"(.)\1+", r"\1", word)
+
+
+def skeleton(word: str) -> str:
+    """Only the consonants: `kat3ref` and `كتعرف`, `derti` and `درتي`. Too little to tell short words apart."""
+    kept = bones(word)
+    return kept[:1] + re.sub(r"[awy2]", "", kept[1:])
+
+
+def alike(said: str, listed: str) -> bool:
+    """Whether a word of a sentence is the word of a list, written another way."""
+    if said == listed or bones(said) == bones(listed):
+        return True
+    return len(skeleton(listed)) >= 3 and skeleton(said) == skeleton(listed)
 
 
 _Exact = dict[str, list[tuple[_Phrase, Verb, Language]]]
@@ -120,13 +141,31 @@ def opening_at(plain: Sequence[str], index: int, darija: bool = False) -> Openin
             return Opening(verb, language, len(phrase))
     if darija or not _PLAIN.match(plain[index]):
         for phrase, verb in in_darija(plain[index]):
-            if tuple(plain[index + 1 : index + len(phrase)]) == phrase[1:]:
-                return Opening(verb, Language.DARIJA, len(phrase))
+            rest = plain[index + 1 : index + len(phrase)]
+            if len(rest) == len(phrase) - 1 and all(
+                _follows(word, listed) for word, listed in zip(rest, phrase[1:], strict=True)
+            ):
+                return Opening(verb, Language.DARIJA, len(phrase), phrase)
     return None
+
+
+def _follows(said: str, listed: str) -> bool:
+    """The later words of a phrase: `3awed dimari` is `3awed demarri`, and `l-erreur` may come without its article."""
+    if alike(said, listed) or alike(said, listed.removeprefix("l-")):
+        return True
+    # `3awed lansi`: again, and any way to say start.
+    return any(verb is Verb.START for _, verb in in_darija(listed)) and any(
+        verb is Verb.START for _, verb in in_darija(said)
+    )
 
 
 def begins_an_order(key: str) -> bool:
     return key in _EXACT
+
+
+def stands_in_darija(word: str) -> bool:
+    """Whether the word is a verb of the lists as it stands, however its vowels are written: `rj3ha` is `reje3ha`."""
+    return len(kept := bones(word)) >= 2 and kept in _DARIJA
 
 
 def languages_of(phrase: Sequence[str]) -> frozenset[Language]:
@@ -135,6 +174,9 @@ def languages_of(phrase: Sequence[str]) -> frozenset[Language]:
 
 def in_darija(word: str) -> list[tuple[_Phrase, Verb]]:
     """Phrases whose first verb this could be a form of, without its person and its object."""
+    # A word that is in the lists as it stands is that word: `reje3ha` is not `reje3` and what it is done to.
+    if len(bones(word)) >= 2 and (whole := _DARIJA.get(bones(word))):
+        return whole
     for before in _BEFORE:
         if not word.startswith(before):
             continue

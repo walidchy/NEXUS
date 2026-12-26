@@ -15,7 +15,9 @@ Five of them end something, and they are not the same thing:
 import re
 from typing import Literal
 
-from nexus.domain.language.text import fold
+from nexus.domain.language import arabic
+from nexus.domain.language.text import fold, words
+from nexus.domain.language.verbs import bones, skeleton
 
 Word = Literal[
     "sleep",
@@ -45,19 +47,19 @@ _SAID: dict[Word, str] = {
         n3ess|sir tn3ess|sir n3ess|safi|safi chokran|safe|walo|hadchi li kan|bslama|tsba7 3la khir""",
     "quiet": """stop talking|stop speaking|be quiet|quiet|silence|shut up|hush|enough talking
         tais toi|chut|arrete de parler
-        sket|skout|baraka mn lhedra""",
+        sket|skout|baraka mn lhedra|baraka mn hedra""",
     "stop": """stop|stop it|stop there|stop that|enough|that's enough|cancel|cancel that|cancel it|cancel this|abort
         arrete|arrete toi|arrete ca|ca suffit|annule|annule ca
-        7bes|wqef|w9ef|baraka|7bes dakchi|lghi|lghi dakchi""",
+        7bes|wqef|w9ef|baraka|7bes dakchi|lghi|lghi dakchi|annuli|annuli dakchi""",
     "halt": """stop everything|stop everything you started|stop all of it|stop it all|emergency stop|abort everything
         cancel everything
         arrete tout|arrete tout ce que tu as lance|stoppe tout|annule tout|arret d'urgence
-        7bes kolchi|wqef kolchi|w9ef kolchi""",
+        7bes kolchi|wqef kolchi|w9ef kolchi|we99ef kolchi""",
     "mute": """mute|mute yourself|mute the microphone|mute the mic|mute microphone|mute your microphone|turn off the microphone
         turn the microphone off|turn off the mic|close the microphone|stop listening|stop listening to me|microphone off
         coupe le micro|coupe le microphone|desactive le micro|desactive le microphone|eteins le micro|ferme le micro
         eteins le microphone|n'ecoute plus|arrete d'ecouter
-        sedd l micro|sedd lmicro|tfi l micro|tfi lmicro|7yyed l micro|ma tsma3nich""",
+        sedd l micro|sedd lmicro|sedd micro|tfi l micro|tfi lmicro|tfi micro|7yyed l micro|ma tsma3nich""",
     "stay": """keep listening|keep on listening|stay awake|stay with me|stay here|don't go to sleep|do not go to sleep
         don't sleep|keep the conversation open|stay in the conversation
         reste la|reste avec moi|reste a l'ecoute|continue d'ecouter|continue a ecouter|ne dors pas|ne t'endors pas
@@ -118,20 +120,48 @@ _AROUND = (
 LANGUAGES: dict[str, str] = {"speak_en": "en", "speak_fr": "fr", "speak_ary": "ary", "speak_same": "auto"}
 
 
+def _unmistakable(spelling: dict[str, set[Word]]) -> dict[str, Word]:
+    return {kept: next(iter(found)) for kept, found in spelling.items() if len(found) == 1}
+
+
+def _spelled(by: "re.Pattern[str] | None" = None) -> dict[str, Word]:
+    """The phrases above without their spaces, by what is left of them when the vowels are written another way."""
+    found: dict[str, set[Word]] = {}
+    for phrase, word in _WORDS.items():
+        joined = phrase.replace(" ", "")
+        found.setdefault(skeleton(joined) if by is None else bones(joined), set()).add(word)
+    return _unmistakable(found)
+
+
+# Arabic letters leave the short vowels out and tie small words to the next one: `ماتسمعنيش`, `بالسلامة`, `وخا`.
+_BY_BONES = _spelled(re.compile(""))
+_BY_SKELETON = {kept: word for kept, word in _spelled().items() if len(kept) >= 3}
+
+
 def command_of(text: str) -> Word | None:
-    plain = " ".join(re.findall(r"[^\W_]+", fold(text)))
-    if plain in _WORDS:
-        return _WORDS[plain]
+    in_arabic = arabic.is_arabic(text)
+    said = (word.key for word in words(text) if not word.is_break) if in_arabic else (fold(text),)
+    plain = " ".join(part for key in said for part in re.findall(r"[^\W_]+", key))
+    find = _written if in_arabic else _WORDS.get
+    if word := find(plain):
+        return word
     bare = re.sub(rf"^(?:{_AROUND}\s)+|(?:\s{_AROUND})+$", "", plain)
-    return _WORDS.get(bare) or _all_the_same(bare.split())
+    return find(bare) or _all_the_same(bare.split(), in_arabic)
 
 
-def _all_the_same(words: list[str]) -> Word | None:
+def _written(plain: str) -> Word | None:
+    """A phrase spelled out of Arabic letters, compared by what both ways of writing keep."""
+    joined = plain.replace(" ", "")
+    return _WORDS.get(plain) or _BY_BONES.get(bones(joined)) or _BY_SKELETON.get(skeleton(joined))
+
+
+def _all_the_same(said: list[str], in_arabic: bool = False) -> Word | None:
     """“Yes, go ahead” is two ways to say yes. “Yes, open Chrome” is not only that."""
-    ends: list[set[Word]] = [set(_SAID)] + [set() for _ in words]
+    find = _written if in_arabic else _WORDS.get
+    ends: list[set[Word]] = [set(_SAID)] + [set() for _ in said]
     for begin, reachable in enumerate(ends[:-1]):
-        for end in range(begin + 1, min(len(words), begin + 7) + 1) if reachable else ():
-            word = _WORDS.get(" ".join(words[begin:end]))
+        for end in range(begin + 1, min(len(said), begin + 7) + 1) if reachable else ():
+            word = find(" ".join(said[begin:end]))
             if word in reachable:
                 ends[end].add(word)
-    return next(iter(ends[-1])) if words and len(ends[-1]) == 1 else None
+    return next(iter(ends[-1])) if said and len(ends[-1]) == 1 else None

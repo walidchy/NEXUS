@@ -63,7 +63,7 @@ leaves a service behind that listens. Shown on Windows both ways.
 
 ## What is shown, and how
 
-**By tests, on Linux and on Windows.** 1129 tests of the service, strict types, lint. 37 tests of the window, 25
+**By tests, on Linux and on Windows.** 1548 tests of the service, strict types, lint. 37 tests of the window, 25
 journeys through the real interface, with an accessibility check on its main screens. The shell: `clippy` with
 warnings as errors, 8 tests.
 
@@ -71,10 +71,12 @@ warnings as errors, 8 tests.
 minutes). A person and NEXUS share the air: what NEXUS says comes back into its own microphone at half its
 loudness.
 
-These four are not part of CI, because they need the speech models, and they do not pass every time. Of five
-whole runs on 26 December, three passed. Two failed on one sentence each, which the hearing model wrote wrongly:
-“wrath” for “RAM”, and “Spearly” for “Speak more slowly”. The sentences are said by a synthetic voice, so this
-says little about a person, and nothing good about how sure a single spoken order is.
+These four are not part of CI, because they need the speech models, and they do not pass every time. Of eight
+whole runs on 26 December, four passed. Three failed on one sentence each, which the hearing model wrote
+wrongly: “wrath” for “RAM”, “Spearly” for “Speak more slowly”, “Repeat there” for “Repeat that”. One failed
+because the first answer took more than eight seconds, right after the models were read from the disk. The
+sentences are said by a synthetic voice, so this says little about a person, and nothing good about how sure
+a single spoken order is.
 
 - An ordinary sentence does not wake it. “Hey Jarvis” does, said by a voice the detector never met.
 - It greets by name. “What is consuming my RAM?” is heard and answered aloud.
@@ -207,9 +209,44 @@ The hearing NEXUS ships does not know Darija. On 26 December a first look was ta
   accept, and the small models need a conversion that was not set up.
 
 So spoken Darija is three pieces of work: a model small enough for a laptop, Arabic letters read as well as
-Latin ones, and recordings of real people to measure with. Twenty orders recorded by the person who will use
-NEXUS would be the best test there is. Until a model has been measured on such recordings, NEXUS does not say
-that it understands spoken Darija.
+Latin ones, and recordings of real people to measure with. The second is done, and described next. Twenty
+orders recorded by the person who will use NEXUS would be the best test there is. Until a model has been
+measured on such recordings, NEXUS does not say that it understands spoken Darija.
+
+### Darija in Arabic letters, read like Darija in Latin letters
+
+That trial showed the weak point on the side of NEXUS, and it concerns typing as much as hearing. It was
+worked on next, and measured in a way that can be repeated (`backend/tests/darija_twins.json`,
+`backend/tests/test_arabic.py`).
+
+- **The measure.** 164 Darija orders, each written twice: once in Latin letters, and in Arabic letters the way
+  people type them and a recogniser writes them, 333 spellings in all. An Arabic spelling counts when NEXUS
+  makes of it exactly what it makes of its Latin twin. A third of the orders, chosen by a fixed rule, was set
+  aside before any rule was changed and only counted, not looked at.
+- **Before: 157 of 333.** In the part that was set aside, 57 of 123.
+- **After, with rules made on the other two thirds only: 117 of 123 in the part set aside**, and 209 of 210 in
+  the part that was worked on. This is the fair number: 95 in a hundred for sentences the rules were not made
+  for, though the same hand wrote both parts.
+- **After looking at those six: 333 of 333.** Four causes were fixed. This last number says that the list is
+  now a test, not how unseen sentences fare.
+- **What was wrong.** The doubling mark of Arabic cut a word in two (`قلّب`). A verb of two words was only
+  known in one spelling (`عاود ديماري`). The names of things (`الباكاند`) and of programs to close (`كروم`)
+  were not found by their sound. `كتسمع` writes no vowel where Latin letters write `ka`. The words for NEXUS
+  itself, the keyboard and the windows were only known in Latin letters. `الbackend`, an article in Arabic
+  letters on a Latin word, vanished.
+- **Darija counts.** `khamsa d9ay9`, `sa3a w ness`, `ness sa3a`, `sa3tayn`, `f tes3oud w ness`, and the same in
+  Arabic letters, are understood where a number is expected: a reminder, a schedule, the sound, a limit. Before,
+  only digits were.
+- **Latin sentences that turned out wrong on the way, and were fixed**: “is Redis running?” in French and
+  Darija, where Redis was taken for the French “say again”. `wach katsme3ni`. `7bes l-musique`, which muted the
+  computer and now stops what plays. « dans une heure et demie ».
+- **The thirteen sentences of the recogniser, read again: 4 right, where 2 were.** The three it wrote word for
+  word are all read now. The rest are its own mistakes, on a voice that is not a person's.
+- **Reading takes a thousandth of a second** for a sentence in either writing.
+
+Not done: a name said letter by letter is found when it is long (`في اس كود`). A short one (`اي بي آي`) is not.
+The hour said in words is understood after `f` and `m3a`, and `f tlata` is left alone, because it is also
+Tuesday.
 
 ## Trying it
 

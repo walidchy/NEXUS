@@ -1,11 +1,15 @@
-"""Numbers said as words: "twenty minutes", "le port trois mille", "à neuf heures".
+"""Numbers said as words: "twenty minutes", "le port trois mille", "à neuf heures", "khamsa d9ay9".
 
 A number is rewritten only where one is expected. "Remember that chapter two is late" keeps its words.
 """
 
 import re
+from collections.abc import Sequence
 
-from nexus.domain.language.text import fold
+from nexus.domain.language import arabic
+from nexus.domain.language.text import Word, fold, words
+from nexus.domain.language.verbs import bones
+from nexus.domain.language.when import unit_minutes
 
 _UNITS = {
     **dict(
@@ -59,6 +63,7 @@ _WORD = re.compile(r"[^\W\d_]+")
 
 def with_digits(text: str) -> str:
     """The same sentence with its counted words as digits."""
+    text = _in_darija(text)
     out, last = [], 0
     for start, end, value in _found(text):
         out += [text[last:start], value]
@@ -142,3 +147,137 @@ def _as_port(said: list[str]) -> str:
         else:
             figures += str(_UNITS[word])
     return figures + (str(pending) if pending else "")
+
+
+# -- Darija ---------------------------------------------------------------------------------------
+
+# How Darija counts, in the spellings people type. In Arabic letters the same words are found by what carries them.
+_COUNTS: dict[str, int] = {
+    word: value
+    for value, spellings in {
+        1: "wa7ed wa7d wahed wahd we7da w7da",
+        2: "jouj juj zouj zoj jooj",
+        3: "tlata tleta telt tlt",
+        4: "rb3a reb3a arb3a",
+        5: "khamsa khemsa khmsa khams khems khms",
+        6: "setta stta sett",
+        7: "seb3a sb3a seb3 sb3",
+        8: "tmanya tmenya tmnya tmania temn tmn",
+        9: "tes3oud ts3oud tes3a ts3a tes3 ts3",
+        10: "3echra 3chra 3achra 3echr 3chr",
+        11: "7dach 7dech 7ddach",
+        12: "tnach tnnach",
+        13: "tlettach tltach teltach",
+        14: "rbe3tach rb3tach rba3tach",
+        15: "khmestach khmstach khamstach",
+        16: "settach sttach",
+        17: "sbe3tach sb3tach",
+        18: "tmentach tmntach",
+        19: "tse3tach ts3tach",
+        20: "3echrin 3chrin 3achrin",
+        30: "tlatin tlatine",
+        40: "rb3in reb3in arb3in",
+        50: "khamsin khemsin khmsin",
+        60: "settin sttin",
+        70: "seb3in sb3in",
+        80: "tmanin tmanyin",
+        90: "tes3in ts3in",
+        100: "mya miya mia",
+    }.items()
+    for word in spellings.split()
+}
+_BY_BONES = {bones(word): value for word, value in _COUNTS.items()}
+_OF = frozenset({"d", "dyal", "dial", "de"})
+_AND = frozenset({"w", "ou", "o", "wa"})
+_AT = frozenset({"f", "fi", "m3a"})
+_HALF = frozenset({"ness", "nos", "noss", "nss"})
+_QUARTER = frozenset({"rbe3", "rbo3", "rob3", "rb3", "reb3"})
+_LESS = frozenset({"9ell", "ghir", "lla", "illa"})
+_HUNDRED = frozenset({"mya", "lmya", "miya", "lmiya", "mia"})
+# A day of the week or the hour: `f tlata` can be both, and only what follows can tell.
+_ALSO_A_DAY = frozenset({"tlata", "tlat"})
+_DIGIT = re.compile(r"[379]")
+
+
+def _in_darija(text: str) -> str:
+    """`khamsa d9ay9` → `5 d9ay9`, `عشرة ديال الدقايق` → `10 الدقايق`, `f tes3oud w ness` → `f 9:30`."""
+    tokens = words(text)
+    out: list[str] = []
+    last = index = 0
+    while index < len(tokens):
+        counted = _counted(tokens, index)
+        said = _expected(tokens, index, *counted) if counted else None
+        if counted is None or said is None:
+            index = counted[1] if counted else index + 1
+            continue
+        digits, end = said
+        out += [text[last : tokens[index].start], digits]
+        last = tokens[end - 1].end
+        index = end
+    return "".join([*out, text[last:]]) if out else text
+
+
+def _count(word: Word) -> int | None:
+    """What one word counts, if it is one of Darija's numbers."""
+    if word.key in _COUNTS:
+        return _COUNTS[word.key]
+    if arabic.is_arabic(word.text) or _DIGIT.search(word.key):
+        return _BY_BONES.get(bones(word.key))
+    return None
+
+
+def _counted(tokens: Sequence[Word], index: int) -> tuple[int, int] | None:
+    """The number that begins at `index` and the position after it: `khamsa w 3echrin` is twenty-five."""
+    value = _count(tokens[index])
+    if value is None:
+        return None
+    joined = _and_then(tokens, index + 1)
+    if value < 10 and joined:
+        tens = _count(joined[0])
+        if tens is not None and tens >= 20 and tens % 10 == 0 and tens < 100:
+            return value + tens, joined[1]
+    return value, index + 1
+
+
+def _and_then(tokens: Sequence[Word], index: int) -> tuple[Word, int] | None:
+    """The word after "and", and the position after it. Arabic letters tie the two: `وعشرين`, `ونص`."""
+    if index + 1 < len(tokens) and tokens[index].key in _AND:
+        return tokens[index + 1], index + 2
+    if (
+        index < len(tokens)
+        and len(text := tokens[index].text) >= 3
+        and text[0] == "و"
+        and tokens[index].key not in _COUNTS
+    ):
+        word = tokens[index]
+        return Word(text[1:], arabic.latin(text[1:]), word.start + 1, word.end), index + 1
+    return None
+
+
+def _expected(tokens: Sequence[Word], index: int, value: int, after: int) -> tuple[str, int] | None:
+    """The digits to write and where they end, or nothing when the words do not count anything here."""
+    unit = after + (after < len(tokens) and tokens[after].key in _OF)
+    if unit < len(tokens) and unit_minutes(tokens[unit].key) is not None:
+        # `khamsa d d9ay9`: the unit stays, and the small word between them goes.
+        return str(value), unit
+    if after + 1 < len(tokens) and tokens[after].key in {"f", "fi", "b"} and tokens[after + 1].key in _HUNDRED:
+        return f"{value}%", after + 2
+    if index and tokens[index - 1].key in _AT and tokens[index].key not in {"wa7ed", "wa7d", "wahed", "wahd"}:
+        part = _part(tokens, after) if value <= 12 else None
+        if part:
+            minutes, end = part
+            hour = value if minutes >= 0 else value - 1 or 12
+            return f"{hour}:{minutes % 60:02d}", end
+        return None if tokens[index].key in _ALSO_A_DAY else (str(value), after)
+    return None
+
+
+def _part(tokens: Sequence[Word], after: int) -> tuple[int, int] | None:
+    """`w ness` is half past, `w rbe3` a quarter past, `9ell rbe3` a quarter to."""
+    if joined := _and_then(tokens, after):
+        part, end = joined
+        minutes = 30 if part.key in _HALF else 15 if part.key in _QUARTER else None
+        return (minutes, end) if minutes else None
+    if after + 1 < len(tokens) and tokens[after].key in _LESS and tokens[after + 1].key in _QUARTER:
+        return -15, after + 2
+    return None

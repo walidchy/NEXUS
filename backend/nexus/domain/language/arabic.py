@@ -7,7 +7,9 @@ spelled letter by letter, which is enough: verbs and names are compared by their
 import re
 
 _LETTER = re.compile("[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]")
-_MARKS = re.compile("[\u0610-\u061a\u064b-\u065f\u0670\u0640\u06d6-\u06ed\u200c-\u200f]")
+# What is written above and below the letters: the doubling of `قلّب`, the short vowels, the ending of `شكراً`.
+MARKS = "\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed"
+_MARKS = re.compile(f"[{MARKS}\u0640\u200c-\u200f]")
 _LETTERS = {
     **dict(
         zip(
@@ -67,7 +69,7 @@ _WORDS = {
         "ana": "انا أنا",
         "nta": "نتا انت أنت نت",
         "nti": "نتي",
-        "khoya": "خويا خوي",
+        "khoya": "خويا خوي اخويا أخويا اخي أخي",
         "sahbi": "صاحبي صحبي",
         "3afak": "عافاك عفاك",
         "chokran": "شكرا",
@@ -124,7 +126,7 @@ _WORDS = {
         "lla": "لالا",
         "iyeh": "ايه إيه ايوا اييه",
         "ah": "اه آه أه",
-        "wakha": "واخا",
+        "wakha": "واخا وخا واخة",
         "chwiya": "شوية شويا",
         "bezzaf": "بزاف بزّاف",
         "kolchi": "كلشي كولشي",
@@ -175,6 +177,50 @@ _WORDS = {
         "khddam": "خدام خداما",
         "libre": "خاوي خاوية فاضي فاضية",
         "3amer": "عامر عامرة معمر",
+        "me7loul": "محلول محلولة مفتوح مفتوحة",
+        # Days and durations
+        "kol": "كل كول",
+        "lyoum": "اليوم ليوم",
+        "d9i9a": "دقيقة دقيقه",
+        "d9ay9": "دقايق دقائق دقايقة",
+        "swaye3": "سوايع ساعات",
+        "tanya": "ثانية تانية",
+        "twani": "ثواني تواني ثوان",
+        "tnin": "تنين اثنين إثنين",
+        "tlat": "تلات ثلاثاء تلاتاء ثلاثا",
+        "larb3": "اربعاء أربعاء اربع لاربع لاربعا",
+        "khmis": "خميس",
+        "jem3a": "جمعة جمعه",
+        "sebt": "سبت",
+        "7ed": "حد احد أحد",
+        # What is said to NEXUS itself
+        "gelti": "قلتي گلتي ڭلتي كلتي",
+        "baraka": "بركة باراكا براكا بركا",
+        "te2enni": "تأني تاني التأني",
+        "t2ekked": "تأكد تاكد تأكّد",
+        "darija": "دارجة داريجة",
+        "l3arbiya": "العربية لعربية عربية",
+        "lfransawiya": "الفرنسية لفرنسية فرنسية الفرنساوية فرنساوية الفرنسوية",
+        "lingliziya": "الانجليزية الإنجليزية الانكليزية النكليزية النگليزية انجليزية نكليزية لنكليزية",
+        "lkhir": "الخير لخير",
+        "llah": "الله",
+        "tali": "تالي تالية جاي جاية",
+        "annuli": "انيلي أنيلي انولي أنولي",
+        "end": "اند إند أند",
+        "zerba": "زربة",
+        "jehd": "جهد",
+        "nexus": "نيكسوس نكسوس نيكسس نكسس",
+        "jarvis": "جارفيس جارڤيس دجارفيس جارفس",
+        "stop": "ستوب سطوب",
+        "ok": "اوكي أوكي اوك أوك اوكاي",
+        "merci": "ميرسي مرسي",
+        "port": "بور بورت بورط",
+        "wa7ed": "واحد وحد",
+        "ness": "نص نصف",
+        "mya": "مية مائة مئة",
+        "khamsa": "خمسة خمسه",
+        "9ell": "قل",
+        "fenetra": "فنيترة فينيترة فنيطرة نافذة",
     }.items()
     for word in spellings.split()
 }
@@ -196,28 +242,43 @@ def spelled(word: str) -> str:
         elif letter in {"ي", "ی"}:
             out.append("y" if index == 0 or after == "ا" else "i")
         else:
-            out.append(_LETTERS.get(letter, ""))
+            # `الbackend`: the article in Arabic letters, tied to a word that was never taken out of Latin ones.
+            out.append(_LETTERS.get(letter, letter.casefold() if letter.isascii() and letter.isalnum() else ""))
     return "".join(out)
+
+
+def listed(word: str) -> str | None:
+    """The spelling of the lists for a word that is in them, with its article or without."""
+    bare = _MARKS.sub("", word)
+    if found := _WORDS.get(bare):
+        return found
+    short = _ARTICLE.sub("", bare)
+    if short != bare:
+        return _WORDS.get(short)
+    # Darija says the article with one letter, and many write it that way: `لبروجي`, `لميكرو`.
+    return _WORDS.get(bare[1:]) if bare.startswith("ل") and len(bare) >= 4 else None
 
 
 def latin(word: str) -> str:
     """The word as the lists spell it, or letter by letter without its article."""
+    return listed(word) or spelled(_ARTICLE.sub("", _MARKS.sub("", word)))
+
+
+def has_article(word: str) -> bool:
+    """Whether the word was written with `ال`, which the spelling above leaves out."""
     bare = _MARKS.sub("", word)
-    if known := _WORDS.get(bare):
-        return known
-    short = _ARTICLE.sub("", bare)
-    if short != bare:
-        return _WORDS.get(short) or spelled(short)
-    return spelled(bare)
+    return bare not in _WORDS and _ARTICLE.sub("", bare) != bare
 
 
 def tied(word: str) -> int:
     """How many letters at the start are a word of their own: `فاليوتوب` is `ف` and `اليوتوب`."""
-    if word in _WORDS or len(word) < 5:
+    bare = _MARKS.sub("", word)
+    if bare in _WORDS or len(bare) < 5:
         return 0
-    return 1 if re.match("^(?:[وفبكل]ال|لل)", word) else 0
+    return 1 if re.match("^(?:[وفبكل]ال|لل)", bare) else 0
 
 
 def may_be_tied(word: str) -> bool:
     """`وقلب` can be `و` and `قلب`, or one word. Only the lists of verbs and names can tell."""
-    return word not in _WORDS and len(word) >= 3 and word[0] in "وفبل"
+    bare = _MARKS.sub("", word)
+    return bare not in _WORDS and len(bare) >= 3 and bare[0] in "وفبل"

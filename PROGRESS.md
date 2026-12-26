@@ -8,6 +8,7 @@ What works, what does not yet, and what comes next. A line is marked done only w
 | :-- | :-- | :-- |
 | 1. Foundation: service, database, migrations, settings, checks | Done | `test_database.py`, CI |
 | 2. Language: orders in English, French and Darija | Done | `test_language.py`, `test_heard.py`, 91 sentences in `sentences.json` |
+| Darija in Arabic letters is read like Darija in Latin letters, and Darija counts: `khamsa d9ay9`, `sa3a w ness`, `ف التسعود ونص` | Done. 117 of 123 spellings that were set aside before the rules were written, 333 of 333 after the six were looked at | `test_arabic.py`, `darija_twins.json`, [`docs/REPORT-0.2.md`](docs/REPORT-0.2.md) |
 | 3. Plans, permissions and the sealed log | Done | `test_plans.py`, `test_guardian.py`, `test_audit.py` |
 | 4. Projects, services, programs and files | Done | `test_system.py` starts a real PostgreSQL and a real Redis |
 | 5. Memory and library | Done | `test_memory.py`, `test_files.py` |
@@ -54,7 +55,7 @@ After 0.2 comes the phone: [the plan](docs/PHONE_LINK.md). Nothing of it is buil
 
 ## Known limits
 
-- **Spoken Darija is not understood.** Typed Darija is, and NEXUS answers in it aloud. The hearing model knows 25 European languages.
+- **Spoken Darija is not understood.** Typed Darija is, in Latin and in Arabic letters, and NEXUS answers in it aloud. The hearing model knows 25 European languages.
 - **While NEXUS speaks, only its name stops it.** For a third of a second after its last word it hears nothing, because the room still holds its voice.
 - **NEXUS goes on listening after it was called, so an order heard in the room is an order.** A television that says “turn the volume up” is obeyed. What changes or closes something is asked first when it was not said to NEXUS by its name, whatever was chosen under Permissions.
 - **With “Never ask”, whoever speaks to NEXUS by its name is obeyed at once.** It does not know one voice from another.

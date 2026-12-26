@@ -36,7 +36,7 @@ _WANT = _set(
 )
 _SAID = _set(
     "told said say saying asked asking ask meant mean telling repeat already"
-    " dit disais demande demandais demander repete redis"
+    " dit disais demande demandais demander repete"
     " glt golt gelt goult gltlik goltlik gltlek 9olt 9lt 9oltlik qolt tlebt tlebtek gltha"
 )
 _LINK = _set(

@@ -46,6 +46,8 @@ _ALONE = {
     "mute my computer": 0.0,
     "mute my pc": 0.0,
 }
+_STOPPED = _set("7bes hbes")
+_MUSIC = _set("music musique")
 _A_BIT = _set("bit little slightly peu legerement chwiya chwia chwya")
 _A_LOT = _set("lot much way beaucoup bezzaf bzaf bzzaf")
 
@@ -74,6 +76,9 @@ def volume(said: Sequence[str]) -> Volume | None:
         return Volume("set", 100.0)
     if louder != quieter:
         return Volume("change", (number if number is not None else step) * (1 if louder else -1))
+    if words & _STOPPED and words & _SOUND <= _MUSIC:
+        # `7bes l-musique` stops what plays. The sound of the computer stays as it is.
+        return None
     if words & _SILENT or (alone or "").startswith("mute"):
         return Volume("mute")
     return None
@@ -288,4 +293,11 @@ VOCABULARY = (
     | _ASKED
     | _SLOW
     | _COMPUTER
+    | (_PLAYING | _PAUSE | _RESUME | _NEXT | _PREVIOUS)
+    | (_MODEL | _ENGINE_USE | _MICROPHONE)
+    | frozenset(
+        key for phrases in (_TIME, _DATE, _HEARS, _WHO, _VERSION, _PRIVATE, _DOING) for p in phrases for key in p
+    )
 )
+# The names of things among them, which a sentence in Arabic letters writes by their sound.
+NOUNS = _SOUND | _COMPUTER | _MICROPHONE | frozenset({"version", "internet", "briefing", "journal", "erreur", "error"})

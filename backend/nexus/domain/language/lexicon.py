@@ -12,7 +12,7 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
     Verb.PREPARE: {
         EN: ("prepare", "set up", "setup", "get ready", "ready up", "spin up"),
         FR: ("prépare", "préparer", "mets en place", "mettre en place", "prépare-moi"),
-        ARY: ("wejjed", "wjjed", "wejed", "wjed", "7edder", "hedder", "jehhez"),
+        ARY: ("wejjed", "wjjed", "wejed", "wjed", "wajed", "wajjed", "7edder", "hedder", "jehhez"),
     },
     Verb.CHECK: {
         EN: ("check", "verify", "make sure", "test if", "see if", "confirm"),
@@ -33,6 +33,8 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
             "t2ekked",
             "te2ekked",
             "verifi",
+            "virifi",
+            "firifi",
             "tfe99ed",
         ),
     },
@@ -66,7 +68,10 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
     Verb.RESTART: {
         EN: ("restart", "reboot", "relaunch", "reload"),
         FR: ("redémarre", "redémarrer", "relance", "relancer"),
-        ARY: ("3awed demarri", "3awed lanci", "3awed khdem", "3awed ch3el", "redemarri", "relanci"),
+        ARY: (
+            *("3awed demarri", "3awed lanci", "3awed khdem", "3awed ch3el", "redemarri", "relanci"),
+            *("ridimari", "rodimari", "redimari", "rilansi", "rolansi", "relansi"),
+        ),
     },
     Verb.OPEN: {
         EN: (
@@ -600,3 +605,47 @@ def phrases(table: dict[Language, tuple[str, ...]]) -> Iterable[tuple[tuple[str,
     for language, entries in table.items():
         for entry in entries:
             yield keys(entry), language
+
+
+# Every word of the lists above, for the module that brings a word to the spelling of the lists.
+VOCABULARY = (
+    frozenset(
+        key
+        for phrase in (
+            *(phrase for table in VERBS.values() for spoken in table.values() for phrase in spoken),
+            *(name for names in MACHINE.values() for name in names),
+            *(cue for cues in REPORT_CUES.values() for cue in cues),
+            *(name for names in ROLES.values() for name in names),
+            *(name for names in FOLDERS.values() for name in names),
+            *(cue for cues in QUESTION_CUES.values() for cue in cues),
+            *ENVIRONMENT,
+            *THIS_PROJECT,
+            *EVERYTHING,
+        )
+        for key in keys(phrase)
+    )
+    | frozenset(key for phrase in JOINER_PHRASES for key in phrase)
+    | frozenset().union(*HINTS.values())
+    | (MUSIC_WORDS | TO_LISTEN | PROJECT_WORDS | PROGRAM_WORDS | SITE_WORDS | FOLDER_WORDS | FILE_WORDS)
+    | (FILLER | JOINERS)
+)
+# The ones that are Darija for certain: where two spellings are one word, this is the one a Darija sentence means.
+DARIJA = (
+    frozenset(key for table in VERBS.values() for phrase in table[ARY] for key in keys(phrase))
+    | frozenset(key for cues in (REPORT_CUES[ARY], QUESTION_CUES[ARY]) for cue in cues for key in keys(cue))
+    | HINTS[ARY]
+)
+# The names of things. A sentence in Arabic letters writes them by their sound: `الباكاند`, `السيرفور`.
+NOUNS = (
+    frozenset(
+        key
+        for phrase in (
+            *(name for names in MACHINE.values() for name in names),
+            *(name for names in ROLES.values() for name in names),
+            *(name for names in FOLDERS.values() for name in names),
+            *ENVIRONMENT,
+        )
+        for key in keys(phrase)
+    )
+    | (MUSIC_WORDS | PROJECT_WORDS | PROGRAM_WORDS | SITE_WORDS | FOLDER_WORDS | FILE_WORDS)
+) - FILLER

@@ -8,6 +8,7 @@ from nexus.domain.language import known
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language.frame import SMALL
 from nexus.domain.language.names import SITE_NAMES, Match, Named, names_of, service_names
+from nexus.domain.language.sounds import bones, sound
 from nexus.domain.language.text import find_phrase, keys
 from nexus.domain.language.types import Goal, Kind, Target, Verb
 
@@ -200,6 +201,17 @@ class Things:
     def apps(self, said: Sequence[str]) -> list[Match]:
         return [match for match in self._apps.matches(said) if not match.named.id.startswith(ABSENT)]
 
+    def program(self, said: Sequence[str]) -> str | None:
+        """How a program is written when only its sound was given: `krom` is `chrome`."""
+        found = self._apps.matches(said)
+        if len(found) != 1:
+            return None
+        heard = "".join(said[found[0].start : found[0].end])
+        for name in found[0].named.names:
+            if sound(joined := "".join(name)) == sound(heard) or bones(joined) == bones(heard):
+                return " ".join(name)
+        return None
+
     def is_browser(self, target: Target | None) -> bool:
         return target is not None and target.kind is Kind.APP and target.id in self.catalogue.browsers
 
@@ -256,6 +268,8 @@ class Things:
 
 
 _REASONS = frozenset(["because", "cause", "cuz", "since", "parce", "car", "7it", "7itach"])
+# Every word of the lists above, for the module that brings a word to the spelling of the lists.
+VOCABULARY = _IT | _THERE | _WITH | _REASONS
 
 
 def _absent(installed: tuple[Named, ...]) -> tuple[Named, ...]:

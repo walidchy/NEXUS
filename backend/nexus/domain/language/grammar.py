@@ -9,7 +9,7 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
-from nexus.domain.language import control, topics
+from nexus.domain.language import arabic, control, topics
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language.frame import SMALL, Frame, frame, without_tail
 from nexus.domain.language.names import Match, Named
@@ -64,6 +64,8 @@ _OWN_FILES = tuple(
     )
 )
 _MINE = frozenset(["my", "mon", "ma", "mes", "notre", "our"])
+# How an order for a window is said when its name had to be found by its sound.
+_FOR_A_WINDOW = {"focus": "switch to {}", "minimise": "minimise {}", "maximise": "maximise {}"}
 # A bare name of one of these just opens: there is nothing else one does with a website or a folder.
 _OPEN_ON_SIGHT = frozenset({Kind.SITE, Kind.ADDRESS, Kind.PATH})
 
@@ -231,14 +233,16 @@ class Grammar:
             return self._lifecycle(text, Verb.CHECK, clause, source, project, recent)
         if verb is None and (program := _asked_program(whole)) and not _role(whole):
             # "Is Chrome open?" names a program that no catalogue holds.
+            program = self._program(clause.whole, program)
             target = Target(kind=Kind.PROCESS, id=program, label=program)
             return _Read.goal(Verb.CHECK, source, target=target)
         if verb is Verb.STOP and not meaningful([word.key for word in clause.body]) and not clause.body:
             return _Read.goal(Verb.CANCEL, source)
         if verb is None or verb in {Verb.CREATE, Verb.STOP, Verb.OPEN, Verb.MOVE}:
-            order = control.read(original(text, clause.whole[clause.frame.end :]) or source)
+            spoken = original(text, clause.whole[clause.frame.end :]) or source
+            order = control.read(spoken)
             if order and not (verb is Verb.CREATE and "note" in whole):
-                return _Read.goal(Verb.CONTROL, source, text=original(text, clause.whole[clause.frame.end :]) or source)
+                return _Read.goal(Verb.CONTROL, source, text=self._window(order, spoken))
         if verb is None:
             return self._without_verb(text, clause, source, recent)
         return self._with_verb(text, verb, clause, source, project, recent)
@@ -256,6 +260,9 @@ class Grammar:
             return _Read.goal(Verb.REPORT, source, target=Target(kind=Kind.PORT, id=str(port), label=f"port {port}"))
         if verb in {None, Verb.OPEN, Verb.CHECK, Verb.START, Verb.STOP} and (topic := topics.about(whole)):
             return _Read.goal(Verb.ABOUT, source, text=topic)
+        if verb is Verb.PLAY and topics.about(whole) == "microphone":
+            # `wach katsme3ni`: the verb of "let me hear" is also the verb of "do you hear me".
+            return _Read.goal(Verb.ABOUT, source, text="microphone")
         if verb in {None, Verb.CHECK, Verb.OPEN, Verb.FIND, Verb.LIST} and (moment := topics.moment(whole)):
             return _Read.goal(Verb.REPORT, source, target=Target(kind=Kind.MACHINE, id=moment, label=str(moment)))
         if verb in {None, Verb.CHECK, Verb.LIST, Verb.OPEN, Verb.FIND} and self._is_about_the_machine(verb, whole):
@@ -666,8 +673,22 @@ class Grammar:
         wanted = " ".join(key for key in meaningful(said) if verb is not Verb.CHECK or key not in _RUNNING | _IS)
         if verb in {Verb.STOP, Verb.CHECK} and wanted:
             # A program that is running now has no entry in a catalogue. The planner looks it up.
+            wanted = self._program(segment, wanted)
             return _Read.goal(verb, phrase, target=Target(kind=Kind.PROCESS, id=wanted, label=wanted))
         return _Read.why(phrase, "unknown_target", goal)
+
+    def _window(self, order: control.Order, spoken: str) -> str:
+        """The order as it was said. A window named in Arabic letters is named again the way its title writes it."""
+        if order.motion not in _FOR_A_WINDOW or not arabic.is_arabic(order.text):
+            return spoken
+        name = self.things.program(keys(order.text))
+        return _FOR_A_WINDOW[order.motion].format(name) if name else spoken
+
+    def _program(self, said: Sequence[Word], name: str) -> str:
+        """The name a running program goes by. In Arabic letters it is only a sound: `كروم` is `chrome`."""
+        if not any(arabic.is_arabic(word.text) for word in said):
+            return name
+        return self.things.program(name.split()) or name
 
     def _holders(self, role: str) -> list[Named]:
         return [
@@ -1036,6 +1057,7 @@ _THANKS = frozenset(
 _THANKS |= frozenset(
     ["job", "work", "genial", "tbarkellah", "tbarklah", "mezyan", "zwin", "lah", "llah", "y3tik", "sse7a", "ssa7a"]
 )
+_THANKS |= frozenset(["tbark", "3lik"])
 
 
 def _is_thanks(said: Sequence[str]) -> bool:

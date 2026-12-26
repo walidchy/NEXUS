@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from nexus.domain.language.text import Word, find_phrase, keys
 from nexus.domain.language.types import Schedule, Threshold, Trigger
+from nexus.domain.language.verbs import bones
 
 EVERY_DAY = (0, 1, 2, 3, 4, 5, 6)
 WEEKDAYS = (0, 1, 2, 3, 4)
@@ -27,6 +28,13 @@ _MORNING = frozenset({"morning", "matin", "matins", "sba7"})
 _MINUTES = frozenset({"minute", "minutes", "min", "mins", "mn", "d9i9a", "d9ay9", "dqiqa", "dqayeq"})
 _HOURS = frozenset({"hour", "hours", "hr", "hrs", "h", "heure", "heures", "sa3a", "swaye3", "swaya3"})
 _SECONDS = frozenset({"s", "second", "seconds", "sec", "secs", "seconde", "secondes", "tanya", "twani"})
+# Darija has a word for half of something, for a quarter of it, and for two of it.
+_HALF = frozenset({"ness", "nos", "noss", "nss", "half", "demi", "demie"})
+_QUARTER = frozenset({"rbe3", "rbo3", "rob3", "rb3", "reb3", "quarter", "quart"})
+_PAIRS = {"sa3tayn": 120.0, "sa3tin": 120.0, "d9i9tayn": 2.0, "d9i9tin": 2.0}
+_AND = frozenset({"w", "ou", "o", "wa", "et", "and"})
+# `mn b3d sa3a`: after these, a unit alone is one of it.
+_FROM_NOW = frozenset({"b3d", "be3d", "ba3d", "f", "fi", "in", "dans"})
 
 _EVERY = tuple(
     keys(phrase)
@@ -69,6 +77,15 @@ _BELOW = frozenset(
     }
 )
 
+# Every word of the lists above, for the module that brings a word to the spelling of the lists.
+VOCABULARY = (
+    frozenset(_DAYS)
+    | (_MINUTES | _HOURS | _SECONDS | _AT | _WHEN | _BELOW)
+    | (_HALF | _QUARTER | frozenset(_PAIRS))
+    | frozenset(key for phrase in _EVERY for key in phrase)
+    | frozenset(word for spoken in _METRICS.values() for word in spoken)
+)
+
 _CLOCK = re.compile(r"^(\d{1,2})(?:[:h](\d{2})?)?$")
 _NUMBER = re.compile(r"^(\d+(?:[.,]\d+)?)%?$")
 
@@ -87,6 +104,15 @@ def number(word: Word) -> float | None:
     return float(match.group(1).replace(",", ".")) if match else None
 
 
+# `d9aye9` and `d9ay9` are one word. A digit says it is Darija, and Darija is compared by what carries the word.
+_UNITS = {
+    bones(word): minutes
+    for words, minutes in ((_MINUTES, 1.0), (_HOURS, 60.0), (_SECONDS, 1 / 60))
+    for word in words
+    if re.search(r"[379]", word)
+}
+
+
 def unit_minutes(key: str) -> float | None:
     if key in _MINUTES:
         return 1.0
@@ -94,7 +120,7 @@ def unit_minutes(key: str) -> float | None:
         return 60.0
     if key in _SECONDS:
         return 1 / 60
-    return None
+    return _UNITS.get(bones(key)) if re.search(r"[379]", key) else None
 
 
 def duration(tokens: Sequence[Word], start: int = 0) -> tuple[float, int, int] | None:
@@ -107,12 +133,47 @@ def duration(tokens: Sequence[Word], start: int = 0) -> tuple[float, int, int] |
         if amount is not None and index + 1 < len(tokens):
             minutes = unit_minutes(tokens[index + 1].key)
             if minutes is not None:
-                return amount * minutes, index, index + 2
+                return _and_a_part(tokens, amount * minutes, minutes, index, index + 2)
         if tokens[index].key in {"an", "une", "a"} and index + 1 < len(tokens):
             minutes = unit_minutes(tokens[index + 1].key)
             if minutes is not None:
-                return minutes, index, index + 2
+                return _and_a_part(tokens, minutes, minutes, index, index + 2)
+        if said := spoken_span(tokens, index):
+            return said[0], index, said[1]
+        # `mn b3d sa3a`, `f d9i9a`: one of it, and maybe half of one more.
+        minutes = unit_minutes(tokens[index].key)
+        if minutes is not None and index > start and tokens[index - 1].key in _FROM_NOW:
+            return _and_a_part(tokens, minutes, minutes, index, index + 1)
     return None
+
+
+def spoken_span(tokens: Sequence[Word], index: int) -> tuple[float, int] | None:
+    """`ness sa3a`, `rbe3 sa3a`, `sa3tayn`: a duration Darija says without a number, and where it ends."""
+    key = tokens[index].key
+    if key in _PAIRS:
+        return _PAIRS[key], index + 1
+    part = 0.5 if key in _HALF else 0.25 if key in _QUARTER else None
+    if part is None or index + 1 >= len(tokens):
+        return None
+    minutes = unit_minutes(tokens[index + 1].key)
+    return (part * minutes, index + 2) if minutes is not None else None
+
+
+def _and_a_part(tokens: Sequence[Word], total: float, unit: float, start: int, end: int) -> tuple[float, int, int]:
+    """`sa3a w ness` is an hour and a half, and so are "an hour and a half" and « une heure et demie »."""
+    if end + 1 < len(tokens) and tokens[end].key in _AND:
+        part = end + 1 + (end + 2 < len(tokens) and tokens[end + 1].key in {"a", "un", "une"})
+        if tokens[part].key in _HALF:
+            return total + unit / 2, start, part + 1
+        if tokens[part].key in _QUARTER:
+            return total + unit / 4, start, part + 1
+    # Arabic letters tie "and" to the next word: `ساعة ونص`.
+    if end < len(tokens) and tokens[end].text in _TIED_PARTS:
+        return total + unit * _TIED_PARTS[tokens[end].text], start, end + 1
+    return total, start, end
+
+
+_TIED_PARTS = {"ونص": 0.5, "ونصف": 0.5, "وربع": 0.25}
 
 
 def clock(tokens: Sequence[Word], index: int) -> tuple[str, int] | None:
@@ -181,6 +242,9 @@ def _schedule_at(
                 minutes = round((amount or 1) * scale)
                 if 1 <= minutes <= 24 * 60:
                     return Found(Schedule(every_minutes=minutes), start, unit + 1)
+            # `kol ness sa3a`, `kol sa3tayn`
+            if after < len(tokens) and (said := spoken_span(tokens, after)) and 1 <= round(said[0]) <= 24 * 60:
+                return Found(Schedule(every_minutes=round(said[0])), start, said[1])
         named = [plain[after]] if after < len(plain) else []
         days = _DAYS.get(named[0]) if named else None
         if days is None:

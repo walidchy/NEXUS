@@ -127,6 +127,9 @@ FRENCH = [
     ("cherche des chats sur YouTube", "search site:youtube"),
     ("ouvre mon projet Sentinel", "open project:sentinel-ai"),
     ("ferme Chrome", "stop process:chrome"),
+    # Redis is a service before it is French for "say again".
+    ("est-ce que Redis tourne ?", "check service:redis"),
+    ("rappelle-moi dans une heure et demie", "remind"),
 ]
 
 
@@ -148,6 +151,15 @@ DARIJA = [
     ("9elleb liya 3la Python f YouTube", "search site:youtube"),
     ("wejjed Sentinel AI", "prepare project:sentinel-ai"),
     ("chno kayakol f RAM", "report machine:memory"),
+    ("wach redis khddam", "check service:redis"),
+    # The verb of "let me hear" is also the verb of "do you hear me".
+    ("wach katsme3ni", "about"),
+    # What plays is stopped. The sound of the computer is left as it is.
+    ("7bes l-musique", "media"),
+    ("7bes sout", "volume"),
+    ("tbark llah 3lik", "greet"),
+    ("fekkerni mn b3d sa3a bach nsali", "remind"),
+    ("fekkerni mn b3d khamsa d9ay9", "remind"),
 ]
 
 
@@ -163,8 +175,11 @@ ARABIC = [
     ("حل ليا كروم", "open app:google chrome"),
     ("زيد الصوت", "volume"),
     ("نقص الصوت شوية", "volume"),
-    ("سد كروم", "stop process:krom"),
+    ("سد كروم", "stop process:chrome"),
     ("شنو كياكل الرام", "report machine:memory"),
+    ("حبس الموسيقى", "media"),
+    ("واش ريديس خدام", "check service:redis"),
+    ("فكرني من بعد نص ساعة", "remind"),
 ]
 
 

@@ -5,7 +5,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from nexus.domain.language.text import fold
+from nexus.domain.language import arabic
+from nexus.domain.language.text import fold, words
+from nexus.domain.language.verbs import bones
 
 Motion = Literal["click", "type", "press", "scroll", "focus", "minimise", "maximise", "close", "read"]
 
@@ -93,7 +95,7 @@ SHORTCUTS = frozenset(
 _SPOKEN: tuple[tuple[Motion, str], ...] = (
     (
         "read",
-        r"^(?:read|describe|what(?:'s| is) on) (?:the |my )?(?:screen|window)$|^(?:lis|décris|decris) (?:l'écran|l'ecran|la fenêtre|la fenetre)$|^9ra (?:liya )?l-?ecran$",
+        r"^(?:read|describe|what(?:'s| is) on) (?:the |my )?(?:screen|window)$|^(?:lis|décris|decris) (?:l'écran|l'ecran|la fenêtre|la fenetre)$|^9ra (?:liya )?(?:l-?)?ecran$",
     ),
     ("scroll", r"^(?:scroll|défile|defile|descends|monte|hbet|tle3)\b(?P<text>.*)$"),
     ("click", rf"^{_CLICK}\s+(?P<text>.+)$"),
@@ -111,13 +113,23 @@ _SPOKEN: tuple[tuple[Motion, str], ...] = (
     ),
 )
 _PATTERNS = tuple((motion, re.compile(pattern, re.IGNORECASE | re.DOTALL)) for motion, pattern in _SPOKEN)
+# The Darija words of these orders. Typed in Arabic letters they are brought to this spelling, and what follows
+# them stays as it was typed: `كتب سلام` types `سلام`.
+_TYPES = frozenset({"kteb", "tapi"})
+_DARIJA = {
+    bones(word): word
+    for word in (
+        *("kliki", "brek", "werrek", "hbet", "tle3", "sgher", "kebber", "sedd", "9ra", "douz", "rje3"),
+        *("3la", "l", "liya", "had", "fenetra", "ecran", "bezzaf", *_TYPES),
+    )
+}
 _ARTICLE = re.compile(r"(?i)^(?:the|on|le|la|les|l'|l-|un|une|a)\s*")
 _THIS = re.compile(r"(?i)^(?:(?:this|the|cette|la|had)\s+)?(?:window|it|fenêtre|fenetre|l-?fenetre|tab)?$")
 
 
 def read(text: str) -> Order | None:
     """The order in a clause, or `None` when it is not one for the application in front."""
-    clause = text.strip().rstrip(".!")
+    clause = _in_latin(text.strip().rstrip(".!"))
     for motion, pattern in _PATTERNS:
         match = pattern.match(clause)
         if not match:
@@ -151,6 +163,23 @@ def read(text: str) -> Order | None:
             return Order(motion="type", text=said)
         return Order(motion=motion, text=_unquote(_ARTICLE.sub("", said)))
     return None
+
+
+def _in_latin(clause: str) -> str:
+    """`كتب سلام` → `kteb سلام`: the words that open the order as the patterns spell them, the rest untouched."""
+    if not arabic.is_arabic(clause):
+        return clause
+    opening: list[str] = []
+    end = 0
+    for word in words(clause):
+        listed = _DARIJA.get(bones(word.key)) if arabic.is_arabic(word.text) else None
+        if listed is None:
+            break
+        opening.append(listed)
+        end = word.end
+        if listed in _TYPES:
+            break
+    return " ".join([*opening, clause[end:].lstrip(" :،")]).strip() if opening else clause
 
 
 def _unquote(text: str) -> str:

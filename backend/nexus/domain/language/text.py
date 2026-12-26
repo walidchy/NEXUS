@@ -7,17 +7,19 @@ from dataclasses import dataclass
 
 from nexus.domain.language import arabic
 
+# A letter, or one of the marks Arabic writes above and below its letters: `قلّب` is one word, not two.
+_LETTER = rf"(?:[^\W_]|[{arabic.MARKS}])"
 # A path, an address, a number with a unit or a plain word. The order matters: the longest
 # reading comes first so `C:\\Users\\me` and `http://localhost:8000` stay whole.
 _TOKEN = re.compile(
-    r"""
+    rf"""
     https?://[^\s"'<>]+
     | [A-Za-z]:\\[^\s"'<>|]*
-    | (?:~|\.{1,2})?/[^\s"'<>|]*[^\s"'<>|.,;!?]
+    | (?:~|\.{{1,2}})?/[^\s"'<>|]*[^\s"'<>|.,;!?]
     | ~
-    | (?:[A-Za-z0-9-]+\.)+[a-z]{2,}(?:/[^\s"'<>|,;!?]*[^\s"'<>|.,;!?])?(?![^\W_])
+    | (?:[A-Za-z0-9-]+\.)+[a-z]{{2,}}(?:/[^\s"'<>|,;!?]*[^\s"'<>|.,;!?])?(?![^\W_])
     | \d+(?:[.,:h]\d+)*%?(?![^\W_])
-    | [^\W_]+(?:[._+\-][^\W_]+)*[+#]*
+    | {_LETTER}+(?:[._+\-]{_LETTER}+)*[+#]*
     | [,;:!?.،؛؟]
     """,
     re.VERBOSE,
