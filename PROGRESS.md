@@ -37,7 +37,7 @@ That was fixed, and it had not been tried again when 0.2.0 was published.
 | What NEXUS may do without asking is chosen once, on the first day or in Settings: every change is asked, only what cannot be undone, or nothing | Done | `test_guardian.py`, `test_assistant.py`, `e2e/journeys.spec.ts` |
 | An order that was only overheard is asked before it changes or closes anything, whatever was chosen | Done | `test_guardian.py`, `test_assistant.py` |
 | What the people in the room say to each other is not taken for an order | Done | `test_assistant.py`, `test_room.py` |
-| Interrupting NEXUS while it speaks | Partly: by its name. Speech alone does not stop it, because nothing takes its own voice out of the microphone | `test_room.py` |
+| Interrupting NEXUS while it speaks | Partly: by its name, when its own voice is not too loud in its microphone. Measured on 48 calls each: always with headphones, 96 in 100 when the loudspeaker comes back a tenth as loud, 60 in 100 when it comes back half as loud and the person speaks twice as loud as that. Speech alone does not stop it. Nothing takes its own voice out of the microphone yet | `test_room.py` with headphones; the measurement is in “Known limits” |
 | Stop talking, cancel that, stop everything you started, keep listening, repeat that, speak louder or more slowly, switch to French, what are you doing, go to sleep, mute your microphone | Done, in English and French. The Darija forms are written but cannot be heard | `test_voice_commands.py`, `test_assistant.py`, `test_room.py` |
 | Hands-free is asked for, in so many words, before the microphone opens | Done | `e2e/journeys.spec.ts` |
 | A key of your choice to call it, a key for the emergency stop, start with Windows, one NEXUS at a time | Done | On Windows: the emergency key pressed with no window on the screen, and a second start (`check-install.ps1`) |
@@ -50,12 +50,49 @@ That was fixed, and it had not been tried again when 0.2.0 was published.
 | Looking for a newer NEXUS, checking it and installing it after a yes | Done | `test_updates.py`, `check-upgrade.ps1` from the released 0.1.0 |
 | Ten orders of an ordinary day in the installed program | Done | `check-commands.ps1` |
 | Processor, memory and start measured on Windows | Done on the machine of GitHub, over the last five builds: ready in 2.3 to 5.0 s, 360 to 369 MB for the window and the service, 0.16 to 0.37% of the processor at rest. Waiting for its name: 2.1 to 2.6% of one core | `check-install.json`, `nexus selftest` |
-| Tried by a person, with a real microphone | **Once.** The microphone did not open after an update from 0.1. Fixed in 0.2.0, and not tried again since | `docs/REPORT-0.2.md` |
+| Tried by a person, with a real microphone | **Twice.** The first time the microphone did not open after an update from 0.1, which 0.2.0 fixed. With 0.2.0 it opened and NEXUS heard and answered, and four things were wrong: numbers 1 to 5 of the finishing pass below. Their fixes are not tried by a person yet | `docs/REPORT-0.2.md` |
 
 After 0.2 comes the phone: [Phone Link](docs/PHONE_LINK.md). Its first step, a paired phone that can watch, is in `main`: off until it is turned on, not released, and not tried with a real phone.
 
+## The finishing pass, from 26 December 2026
+
+NEXUS is taken from “it works” to finished: every screen and feature is used the way a person uses it, what is
+wrong is written down here, fixed, and shown by a test or a run. This list is kept current while the work goes on.
+“Open” means found and not fixed yet.
+
+### What was found
+
+| # | What is wrong | Where | Weight | State |
+| :-- | :-- | :-- | :-- | :-- |
+| 1 | NEXUS listens on after the first call, and looked for its name only while it slept. A second call was met with silence: no window, no chime, no greeting | `voice/assistant.py` | High: it looked deaf | Fixed in `b21612a`. `test_assistant.py`, `test_room.py` with the real models |
+| 2 | The small window was asked for once per conversation. Hidden by hand, it never came back; left alone, it never went away while NEXUS listened; and the page ignored “go away” | `voice/assistant.py`, `overlay/Overlay.tsx` | High | Fixed: the service in `b21612a`, the page after it. `tests/overlay.test.tsx`, and watched in a browser against the real service and models |
+| 3 | The words of an answer stood on the screen one to two seconds before its voice. The answer was published before the voice was made, and every sentence the voice makes began with 0.3 to 0.6 s of silence | `voice/assistant.py`, `voice/engine.py` | High | Fixed in `a8af446`, `b21612a`. In the room test the words appear within 0.1 s of their sound |
+| 4 | A call was answered only after the large hearing model had read the name back: 3.8 s after “Hey Jarvis” on two cores, longer on a cold disk. Somebody who called again meanwhile threw the first answer away | `voice/assistant.py` | High | Fixed in `b21612a`: 0.5 s, measured in `test_room.py` |
+| 5 | Somebody who updated from 0.1 was never offered the one-time choice of what NEXUS may do without asking, and is still asked every time | `screens/Welcome.tsx`, `settings.py` | High | Fixed: the choice is offered once where NEXUS asks, in both windows. `tests/plan-card.test.tsx`, `test_database.py` |
+| 6 | “Look at the screen” was said for a step that needs a click while no window of NEXUS was on the screen | `voice/assistant.py` | Medium | Fixed with 2: the window comes with every sentence and stays while a step waits |
+| 7 | The voice that plays the person in the room test swallows a word one time in ten, so the test failed by chance | `tests/test_room.py` | Low: a test | Fixed in `b21612a`: a sentence is made again until the hearing writes it as it was meant |
+| 8 | On Windows a test took its own timeout for a closed connection | `tests/test_phone_gate.py` | Low: a test | Fixed in `0780b2d` |
+| 9 | Projects, History, Machine and Settings are small grey writing on black, without a hierarchy. The first screen has a character the others lack | `desktop/src/screens` | High: it is what a visitor sees second | Open |
+| 10 | The hearing drops a letter now and then: “Sto everything you started”. A word for NEXUS itself was only known when every letter was right, so the emergency stop was ignored one time in three in the room test | `voice/commands.py` | Medium | Fixed: a long phrase is known with one letter wrong, and never as another word. `test_voice_commands.py` |
+| 11 | The test of interrupting NEXUS said the name one second after the answer was shown, which was before its voice began. It never tried the name over the voice. Over the voice the name is heard only some of the time | `tests/test_room.py`, `voice/assistant.py` | Medium: the limit is real and was not stated in numbers | The test says the name in the middle of a sentence, with headphones. The numbers are under “Known limits”. Taking the voice of NEXUS out of the microphone is the cure, and an idea below |
+| 12 | Four new tests expected “Hello” and failed after six in the evening, when NEXUS says “Good evening” | `tests/test_assistant.py` | Low: a test | Fixed, and run in two time zones |
+
+### Decisions that are Walid's
+
+None yet.
+
+### Ideas that were not built
+
+- **Take the voice of NEXUS out of what its microphone hears.** NEXUS knows every sample it plays. Subtracting
+  that from the microphone would let its name, and plain speech, stop it reliably with a laptop loudspeaker.
+  Medium: a few hundred lines of signal processing, and it has to be measured in a real room.
+
 ## Known limits
 
+- **Its name stops NEXUS in the middle of a sentence only when its own voice is quiet in the microphone.** With
+  headphones the name was heard on 48 calls of 48. With the loudspeaker coming back a tenth as loud, on 46 of 48.
+  Half as loud, as from a laptop with its volume up: on 17 of 48 at the loudness of that voice, 29 of 48 twice as
+  loud, 40 of 48 four times as loud. The stop key, Escape and the button stop it always.
 - **Spoken Darija is not understood.** Typed Darija is, in Latin and in Arabic letters, and NEXUS answers in it aloud. The hearing model knows 25 European languages.
 - **While NEXUS speaks, only its name stops it.** For a third of a second after its last word it hears nothing, because the room still holds its voice.
 - **NEXUS goes on listening after it was called, so an order heard in the room is an order.** A television that says “turn the volume up” is obeyed. What changes or closes something is asked first when it was not said to NEXUS by its name, whatever was chosen under Permissions.
