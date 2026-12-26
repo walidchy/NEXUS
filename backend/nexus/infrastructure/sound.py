@@ -92,7 +92,7 @@ class SystemMicrophone:
             stream = library.RawInputStream(
                 samplerate=RATE,
                 blocksize=BLOCK,
-                device=device or None,
+                device=_chosen(library, device),
                 channels=1,
                 dtype="int16",
                 callback=ready,
@@ -111,6 +111,24 @@ class SystemMicrophone:
             self._closing.set()
             stream.abort()
             stream.close()
+
+
+def _chosen(library: Any, name: str) -> int | None:
+    """The number of the microphone with this name, or nothing for the one the system uses by itself.
+
+    The name is looked up here and never handed to the library: Windows lists one microphone several times, once
+    for each of its sound systems, and a name alone then fits several. A name that fits none is one from another
+    time: a microphone that was unplugged, or the word an earlier version kept for "the usual one". That is no
+    reason to stay deaf, so the usual one is opened.
+    """
+    if not name:
+        return None
+    host = library.default.hostapi
+    for number, found in enumerate(library.query_devices()):
+        if found["max_input_channels"] > 0 and found["hostapi"] == host and str(found["name"]) == name:
+            return number
+    log.info("The microphone that was chosen is not connected (%s). The usual one is used.", name)
+    return None
 
 
 def _reason(error: Exception) -> str:

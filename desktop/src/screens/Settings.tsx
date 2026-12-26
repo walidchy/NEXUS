@@ -232,7 +232,7 @@ function Voices() {
         <div className="divide-y divide-line">
           <Switch on={microphone} label="Microphone" detail="Off means off: nothing is opened. Sound is understood on this computer and never saved." onChange={(on) => void change({ voice: { microphone: on } })} />
           {assistant?.mode === 'error' && <p className="py-3 text-sm text-amber">{assistant.problem}</p>}
-          {devices.length > 1 && <Row label="Which microphone"><select value={device} onChange={(event) => void change({ voice: { device: event.target.value } })} aria-label="Microphone" className={cx(INPUT, 'w-64')}><option value="">The usual one</option>{devices.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></Row>}
+          {devices.length > 1 && <Row label="Which microphone"><select value={devices.some((item) => item.id === device) ? device : ''} onChange={(event) => void change({ voice: { device: event.target.value } })} aria-label="Microphone" className={cx(INPUT, 'w-64')}><option value="">The usual one</option>{devices.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></Row>}
           <p className="pt-3 text-[13px] text-faint">Understands spoken English and French. Darija works when you type it.</p>
         </div>
       </Card>
