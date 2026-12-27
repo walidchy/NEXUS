@@ -5,15 +5,15 @@ import type { Phase, Plan, Step, StepState } from '@/lib/types'
  * every phase comes from the service: nothing moves without a cause.
  */
 export interface Pose {
-  /** How far the cloud of sparks swells away from the sun. */
+  /** How far the net opens. */
   stand: number
-  /** 0 is a loose drift, 1 is sparks running in clean lanes. */
+  /** 0 is a loose drift. Towards 1 the net draws together, winds itself up, and thoughts run through it. */
   comb: number
   /** How fast everything moves. */
   flow: number
-  /** How brightly the sun and the sparks burn. */
+  /** How brightly the heart and the net burn. */
   energy: number
-  /** A band of light that walks over the surface while something is checked. */
+  /** A sheet of light that walks through the net while something is checked. */
   scan: number
 }
 
@@ -42,13 +42,12 @@ export const MOODS: Partial<Record<Phase, { hot: Rgb; cool: Rgb }>> = {
   awaiting_approval: { hot: AMBER, cool: [0.85, 0.36, 0.12] },
   failed: { hot: RED, cool: [0.5, 0.12, 0.16] },
 }
-export const CALM = { hot: CYAN, cool: [0.2, 0.42, 1] as Rgb }
-/** The paths the steps of a plan move on, and the lines between them: there, and never in the way. */
-export const ORBIT: Rgb = [0.561, 0.706, 0.784]
-/** The threads near the sun, while all is well. A mood of its own colours them as it colours the rest. */
-export const EMBER: Rgb = [1, 0.62, 0.2]
+/** While all is well: the light of the heart and the great knots, and the blue of the net around them. */
+export const CALM = { hot: [0.71, 0.69, 1] as Rgb, cool: [0.35, 0.41, 0.95] as Rgb }
+/** Gold is for one thing only: what the user chose to keep. */
+export const GOLD: Rgb = [1, 0.7, 0.32]
 
-/** A step's colour, and how strongly it draws the sparks towards itself. */
+/** A step's colour, and how strongly it lights the part of the net it stands in. */
 export const LOOKS: Record<StepState, { colour: Rgb; pull: number; css: string }> = {
   pending: { colour: STEEL, pull: 0.08, css: 'var(--color-line-strong)' },
   waiting: { colour: AMBER, pull: 0.6, css: 'var(--color-amber)' },
@@ -70,9 +69,8 @@ export interface Satellite {
   number: number
   title: string
   state: StepState
-  /** Steps that need others move on a wider orbit. */
+  /** Steps that need others stand further out. */
   orbit: number
-  angle: number
   needs: number[]
 }
 
@@ -96,8 +94,6 @@ export function satellites(plan: Plan | null | undefined): Satellite[] {
     title: step.title,
     state: step.state,
     orbit: Math.min(levels[index] ?? 0, 3),
-    // The golden angle keeps neighbours apart however many there are.
-    angle: index * 2.399963 + 0.6,
     needs: step.needs.map((id) => steps.findIndex((other) => other.id === id)).filter((found) => found >= 0),
   }))
 }
@@ -108,22 +104,20 @@ const SETTLED = new Set<StepState>(['done', 'already'])
 export const progress = (plan: Plan | null | undefined): number =>
   plan?.steps.length ? plan.steps.filter((step) => SETTLED.has(step.state)).length / plan.steps.length : 0
 
-/** The position of a satellite, around a core of radius 1. */
-export function onOrbit(satellite: Pick<Satellite, 'orbit' | 'angle'>, time: number): [number, number, number] {
-  const radius = 1.52 + satellite.orbit * 0.17
-  const turn = satellite.angle + time * (0.11 - satellite.orbit * 0.018)
-  const tilt = 0.32 + satellite.orbit * 0.34
-  const lean = satellite.orbit * 1.1 + 0.25
-  const x = Math.cos(turn) * radius
-  const y = Math.sin(turn) * radius
-  // Tilted away from the viewer, then leaned to one side, so orbits cross instead of stacking.
-  const flat = y * Math.sin(tilt)
-  return [x * Math.cos(lean) - flat * Math.sin(lean), x * Math.sin(lean) + flat * Math.cos(lean), y * Math.cos(tilt)]
+/**
+ * Where a step stands: clockwise around the core, the first one up on the left. The net turns behind them and
+ * they stay, so that their numbers can be read and pressed.
+ */
+export function seat({ number, orbit }: Pick<Satellite, 'number' | 'orbit'>, count: number): [number, number, number] {
+  const turn = Math.PI * 0.75 - ((number - 1) / Math.max(1, count)) * Math.PI * 2
+  const far = 1.32 + orbit * 0.06
+  return [Math.cos(turn) * far * 1.08, Math.sin(turn) * far * 0.96, 0.35]
 }
 
-/** `nodes` is how many meet on the wide shell of the web. Threads come to about ten times as many short pieces. */
+/** `small` is for a core the size of a word: few nodes, and a heart that can be seen from across the room. */
 export const PRESETS = {
-  eco: { sparks: 1800, nodes: 90, density: 1, resting: 20, working: 30 },
-  balanced: { sparks: 4200, nodes: 150, density: 1.5, resting: 30, working: 60 },
+  small: { nodes: 240, dust: 0, samples: 4, density: 2, resting: 20, working: 40 },
+  eco: { nodes: 1400, dust: 500, samples: 2, density: 1, resting: 20, working: 30 },
+  balanced: { nodes: 2800, dust: 1400, samples: 4, density: 1.5, resting: 30, working: 60 },
 } as const
 export type Preset = keyof typeof PRESETS

@@ -8,7 +8,10 @@ import { LOOKS, type Preset, progress, satellites } from './pose'
 const Scene = lazy(() => import('./Scene'))
 
 let works: boolean | null = null
-/** A software renderer counts as no 3D: it would keep a laptop busy to draw the same picture. */
+/**
+ * A software renderer counts as no 3D: it would keep a laptop busy to draw the same picture. So does a graphics card
+ * that cannot add up light in half numbers, which the glow is made of.
+ */
 function has3D(): boolean {
   if (works !== null) return works
   if (new URLSearchParams(location.search).has('flat')) return (works = false)
@@ -16,7 +19,8 @@ function has3D(): boolean {
     const gl = document.createElement('canvas').getContext('webgl2')
     const info = gl?.getExtension('WEBGL_debug_renderer_info')
     const name = info ? String(gl?.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''
-    works = gl !== null && (!/swiftshader|llvmpipe|software/i.test(name) || new URLSearchParams(location.search).has('scene'))
+    const glows = Boolean(gl?.getExtension('EXT_color_buffer_float') ?? gl?.getExtension('EXT_color_buffer_half_float'))
+    works = glows && (!/swiftshader|llvmpipe|software/i.test(name) || new URLSearchParams(location.search).has('scene'))
     gl?.getExtension('WEBGL_lose_context')?.loseContext()
   } catch {
     works = false
@@ -44,17 +48,30 @@ interface CoreProps {
   onPick?: (step: string) => void
   picked?: string | null
   labels?: boolean
+  /** How many memories the user keeps. */
+  kept?: number
+  /** The size of a word, as in the overlay. */
+  small?: boolean
 }
 
-export function Core({ phase, plan, onPick, picked, labels = true }: CoreProps) {
-  // On battery the core draws fewer sparks and fewer pictures a second. It was a setting until 0.5.
-  const preset: Preset = useStore((state) => state.vitals.at(-1)?.charging === false) ? 'eco' : 'balanced'
+/** Set when this computer could not keep up with the whole net. The next start tries again. */
+let slow = false
+
+export function Core({ phase, plan, onPick, picked, labels = true, kept = 0, small = false }: CoreProps) {
+  // On battery, or where the whole net is too much, the core has fewer nodes and draws fewer pictures a second.
+  const battery = useStore((state) => state.vitals.at(-1)?.charging === false)
+  const [light, setLight] = useState(slow)
+  const preset: Preset = small ? 'small' : battery || light ? 'eco' : 'balanced'
   const still = useStill()
   const [flat, setFlat] = useState(() => !has3D())
   const marks = useRef(new Map<string, HTMLElement>())
   const around = useMemo(() => satellites(plan), [plan])
   const fall = useCallback(() => setFlat(true), [])
-  const shared = { phase, around, done: progress(plan), preset, still, marks }
+  const lag = useCallback(() => {
+    slow = true
+    setLight(true)
+  }, [])
+  const shared = { phase, around, done: progress(plan), kept, preset, still, marks }
 
   return (
     <div className="absolute inset-0" data-core={phase} data-renderer={flat ? 'flat' : 'scene'}>
@@ -63,7 +80,7 @@ export function Core({ phase, plan, onPick, picked, labels = true }: CoreProps) 
       ) : (
         <Guard onFail={fall}>
           <Suspense fallback={null}>
-            <Scene key={preset} {...shared} onFail={fall} />
+            <Scene key={preset} {...shared} onFail={fall} onLag={lag} />
           </Suspense>
         </Guard>
       )}

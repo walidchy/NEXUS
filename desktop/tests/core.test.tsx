@@ -15,7 +15,7 @@ it('draws the core again at once when its size changes, so it never goes blank',
   vi.stubGlobal('requestAnimationFrame', () => 1)
   vi.stubGlobal('cancelAnimationFrame', () => undefined)
 
-  render(<Flat phase="idle" around={[]} done={0} preset="balanced" still={false} marks={{ current: new Map() }} />)
+  render(<Flat phase="idle" around={[]} done={0} kept={0} preset="balanced" still={false} marks={{ current: new Map() }} />)
   expect(drawn).toEqual([])
   resized()
   expect(drawn[0]).toBe('setTransform')

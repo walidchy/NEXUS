@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LOOKS, MAX_SATELLITES, onOrbit, POSES, progress, satellites } from '@/core/pose'
+import { LOOKS, MAX_SATELLITES, POSES, progress, satellites, seat } from '@/core/pose'
 import { PHASES } from '@/lib/types'
 import { plan, step } from './samples'
 
@@ -29,13 +29,16 @@ describe('the core', () => {
     expect(progress(null)).toBe(0)
   })
 
-  it('keeps satellites outside the core and inside the picture', () => {
-    for (let orbit = 0; orbit < 4; orbit += 1)
-      for (let time = 0; time < 60; time += 3.7) {
-        const [x, y, z] = onOrbit({ orbit, angle: orbit }, time)
-        expect(Math.hypot(x, y, z)).toBeGreaterThan(1.4)
-        expect(Math.hypot(x, y, z)).toBeLessThan(2.2)
+  it('stands the steps around the core, apart from each other and inside the picture', () => {
+    for (const count of [1, 2, 5, MAX_SATELLITES]) {
+      const seats = Array.from({ length: count }, (_, index) => seat({ number: index + 1, orbit: index % 4 }, count))
+      for (const [x, y] of seats) {
+        expect(Math.hypot(x, y)).toBeGreaterThan(1.2)
+        expect(Math.max(Math.abs(x), Math.abs(y))).toBeLessThan(1.84)
       }
+      seats.forEach(([x, y], index) =>
+        seats.slice(index + 1).forEach(([otherX, otherY]) => expect(Math.hypot(x - otherX, y - otherY)).toBeGreaterThan(0.4)))
+    }
   })
 
   it('pulls hardest towards the step that is running', () => {

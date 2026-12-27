@@ -153,7 +153,7 @@ export function Overlay() {
             aria-live="polite"
           >
             <div className="flex gap-4 p-4">
-              <div className="relative size-16 shrink-0"><Core phase={phase} labels={false} /></div>
+              <div className="relative size-16 shrink-0"><Core phase={phase} labels={false} small /></div>
               <div className="min-w-0 flex-1">
                 <p className={cx('selectable line-clamp-4 text-lead text-pretty whitespace-pre-line', heard && !active && !waiting && link !== 'lost' && 'text-soft')} data-overlay-text={heard ? 'heard' : 'said'}>{shown}</p>
                 {marks.length > 1 && (

@@ -9,7 +9,8 @@ import { Core } from '@/core/Core'
 import { api } from '@/lib/api'
 import { bytes, percent, rate } from '@/lib/format'
 import { MOVE } from '@/lib/motion'
-import type { Message, Phase, Run } from '@/lib/types'
+import type { Memory, Message, Phase, Run } from '@/lib/types'
+import { useLoad } from '@/lib/use'
 import { corePhase, useVoice } from '@/lib/voice'
 import { attempt, enterImmersive, open, openChat, order, stopEverything, useStore } from '@/state/store'
 
@@ -159,12 +160,16 @@ export function Center() {
   const runs = useMemo(() => Object.values(all).filter((run) => run.state === 'running'), [all])
   const [picked, setPicked] = useState<string | null>(null)
   const quiet = !messages.length && !piece
+  // A memory is kept by a plan like any other, so the end of one is the moment to count again.
+  const finished = useStore((state) => state.changes.timeline)
+  const [memories] = useLoad(() => api.get<Memory[]>('/memories'), 'kept', finished)
+  const kept = memories.state === 'ready' ? memories.data.length : 0
 
   return (
     <section className="relative h-full min-w-0 flex-1 overflow-hidden" aria-label="Command center">
       {/* The core makes room for a plan by moving aside. Its picture keeps its size, so nothing is drawn again for it. */}
       <div className={cx('absolute inset-x-0 top-0 transition-transform duration-(--move)', immersive ? 'bottom-0' : 'bottom-24', plan && !immersive && 'lg:-translate-x-48')}>
-        <Core phase={phase} plan={plan} picked={picked} onPick={(step) => setPicked((before) => (before === step ? null : step))} />
+        <Core phase={phase} plan={plan} kept={kept} picked={picked} onPick={(step) => setPicked((before) => (before === step ? null : step))} />
       </div>
       <div className="pointer-events-none absolute inset-0 flex flex-col p-edge max-md:p-4">
         <header className="flex items-start justify-between">
