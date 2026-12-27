@@ -295,10 +295,6 @@ export interface Settings {
     wake_view: 'overlay' | 'full'
     greeting: boolean
     chime: boolean
-    /** How long the conversation stays open after an answer. */
-    follow_up_seconds: number
-    /** The conversation only ends with “go to sleep”. */
-    keep_listening: boolean
     device: string
     speed: number
     volume: number

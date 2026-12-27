@@ -85,9 +85,6 @@ class Policy:
             return Decision(kind="allow", reason="Reads only")
         trust = self._trust()
         automated = origin.channel == "automation"
-        if origin.channel == "voice" and not origin.addressed and risk is not Risk.LOW:
-            # A voice in the room is not proof of who spoke, or to whom. No choice of the user covers this.
-            return Decision(kind="ask", reason="Heard in the room, and not said to NEXUS by its name")
         if risk is Risk.DESTRUCTIVE:
             if trust == "full" and origin.by == "grammar" and (approved_ahead or not automated):
                 return Decision(kind="allow", reason="You let NEXUS act without asking")

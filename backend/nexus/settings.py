@@ -54,12 +54,16 @@ Speaker = Literal["vega", "nova", "mira", "lyra", "electra", "castor", "atlas", 
 WakePhrase = Literal["hey_jarvis", "wake_up_jarvis", "hey_nexus"]
 
 
+_ALL_PHRASES = ("hey_jarvis", "wake_up_jarvis", "hey_nexus")
+
+
 class Voice(_Section):
     # Off means that nothing opens the microphone. Everything below needs it.
     microphone: bool = False
     speak: bool = True
     wake_word: bool = False
-    phrases: tuple[WakePhrase, ...] = Field(default=("hey_jarvis", "wake_up_jarvis", "hey_nexus"), max_length=8)
+    # One phrase unless the user adds more: every phrase is one more thing that a room can say by accident.
+    phrases: tuple[WakePhrase, ...] = Field(default=("hey_jarvis",), max_length=8)
     wake_sensitivity: float = Field(default=0.5, ge=0, le=1)
     # Seconds in which a second call is not heard: an echo of the first, or the same clap twice.
     wake_cooldown: float = Field(default=2.0, ge=0.5, le=10)
@@ -68,10 +72,6 @@ class Voice(_Section):
     wake_view: Literal["overlay", "full"] = "overlay"
     greeting: bool = True
     chime: bool = True
-    # Once called, NEXUS goes on listening until it hears “go to sleep”. Turned off, it waits for its name again
-    # after `follow_up_seconds` without a word.
-    keep_listening: bool = True
-    follow_up_seconds: int = Field(default=60, ge=3, le=600)
     device: str = ""
     speed: float = Field(default=1.0, ge=0.6, le=1.8)
     volume: float = Field(default=0.9, ge=0, le=1)
@@ -138,10 +138,11 @@ class SettingsStore:
 def readable(saved: dict[str, Any]) -> Settings:
     """Settings written by any version. What this one does not accept takes its default, and the rest is kept."""
     kept = copy.deepcopy(saved)
-    if kept and "trust" not in kept and isinstance(kept.get("voice"), dict):
-        # Written before 0.2 was published. Every setting is saved with the others, so these hold "do not stay
-        # awake" although nobody chose it: it was only what a new installation did at the time.
-        kept["voice"].pop("keep_listening", None)
+    voice = kept.get("voice")
+    if isinstance(voice, dict) and voice.get("phrases") == list(_ALL_PHRASES):
+        # Every setting is saved with the others, so these hold the three phrases of 0.3 although nobody chose
+        # them: they were only what a new installation listened for at the time.
+        del voice["phrases"]
     if kept and "trust_chosen" not in kept and kept.get("trust") in {"trusted", "full"}:
         # Written by 0.2.0, which did not record the choice. Nobody is asked less without having chosen it.
         kept["trust_chosen"] = True

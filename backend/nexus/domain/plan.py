@@ -78,8 +78,6 @@ class Origin(BaseModel):
     channel: Literal["typed", "voice", "automation"] = "typed"
     by: Literal["grammar", "model"] = "grammar"
     automation: str | None = None
-    # False for a sentence heard in an open conversation that did not name NEXUS: it may not have been an order.
-    addressed: bool = True
 
 
 class Step(BaseModel):

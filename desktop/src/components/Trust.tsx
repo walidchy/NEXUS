@@ -58,4 +58,4 @@ export function TrustOffer({ plan, step, className }: { plan: Plan; step: Step; 
 }
 
 /** What no choice changes. */
-export const ALWAYS = 'Whatever you choose, NEXUS never touches what Windows needs to run, asks again for an order it only overheard, and writes down everything it does. Ctrl+Alt+Backspace stops it at once.'
+export const ALWAYS = 'Whatever you choose, NEXUS never touches what Windows needs to run, never takes what was not said to it for an order, and writes down everything it does. Ctrl+Alt+Backspace stops it at once.'

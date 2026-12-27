@@ -235,13 +235,22 @@ class Mind:
         async for piece in self.model.stream(turns, limit=450):
             yield piece
 
-    async def chat(self, history: list[Turn], language: Language, background: str) -> AsyncIterator[str]:
+    async def chat(
+        self, history: list[Turn], language: Language, background: str, spoken: bool = False
+    ) -> AsyncIterator[str]:
+        """`spoken` is for an answer that is said aloud: nobody listens to a paragraph."""
         if self.model is None:
             return
+        length = (
+            "one or two short sentences, because you are heard and not read. No lists"
+            if spoken
+            else "two or three sentences unless asked for more"
+        )
         system = (
-            "You are NEXUS, an assistant that runs on the user's own computer. You are calm, precise and brief: two or three sentences unless asked for more. "
+            f"You are NEXUS, an assistant that runs on the user's own computer. You are calm, precise and brief: {length}. "
             f"Answer in {_LANGUAGES[language]}. You cannot act from this conversation: when the user wants something done, tell them the short order to give. "
             f"Never claim that you did something.\nWhat you know:\n{background}"
         )
-        async for piece in self.model.stream([{"role": "system", "content": system}, *history[-8:]], limit=400):
+        turns: list[Turn] = [{"role": "system", "content": system}, *history[-8:]]
+        async for piece in self.model.stream(turns, limit=160 if spoken else 400):
             yield piece

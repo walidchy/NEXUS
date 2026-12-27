@@ -80,6 +80,33 @@ async def test_conversation(tmp_path: Path) -> None:
     assert "Paris" in reply.message["text"] or reply.message["data"].get("by") == "Test model"
 
 
+LECTURE = (
+    "Je ne peux pas répondre à cette question. Je suis un assistant virtuel conçu pour vous aider avec des tâches "
+    "spécifiques, des projets ou des questions sur des outils informatiques. Si vous avez un besoin précis, je peux "
+    "vous aider à préparer, vérifier, ouvrir, rechercher, créer ou lister des éléments dans votre environnement."
+)
+
+
+async def test_an_answer_that_is_said_aloud_is_its_first_sentences(tmp_path: Path) -> None:
+    """Nobody listens to a paragraph. This one was read out, word for word, to a room that had not asked."""
+    nexus, model, _ = with_model(tmp_path, goals(), LECTURE)
+    reply = await nexus.operator.submit("et sinon ça va la vie", channel="voice")
+    assert reply.message["text"].startswith("Je ne peux pas répondre à cette question. Je suis un assistant virtuel")
+    assert reply.message["text"].count(".") == 2
+    assert "heard and not read" in model.asked[-1][0]["content"], "and the model is told that it is heard"
+    model.answers = [goals(), LECTURE]
+    typed = await nexus.operator.submit("et sinon ça va la vie")
+    assert typed.message["text"] == LECTURE, "written, it is whole"
+
+
+async def test_without_a_model_what_was_heard_and_not_understood_gets_a_few_words(tmp_path: Path) -> None:
+    nexus = build(tmp_path / "data", host=FakeHost(), hands=FakeHands())
+    said = await nexus.operator.submit("I told her we would come on Sunday", channel="voice")
+    assert said.message["text"] == "I did not get that."
+    typed = await nexus.operator.submit("I told her we would come on Sunday")
+    assert "I told her" in typed.message["text"] or "language model" in typed.message["text"], "typed, it is explained"
+
+
 async def test_a_password_in_a_sentence_is_not_sent_to_a_model(tmp_path: Path) -> None:
     nexus, model, _ = with_model(tmp_path, goals(reply="ok"))
     await nexus.operator.submit("blorp with password: hunter2 please")

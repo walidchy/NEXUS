@@ -109,7 +109,6 @@ def test_a_voice_can_refuse_anything(policy: Policy) -> None:
 # -- what the user chose to be asked ----------------------------------------------------------
 
 SPOKEN = Origin(channel="voice")
-OVERHEARD = Origin(channel="voice", addressed=False)
 
 
 def trusting(level: Trust) -> Policy:
@@ -138,20 +137,6 @@ def test_no_choice_reaches_what_is_never_done(level: Trust) -> None:
     assert policy.decide("x", Risk.PROHIBITED, SCOPE, TYPED).kind == "deny"
     assert policy.decide("x", Risk.DESTRUCTIVE, blocked, TYPED).kind == "deny"
     assert policy.decide("x", Risk.LOW, SCOPE, TYPED, enabled=False).kind == "deny"
-
-
-@pytest.mark.parametrize("level", ["ask", "trusted", "full"])
-@pytest.mark.parametrize("risk", [Risk.SENSITIVE, Risk.DESTRUCTIVE])
-def test_what_was_only_heard_in_the_room_always_asks(level: Trust, risk: Risk) -> None:
-    policy = trusting(level)
-    policy.accept(Approval(choice="always", fingerprint="f"), "f", "x", Risk.SENSITIVE, SCOPE, rememberable=True)
-    decision = policy.decide("x", risk, SCOPE, OVERHEARD)
-    assert (decision.kind, decision.rememberable) == ("ask", False)
-    assert "by its name" in decision.reason
-
-
-def test_what_was_only_heard_may_still_open_something() -> None:
-    assert trusting("ask").decide("x", Risk.LOW, SCOPE, OVERHEARD, instant=True).kind == "allow"
 
 
 def test_a_model_is_trusted_less_than_the_user() -> None:

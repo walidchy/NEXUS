@@ -20,11 +20,13 @@ from typing import Any, Literal
 
 import numpy as np
 from pydantic import BaseModel
+from rapidfuzz import fuzz
 
 from nexus.application.bus import Bus
 from nexus.application.operator import Operator
 from nexus.application.runner import Runner
 from nexus.application.say import say
+from nexus.domain.language.text import fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Plan, Risk, StepState
 from nexus.infrastructure.shell import Shell
@@ -46,9 +48,11 @@ _PATIENCE = 0.55  # seconds in which an order may follow the name, before NEXUS 
 _NAME_ONLY = 0.36  # seconds of speech after the call that are the end of the name, and nothing else
 _A_WORD = 0.65  # seconds of speech after the call that can be one word at most: “stop”, “louder”
 _GRACE = 0.3  # seconds past the patience in which a name that ended late may still go quiet
-_TAIL = 0.3  # seconds in which the room still holds the voice of NEXUS
+_TAIL = 0.5  # seconds in which the room still holds the voice of NEXUS, after the loudspeaker let go of it
 _ANSWER_WITHIN = 25.0  # how long a question of NEXUS stays open
-_MEANT = 12.0  # seconds after its own words in which whatever is said is meant for NEXUS
+_OPEN = 8.0  # seconds after a call or an answer in which NEXUS listens on, and an order needs no name
+_STAY = 120.0  # seconds of silence that end a conversation it was told to keep open
+_OWN_WORDS = 15.0  # seconds in which a sentence that sounds like its own is taken for its echo
 _SILENT = 4.0  # seconds without a block of sound, after which an open microphone is taken for lost
 _LOUDER, _FASTER = 0.15, 0.15  # one step of “speak louder” and of “speak faster”
 _QUICK = 1.3  # a plan that takes longer than this is announced
@@ -156,6 +160,10 @@ class Assistant:
         self._device: str | None = None
         self._block_at, self._silent = time.monotonic(), _SILENT
         self._meant_until = self._spoke_at = 0.0
+        # A call is the address: what is said first after it is for NEXUS, whatever it is.
+        self._invited = False
+        self._shown_at = -_LONG_AGO
+        self._voiced: deque[tuple[float, str]] = deque(maxlen=8)
         self._called_at = -_LONG_AGO
         # “Keep listening”, said in this conversation. It ends with the conversation.
         self._staying = False
@@ -240,10 +248,6 @@ class Assistant:
     @property
     def _awake(self) -> bool:
         return self.view.mode in _AWAKE
-
-    @property
-    def _stays(self) -> bool:
-        return self._staying or self._settings.current.voice.keep_listening
 
     @property
     def _greets_aloud(self) -> bool:
@@ -444,7 +448,7 @@ class Assistant:
             self._session = None
             self._begin(self._take(np.concatenate(finished), self._spoke_at))
         elif self.view.mode is Mode.LISTENING:
-            if now >= self._until and not self._greet_at and not self._greeting_due and not self._stays:
+            if now >= self._until and not self._greet_at and not self._greeting_due:
                 await self._sleep()
             else:
                 await self._rest_models(now)
@@ -488,7 +492,8 @@ class Assistant:
             # quiet instead: a chime in the microphone would be taken for the next word of the user.
             self._chime(chimes.WAKE)
         self._deaf_until = 0.0
-        self._until, self._meant_until = now + 2 + voice.follow_up_seconds, now + 2 + _MEANT
+        self._until = self._meant_until = now + 2 + _OPEN
+        self._invited = True
         if not ears:
             self._begin(self._explain_ears())
             return
@@ -542,7 +547,9 @@ class Assistant:
         The full window takes the keyboard, so it comes only when NEXUS is called.
         """
         view = self._settings.current.voice.wake_view
-        if called or view == "overlay":
+        if (called or view == "overlay") and self._clock() - self._shown_at >= 1:
+            # Asked for once: the greeting that follows a call would otherwise ask for it a second time.
+            self._shown_at = self._clock()
             self._shell.summon(view)
             self._recorder.note("summon", view=view)
 
@@ -556,7 +563,7 @@ class Assistant:
         self._quit_turn()
         self._stop_reading()
         self._session, self._own, self._greet_at, self._greeting_due = None, [], 0.0, False
-        self._staying, self._watching = False, None
+        self._staying, self._watching, self._invited = False, None, False
         self.view.asking = None
         for detector in (self._listener, self._claps):
             if detector:
@@ -583,10 +590,14 @@ class Assistant:
         self._session, self._own = None, []
         if self._listener:
             self._listener.forget()
-        self._deaf_until = now + _TAIL
+        # Nothing takes its own voice out of the microphone yet. Until then it does not listen while the last of
+        # that voice is still on its way out of the loudspeaker and through the room.
+        tail = _TAIL + float(getattr(self._loudspeaker, "latency", 0.0))
+        self._deaf_until = now + tail
         # A question of NEXUS stays open at least as long as it takes to think about it.
-        self._until = now + _TAIL + max(seconds or 0.0, self._settings.current.voice.follow_up_seconds)
-        self._meant_until = now + _TAIL + max(seconds or 0.0, _MEANT)
+        self._meant_until = now + tail + max(seconds or 0.0, _OPEN)
+        # Told to keep listening, it rests after two minutes of silence. Past the first seconds it needs its name.
+        self._until = max(self._meant_until, now + _STAY) if self._staying else self._meant_until
         self._last_word = now
         self._change(Mode.LISTENING)
 
@@ -678,7 +689,7 @@ class Assistant:
             self._reading = None
             idle = self.view.mode is Mode.LISTENING and not (self._session and self._session.talking)
             if idle or self._answering_call:
-                self._begin(self._act(order, heard.language, word, True))
+                self._begin(self._act(order, heard.language, word))
             # Otherwise the user has gone on to something else, which counts.
 
     def _stop_reading(self) -> None:
@@ -722,31 +733,42 @@ class Assistant:
                 self._recorder.note("decision", to_nexus=False, why="no words", did="nothing")
                 self._carry_on()
             return
-        soon = began <= self._meant_until
-        meant = called == "yes" or due or bool(self.view.asking) or soon
-        if not meant and word is None and not self._engine.reads(order):
-            # Said in the room a while after the last answer, and no order NEXUS knows: it was not for NEXUS.
-            # It is not answered, not shown and not kept, and it does not make the conversation longer.
-            self._recorder.note("decision", to_nexus=False, why="no name, and no order it knows", did="nothing")
+        named, soon = called == "yes", began <= self._meant_until
+        invited = self._invited and (due or soon)
+        if self._echo(order):
+            self._recorder.note("decision", to_nexus=False, why="its own words, come back", did="nothing")
+            self._carry_on()
+            return
+        if not (named or invited or (soon and (word is not None or self._engine.reads(order)))):
+            # Not its name, not the first thing after a call, and not an order it knows said while it listens on:
+            # it was said in the room, not to NEXUS. It is not answered, not shown and not kept, and it does not
+            # make the conversation longer.
+            self._recorder.note("decision", to_nexus=False, why="no name, and not said to it", did="nothing")
             self._carry_on()
             return
         why = (
             "its name"
-            if called == "yes"
-            else "right after a call"
-            if due
+            if named
+            else "the first thing after a call"
+            if invited
             else "an answer to its question"
             if self.view.asking
-            else "soon after its own words"
-            if soon
-            else "a word it knows, without its name"
+            else "a word it knows, while it listens on"
             if word
-            else "an order it can read, without its name"
+            else "an order it can read, while it listens on"
         )
-        self._recorder.note("decision", to_nexus=True, why=why, did=f"word: {word}" if word else "order", meant=meant)
-        await self._act(order, heard.language, word, meant)
+        self._invited = False
+        self._recorder.note("decision", to_nexus=True, why=why, did=f"word: {word}" if word else "order")
+        await self._act(order, heard.language, word)
 
-    async def _act(self, order: str, language: str, word: Word | None, meant: bool) -> None:
+    def _echo(self, order: str) -> bool:
+        """Whether this sentence is one that NEXUS said itself a moment ago, heard again through the room."""
+        now, heard = self._clock(), fold(order)
+        if len(heard) < 12:
+            return False
+        return any(now - at <= _OWN_WORDS and fuzz.partial_ratio(heard, said) >= 85 for at, said in self._voiced)
+
+    async def _act(self, order: str, language: str, word: Word | None) -> None:
         """An order, or a word for NEXUS itself, that was heard and was meant for it."""
         self._last_wake = self._last_word = self._clock()
         self._change(Mode.THINKING, heard=order, language=language, said="")
@@ -770,7 +792,7 @@ class Assistant:
         elif word is not None and word not in {"yes", "no"}:
             await self._obey(word)
         else:
-            await self._order(order, meant)
+            await self._order(order)
         if self._watching and not self.view.asking:
             # It was interrupted while it worked, and the work went on. Its end is still to be told.
             await self._see_through(self._watching, announced=True)
@@ -824,9 +846,8 @@ class Assistant:
             text = say("voice.speaks_same" if chosen == "auto" else "voice.speaks", language)
         await self._speak(text, language)
 
-    async def _order(self, text: str, meant: bool = True) -> None:
-        """`meant` is false for what was heard in the room without the name: such an order may only do what is harmless."""
-        reply = await self._operator.submit(text, self.view.conversation, "voice", addressed=meant)
+    async def _order(self, text: str) -> None:
+        reply = await self._operator.submit(text, self.view.conversation, "voice")
         self.view.conversation = reply.conversation
         language = Language(reply.message["language"])
         self._recorder.note("reply", plan=reply.plan is not None, letters=len(reply.message["text"]))
@@ -883,6 +904,7 @@ class Assistant:
         """Say it, and show each piece when it is heard: the words do not run ahead of the voice."""
         if keep:
             self._said = (text, language)  # an answer, which “repeat that” says once more
+        self._voiced.append((self._clock(), fold(text)))
         self._show()
         if not self._settings.current.voice.speak or not self._engine.status()["voice"]:
             # The answer is on the screen. Give the user a moment to read it.
@@ -972,7 +994,7 @@ class Assistant:
             # The last moments of the room are kept for one purpose, the order that follows a call. They are
             # never older than the state NEXUS is in.
             self._recent.clear()
-        changes.setdefault("staying", self._stays and mode in _AWAKE)
+        changes.setdefault("staying", self._staying and mode in _AWAKE)
         after = self.view.model_copy(update={"mode": mode, **changes})
         if after.mode is not self.view.mode:
             self._recorder.note("mode", to=after.mode.value, was=self.view.mode.value)

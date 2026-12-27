@@ -35,9 +35,10 @@ A new installation suggests “Do what I ask”. One that was never asked keeps 
 No choice reaches further than the user's own orders:
 
 - What is never allowed stays refused. So do the places that are off limits and the tools that were turned off.
-- **An order that was only overheard is asked.** NEXUS goes on listening after it was called, so it hears the room.
-  A sentence without its name, said a while after its last answer, may open something. Before it changes or closes
-  anything, NEXUS asks. A voice in a room is not proof of who spoke, or to whom.
+- **What was not said to NEXUS is not an order.** After a call, and for eight seconds after each answer, NEXUS
+  listens for what follows. A sentence counts only if it carries its name, is the first thing after the call, or
+  is an order it knows said in those seconds. Anything else is not answered, not shown and not kept. Past those
+  seconds nothing is read at all: a voice in a room is not proof of who spoke, or to whom.
 - What a model made of a sentence is asked, unless it only opens or starts something. With “Never ask” it runs. A
   model can still not propose to close, stop, delete or move anything (`providers/mind.py`).
 - An automation runs the steps that were reviewed with it, and nothing else.

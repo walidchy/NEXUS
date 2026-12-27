@@ -142,6 +142,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Je reste à l'écoute jusqu'à ce que tu me dises de dormir.",
         "Ghadi nb9a kansme3 7ta tgoul liya n3ess.",
     ),
+    "voice.unclear": ("I did not get that.", "Je n'ai pas compris.", "Ma fhemtch."),
     "voice.nothing_said": (
         "I haven't said anything yet.",
         "Je n'ai encore rien dit.",

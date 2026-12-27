@@ -23,7 +23,7 @@ async def events(socket: WebSocket) -> None:
     app: Nexus = socket.app.state.nexus
     if not await socket.app.state.guard.socket(socket):
         return
-    async with app.bus.subscribe() as queue:
+    async with app.bus.subscribe(watching=True) as queue:
 
         async def outgoing() -> None:
             while True:

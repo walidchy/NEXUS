@@ -87,7 +87,8 @@ class Monitor:
                     observer(vitals)
             except Exception:
                 log.exception("A reading of the machine failed")
-            await asyncio.sleep(WATCHED if self._bus.listeners else UNWATCHED)
+            # NEXUS listens to its own events all day. Only somebody who looks at the readings needs them every second.
+            await asyncio.sleep(WATCHED if self._bus.watchers else UNWATCHED)
 
     def _store(self, vitals: Vitals) -> None:
         """One averaged row per minute, so a week of history stays small."""

@@ -144,6 +144,8 @@ def _reason(error: Exception) -> str:
 class SystemLoudspeaker:
     def __init__(self) -> None:
         self._stream: Any = None
+        # Seconds a sound takes to leave, by the account of the device that last played one.
+        self.latency = 0.0
         self._lock = threading.Lock()
 
     def play(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
@@ -170,6 +172,7 @@ class SystemLoudspeaker:
             raise SoundError("No loudspeaker is connected.") from error
         with self._lock:
             self._stream = stream
+            self.latency = float(stream.latency)
 
     def stop(self) -> None:
         with self._lock:

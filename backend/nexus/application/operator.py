@@ -22,7 +22,7 @@ from nexus.domain.language.closest import closest
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
-from nexus.domain.language.text import brief, fold, plain
+from nexus.domain.language.text import aloud, brief, fold, plain
 from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
@@ -224,10 +224,8 @@ class Operator:
         text: str,
         conversation: str | None = None,
         channel: Literal["typed", "voice"] = "typed",
-        addressed: bool = True,
     ) -> Reply:
-        """`addressed` is false for a sentence that was heard without the name of NEXUS, in a conversation left open."""
-        text = plain(text).strip()
+        text, spoken = plain(text).strip(), channel == "voice"
         chat = self._conversations.open(conversation, title=text)
         if (
             self.lifecycle.phase not in RESTING
@@ -243,7 +241,7 @@ class Operator:
         reading = grammar.read(text)
         language = self._language(reading.language)
         self._say("user", chat, str(redact(text)), language, channel)
-        origin = Origin(channel=channel, addressed=addressed)
+        origin = Origin(channel=channel)
         goals, unclear = list(reading.goals), list(reading.unclear)
 
         if reading.trigger:
@@ -269,17 +267,17 @@ class Operator:
             if proposed and proposed.goals:
                 read = self._resolve(proposed.goals, grammar)
                 if read:
-                    goals, unclear, origin = read, [], Origin(channel=channel, by="model", addressed=addressed)
+                    goals, unclear, origin = read, [], Origin(channel=channel, by="model")
                     self._remember_context(chat, goals, unclear)
             elif proposed and proposed.reply and not goals:
                 return self._answer(
                     chat,
-                    proposed.reply,
+                    aloud(proposed.reply) if spoken else proposed.reply,
                     language,
                     {"by": self._mind.model.label if self._mind.model else ""},
                 )
         if not goals:
-            return await self._cannot(chat, text, unclear, language)
+            return await self._cannot(chat, text, unclear, language, spoken)
         return await self._plan(
             chat,
             text,
@@ -401,7 +399,7 @@ class Operator:
         self.enter(Phase.PLANNING)
         plan = await asyncio.to_thread(self._planner.plan, text, chat, language, goals, unclear, origin, approved)
         if not plan.steps:
-            return await self._cannot(chat, text, plan.unclear, language)
+            return await self._cannot(chat, text, plan.unclear, language, origin.channel == "voice")
         waiting = any(step.decision == "ask" for step in plan.steps)
         missed = [self._explain(item, language) for item in plan.unclear]
         # How many depends on what is already so, and that is only known once each step has looked.
@@ -559,7 +557,7 @@ class Operator:
                 stopped = [await self._runner.cancel(plan.id) for plan in self._runner.active]
                 reply = say("cancelled", language, done="") if stopped else say("refused", language)
             case _:
-                return await self._ask(chat, goal.text or text, language)
+                return await self._ask(chat, goal.text or text, language, origin.channel == "voice")
         return self._answer(chat, reply, language, data)
 
     def _list(self, topic: str, language: Language) -> str:
@@ -586,7 +584,7 @@ class Operator:
                 return self._answer(chat, say("undone", language, facts=outcome.summary + "."), language)
         return self._answer(chat, say("nothing_to_undo", language), language)
 
-    async def _ask(self, chat: str, question: str, language: Language) -> Reply:
+    async def _ask(self, chat: str, question: str, language: Language, spoken: bool = False) -> Reply:
         """Files first, with sources. A model writes the sentence if there is one, and it is marked."""
         passages = [] if self._box.knowledge.empty() else await self._box.knowledge.search(question, limit=5)
         shown = [
@@ -618,21 +616,23 @@ class Operator:
         pieces = (
             self._mind.answer(question, passages, language)
             if passages
-            else self._mind.chat(self._history(chat, question), language, self._background())
+            else self._mind.chat(self._history(chat, question), language, self._background(), spoken)
         )
         try:
-            reply = await self._stream(chat, pieces)
+            # What is said aloud appears with its sound, as a whole, and is the first sentences of what was written.
+            reply = aloud(await self._stream(chat, pieces, shown=False)) if spoken else await self._stream(chat, pieces)
         except ModelError as error:
             reply = passages[0]["excerpt"]["text"] if passages else str(error)
             label = "your files" if passages else ""
         return self._answer(chat, reply, language, {"sources": shown, "by": label} if passages else {"by": label})
 
-    async def _stream(self, chat: str, pieces: AsyncIterator[str]) -> str:
+    async def _stream(self, chat: str, pieces: AsyncIterator[str], shown: bool = True) -> str:
         """Words appear as they are written."""
         whole = ""
         async for piece in pieces:
             whole += piece
-            self._bus.publish("answer.piece", {"conversation": chat, "text": piece})
+            if shown:
+                self._bus.publish("answer.piece", {"conversation": chat, "text": piece})
         return whole.strip()
 
     def _history(self, chat: str, question: str) -> list[Turn]:
@@ -691,12 +691,19 @@ class Operator:
         before = Grammar(with_it).read(asked[1])
         return [remember, *(before.goals if before.goals and not before.unclear else goals)]
 
-    async def _cannot(self, chat: str, text: str, unclear: list[Unclear], language: Language) -> Reply:
+    async def _cannot(
+        self, chat: str, text: str, unclear: list[Unclear], language: Language, spoken: bool = False
+    ) -> Reply:
+        """`spoken` is for what was heard: the answer is said aloud, so it is a few words."""
         for item in unclear:
             if item.reason == "undefined" and item.detail:
                 self._undefined[chat] = (own_name(item.detail), text, time.monotonic() + _QUESTION_SECONDS)
-        if self._mind.model is not None and all(item.reason == "no_action" for item in unclear):
-            return await self._ask(chat, text, language)
+        nothing = all(item.reason == "no_action" for item in unclear)
+        if self._mind.model is not None and nothing:
+            return await self._ask(chat, text, language, spoken)
+        if spoken and nothing:
+            # Aloud, what was heard is not said back, and neither is what a language model would be good for.
+            return self._answer(chat, say("voice.unclear", language), language, well=False)
         if not unclear:
             return self._answer(chat, say("chat.no_model", language), language)
         details: dict[str, Any] = {"unclear": [item.model_dump(mode="json") for item in unclear]}

@@ -75,16 +75,19 @@ def test_settings_of_another_version_keep_what_still_makes_sense(database: Datab
     assert found.editor == "code"
 
 
-def test_staying_awake_reaches_an_installation_that_never_chose(database: Database) -> None:
-    """Before 0.2 was published a conversation ended by itself, and that was saved with every other setting."""
+def test_the_three_phrases_of_an_older_version_were_not_a_choice(database: Database) -> None:
+    """0.3 listened for three phrases and saved them with every other setting, as it saved “keep listening”.
+
+    One phrase is listened for now, and a conversation ends by itself. Who chose their own phrases keeps them.
+    """
     table = SettingsTable(database)
-    table.set("settings", {"voice": {"microphone": True, "keep_listening": False}, "editor": "code"})
-    store = SettingsStore(table)
-    assert (store.current.voice.keep_listening, store.current.voice.microphone) == (True, True)
-    assert store.current.trust == "ask", "what NEXUS does without asking is never widened by an update"
-    # From here on the choice is the user's own, and it is kept.
-    store.update({"voice": {"keep_listening": False}})
-    assert SettingsStore(table).current.voice.keep_listening is False
+    saved = {"microphone": True, "phrases": ["hey_jarvis", "wake_up_jarvis", "hey_nexus"], "keep_listening": True}
+    table.set("settings", {"voice": {**saved, "follow_up_seconds": 60}, "trust": "trusted", "trust_chosen": True})
+    found = SettingsStore(table).current
+    assert (found.voice.phrases, found.voice.microphone, found.trust) == (("hey_jarvis",), True, "trusted")
+    assert "keep_listening" not in found.voice.model_dump()
+    table.set("settings", {"voice": {"phrases": ["hey_nexus", "hey_jarvis"]}})
+    assert SettingsStore(table).current.voice.phrases == ("hey_nexus", "hey_jarvis")
 
 
 @pytest.mark.parametrize(

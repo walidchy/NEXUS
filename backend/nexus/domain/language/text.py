@@ -57,6 +57,14 @@ def brief(text: str, most: int = 80) -> str:
     return (cut[: cut.rindex(" ")] if " " in cut[most // 2 :] else cut).rstrip(" ,;:") + "…"
 
 
+_SENTENCE = re.compile(r"(?<=[.!?…؟])\s+")
+
+
+def aloud(text: str, sentences: int = 2) -> str:
+    """The beginning of an answer, for the ear: its first sentences, on one line. A voice that goes on is not heard out."""
+    return " ".join(_SENTENCE.split(" ".join(text.split()))[:sentences])
+
+
 def fold(text: str) -> str:
     """Lower-case, strip accents and unify apostrophes. Folding twice changes nothing."""
     text = text.replace("’", "'").replace("ʼ", "'").replace("œ", "oe").replace("Œ", "oe")

@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 from nexus.domain.language import Grammar
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.names import Named
-from nexus.domain.language.text import brief, fold, plain, words
+from nexus.domain.language.text import aloud, brief, fold, plain, words
 from nexus.domain.language.types import Kind, Verb
 
 
@@ -141,3 +141,20 @@ def test_a_long_text_is_quoted_by_its_beginning() -> None:
     assert cut == "frobnicate the blorp and the blorp and the blorp and the blorp and the blorp…"
     assert len(brief("a" * 500)) == 80
     assert brief("a" * 500).endswith("a…")
+
+
+@pytest.mark.parametrize(
+    ("written", "said"),
+    [
+        ("Paris.", "Paris."),
+        ("It is 3.5 GB. That is a lot! And more? Yes.", "It is 3.5 GB. That is a lot!"),
+        (
+            "One line\nand another one. Then a second sentence.\n\nThen a third.",
+            "One line and another one. Then a second sentence.",
+        ),
+        ("واش بغيتي؟ نعاونك. ونزيد.", "واش بغيتي؟ نعاونك."),
+        ("", ""),
+    ],
+)
+def test_what_is_said_aloud_is_the_beginning_of_what_was_written(written: str, said: str) -> None:
+    assert aloud(written) == said

@@ -20,10 +20,12 @@ class Bus:
         self._capacity = capacity
         self._numbers = itertools.count(1)
         self._queues: set[asyncio.Queue[Event]] = set()
+        self._watching: set[asyncio.Queue[Event]] = set()
 
     @property
-    def listeners(self) -> int:
-        return len(self._queues)
+    def watchers(self) -> int:
+        """Listeners that show what they receive to a person: a window, a phone, a terminal."""
+        return len(self._watching)
 
     def publish(self, type: str, data: BaseModel | dict[str, Any] | None = None) -> None:
         payload = data.model_dump(mode="json") if isinstance(data, BaseModel) else (data or {})
@@ -35,10 +37,14 @@ class Bus:
             queue.put_nowait(event)
 
     @asynccontextmanager
-    async def subscribe(self) -> AsyncIterator[asyncio.Queue[Event]]:
+    async def subscribe(self, watching: bool = False) -> AsyncIterator[asyncio.Queue[Event]]:
+        """`watching` is for a listener that shows the events to a person. The others are parts of NEXUS itself."""
         queue: asyncio.Queue[Event] = asyncio.Queue(self._capacity)
         self._queues.add(queue)
+        if watching:
+            self._watching.add(queue)
         try:
             yield queue
         finally:
             self._queues.discard(queue)
+            self._watching.discard(queue)

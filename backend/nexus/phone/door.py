@@ -266,7 +266,7 @@ class Door:
         last, sent = "", 0.0
         moment = asyncio.get_running_loop().time
         self._link.said()
-        async with self._link.bus.subscribe() as queue:
+        async with self._link.bus.subscribe(watching=True) as queue:
             while True:
                 line = json.dumps(self._link.sight(), ensure_ascii=False, separators=(",", ":"))
                 body = None

@@ -207,15 +207,13 @@ function Trial() {
 /** What is said to NEXUS itself, and answered without a plan. */
 const SAID = ['Stop talking', 'Cancel that', 'Stop everything you started', 'Keep listening', 'Repeat that', 'Speak louder', 'Speak more slowly', 'Switch to French', 'What are you doing?', 'Go to sleep', 'Mute your microphone']
 
-const lasting = (seconds: number): string => (seconds < 60 ? `${seconds} s` : seconds % 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds / 60} min`)
-
 function Voices() {
   const settings = useStore((state) => state.settings)!
   const status = useStore((state) => state.voice)
   const assistant = useStore((state) => state.assistant)
   const packs = usePacks(['ears', 'voice'])
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([])
-  const { microphone, wake_word, phrases, wake_sensitivity, wake_cooldown, claps, clap_sensitivity, wake_view, greeting, chime, follow_up_seconds, keep_listening, device, speak: speaks, speed, volume, speaker } = settings.voice
+  const { microphone, wake_word, phrases, wake_sensitivity, wake_cooldown, claps, clap_sensitivity, wake_view, greeting, chime, device, speak: speaks, speed, volume, speaker } = settings.voice
   const native = Boolean(status?.native)
   useEffect(() => {
     // The service knows the microphones by name. A browser gives the names only after one was allowed.
@@ -257,8 +255,7 @@ function Voices() {
           <Row label="When it is called, show"><Choices label="When called" value={wake_view} onChange={(next) => void change({ voice: { wake_view: next } })} options={[{ value: 'overlay', label: 'The small window' }, { value: 'full', label: 'The whole window' }]} /></Row>
           <Switch on={greeting} label="Greet me" detail="By your name, when you call it and say nothing else." onChange={(on) => void change({ voice: { greeting: on } })} />
           <Switch on={chime} label="A soft sound when it wakes and rests" onChange={(on) => void change({ voice: { chime: on } })} />
-          <Switch on={keep_listening} label="Once called, keep listening until I say “go to sleep”" detail="You call it once, and it is there for what you say next. In the first seconds everything you say is for NEXUS. After them it only answers an order it knows, or its name, so the people in the room are left alone. The microphone mark stays lit for as long as it listens." onChange={(on) => void change({ voice: { keep_listening: on } })} />
-          {!keep_listening && <Row label="Wait for its name again after" detail="Without a word for this long, the conversation ends by itself."><Slider label="Follow-up seconds" value={Math.min(300, follow_up_seconds)} min={5} max={300} step={5} show={lasting} onChange={(value) => void change({ voice: { follow_up_seconds: value } })} /></Row>}
+          <p className="py-3 text-note text-pretty text-soft">After a call, and for eight seconds after each answer, NEXUS listens for what you say next: no name is needed. Then it rests and waits for its name. Say “keep listening” and it stays for as long as you talk to it, by its name, and rests after two minutes of silence.</p>
           <div className="py-3.5">
             <p className="text-body font-medium">What you can say to NEXUS itself</p>
             <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Sentences NEXUS answers by itself">{SAID.map((line) => <li key={line} className="rounded-tag border border-line-strong px-2 py-0.5 text-note text-soft">{line}</li>)}</ul>
