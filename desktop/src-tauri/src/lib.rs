@@ -200,10 +200,14 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Only the large window closes, which gives its memory back. NEXUS goes on near the clock.
-            if let WindowEvent::CloseRequested { api, .. } = event
-                && window.label() != surfaces::MAIN
-            {
+            let WindowEvent::CloseRequested { api, .. } = event else {
+                return;
+            };
+            if window.label() == surfaces::MAIN {
+                // Only the large window closes, which gives its memory back. NEXUS goes on near the clock, and
+                // closed means quiet: its voice stops and the conversation is over.
+                tray::ask(window.app_handle(), Service::rest);
+            } else {
                 api.prevent_close();
                 let _ = window.hide();
             }
