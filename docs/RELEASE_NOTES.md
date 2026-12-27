@@ -1,5 +1,20 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
+## New in 0.4: silent until it is called
+
+Tried in a real room, 0.3 went on listening after a call, answered people who had not spoken to it, and read long answers aloud. This version ends that.
+
+- **It acts only on what is said to it.** After a call, and for eight seconds after each answer, NEXUS listens for what follows. A sentence counts when it carries its name, is the first thing after the call, or is an order it knows said in those seconds. Everything else is not answered, not shown and not kept. Then it rests, and while it rests nothing is read at all.
+- **A word in the room is not an order.** “Yes”, “go”, “pardon” or “open downloads”, said by somebody to somebody else, used to bring up the window or be carried out. Eleven tests that failed on 0.3 now hold this.
+- **Short answers aloud.** “I did not get that.” instead of what was heard said back, and the first two sentences of an answer of a language model instead of a paragraph.
+- **“Keep listening” is strict.** It is still a word you can say. NEXUS then stays for as long as you talk to it by its name, and rests after two minutes of silence. The setting that kept every conversation open is gone.
+- **One phrase.** “Hey Jarvis” by default: every phrase is one more thing a room can say by accident. The others are in Settings, Voice.
+- **One NEXUS at a time.** A second one, started from the source or by another window, says so and ends instead of opening the microphone twice.
+- **Closed means quiet.** Closing the window stops the voice and ends the conversation.
+- **At rest it rests.** The computer is measured every second only while somebody watches.
+
+**Not yet shown on a real laptop.** All of this holds in a pretend room with made-up sound. [A trial of half an hour](https://github.com/walidchy/NEXUS/blob/main/docs/TRIAL.md) says whether it holds in yours, and the flight recorder of 0.3.1 counts it. Its own voice is still not taken out of the microphone, and the wake word is still one detector without a second look: both are next.
+
 ## New in 0.3.1: NEXUS reports on itself
 
 This version changes nothing in how the voice behaves. It makes that behaviour visible, so that the next version can fix it with numbers from a real room instead of a guess.

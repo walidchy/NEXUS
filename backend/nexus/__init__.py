@@ -1,3 +1,3 @@
 """NEXUS: a desktop operator that plans, asks, acts and verifies."""
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
