@@ -63,7 +63,7 @@ That was fixed, and it had not been tried again when 0.2.0 was published.
 | The one-time choice of what NEXUS does without asking reaches people who updated | Done | `tests/plan-card.test.tsx`, `test_database.py` |
 | A long phrase for NEXUS itself is known with one letter misheard | Done | `test_voice_commands.py` |
 | [Phone Link](docs/PHONE_LINK.md), step one: a paired phone can watch | Done, off until it is turned on. Tried by programs that play the phone, on Linux and on the installed program on Windows. **No real phone has tried it** | `test_phone_*.py`, `e2e/journeys.spec.ts`, `scripts/windows/check-phone.ps1` |
-| Tried by a person, with a real microphone | **Not yet**, for anything in this table | |
+| Tried by a person, with a real microphone | **Yes, on 26 and 27 December, and it did not hold.** NEXUS answered when nobody had called it, read a long answer of the model aloud to a room that had not asked, and filled its lists by itself. What follows from that is [the road to a real assistant](#the-road-to-a-real-assistant-from-27-december-2026) | |
 
 After 0.3 the phone gives orders: the next steps are in [Phone Link](docs/PHONE_LINK.md).
 
@@ -125,13 +125,84 @@ over other applications and a real microphone.
 
 ### Decisions that are Walid's
 
-None yet.
+None in this pass. The five of the plan that follows are [below](#decisions).
 
 ### Ideas that were not built
 
 - **Take the voice of NEXUS out of what its microphone hears.** NEXUS knows every sample it plays. Subtracting
   that from the microphone would let its name, and plain speech, stop it reliably with a laptop loudspeaker.
   Medium: a few hundred lines of signal processing, and it has to be measured in a real room.
+
+## The road to a real assistant, from 27 December 2026
+
+The trial of 0.3 with a real microphone changed the aim. NEXUS is to be silent until it is called, fast, able to
+carry out a task of several steps by itself, and almost without settings. The plan has six phases. Each one ends
+with a measurement on Walid's own laptop, because a pretend room is evidence and not proof.
+
+**What it has to meet**
+
+1. Silent until called: at most one false activation in eight hours of an ordinary room.
+2. Fast: a call is acknowledged within 0.3 s, and the first word of an answer comes within 1.5 s of the end of the
+   sentence with an online model, 3 s with one on the computer. At rest it takes 1% of the processor or less.
+3. It understands English, French and Darija in both scripts, typed and spoken, in free words.
+4. It finishes tasks of several steps by itself, checks them, and says what it could not do.
+5. The first run asks three things at most, and the settings fit on one screen.
+6. It remembers only what it is asked to remember.
+7. Stop means stop: closing the window makes it quiet, quitting ends every process, and only one NEXUS runs.
+
+### What was reproduced before anything was changed
+
+On the code as it was published, in the pretend room of the tests, not on Walid's hardware.
+
+| Point of the audit | Reproduced | How |
+| :-- | :-- | :-- |
+| A word without the name, ten minutes after the last answer, brings the window and an answer | 7 of 7: yes, no, ah, go, pardon, are you there, wakha | `test_not_addressed.py`, which fails on 0.3 |
+| An order that nobody said to NEXUS is carried out | 3 of 3: “open downloads”, “turn the volume up”, “what time is it” | the same file |
+| “What time is it” gets a report on the processor and the memory | Yes | the same file |
+| With no window, the computer is still measured every second | 4 readings in 4 s | the same file |
+| One call opens a conversation that never ends, and every sentence of the room is read | Yes | `settings.py`, `voice/assistant.py` |
+| A model cannot act, and there is no tool for a command line, a file's contents or the web | Yes | `providers/base.py`, `tools/base.py` |
+| Four everyday requests of the audit | 4 of 4 wrong: a React project became a note, a web search opened a tab and said done, the weather was not understood, a script was typed into a window | `nexus do --dry-run` |
+| The service has no lock of its own | Yes. The installed window does refuse a second start | `cli.py`, `Cargo.toml` |
+| Closing the window leaves the voice running | Yes, by design | `Frame.tsx`, `lib.rs` |
+| Every plan leaves a line in the memory, unasked | Yes | `application/operator.py` |
+| About 45 settings on nine pages | Yes | `settings.py`, `screens/Settings.tsx` |
+
+Different from the audit: its own measurement says that “Hey NEXUS” never woke on NEXUS's own sentences in 38
+minutes, with made-up voices, so that point waits for a real loudspeaker. The clap detector was not measured
+again: it needs real sound. Found in addition: the setting for how long conversations are kept did nothing at
+all, and the greeting asks for the small window twice.
+
+### Decisions
+
+Walid handed all five over on 27 December. Each took the default of the plan.
+
+| | Decision | Taken |
+| :-- | :-- | :-- |
+| D1 | Brain | A model on the computer by default, and one field for a key of an online model for hard tasks |
+| D2 | Access | Full access, with one question only for what cannot be undone |
+| D3 | After an answer | NEXUS listens eight seconds for what follows, then rests |
+| D4 | The close button | Hides NEXUS near the clock, and makes it quiet |
+| D5 | Three seconds of sound around a call, kept seven days | Yes while the voice is being measured, and only after the user turned the trial on: this is a public program, and nobody else's room is written down |
+
+### Phases
+
+| Phase | What | State | Shown by |
+| :-- | :-- | :-- | :-- |
+| 0. See the truth | A flight recorder of the voice, `nexus report` and its card in Diagnostics, a description of the hardware, the eleven tests of what 0.3 gets wrong. No behaviour is changed | **Done in 0.3.1, and waiting for its trial** | `test_recorder.py`, `test_assistant.py`, `test_diagnostics.py`, `e2e/journeys.spec.ts`; the eleven tests are marked as known failures |
+| 1. Stop the misbehaviour | Attention only after a call and for eight seconds after an answer, nothing for sound that was not addressed, one NEXUS at a time, close means quiet, quit ends everything, the monitor rests | Next | The eleven tests pass, and two hours on Walid's laptop show one false activation at most |
+| 2. The brain | A model that calls tools in a loop, general tools for files, a command line and the web, one access level, and forty tasks with a check each | Planned | 90% of the tasks, and never “done” for what was not done |
+| 3. The voice | Its own voice taken out of the microphone, a wake word measured on Walid's recordings, hearing for Darija, answers that start while they are still being made | Planned | An eight-hour day on his laptop |
+| 4. Simple | A first run of three steps and one screen of settings; memory only when asked | Planned | From installing to the first spoken task in three minutes |
+| 5. Finish | Documents that tell the truth about the new design, old tests removed or rewritten, a release | Planned | CI on Windows and Linux |
+
+Parked until phases 1 to 4 pass: Phone Link beyond its first step, new screens, new rules of the grammar, new work
+on the look.
+
+### What Walid has to do now
+
+Install 0.3.1 and follow [the trial](docs/TRIAL.md): half an hour of ordinary use and five minutes of a script,
+then send the two files that **Diagnostics, Save a report** writes. Phase 1 starts from what they say.
 
 ## Known limits
 

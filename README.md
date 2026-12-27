@@ -49,7 +49,7 @@ It also opens applications, finds things inside your files, explains the error o
 
 A phone on your home network can watch what NEXUS is doing: the voice, the machine, the plan that runs. You
 open that door yourself under **Settings, Phone**, pair the phone with a code on the screen, and take its key
-back whenever you like. Giving orders from the phone comes next. [How it is built](docs/PHONE_LINK.md).
+back whenever you like. Giving orders from the phone waits until the voice is right. [How it is built](docs/PHONE_LINK.md).
 
 ## How it works
 
@@ -101,7 +101,7 @@ Windows 10 or newer, 64-bit. No administrator rights.
 - The service listens on this computer only, and refuses every request without the key of the window that started it.
 - A phone reaches a second, much smaller door, which is closed until you open it and stays closed away from your home network.
 - The microphone, the screen, automations and control of other programs are off until you turn them on.
-- Sound and screenshots are read in memory and never saved. Keys go to Windows Credential Manager.
+- Sound and screenshots are read in memory and not saved. One exception is yours to start: a trial of the voice, under Diagnostics, keeps the words NEXUS hears and three seconds of sound around every call, for one day, on this computer. Keys go to Windows Credential Manager.
 - There is no telemetry. NEXUS goes online only to download a model you choose, or to reach an online model you set up.
 
 The details, and what NEXUS does not protect against, are in [Security](docs/SECURITY.md) and the [threat model](docs/THREAT_MODEL.md).
@@ -115,7 +115,10 @@ In a terminal, without a window:
 ```console
 $ nexus do "why is my computer slow?"
 $ nexus do --dry-run "prepare Sentinel AI and check PostgreSQL"
+$ nexus report
 ```
+
+`nexus report` says what the voice did in the last days: calls that no request followed, the time each stage took, what NEXUS costs at rest, and what this computer is made of.
 
 ## Inside
 
@@ -130,6 +133,10 @@ $ nexus do --dry-run "prepare Sentinel AI and check PostgreSQL"
 Every push runs the tests on Windows and Linux, uses the window as a person would, operates a real Windows program, then builds the installer, installs it and starts it.
 
 [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) · [Packaging](docs/PACKAGING.md) · [API](docs/API.md) · [Database](docs/DATABASE.md)
+
+## Where it stands
+
+Tried in a real room with a real microphone, 0.3 went on listening after a call and answered people who had not spoken to it. Version 0.3.1 changes nothing of that yet: it measures it. The voice now keeps a flight recorder, and the work goes on in phases, each one ending with a measurement on a real laptop. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
 
 ## License
 
