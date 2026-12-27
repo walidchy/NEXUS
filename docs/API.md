@@ -15,6 +15,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `POST /api/orders/preview` | The plan an order would lead to. Nothing runs | `text` string<br>`conversation`? string or null<br>`channel`? `typed`, `voice` |
 | `POST /api/stop` | Cancels every plan, stops everything NEXUS started, and makes it stop talking |  |
 | `GET /api/conversations` | The latest conversations |  |
+| `DELETE /api/conversations` | Delete every conversation, with its messages and the plans that came from it. One whose plan is still at work stays |  |
 | `GET /api/conversations/{id}` | The messages of one conversation |  |
 | `DELETE /api/conversations/{id}` | Delete a conversation and its messages |  |
 | `POST /api/mind/warm` | Somebody is about to ask something. A model on this computer loads, and reads its instructions, now |  |

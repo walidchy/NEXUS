@@ -1,7 +1,7 @@
 """The only place that knows how domain objects are stored."""
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import Any
 
 from sqlalchemy import delete, func, select, text, update
@@ -104,6 +104,17 @@ class Conversations(Repository):
     def remove(self, id: str) -> bool:
         with self.database.session() as session:
             return bool(changed(session.execute(delete(Conversation).where(Conversation.id == id))))
+
+    def clear(self, before: str | None = None, keep: Collection[str] = ()) -> int:
+        """Delete conversations with their messages and plans: all of them, or those not written to since `before`.
+
+        `keep` names the ones that stay whatever their age: a plan of theirs is still at work.
+        """
+        gone = delete(Conversation).where(Conversation.id.not_in(keep))
+        if before is not None:
+            gone = gone.where(Conversation.updated_at < before)
+        with self.database.session() as session:
+            return changed(session.execute(gone))
 
 
 def _message(row: Message) -> dict[str, Any]:

@@ -16,6 +16,12 @@ from nexus.settings import SettingsStore
 
 log = logging.getLogger(__name__)
 HISTORY = 600
+# What is worth a word: a processor or a memory this full for a minute, a disk this full, a battery this low while
+# it is not charging. A short peak stays quiet.
+LIMITS = {"cpu": 92.0, "memory": 92.0, "disk": 95.0, "battery": 15.0}
+HOLD_SECONDS = 60
+# How long the readings of every minute are kept, for the charts of the Machine screen.
+READINGS_KEPT = timedelta(days=7)
 # A window is open: once a second. Nobody is looking: every ten seconds is enough for alerts.
 WATCHED, UNWATCHED = 1.0, 10.0
 CLEAR_MARGIN = 5.0
@@ -105,24 +111,23 @@ class Monitor:
                     "battery": self._minute[-1].battery,
                 }
             )
-            self._metrics.prune(stamp(now() - timedelta(days=self._settings.current.retention.metrics_days)))
+            self._metrics.prune(stamp(now() - READINGS_KEPT))
             self._minute = []
         self._minute_key = key
         self._minute.append(vitals)
 
     def _check(self, vitals: Vitals) -> None:
-        limits = self._settings.current.alerts
-        if not limits.enabled:
+        if not self._settings.current.alerts.enabled:
             return
-        readings: list[tuple[str, float | None, float, bool]] = [
-            ("cpu", vitals.cpu, limits.cpu, True),
-            ("memory", vitals.memory, limits.memory, True),
-            ("disk", vitals.disk, limits.disk, True),
-            ("battery", None if vitals.charging else vitals.battery, limits.battery, False),
+        readings: list[tuple[str, float | None, bool]] = [
+            ("cpu", vitals.cpu, True),
+            ("memory", vitals.memory, True),
+            ("disk", vitals.disk, True),
+            ("battery", None if vitals.charging else vitals.battery, False),
         ]
-        for name, value, limit, above in readings:
-            alarm = self._alarms.setdefault(name, Alarm(limits.hold_seconds))
-            alarm.hold = limits.hold_seconds if name in {"cpu", "memory"} else 0
+        for name, value, above in readings:
+            limit = LIMITS[name]
+            alarm = self._alarms.setdefault(name, Alarm(HOLD_SECONDS if name in {"cpu", "memory"} else 0))
             if value is None:
                 alarm.raised, alarm.since = False, None
                 continue

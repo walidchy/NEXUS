@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.routing import APIRoute
+from sqlalchemy import text
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -267,3 +268,30 @@ def test_events_reach_the_window(tmp_path: Path) -> None:
         while "message.added" not in seen or seen.count("message.added") < 2:
             seen.append(json.loads(socket.receive_text())["type"])
     assert seen.index("phase.changed") < len(seen)
+
+
+async def test_every_conversation_can_be_deleted_at_once_and_the_sealed_log_says_so(
+    client: httpx.AsyncClient, nexus: Nexus
+) -> None:
+    for order in ("how much RAM is free?", "why is my computer slow?"):
+        await client.post("/api/orders", json={"text": order})
+    await nexus.operator.wait()
+    assert len((await client.get("/api/conversations")).json()) == 2
+    assert (await client.delete("/api/conversations")).json() == {"removed": 2}
+    assert (await client.get("/api/conversations")).json() == []
+    assert (await client.get("/api/plans")).json() == [], "the plans that came from them are gone from History"
+    assert nexus.audit.read(limit=1)[0].kind == "conversations.cleared"
+
+
+async def test_conversations_are_kept_for_as_long_as_the_user_chose(client: httpx.AsyncClient, nexus: Nexus) -> None:
+    assert (await client.patch("/api/settings", json={"retention": {"conversations_days": 0}})).status_code == 200
+    await client.post("/api/orders", json={"text": "how much RAM is free?"})
+    await nexus.operator.wait()
+    with nexus.database.session() as session:
+        session.execute(text("UPDATE conversations SET updated_at = '2026-01-01T08:00:00.000+00:00'"))
+    nexus.tidy()
+    assert len((await client.get("/api/conversations")).json()) == 1, "0 keeps them until the user deletes them"
+    answer = await client.patch("/api/settings", json={"retention": {"conversations_days": 30}})
+    assert answer.status_code == 200
+    assert (await client.get("/api/conversations")).json() == [], "the choice is applied at once"
+    assert nexus.audit.read(limit=1)[0].kind == "conversations.expired"

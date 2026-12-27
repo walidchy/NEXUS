@@ -115,6 +115,12 @@ async def conversation(request: Request, id: str) -> list[dict[str, Any]]:
     return nexus(request).conversations.messages(id)
 
 
+@router.delete("/conversations", tags=["assistant"])
+async def forget_conversations(request: Request) -> dict[str, int]:
+    """Delete every conversation, with its messages and the plans that came from it. One whose plan is still at work stays."""
+    return {"removed": nexus(request).forget_conversations()}
+
+
 @router.delete("/conversations/{id}", tags=["assistant"], status_code=204)
 async def forget_conversation(request: Request, id: str) -> None:
     """Delete a conversation and its messages."""
@@ -620,6 +626,8 @@ async def change_settings(request: Request, body: dict[str, Any]) -> dict[str, A
             app.audit.write(f"settings.{name}", {"enabled": getattr(updated, name)})
     if before.voice.microphone != updated.voice.microphone:
         app.audit.write("settings.microphone", {"enabled": updated.voice.microphone})
+    if before.retention != updated.retention:
+        app.tidy()
     if before.trust != updated.trust:
         app.audit.write("settings.trust", {"before": before.trust, "now": updated.trust})
     if (kept := heard_is_kept(updated.keep_heard_until)) != heard_is_kept(before.keep_heard_until):

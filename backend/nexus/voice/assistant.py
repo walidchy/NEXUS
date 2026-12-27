@@ -50,6 +50,12 @@ _A_WORD = 0.65  # seconds of speech after the call that can be one word at most:
 _GRACE = 0.3  # seconds past the patience in which a name that ended late may still go quiet
 _TAIL = 0.5  # seconds in which the room still holds the voice of NEXUS, after the loudspeaker let go of it
 _ANSWER_WITHIN = 25.0  # how long a question of NEXUS stays open
+# How easily the name and two claps wake it, from 0 (careful) to 1 (keen), and the seconds in which a second call
+# is not heard: an echo of the first, or the same claps once more. They were three sliders until 0.5. Nobody can
+# tell what "0.45" does to a room, so they are what the measurements of `scripts/wake` were made with.
+WAKE_SENSITIVITY = 0.5
+CLAP_SENSITIVITY = 0.5
+WAKE_COOLDOWN = 2.0
 _OPEN = 8.0  # seconds after a call or an answer in which NEXUS listens on, and an order needs no name
 _STAY = 120.0  # seconds of silence that end a conversation it was told to keep open
 _OWN_WORDS = 15.0  # seconds in which a sentence that sounds like its own is taken for its echo
@@ -281,7 +287,7 @@ class Assistant:
 
     def _tune(self) -> None:
         voice = self._settings.current.voice
-        wanted = (voice.wake_word, voice.phrases, voice.wake_sensitivity, voice.claps, voice.clap_sensitivity)
+        wanted = (voice.wake_word, voice.phrases, voice.claps)
         if wanted != self._tuned:
             self._tuned = wanted
             self._listener, self._claps = self._detectors(voice, voice.phrases if voice.wake_word else (), voice.claps)
@@ -290,8 +296,8 @@ class Assistant:
         self, voice: Voice, phrases: Sequence[str], claps: bool
     ) -> tuple[Listener | None, Claps | None]:
         heads = self._engine.wake_heads() if phrases else []
-        listener = Listener(self._ears, heads, thresholds(heads, phrases, voice.wake_sensitivity)) if heads else None
-        return listener, Claps(voice.clap_sensitivity) if claps else None
+        listener = Listener(self._ears, heads, thresholds(heads, phrases, WAKE_SENSITIVITY)) if heads else None
+        return listener, Claps(CLAP_SENSITIVITY) if claps else None
 
     async def _open_microphone(self, mode: Mode) -> None:
         wanted = self._settings.current.voice.device
@@ -369,7 +375,7 @@ class Assistant:
             # hid the window, or was away, calls again and is answered again. Claps count while nobody speaks.
             called = await asyncio.to_thread(self._called, block, mode is not Mode.HEARING)
             # A second call right after the first is its echo, or the same claps once more.
-            taken = bool(called) and now - self._called_at >= self._settings.current.voice.wake_cooldown
+            taken = bool(called) and now - self._called_at >= WAKE_COOLDOWN
             if called:
                 score = self._score if called[0] == "phrase" else None
                 self._recorder.note("call", by=called[0], phrase=called[1], score=score, taken=taken, during=mode.value)
@@ -546,12 +552,11 @@ class Assistant:
 
         The full window takes the keyboard, so it comes only when NEXUS is called.
         """
-        view = self._settings.current.voice.wake_view
-        if (called or view == "overlay") and self._clock() - self._shown_at >= 1:
+        if self._clock() - self._shown_at >= 1:
             # Asked for once: the greeting that follows a call would otherwise ask for it a second time.
             self._shown_at = self._clock()
-            self._shell.summon(view)
-            self._recorder.note("summon", view=view)
+            self._shell.summon("overlay")
+            self._recorder.note("summon", view="overlay")
 
     async def sleep(self) -> None:
         """The conversation is over, by a word or by hand. NEXUS waits for its name again."""

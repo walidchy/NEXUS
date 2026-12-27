@@ -500,7 +500,7 @@ async def test_stop_everything_is_the_emergency_stop(room: Room, shop: str) -> N
 
 
 async def test_a_second_call_right_after_the_first_is_not_heard(room: Room) -> None:
-    await room.set(microphone=True, wake_word=True, wake_cooldown=10)
+    await room.set(microphone=True, wake_word=True)
     await room.hear(CALL)
     assert room.mode is Mode.LISTENING
     await room.assistant.sleep()
@@ -556,7 +556,7 @@ async def test_the_chosen_microphone_is_the_one_that_listens(room: Room) -> None
     assert room.microphone.opened == 1
     await room.set(device="Desk microphone")
     assert (room.microphone.opened, room.mode) == (2, Mode.SLEEPING), "the other one is opened at once"
-    await room.set(wake_sensitivity=0.7)
+    await room.set(speed=1.2)
     assert room.microphone.opened == 2, "and not for a change that has nothing to do with it"
 
 
@@ -798,14 +798,6 @@ async def test_the_window_comes_back_for_every_order_and_leaves_with_every_go_to
     await room.until(Mode.LISTENING)
     await room.ask("Go to sleep.")
     assert room.shell.did("dismiss") == [(), ()], "the second time too"
-
-
-async def test_the_full_window_takes_the_keyboard_so_it_only_comes_when_called(room: Room) -> None:
-    await room.set(wake_view="full")
-    await awake(room)
-    assert room.shell.did("summon") == [("full",)]
-    await room.ask("how much RAM is free?")
-    assert room.shell.did("summon") == [("full",)]
 
 
 # -- a call is answered at once ----------------------------------------------------------------------------------

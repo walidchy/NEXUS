@@ -75,6 +75,83 @@ def test_settings_of_another_version_keep_what_still_makes_sense(database: Datab
     assert found.editor == "code"
 
 
+def test_the_knobs_of_an_older_version_are_let_go_and_the_choices_are_kept(database: Database) -> None:
+    """Until 0.5 a sensitivity, limits for alerts and days of readings were saved with every other setting. They
+    are no settings any more: NEXUS decides them. What the user chose is still there."""
+    table = SettingsTable(database)
+    table.set(
+        "settings",
+        {
+            "voice": {
+                "microphone": True, "wake_word": True, "speaker": "nova", "wake_sensitivity": 0.9,
+                "wake_cooldown": 2.0, "clap_sensitivity": 0.5, "wake_view": "full", "greeting": False,
+            },
+            "interface": {"preset": "high", "motion": "full", "name": "Walid", "reply_in": "fr"},
+            "alerts": {"enabled": False, "cpu": 50, "memory": 92, "disk": 95, "battery": 15, "hold_seconds": 5},
+            "retention": {"metrics_days": 30, "conversations_days": 90, "memories_days": 0},
+            "trust": "full",
+            "trust_chosen": True,
+        },
+    )  # fmt: skip
+    found = SettingsStore(table).current
+    assert (found.voice.microphone, found.voice.wake_word, found.voice.speaker) == (True, True, "nova")
+    assert (found.voice.greeting, found.interface.name, found.interface.reply_in) == (False, "Walid", "fr")
+    assert (found.alerts.enabled, found.retention.conversations_days, found.trust) == (False, 90, "full")
+    assert set(found.voice.model_dump()) == {
+        "microphone", "speak", "wake_word", "phrases", "claps", "greeting", "chime", "device", "speed", "volume",
+        "speaker",
+    }  # fmt: skip
+
+
+def test_keeping_every_conversation_was_not_a_choice_before_it_could_be_made(database: Database) -> None:
+    """Until 0.5 a new installation held 0 days, nothing was ever deleted, and every setting was saved with the
+    others. From 0.6 on, 0 is what somebody chose in Settings."""
+    table = SettingsTable(database)
+    table.set("settings", {"retention": {"metrics_days": 7, "conversations_days": 0, "memories_days": 180}})
+    assert SettingsStore(table).current.retention.conversations_days == 30
+    table.set("settings", {"retention": {"conversations_days": 0}})
+    assert SettingsStore(table).current.retention.conversations_days == 0
+
+
+def test_conversations_are_let_go_by_their_last_word(database: Database) -> None:
+    chats = Conversations(database)
+    old, new = chats.open(title="last week"), chats.open(title="today")
+    chats.add(old, "user", "open the shop")
+    chats.add(new, "user", "how much RAM is free?")
+    with database.session() as session:
+        session.execute(
+            text("UPDATE conversations SET updated_at = '2026-01-01T08:00:00.000+00:00' WHERE id = :id"), {"id": old}
+        )
+    assert chats.clear(before="2026-06-01T00:00:00.000+00:00") == 1, "only what was not written to since"
+    assert [row["id"] for row in chats.recent()] == [new]
+    assert chats.clear(keep=[new]) == 0, "a conversation with a plan at work stays"
+    assert chats.clear() == 1
+    assert chats.recent() == [] and chats.messages(new) == [], "its messages go with it"
+
+
+def test_what_nexus_noted_by_itself_leaves_the_memory_with_the_update(tmp_path: Path) -> None:
+    """Until 0.5 every plan left a line in the memory. Only what the user asked for, or pinned, is kept."""
+    path = tmp_path / "nexus.sqlite3"
+    database = Database(path)
+    with database.engine.begin() as connection:
+        command.downgrade(database.config(connection), "0002")
+        for id, type, pinned in (("m1", "episode", 0), ("m2", "episode", 1), ("m3", "fact", 0)):
+            connection.execute(
+                text(
+                    "INSERT INTO memories (id, type, content, source, importance, pinned, created_at, accessed_at, "
+                    "accesses) VALUES (:id, :type, 'open Spotify → completed', 'plan_1', 0.3, :pinned, 'now', 'now', 0)"
+                ),
+                {"id": id, "type": type, "pinned": pinned},
+            )
+        connection.execute(text("INSERT INTO memory_entities (memory_id, entity) VALUES ('m1', 'spotify')"))
+    database.close()
+    updated = Database(path)
+    with updated.engine.connect() as connection:
+        assert [row[0] for row in connection.execute(text("SELECT id FROM memories ORDER BY id"))] == ["m2", "m3"]
+        assert connection.execute(text("SELECT count(*) FROM memory_entities")).scalar() == 0
+    updated.close()
+
+
 def test_the_three_phrases_of_an_older_version_were_not_a_choice(database: Database) -> None:
     """0.3 listened for three phrases and saved them with every other setting, as it saved “keep listening”.
 

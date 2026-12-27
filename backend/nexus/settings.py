@@ -33,8 +33,6 @@ class _Section(BaseModel):
 
 
 class Interface(_Section):
-    preset: Literal["eco", "balanced", "high"] = "balanced"
-    motion: Literal["system", "full", "reduced"] = "system"
     reply_in: Literal["auto", "en", "fr", "ary"] = "auto"
     name: str = Field(default="", max_length=40)
 
@@ -64,12 +62,7 @@ class Voice(_Section):
     wake_word: bool = False
     # One phrase unless the user adds more: every phrase is one more thing that a room can say by accident.
     phrases: tuple[WakePhrase, ...] = Field(default=("hey_jarvis",), max_length=8)
-    wake_sensitivity: float = Field(default=0.5, ge=0, le=1)
-    # Seconds in which a second call is not heard: an echo of the first, or the same clap twice.
-    wake_cooldown: float = Field(default=2.0, ge=0.5, le=10)
     claps: bool = False
-    clap_sensitivity: float = Field(default=0.5, ge=0, le=1)
-    wake_view: Literal["overlay", "full"] = "overlay"
     greeting: bool = True
     chime: bool = True
     device: str = ""
@@ -80,17 +73,12 @@ class Voice(_Section):
 
 class Alerts(_Section):
     enabled: bool = True
-    cpu: float = Field(default=92, ge=10, le=100)
-    memory: float = Field(default=92, ge=10, le=100)
-    disk: float = Field(default=95, ge=10, le=100)
-    battery: float = Field(default=15, ge=0, le=90)
-    hold_seconds: int = Field(default=60, ge=5, le=3600)
 
 
 class Retention(_Section):
-    metrics_days: int = Field(default=7, ge=1, le=90)
-    conversations_days: int = Field(default=0, ge=0, le=3650)
-    memories_days: int = Field(default=180, ge=0, le=3650)
+    # Days a conversation is kept after its last word, with the plans that came from it. 0 keeps it until the
+    # user deletes it.
+    conversations_days: int = Field(default=30, ge=0, le=3650)
 
 
 class Settings(_Section):
@@ -143,6 +131,11 @@ def readable(saved: dict[str, Any]) -> Settings:
         # Every setting is saved with the others, so these hold the three phrases of 0.3 although nobody chose
         # them: they were only what a new installation listened for at the time.
         del voice["phrases"]
+    retention = kept.get("retention")
+    if isinstance(retention, dict) and "metrics_days" in retention and retention.get("conversations_days") == 0:
+        # Written before 0.6, where 0 was what a new installation held and nothing was ever deleted. Nobody
+        # chose it, so it becomes the thirty days of today. "Until I delete them" can be chosen in Settings.
+        del retention["conversations_days"]
     if kept and "trust_chosen" not in kept and kept.get("trust") in {"trusted", "full"}:
         # Written by 0.2.0, which did not record the choice. Nobody is asked less without having chosen it.
         kept["trust_chosen"] = True

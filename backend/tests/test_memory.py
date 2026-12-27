@@ -95,11 +95,11 @@ async def test_care(nexus: Nexus) -> None:
     assert nexus.memory.recall("shelf") == []
 
 
-async def test_what_was_done_becomes_an_episode(nexus: Nexus, drive) -> None:
+async def test_what_was_done_is_in_the_history_and_not_in_the_memory(nexus: Nexus, drive) -> None:
+    """The memory holds what the user asked NEXUS to remember. What NEXUS did is a plan, and History shows it."""
     await drive("open Spotify")
-    await drive("how much RAM is free?")
-    episodes = nexus.memory.recall(type="episode")
-    assert [row["content"] for row in episodes] == ["open Spotify → completed"]
+    assert nexus.memory.recall() == []
+    assert [plan.request for plan in nexus.plans.recent(1)] == ["open Spotify"]
 
 
 async def test_reminders(nexus: Nexus, drive) -> None:

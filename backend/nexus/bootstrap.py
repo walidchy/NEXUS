@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Coroutine
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from nexus.application.planner import Planner
 from nexus.application.reminders import Reminders
 from nexus.application.runner import Runner
 from nexus.application.updates import Updates
+from nexus.domain.clock import now, stamp
 from nexus.infrastructure.database import Database
 from nexus.infrastructure.database.repositories import (
     Conversations,
@@ -94,13 +96,33 @@ class Nexus:
     recorder: Recorder
     _background: list[asyncio.Task[Any]] = field(default_factory=list)
 
+    def tidy(self) -> None:
+        """Let go of what is older than the user wants to keep."""
+        # A line of an older version about what NEXUS did fades when nobody looked at it for half a year.
+        self.memory.tidy(180)
+        if days := self.settings.current.retention.conversations_days:
+            self.forget_conversations(stamp(now() - timedelta(days=days)), "conversations.expired")
+
+    def forget_conversations(self, before: str | None = None, kind: str = "conversations.cleared") -> int:
+        """Delete conversations with their plans, except where a plan is still at work. The sealed log keeps the count."""
+        busy = {plan.conversation for plan in self.runner.active}
+        removed = self.conversations.clear(before, busy)
+        if removed:
+            self.audit.write(kind, {"count": removed})
+        return removed
+
+    async def _keep_house(self) -> None:
+        while True:
+            await asyncio.sleep(3600)
+            self.tidy()
+
     async def start(self) -> None:
         """Close what a crash left open, then begin to watch."""
         interrupted = self.plans.interrupt_unfinished()
         self.automations.interrupt_unfinished()
         if interrupted:
             self.audit.write("nexus.recovered", {"plans": interrupted})
-        self.memory.tidy(self.settings.current.retention.memories_days)
+        self.tidy()
         self.monitor.observers.append(self.automations.on_vitals)
         for work, name in (
             (self.monitor.watch(), "monitor"),
@@ -108,6 +130,7 @@ class Nexus:
             (self.automations.watch(), "automations"),
             (self.assistant.run(), "assistant"),
             (self.phone.run(), "phone link"),
+            (self._keep_house(), "housekeeping"),
         ):
             task = asyncio.create_task(work, name=name)
             task.add_done_callback(_report)

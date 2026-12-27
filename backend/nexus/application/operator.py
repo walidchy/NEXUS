@@ -454,7 +454,6 @@ class Operator:
             data={"plan": plan.id, "result": plan.state.value, "after": message},
         )
         self._bus.publish("plan.finished", public(plan))
-        self._remember_episode(plan)
         if not self._runner.active:
             if plan.state is PlanState.CANCELLED:
                 self.enter(Phase.IDLE)
@@ -499,21 +498,6 @@ class Operator:
         if not finished:
             return say("failed", language, problem=closed(problem.error or ""))
         return say("partly", language, ok=len(finished), all=len(plan.steps), problem=closed(problem.error or ""))
-
-    def _remember_episode(self, plan: Plan) -> None:
-        """What was done, for "what did you do yesterday". Reading the machine is not worth keeping."""
-        if all(step.risk is Risk.READ_ONLY for step in plan.steps):
-            return
-        entities = [step.params["project"] for step in plan.steps if step.params.get("project")]
-        try:
-            self._box.memory.learn(
-                f"{plan.request} → {plan.state.value}",
-                source=plan.id,
-                type="episode",
-                entities=list(dict.fromkeys(entities)),
-            )
-        except ValueError:
-            log.info("An episode was not kept because it may hold a secret")
 
     # -- talking ------------------------------------------------------------------------------
 
