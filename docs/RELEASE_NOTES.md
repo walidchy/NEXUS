@@ -1,5 +1,23 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
+## New in 0.5: it carries out tasks by itself
+
+Until now NEXUS did what its rules could read, and guessed at the rest: “create a React project called shop and install tailwind” became a note, and the answer was “Done”. Of thirteen everyday requests, one was done right. This version gives it a brain.
+
+- **A language model that works.** What the rules do not read whole goes to a model, which uses tools one after another until the task is done: list, read and write files, run a command, run a short script, search the web and read a page, open a program, and more. It runs on your computer (Qwen 3.5, chosen to fit your memory) or at a service you set up.
+- **Every step still passes you.** The model only asks for a tool. The step is validated, allowed by your permissions, carried out, checked and written in the log by the same code as a step you ordered yourself.
+- **One switch for how much it asks.** Full access, ask before changes, or look only. What cannot be undone (deleting for good, closing a program, sending something out) and any change outside your own folders is asked once, in every level. If you had chosen “Never ask”, you are now asked before those.
+- **What it reads gives it no orders.** After a task has read a web page, a search result, a downloaded file or the clipboard, no change goes ahead without your yes, and after a no the model gets no tool to try another way.
+- **It never says “done” over what is not there.** When a change failed or was refused, the answer is written by NEXUS from the steps, not by the model.
+- **A command line that is read first.** What only looks just runs. What deletes, sends or reconfigures is asked. What reaches for keys or saved passwords, switches off a protection, runs hidden or downloaded code, or rewrites a disk never runs.
+- **“What time is it” gets the time.** It used to get a report on the processor.
+- **Fewer wrong guesses.** With a model at hand, the rules keep only what they read whole. “Volume 30 and pause” no longer drops the pause.
+- **The model that fits.** NEXUS offers one model, chosen from the memory of your computer, instead of a list. It stays loaded for half an hour and is warmed when you start to type.
+
+**Measured, and where.** 47 tasks with a check each (`backend/evals`): with Qwen 3.5 4B, 47 of 47, and 13 of the 13 everyday requests. The same tasks were used to find the faults, so read it as what was tried, not as a promise. That was on a small Linux machine with two processor cores, not on a Windows laptop: how fast it is there, and how it feels spoken, is still to be measured. [What works and what does not](https://github.com/walidchy/NEXUS/blob/main/PROGRESS.md) says how to do that in ten minutes.
+
+**Not in this version.** The graphics card is not used yet. A spoken answer starts when it is complete. Pressing buttons in other programs is still done by the rules, not by the model.
+
 ## New in 0.4: silent until it is called
 
 Tried in a real room, 0.3 went on listening after a call, answered people who had not spoken to it, and read long answers aloud. This version ends that.
