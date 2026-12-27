@@ -146,8 +146,3 @@ class Understanding(Model):
     # "Don't open it": what must not be done.
     refused: tuple[Goal, ...] = ()
     by: Literal["grammar", "model"] = "grammar"
-
-    @property
-    def sure(self) -> bool:
-        """Every part was read, and every word of it has a reason to be there."""
-        return bool(self.goals or self.refused) and not self.unclear and not self.doubt

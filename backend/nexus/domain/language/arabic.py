@@ -264,12 +264,6 @@ def latin(word: str) -> str:
     return listed(word) or spelled(_ARTICLE.sub("", _MARKS.sub("", word)))
 
 
-def has_article(word: str) -> bool:
-    """Whether the word was written with `ال`, which the spelling above leaves out."""
-    bare = _MARKS.sub("", word)
-    return bare not in _WORDS and _ARTICLE.sub("", bare) != bare
-
-
 def tied(word: str) -> int:
     """How many letters at the start are a word of their own: `فاليوتوب` is `ف` and `اليوتوب`."""
     bare = _MARKS.sub("", word)

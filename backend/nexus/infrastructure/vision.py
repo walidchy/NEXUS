@@ -1,7 +1,6 @@
 """One look at the screen, only when asked. Nothing is recorded and no picture is kept."""
 
 import asyncio
-import io
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -139,11 +138,3 @@ def _in_order(lines: list[Line]) -> str:
         else:
             row.append(line)
     return "\n".join("  ".join(item.text for item in sorted(row, key=lambda item: item.left)) for row in rows)
-
-
-def to_png(picture: Any) -> bytes:
-    from PIL import Image
-
-    buffer = io.BytesIO()
-    Image.fromarray(picture[:, :, ::-1]).save(buffer, "PNG")
-    return buffer.getvalue()
