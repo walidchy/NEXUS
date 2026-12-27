@@ -1,8 +1,11 @@
 """Hears two claps, and tells them from knocks, typing, coughs and applause.
 
-Every sudden sound is looked at for a fifth of a second. A very small network says how much it is like a clap,
-and two of them that sound alike, with silence before and after, are a signal. The network learned from
-claps made of noise and physics and from real rooms, and was tested on real hands: see `scripts/wake`.
+Every sudden sound is looked at for a fifth of a second, and a very small network says how much it is like a clap.
+It learned that from recordings of several hundred people, played as they would sound in other rooms, near and far
+from other microphones. Two such sounds are two claps when both together are sure enough, when they are about as
+loud as each other, follow each other the way people clap twice, and nothing as loud comes before, between or right
+after them. That last part is written down and not learned: a network that also weighed the pairs knew the claps it
+was taught better, and those of strangers worse. `scripts/wake` holds the training and its results.
 """
 
 import threading
@@ -24,12 +27,44 @@ _BANDS = np.stack([(low <= _HERTZ) & (high > _HERTZ) for low, high in pairwise(_
 _MIDDLE = slice(3, 8)
 _BEFORE, _AFTER = 12, 30  # hops of a look: 60 ms before the peak and 150 ms after it
 _ROOM = 60  # hops that say how loud the room is, 300 ms
-_GAP = (28, 130)  # 140 to 650 ms between two claps
-_SILENCE_BEFORE, _SILENCE_AFTER = 200, 76  # a second, and 380 ms. A clock, a keyboard and applause go on
+_GAP = (24, 150)  # 120 to 750 ms between two claps
+_BEFORE_THEM = 200  # hops before a pair that are looked at, a second
+_AFTER_THEM = 46  # the fewest hops after a pair before it is weighed. In a rhythm, the third clap has come by then
 _ECHO = 24  # hops in which a softer sound is still the same one
-_QUIETER = 14  # decibels below the claps, where a sound no longer counts
+_WEAKEST = -1.5  # one of the two may be a poor clap, and not something else
+_NOTHING = -40.0  # decibels below the claps: as good as silence
+_KEPT = 900  # hops after which a sound is forgotten
+_QUIET_AFTER = 200  # hops, a second, in which the same claps are not counted again
 
 Rows = np.ndarray[Any, np.dtype[np.float64]]
+
+
+@dataclass(frozen=True, slots=True)
+class Judged:
+    """A sudden sound, and how much it is like a clap: 0 is as likely as not, 3 nineteen times in twenty."""
+
+    sound: "Sound"
+    sure: float
+
+
+@dataclass(frozen=True, slots=True)
+class Pair:
+    """Two sudden sounds, and what speaks for and against two claps. Loudness in decibels."""
+
+    sure: float
+    """Both together, on the scale of `Judged`."""
+    weaker: float
+    apart: float
+    """How much louder one is than the other."""
+    before: float
+    """The loudest other sound of the second before them, against the softer of the two."""
+    between: float
+    after: float
+    room: float
+
+    def claps(self, needed: float) -> bool:
+        alone = self.before < 1 and self.between < -4 and self.after < -6 and self.room < -12
+        return self.sure > needed and self.weaker > _WEAKEST and self.apart < 20 and alone
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +73,8 @@ class Sound:
     level: float
     look: np.ndarray[Any, np.dtype[np.float32]]
     """`(42, 10)`: hops by bands, in tens of decibels below the peak."""
+    room: float
+    """How loud it was just before."""
 
 
 class Sounds:
@@ -73,10 +110,11 @@ class Sounds:
             return None
         if self._last and self.now - self._last.at <= _ECHO and now < self._last.level + 6:
             return None
-        if now - max(middle[here - 8 : here - 2].min(), np.median(middle[here - _ROOM : here - 2])) < 9:
+        room = float(np.median(middle[here - _ROOM : here - 2]))
+        if now - max(float(middle[here - 8 : here - 2].min()), room) < 9:
             return None
         look = np.clip(self._rows[here - _BEFORE : here + _AFTER] - now, -60, 6) / 10
-        self._last = Sound(self.now, now, look.astype(np.float32))
+        self._last = Sound(self.now, now, look.astype(np.float32), room)
         return self._last
 
 
@@ -85,57 +123,73 @@ _TAPER = np.hanning(_FRAME) / 32768 / 40
 
 class Claps:
     def __init__(self, sensitivity: float = 0.5, folder: Path = MODELS) -> None:
-        """`sensitivity` goes from 0, only clear claps nearby, to 1, soft or far ones too."""
-        ease = min(1.0, max(0.0, sensitivity))
-        self._sure = float(np.interp(ease, (0, 0.5, 1), (1.5, -0.5, -2.0)))
-        self._level = float(np.interp(ease, (0, 0.5, 1), (-30, -44, -52)))
-        self._alike = float(np.interp(ease, (0, 0.5, 1), (0.82, 0.75, 0.65)))
+        """`sensitivity` goes from 0, only what cannot be anything else, to 1, whatever may be two claps."""
+        needed = float(np.interp(min(1.0, max(0.0, sensitivity)), (0, 0.5, 1), (0.8, 0.6, 0.4)))
+        self._needed = float(np.log(needed / (1 - needed)))
         self._folder = folder
         self._lock = threading.Lock()
         self.forget()
 
     @cached_property
-    def _head(self) -> Head:
+    def _clap(self) -> Head:
         return Head.load(self._folder / "claps.npz")
 
     def forget(self) -> None:
         with self._lock:
             self._sounds = Sounds()
-            self._heard: deque[Sound] = deque(maxlen=9)
+            self._heard: deque[Judged] = deque()
+            self._due: list[tuple[int, Judged, Judged]] = []
+            self._woke = -_KEPT
 
     def hear(self, sound: np.ndarray[Any, np.dtype[np.int16]]) -> bool:
         """True when a pair of claps has just been followed by silence."""
+        heard = False
+        for now, pair in self.weigh(sound):
+            if pair.claps(self._needed) and now - self._woke > _QUIET_AFTER:
+                self._woke, heard = now, True
+        return heard
+
+    def weigh(self, sound: np.ndarray[Any, np.dtype[np.int16]]) -> list[tuple[int, Pair]]:
+        """Every two sudden sounds that may be two claps, at the moment when it is known what followed them."""
         with self._lock:
-            heard = False
+            weighed = []
             for now, began in self._sounds.hear(sound):
                 if began:
-                    if self._heard and began.at - self._heard[-1].at <= _ECHO:
-                        self._heard.pop()  # fingers that touched just before the palms
-                    self._heard.append(began)
-                elif self._heard and now - self._heard[-1].at == _SILENCE_AFTER - _AFTER:
-                    heard = self._is_pair() or heard
-            return heard
+                    self._add(began)
+                while self._heard and now - self._heard[0].sound.at > _KEPT:
+                    self._heard.popleft()
+                weighed += [(now, self._pair(first, last)) for due, first, last in self._due if due == now]
+                self._due = [entry for entry in self._due if entry[0] > now]
+            return weighed
 
-    def _is_pair(self) -> bool:
-        last = self._heard[-1]
-        near = [sound for sound in self._heard if last.at - sound.at <= _GAP[1] + _SILENCE_BEFORE]
-        # A keyboard far behind the claps does not break the silence around them.
-        top = max(sound.level for sound in near)
-        loud = [sound for sound in self._heard if sound.level > top - _QUIETER]
-        if len(loud) < 2 or loud[-1] is not last:
-            return False
-        first = loud[-2]
-        if (
-            not _GAP[0] <= last.at - first.at <= _GAP[1]
-            or abs(first.level - last.level) > 11
-            or min(first.level, last.level) < self._level
-            or (len(loud) > 2 and first.at - loud[-3].at < _SILENCE_BEFORE)
-        ):
-            return False
-        # The same two hands: the start of the second sounds like the start of the first.
-        one, two = (sound.look[_BEFORE - 2 : _BEFORE + 12].ravel() for sound in (first, last))
-        if float(np.corrcoef(one, two)[0, 1]) < self._alike:
-            return False
-        chance = np.clip(self._head.scores(np.stack([first.look, last.look]))[:, 0], 1e-4, 1 - 1e-4)
-        signs = np.log(chance / (1 - chance))
-        return bool(signs.mean() > self._sure and signs.min() > -4)
+    def _add(self, began: Sound) -> None:
+        if self._heard and began.at - self._heard[-1].sound.at <= _ECHO:
+            # Fingers that touched just before the palms.
+            mistaken = self._heard.pop()
+            self._due = [entry for entry in self._due if entry[2] is not mistaken]
+        chance = float(np.clip(self._clap.scores(began.look[None])[0, 0], 1e-4, 1 - 1e-4))
+        last = Judged(began, float(np.log(chance / (1 - chance))))
+        before = [entry for entry in self._heard if _GAP[0] <= began.at - entry.sound.at <= _GAP[1]]
+        self._heard.append(last)
+        if before:
+            first = max(before, key=lambda entry: entry.sound.level)
+            wait = max(_AFTER_THEM, int(1.15 * (began.at - first.sound.at)))
+            self._due.append((began.at + wait, first, last))
+
+    def _pair(self, first: Judged, last: Judged) -> Pair:
+        one, two = first.sound, last.sound
+        softer = min(one.level, two.level)
+        others = [entry.sound for entry in self._heard if entry is not first and entry is not last]
+
+        def loudest(begin: int, end: int) -> float:
+            return max((sound.level - softer for sound in others if begin < sound.at < end), default=_NOTHING)
+
+        return Pair(
+            sure=(first.sure + last.sure) / 2,
+            weaker=min(first.sure, last.sure),
+            apart=abs(one.level - two.level),
+            before=loudest(one.at - _BEFORE_THEM, one.at),
+            between=loudest(one.at, two.at),
+            after=loudest(two.at, two.at + _KEPT),
+            room=one.room - softer,
+        )

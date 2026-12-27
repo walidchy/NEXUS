@@ -2,7 +2,7 @@
 
     python gather.py <folder>
 
-It leaves nine folders there:
+It leaves ten folders there:
 
     voices/       the voices that say the phrases (speak.py), from Hugging Face and one release of sherpa-onnx
     people/       ordinary speech that holds no wake phrase, to train with   (LibriSpeech dev-clean)
@@ -13,13 +13,17 @@ It leaves nine folders there:
     music-test/   the same, from other recordings, to test with              (GTZAN, every eighth recording)
     television/   people talking over music, as a television does, to train with
     television-test/  the same, from the people and the music kept for testing
+    hands/dev     claps by several hundred people, and what only sounds as sudden: knocks, clicks, slams, drums
+    hands/eval    the same, from other recordings, to test with              (both from FSD50K)
 
-About 8 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
+About 9 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
 It needs `huggingface_hub`, `soundfile` and `scipy`. Nothing of this is part of NEXUS: only the small
 detector that comes out of train.py is.
 """
 
+import csv
 import io
+import json
 import sys
 import tarfile
 import urllib.request
@@ -61,6 +65,16 @@ SUPERTONIC = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models
 SPEECH = "https://www.openslr.org/resources/12/{}.tar.gz"
 SOUNDS = "https://github.com/karolpiczak/ESC-50/archive/master.zip"
 MUSIC = ("marsyas/gtzan", "data/genres.tar.gz")
+HANDS = "Fhrozen/FSD50k"
+# Every recording of FSD50K has a licence of its own. Only what may be used by anybody, with credit at most, is taken.
+FREE = ("publicdomain/zero", "licenses/by/")
+KNOCKS = [
+    "Finger_snapping", "Knock", "Tap", "Slam", "Typing", "Computer_keyboard", "Dishes_and_pots_and_pans",
+    "Coin_(dropping)", "Snare_drum", "Cough", "Thump_and_thud", "Crack", "Hammer", "Door", "Drum",
+    "Cutlery_and_silverware", "Walk_and_footsteps", "Tick", "Sneeze", "Speech", "Laughter", "Drawer_open_or_close",
+    "Cupboard_open_or_close", "Keys_jangling", "Writing", "Scratching_(performance_technique)", "Camera",
+    "Mechanical_fan", "Bark", "Percussion",
+]
 
 
 def write(path: Path, sound: np.ndarray, rate: int) -> None:
@@ -174,6 +188,40 @@ def music(root: Path) -> None:
     print("music", count, "recordings", flush=True)
 
 
+def hands(root: Path) -> None:
+    """Claps, and what is as sudden as a clap. Told apart by the labels people gave them."""
+
+    def one(name: str) -> Path:
+        return Path(hf_hub_download(HANDS, name, repo_type="dataset", local_dir=root / "packed" / "fsd50k"))
+
+    for part, most, crowds in (("dev", 26, 40), ("eval", 9, 15)):
+        if (root / "hands" / part).is_dir():
+            continue
+        try:
+            known = json.loads(one(f"metadata/{part}_clips_info_FSD50K.json").read_text(encoding="utf-8"))
+            with one(f"labels/{part}.csv").open(encoding="utf-8") as table:
+                labels = {row["fname"]: set(row["labels"].split(",")) for row in csv.DictReader(table)}
+        except (OSError, ValueError, RuntimeError) as error:
+            print("MISSING", HANDS, type(error).__name__, str(error)[:120], flush=True)
+            return
+        free = {clip: said for clip, said in labels.items() if any(word in known[clip]["license"] for word in FREE)}
+        chance = np.random.default_rng(5)
+        wanted = {
+            "clap": [clip for clip, said in free.items() if "Clapping" in said and not said & {"Applause", "Cheering", "Crowd"}],
+            "applause": [clip for clip, said in free.items() if "Applause" in said],
+            **{kind: [clip for clip, said in free.items() if kind in said and "Clapping" not in said] for kind in KNOCKS},
+        }
+        count = 0
+        for kind, clips in wanted.items():
+            some = min(len(clips), crowds if kind == "applause" else most)
+            clips = clips if kind == "clap" else [str(clip) for clip in chance.choice(clips, some, replace=False)]
+            for clip in clips:
+                sound, rate = soundfile.read(one(f"clips/{part}/{clip}.wav"), dtype="float32")
+                write(root / "hands" / part / kind / f"{clip}.wav", sound, rate)
+                count += 1
+        print("hands", part, count, "recordings", flush=True)
+
+
 def television(root: Path) -> None:
     """People talking over music: as loud as it, and twice as loud as it. Half a minute each."""
     for people, songs, target, count in (
@@ -207,3 +255,4 @@ if __name__ == "__main__":
     sounds(folder)
     music(folder)
     television(folder)
+    hands(folder)

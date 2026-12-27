@@ -1,4 +1,4 @@
-# The detector of the wake phrases
+# The detectors of the wake phrases and of two claps
 
 `backend/nexus/voice/models/wake.npz` (567 kB) knows “Hey Jarvis”, “Wake up Jarvis” and “Hey NEXUS”. It is a
 small network on top of the embedding that is already part of NEXUS. Everything it was made from is fetched and
@@ -76,3 +76,40 @@ it is why `rooms.py` exists.
   person was used, so how it does in a real room, with a real microphone, is not known until it is tried.
 - French and Arabic accents are heard less well than English ones, and a noisy room costs a fifth to a half.
 - A phrase of your own choice is not possible without training a detector for it.
+
+## Two claps
+
+`backend/nexus/voice/models/claps.npz` (405 kB) says how much a sudden sound is like a clap. Whether two of them are
+two claps is decided by the few rules in `Pair.claps`.
+
+```
+python gather.py DATA                      # adds hands/: claps and knocks from FSD50K, only what may be used freely
+python claps.py learn DATA DATA/out-claps
+python claps.py measure DATA DATA/out-claps
+```
+
+It learned from 827 claps by 345 people and from 2,697 knocks, clicks, slams, drums and coughs, each played many times
+in other rooms, near and far, too loud for the microphone, and cut short the way the noise filter of a laptop does.
+Everything below is from other recordings: 29 people, some of them in a tunnel, a swimming pool or a group of
+children, clapping twice, 0.16 to 0.62 seconds apart, over the sound of a room.
+
+| | 0.6 | now |
+| :-- | :-- | :-- |
+| Two claps, near | 24% | 58% |
+| Two claps, far | 16% | 54% |
+| Two claps, too loud for the microphone | 28% | 71% |
+
+An ordinary clap in an ordinary room does better than these averages: twelve of the 29 people are heard more than three
+times in four, and the claps of four of them, one in front of a laptop, are part of the tests
+(`backend/tests/test_detectors.py`).
+
+| What was played | For how long | Wakes |
+| :-- | :-- | :-- |
+| People reading aloud | 5.4 h | 0 |
+| Music, ten kinds | 1.1 h | 0 |
+| A television | 0.5 h | 0 |
+| Sounds of a home and a street, one after the other (ESC-50, fold 5) | 0.5 h | 14: fireworks, a crackling fire, water drops |
+| Applause | 15 recordings | 7: at its beginning or its end |
+
+**What was tried and left out.** A second network that weighed the pairs. On the people it learned from it was better
+than the rules, and on everybody else worse.
