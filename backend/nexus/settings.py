@@ -53,6 +53,8 @@ WakePhrase = Literal["hey_jarvis", "wake_up_jarvis", "hey_nexus"]
 
 
 _ALL_PHRASES = ("hey_jarvis", "wake_up_jarvis", "hey_nexus")
+# Which generation of defaults this version writes its settings with. See `readable`.
+_WRITTEN = 7
 
 
 class Voice(_Section):
@@ -60,8 +62,10 @@ class Voice(_Section):
     microphone: bool = False
     speak: bool = True
     wake_word: bool = False
-    # One phrase unless the user adds more: every phrase is one more thing that a room can say by accident.
-    phrases: tuple[WakePhrase, ...] = Field(default=("hey_jarvis",), max_length=8)
+    # The two ways people call it by its first name. Neither was heard by mistake in three hours of music,
+    # television and rooms (`scripts/wake`).
+    phrases: tuple[WakePhrase, ...] = Field(default=("hey_jarvis", "wake_up_jarvis"), max_length=8)
+    # Turned on together with the name, when the user says yes to hands-free.
     claps: bool = False
     greeting: bool = True
     chime: bool = True
@@ -105,6 +109,8 @@ class Settings(_Section):
     trust: Trust = "ask"
     # Whether the user ever made that choice. Somebody who did not is offered it once, where NEXUS asks.
     trust_chosen: bool = False
+    # Every setting is saved with the others, chosen or not. This says what the ones nobody chose were at the time.
+    written: int = _WRITTEN
 
 
 class SettingsStore:
@@ -127,6 +133,16 @@ def readable(saved: dict[str, Any]) -> Settings:
     """Settings written by any version. What this one does not accept takes its default, and the rest is kept."""
     kept = copy.deepcopy(saved)
     voice = kept.get("voice")
+    written = kept.get("written")
+    if isinstance(voice, dict) and not (isinstance(written, int) and written >= _WRITTEN):
+        if voice.get("phrases") == ["hey_jarvis"]:
+            # What 0.4 to 0.6 listened for by themselves. “Wake up Jarvis” is one of the usual two from 0.7 on.
+            del voice["phrases"]
+        if voice.get("wake_word") is True and voice.get("claps") is False:
+            # Whoever said yes to hands-free was never offered the claps, and wondered why nothing happened.
+            voice["claps"] = True
+    if kept:
+        kept["written"] = _WRITTEN
     if isinstance(voice, dict) and voice.get("phrases") == list(_ALL_PHRASES):
         # Every setting is saved with the others, so these hold the three phrases of 0.3 although nobody chose
         # them: they were only what a new installation listened for at the time.

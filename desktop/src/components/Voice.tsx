@@ -95,14 +95,14 @@ export function VoiceLine({ brief = false }: { brief?: boolean }) {
   const answer = (yes: boolean): void => {
     rememberAsked()
     setAsked(true)
-    if (yes) void change({ voice: { microphone: true, wake_word: true } })
+    if (yes) void change({ voice: { microphone: true, wake_word: true, claps: true } })
   }
   return (
     <AnimatePresence initial={false}>
       {assistant && invited && (
         <motion.div key="invited" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={QUICK} className="pointer-events-auto mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 text-note" role="group" aria-label="Hands-free" data-voice-line="invited">
           <Mic size={15} className="shrink-0 text-cyan" aria-hidden />
-          <span className="min-w-0 flex-1 basis-80 text-soft">Call NEXUS by its name? The microphone then stays open and waits for “Hey Jarvis”. Sound stays on this computer, and no sound is kept.</span>
+          <span className="min-w-0 flex-1 basis-80 text-soft">Call NEXUS without touching anything? The microphone then stays open and waits for “Hey Jarvis”, “Wake up Jarvis” or two claps. Sound stays on this computer, and no sound is kept.</span>
           <button type="button" onClick={() => answer(true)} className="press chosen shrink-0 rounded-control border px-2.5 py-1 text-note text-ink hover:bg-cyan/15">Turn on hands-free</button>
           <button type="button" onClick={() => answer(false)} className="press shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Not now</button>
         </motion.div>

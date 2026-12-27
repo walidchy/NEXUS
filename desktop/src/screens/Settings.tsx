@@ -193,15 +193,14 @@ function Hearing() {
   const packs = usePacks(['ears', 'voice'])
   const { microphone, wake_word, phrases, claps, speak: speaks } = settings.voice
   const native = Boolean(status?.native)
-  const [only] = phrases
   const missing = packs?.filter((pack) => pack.state !== 'ready') ?? []
   return (
     <Card title="Voice" aside={<Button small tone="ghost" onClick={() => open('settings', 'advanced')}>Microphone, phrases, voices</Button>}>
       <div className="divide-y divide-line">
         <Switch on={microphone} label="Microphone" detail="Off means off: nothing is opened. Sound is understood on this computer and not saved." onChange={(on) => void change({ voice: { microphone: on } })} />
         {assistant?.mode === 'error' && <p className="py-3 text-body text-amber">{assistant.problem}</p>}
-        <Switch on={wake_word} disabled={!microphone || (!native && !status?.ears)} label={phrases.length === 1 && only ? `Wake when I say “${PHRASES[only]}”` : 'Wake when I say its name'} detail="A small detector waits for the phrase. Everything else is dropped at once. After an answer NEXUS listens for eight seconds, then rests." onChange={(on) => void change({ voice: { wake_word: on } })} />
-        <Switch on={claps} disabled={!microphone || !native} label="Wake when I clap twice" detail={native ? 'Two sharp claps, about half a second apart.' : 'This needs the desktop application.'} onChange={(on) => void change({ voice: { claps: on } })} />
+        <Switch on={wake_word} disabled={!microphone || (!native && !status?.ears)} label={phrases.length ? `Wake when I say ${phrases.map((phrase) => `“${PHRASES[phrase]}”`).join(' or ')}` : 'Wake when I say its name'} detail="A small detector waits for the phrase. Everything else is dropped at once. After an answer NEXUS listens for eight seconds, then rests." onChange={(on) => void change({ voice: { wake_word: on } })} />
+        <Switch on={claps} disabled={!microphone || !native} label="Wake when I clap twice" detail={native ? 'Two claps in a row, a quarter to half a second apart, then silence.' : 'This needs the desktop application.'} onChange={(on) => void change({ voice: { claps: on } })} />
         <Switch on={speaks} label="Answer aloud" detail="When you spoke to it, in one or two sentences." onChange={(on) => void change({ voice: { speak: on } })} />
       </div>
       {missing.length > 0 && (

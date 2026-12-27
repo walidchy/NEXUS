@@ -155,16 +155,36 @@ def test_what_nexus_noted_by_itself_leaves_the_memory_with_the_update(tmp_path: 
 def test_the_three_phrases_of_an_older_version_were_not_a_choice(database: Database) -> None:
     """0.3 listened for three phrases and saved them with every other setting, as it saved “keep listening”.
 
-    One phrase is listened for now, and a conversation ends by itself. Who chose their own phrases keeps them.
+    Two phrases are listened for now, and a conversation ends by itself. Who chose their own phrases keeps them.
     """
     table = SettingsTable(database)
     saved = {"microphone": True, "phrases": ["hey_jarvis", "wake_up_jarvis", "hey_nexus"], "keep_listening": True}
     table.set("settings", {"voice": {**saved, "follow_up_seconds": 60}, "trust": "trusted", "trust_chosen": True})
     found = SettingsStore(table).current
-    assert (found.voice.phrases, found.voice.microphone, found.trust) == (("hey_jarvis",), True, "full")
+    assert (found.voice.phrases, found.voice.microphone, found.trust) == (
+        ("hey_jarvis", "wake_up_jarvis"),
+        True,
+        "full",
+    )
     assert "keep_listening" not in found.voice.model_dump()
     table.set("settings", {"voice": {"phrases": ["hey_nexus", "hey_jarvis"]}})
     assert SettingsStore(table).current.voice.phrases == ("hey_nexus", "hey_jarvis")
+
+
+def test_who_said_yes_to_hands_free_can_clap_and_say_wake_up_after_the_update(database: Database) -> None:
+    """0.4 to 0.6 heard “Hey Jarvis” alone, and the claps were a switch nobody was told about.
+
+    It is done once. A choice that is made afterwards stays, and a microphone that was not open does not open.
+    """
+    table = SettingsTable(database)
+    table.set("settings", {"voice": {"microphone": True, "wake_word": True, "phrases": ["hey_jarvis"], "claps": False}})
+    store = SettingsStore(table)
+    assert (store.current.voice.phrases, store.current.voice.claps) == (("hey_jarvis", "wake_up_jarvis"), True)
+    store.update({"voice": {"claps": False, "phrases": ["hey_jarvis"]}})
+    again = SettingsStore(table).current.voice
+    assert (again.phrases, again.claps) == (("hey_jarvis",), False)
+    table.set("settings", {"voice": {"microphone": True, "wake_word": False, "claps": False}})
+    assert not SettingsStore(table).current.voice.claps, "the microphone was only for the button"
 
 
 @pytest.mark.parametrize(
