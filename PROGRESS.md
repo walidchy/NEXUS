@@ -194,7 +194,7 @@ Walid handed all five over on 27 December. Each took the default of the plan.
 | 2. The brain | See below | **Done in 0.5.0, measured with real models on a small Linux machine. Not yet on the laptop** | 47 tasks with a check each: 47 of 47 with Qwen 3.5 4B, 13 of the 13 everyday requests of the audit. `test_agent.py`, `test_general_tools.py`, `test_commands.py`, `test_web.py`, `test_evals.py` |
 | 3. The voice | Its own voice taken out of the microphone, a wake word measured on Walid's recordings, hearing for Darija, answers that start while they are still being made | Planned | An eight-hour day on his laptop |
 | 4. Simple | See below | **Done in 0.6.0, in the tests and the journeys. Not yet tried by a person on Windows** | `e2e/journeys.spec.ts` (first run, settings), `test_database.py`, `test_api.py`, `test_memory.py`. The three minutes from installing to the first spoken task were not timed: that needs the laptop |
-| 5. Finish | Documents that tell the truth about the new design, old tests removed or rewritten, a release | Planned | CI on Windows and Linux |
+| 5. Finish | Documents that tell the truth about the new design, old tests removed or rewritten, a release | **Done for phases 1, 2 and 4: releases 0.4.0, 0.5.0 and 0.6.0, and new pictures in the README.** Phase 3 (the voice) is open and needs recordings from the laptop | CI on Windows and Linux, with the installer put over a used 0.6.0 and over 0.1.0 |
 
 Parked until phases 1 to 4 pass: Phone Link beyond its first step, new screens, new rules of the grammar, new work
 on the look.

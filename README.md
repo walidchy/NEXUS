@@ -14,7 +14,7 @@ An assistant that lives on your Windows computer. It opens, starts and checks th
 [![Release](https://img.shields.io/github/v/release/walidchy/NEXUS?color=3fe0f0&label=release)](https://github.com/walidchy/NEXUS/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-8496a1)](LICENSE)
 
-<img src="docs/images/center.webp" alt="The command center after “start Sentinel AI and check PostgreSQL”: four steps, each one checked">
+<img src="docs/images/center.webp" alt="One sentence carried out by a model on the computer: a folder made and two photos moved into it, in four steps, each one checked">
 
 </div>
 
@@ -84,7 +84,7 @@ flowchart LR
 <table>
 <tr>
 <td width="50%"><img src="docs/images/permission.webp" alt="A plan of two steps that waits for permission, with the choices for each step"><br><b>It asks as much as you want.</b> Full access, a question before every change, or looking only: you choose once. What cannot be undone is asked in every case, and what was not said to it is never an order.</td>
-<td width="50%"><img src="docs/images/project.webp" alt="A project with its commands and the services it needs"><br><b>It knows your projects.</b> It reads their files to learn how they start. It runs nothing to find out.</td>
+<td width="50%"><img src="docs/images/project.webp" alt="A project read from its files, with what it runs"><br><b>It knows your projects.</b> It reads their files to learn how they start. It runs nothing to find out.</td>
 </tr>
 <tr>
 <td><img src="docs/images/history.webp" alt="The history of plans, and one of them open with what was seen after each step"><br><b>It remembers what it did.</b> Say “undo that” and a file goes back where it was.</td>
