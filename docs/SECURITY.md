@@ -53,7 +53,7 @@ said over a step that failed, was refused or never ran.
 
 ## How much it asks
 
-One switch, chosen on the first day and found under Settings, Permissions. It is the setting `trust`, and
+One switch, chosen on the first day and found on the first screen of Settings. It is the setting `trust`, and
 `security/policy.py` reads it each time a step is planned.
 
 | Choice | Runs without a question | Asked |
@@ -99,6 +99,7 @@ No choice reaches further than this:
 
 - Passwords, keys and tokens are removed from history, logs, memories and search results (`security/redaction.py`). A memory that holds one is refused.
 - A key for an outside model goes to the password store of the system (Windows Credential Manager), never to the database.
+- The memory holds what the user asked NEXUS to remember, and nothing it noted by itself. A conversation is deleted 30 days after its last word, with its plans, unless the user chose otherwise. The sealed log is kept.
 - Sound and screen pictures stay in memory and are dropped after use. The microphone, the screen and control of other applications are off until the user turns them on, and a mark shows when the screen is read.
 - The voice keeps a flight recorder, `logs/voice.jsonl`: that it was called, that a sentence was read and how long it was, what it took for itself, and how long each stage took. No sound and no words. For a [trial](TRIAL.md) the user can add the words, and three seconds of sound around every call, for one day at a time. The switch is in Diagnostics, the sealed log notes when it was turned on and off, and everything older than a week is removed.
 

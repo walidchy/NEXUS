@@ -193,7 +193,7 @@ Walid handed all five over on 27 December. Each took the default of the plan.
 | 1. Stop the misbehaviour | See below | **Done in 0.4.0, in the pretend room. Not yet measured on the laptop** | The eleven tests pass. `test_assistant.py`, `test_instance.py`, the Rust tests of the shell |
 | 2. The brain | See below | **Done in 0.5.0, measured with real models on a small Linux machine. Not yet on the laptop** | 47 tasks with a check each: 47 of 47 with Qwen 3.5 4B, 13 of the 13 everyday requests of the audit. `test_agent.py`, `test_general_tools.py`, `test_commands.py`, `test_web.py`, `test_evals.py` |
 | 3. The voice | Its own voice taken out of the microphone, a wake word measured on Walid's recordings, hearing for Darija, answers that start while they are still being made | Planned | An eight-hour day on his laptop |
-| 4. Simple | A first run of three steps and one screen of settings; memory only when asked | Planned | From installing to the first spoken task in three minutes |
+| 4. Simple | See below | **Done in 0.6.0, in the tests and the journeys. Not yet tried by a person on Windows** | `e2e/journeys.spec.ts` (first run, settings), `test_database.py`, `test_api.py`, `test_memory.py`. The three minutes from installing to the first spoken task were not timed: that needs the laptop |
 | 5. Finish | Documents that tell the truth about the new design, old tests removed or rewritten, a release | Planned | CI on Windows and Linux |
 
 Parked until phases 1 to 4 pass: Phone Link beyond its first step, new screens, new rules of the grammar, new work
@@ -316,10 +316,28 @@ the window pass, and clippy and the 11 tests of the shell pass. The Windows jobs
 - **Nothing here was run on Windows by a person.** The tests run on Windows in CI, with PowerShell as the
   command line. The clipboard tools use PowerShell and were only tried with a pretend clipboard.
 
+### Phase 4, as built (0.6.0)
+
+| What | How | Shown by |
+| :-- | :-- | :-- |
+| First run | Three questions: a name, the access level, who thinks. It was five steps. The folder with the code moved to the Projects screen. The microphone is not asked for here: it is offered once above the line to write on, and stays closed for whoever says no | `e2e/journeys.spec.ts`, the first journey |
+| Settings | One screen: name, start with Windows, access level, language model (the one model that fits, or a service with a key), four switches for the voice with what they still need, what is kept. A second page, Advanced, for what few people change. Nine pages became five, two of them settings | `e2e/journeys.spec.ts`, with the accessibility check on both pages |
+| Knobs that are gone | Wake and clap sensitivity, seconds between two calls, which window comes, the limits and the patience of alerts, days of readings and of unused memories, the quality of the core, motion. They are constants beside the code that uses them. The core draws less on battery; motion follows the system. Settings saved by older versions are read, their choices kept and these knobs let go | `test_the_knobs_of_an_older_version_are_let_go_and_the_choices_are_kept` |
+| Memory | Nothing is noted unasked. Migration 0003 removes the lines every plan left until 0.5, except pinned ones. The model is told to remember only when asked | `test_what_was_done_is_in_the_history_and_not_in_the_memory`, `test_what_nexus_noted_by_itself_leaves_the_memory_with_the_update` |
+| Conversations | Kept 30 days from their last word, with their plans; 90 days or until deleted by choice; all deleted at once from Settings. The setting existed since 0.1 and did nothing: now it is applied at start, every hour and when it is changed. A conversation with a plan at work stays. A saved 0 of an older version was nobody's choice and becomes 30 | `test_conversations_are_kept_for_as_long_as_the_user_chose`, `test_keeping_every_conversation_was_not_a_choice_before_it_could_be_made` |
+
+Checked on the code of 0.6.0, on the build machine: 2,247 tests of the service pass and 23 are skipped, ruff and
+mypy in strict mode are clean, 81 tests and 23 journeys of the window pass (there were 27: the five pages of
+settings that are gone had one each, Advanced has one), clippy and the 11 tests of the shell pass.
+
+**Not done, and why.** A card that shows “what NEXUS knows about you” in one place was not built: the Memory
+screen already lists every line with edit, pin and forget, and now says that nothing is noted unasked. The
+three minutes from installing to the first spoken task were not timed.
+
 ### What Walid has to do now
 
-Install 0.5.0. In **Settings, Model**, choose **This computer** and download the model marked *Fits this
-computer*. Under **Permissions**, choose **Full access**. Then:
+Install the newest version. On the first run, choose **Full access**, then **Get it** for the model on this
+computer (it is the one marked as fitting). Then:
 
 1. Type the requests the audit used, one after the other, and look at each result on the computer itself:
    “what time is it”, “create a new React project called shop and install tailwind”, “write a python script
