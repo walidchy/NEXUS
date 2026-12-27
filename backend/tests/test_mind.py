@@ -377,3 +377,14 @@ def test_old_results_give_way_when_the_model_cannot_hold_everything() -> None:
         "[the rest of this older result was dropped]"
     )
     assert all(len(turn["content"]) > 6000 for turn in large[2:]), "a model that can hold it all is given it all"
+
+
+def test_a_model_on_this_computer_is_given_time_to_read_its_instructions() -> None:
+    """On two cores a 4B model read its instructions for 135 seconds before its first word, and was given up on
+    after 120. A service that says nothing for two minutes is not coming back."""
+    from nexus.providers.base import patience
+    from nexus.providers.openai import OpenAICompatible
+
+    here = OpenAICompatible("http://127.0.0.1:48112/v1", "local")
+    away = OpenAICompatible("https://api.example.org/v1", "some-model", key="k")
+    assert (here._client.timeout.read, away._client.timeout.read) == (patience(True), patience(False)) == (600.0, 120.0)

@@ -16,6 +16,7 @@ from nexus.providers.base import (
     as_messages,
     names_of,
     offered,
+    patience,
     read_arguments,
     readable,
 )
@@ -26,9 +27,11 @@ DEFAULT_URL = "http://127.0.0.1:11434"
 class Ollama(LanguageModel):
     def __init__(self, url: str, name: str, embedder: str = "", client: httpx.AsyncClient | None = None) -> None:
         self._url, self._name, self._embedder = (url or DEFAULT_URL).rstrip("/"), name, embedder
-        self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(120, connect=3), trust_env=False)
         self.label = f"Ollama · {name}"
         self.private = urlsplit(self._url).hostname in {"127.0.0.1", "localhost", "::1"}
+        self._client = client or httpx.AsyncClient(
+            timeout=httpx.Timeout(patience(self.private), connect=3), trust_env=False
+        )
 
     async def models(self) -> list[str]:
         try:

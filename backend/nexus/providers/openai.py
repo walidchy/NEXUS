@@ -16,6 +16,7 @@ from nexus.providers.base import (
     as_messages,
     names_of,
     offered,
+    patience,
     read_arguments,
     readable,
 )
@@ -45,7 +46,7 @@ class OpenAICompatible(LanguageModel):
         self.label = label or f"{host} · {name}"
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         self._client = client or httpx.AsyncClient(
-            timeout=httpx.Timeout(120, connect=5), headers=headers, trust_env=not self.private
+            timeout=httpx.Timeout(patience(self.private), connect=5), headers=headers, trust_env=not self.private
         )
 
     async def ready(self) -> bool:

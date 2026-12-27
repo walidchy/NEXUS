@@ -330,6 +330,11 @@ Checked on the code of 0.6.0, on the build machine: 2,247 tests of the service p
 mypy in strict mode are clean, 81 tests and 23 journeys of the window pass (there were 27: the five pages of
 settings that are gone had one each, Advanced has one), clippy and the 11 tests of the shell pass.
 
+Found while taking pictures of the real window with the real 4B model: with the two cores also drawing the core
+in software, the model read its instructions for longer than the 120 seconds NEXUS waited, and the first task
+ended with “the language model did not answer”. A model on this computer is now waited for up to ten minutes
+(`test_a_model_on_this_computer_is_given_time_to_read_its_instructions`). A service keeps its two.
+
 **Not done, and why.** A card that shows “what NEXUS knows about you” in one place was not built: the Memory
 screen already lists every line with edit, pin and forget, and now says that nothing is noted unasked. The
 three minutes from installing to the first spoken task were not timed.

@@ -10,6 +10,8 @@
 - **Memory holds only what you asked for.** Until now every plan that changed something left a line in the memory. Those lines are removed by this update, unless you pinned one. What NEXUS did is in History, as before.
 - **Conversations end.** A conversation is kept for 30 days after its last word, with the plans that came from it. You can choose 90 days or “until I delete them”, and delete all of them at once. If you never chose, you get the 30 days. The sealed log of what NEXUS did is kept apart and keeps a line for it.
 
+- **A slow first answer is waited for.** A model on your computer reads its instructions before its first word. On a slow processor that took longer than the two minutes NEXUS waited, and the first request failed. It now waits up to ten minutes for a model on this computer, and two for a service.
+
 **Not tried by a person on Windows yet.** The tests and the journeys through the window pass on Linux and in CI on Windows.
 
 ## New in 0.5: it carries out tasks by itself

@@ -85,6 +85,15 @@ def readable(error: httpx.HTTPError, label: str) -> ModelError:
 # -- tools, as the OpenAI chat format writes them -----------------------------------------------
 
 
+def patience(private: bool) -> float:
+    """Seconds without a word before a model is given up on.
+
+    A model on this computer reads its instructions and tools before its first word, and on two cores that
+    took 135 seconds, once. A service that is silent for two minutes is not coming back.
+    """
+    return 600.0 if private else 120.0
+
+
 def wire_name(name: str) -> str:
     """`files.read` travels as `files_read`: most servers allow letters, digits, `_` and `-` only."""
     return name.replace(".", "_")
