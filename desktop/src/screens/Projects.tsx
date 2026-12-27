@@ -96,7 +96,7 @@ function Detail({ project, onRemoved }: { project: Project; onRemoved: () => voi
     onRemoved()
   }
   return (
-    <div className="grid max-w-4xl gap-4">
+    <div className="grid max-w-4xl grid-cols-1 gap-4">
       <div>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">

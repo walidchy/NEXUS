@@ -51,7 +51,7 @@ export default function Timeline() {
         <Empty title="Nothing has run yet">Give NEXUS an order in the center. Its plan, permissions and results will stay here.</Empty>
       ) : (
         <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,52rem)_minmax(0,29rem)]">
-          <div className="grid gap-8">
+          <div className="grid grid-cols-1 gap-8">
             {[...days].map(([date, group]) => (
               <section key={date}>
                 <Heading className="mb-2">{day.format(new Date(date))}</Heading>
@@ -61,7 +61,7 @@ export default function Timeline() {
                     return (
                       <li key={plan.id} className="group/row">
                         <button type="button" onClick={() => { setChosen(plan.id); setPicked(null) }} aria-current={shown?.id === plan.id ? 'true' : undefined} className={cx('press flex w-full items-center gap-4 rounded-row px-3 py-2.5 text-left', shown?.id === plan.id ? 'bg-raised' : 'hover:bg-graphite')}>
-                          <span className="num w-10 shrink-0 text-soft">{time(plan.created_at)}</span>
+                          <span className="num w-11 shrink-0 text-soft">{time(plan.created_at)}</span>
                           {/* The line runs through the mark of every plan of the day: from the first one down, to the last one. */}
                           <span className="relative grid shrink-0 place-items-center self-stretch before:absolute before:-inset-y-2.5 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-line group-first/row:before:top-1/2 group-last/row:before:bottom-1/2" aria-hidden>
                             <span className="relative size-2.5 rounded-full border-2 border-void" style={{ background: LOOKS[end.look].css, boxShadow: `0 0 0 1px ${LOOKS[end.look].css}` }} />
