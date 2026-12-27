@@ -5,25 +5,32 @@ and every place that can hold keys, stay closed.
 """
 
 import asyncio
+import base64
+import contextlib
 import fnmatch
 import hashlib
+import heapq
 import os
+import re
 import shutil
 import time
+import zipfile
 from collections import Counter
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict
 from rapidfuzz import fuzz
 from send2trash import send2trash
 
 from nexus.application.say import say
 from nexus.domain.clock import now
+from nexus.domain.language.text import fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
-from nexus.infrastructure import documents
+from nexus.infrastructure import documents, office
 from nexus.security.places import Forbidden
 from nexus.security.policy import Scope
 from nexus.security.redaction import HIDDEN, redact
@@ -72,8 +79,28 @@ KINDS: dict[str, frozenset[str]] = {
         ]
     ),
 }
+# How people and models call them.
+_KIND_OF = {
+    **dict.fromkeys(("image", "images", "photo", "photos", "picture", "pictures", "pics"), "Images"),
+    **dict.fromkeys(("video", "videos", "movie", "movies", "films"), "Videos"),
+    **dict.fromkeys(("music", "musique", "audio", "song", "songs", "sounds"), "Music"),
+    **dict.fromkeys(("document", "documents", "docs"), "Documents"),
+    **dict.fromkeys(("archive", "archives", "zips"), "Archives"),
+    **dict.fromkeys(("installer", "installers"), "Installers"),
+}
+# What the name of a file ends with. Somebody may want a folder called "v1.2", and nobody one called "todo.txt".
+_ENDINGS = frozenset().union(*KINDS.values())
 # A file that is still being written keeps one of these until it is complete.
 _UNFINISHED = frozenset({"crdownload", "part", "partial", "tmp", "download"})
+# What nobody can write as a text, by its ending.
+_NO_TEXT = frozenset(
+    {
+        *("pdf", "doc", "xls", "ppt", "pptx", "odt", "ods", "odp", "rtf", "png", "jpg", "jpeg", "gif", "webp", "bmp"),
+        *("mp3", "mp4", "wav", "ogg", "mov", "avi", "mkv", "zip", "rar", "7z", "gz", "exe", "dll", "msi", "lnk"),
+    }
+)
+# Files that have a name and no ending.
+_WITHOUT_ENDING = frozenset({"readme", "license", "makefile", "dockerfile", "changelog", "procfile"})
 
 
 def _scope(box: Toolbox, *said: str, change: bool = True) -> Scope:
@@ -103,6 +130,93 @@ def _missing(box: Toolbox, said: str, path: Path) -> ToolError:
     )
 
 
+def _where_to(box: Toolbox, path: str, destination: str) -> str:
+    """Where a file is to go. A new name alone, like `final.txt`, means the folder the file is in.
+
+    Two real models renamed a file of the desktop that way, and it left the desktop. A name that is a folder of the
+    user's, like `Pictures`, is that folder.
+    """
+    name, folder = destination.strip().strip("\"'"), re.match(r".*[\\/]", path.strip().strip("\"'"))
+    if folder is None or not name or re.search(r"[\\/~%$]", name) or name in {".", ".."}:
+        return destination
+    known = box.places.known(name.casefold()) is not None or (box.places.home / name).exists()
+    return destination if known else folder.group() + name
+
+
+def _landing(origin: Path, place: Path) -> Path:
+    """The path a file gets. Inside a folder it keeps its name, and nothing that is there is replaced."""
+    if place.is_dir():
+        return _free(place / origin.name)
+    if origin.is_file() and origin.suffix and not place.suffix and place.name.casefold() not in _WITHOUT_ENDING:
+        # A folder was meant, and `photo.jpg` would become a file called `Holidays`.
+        raise ToolError(
+            f"There is no folder {place}. Make it first with files.folder, or write the new name with its ending, "
+            f"like {place.name}{origin.suffix}."
+        )
+    return _free(place)
+
+
+def _wanted(name: str, only: str) -> bool:
+    """Whether a file is one of those: `images`, `*.pdf`, `jpg, png`. Nothing said means every file."""
+    name = name.casefold()
+    for part in filter(None, map(str.strip, re.split(r"[,;]", only.casefold()))):
+        if kind := _KIND_OF.get(part):
+            if Path(name).suffix[1:] in KINDS[kind]:
+                return True
+        elif fnmatch.fnmatch(name, part if re.search(r"[*?.\[]", part.lstrip(".")) else f"*.{part.lstrip('.')}"):
+            return True
+    return not only.strip()
+
+
+def _chosen(box: Toolbox, said: str, origin: Path, only: str) -> list[Path]:
+    """What is moved or copied: one thing, or the files of a folder that match."""
+    if not origin.exists():
+        raise _missing(box, said, origin)
+    if not only.strip():
+        return [origin]
+    if not origin.is_dir():
+        raise ToolError(f"{origin.name} is a file. `only` is for a folder with many files.")
+    found = [path for path in sorted(origin.iterdir()) if path.is_file() and _wanted(path.name, only)]
+    allowed = []
+    for path in found:
+        with contextlib.suppress(Forbidden):
+            box.places.never(path)
+            allowed.append(path)
+    if not allowed:
+        raise ToolError(f"There is no such file in {origin} ({only}).", absent=True)
+    return allowed
+
+
+def _pack(box: Toolbox, chosen: list[Path], target: Path) -> int:
+    """A zip of these files and folders. What holds keys stays out of it, and so does the zip itself."""
+    count, packed_so_far = 0, 0
+    try:
+        with zipfile.ZipFile(target, "x", zipfile.ZIP_DEFLATED) as held:
+            for top in chosen:
+                inside = sorted(top.rglob("*")) if top.is_dir() else [top]
+                for path in inside:
+                    if path == target or path.is_symlink() or not path.is_file():
+                        continue
+                    try:
+                        box.places.never(path)
+                    except Forbidden:
+                        continue
+                    packed_so_far += path.stat().st_size
+                    if packed_so_far > _PACKED:
+                        raise ToolError(f"{top.name} is too large to pack ({_size(packed_so_far)} so far).")
+                    held.write(path, path.relative_to(top.parent))
+                    count += 1
+    except BaseException as error:
+        target.unlink(missing_ok=True)
+        if isinstance(error, OSError):
+            raise ToolError(f"It could not be packed: {error.strerror or error}.") from error
+        raise
+    if not count:
+        target.unlink(missing_ok=True)
+        raise ToolError("There is nothing in it to pack.")
+    return count
+
+
 def _free(path: Path) -> Path:
     """`report.pdf` → `report (2).pdf` when the name is taken. Nothing is ever overwritten."""
     candidate, number = path, 1
@@ -119,7 +233,10 @@ class FindParams(Params):
 class FilesFind(Tool[FindParams]):
     name = "files.find"
     risk = Risk.READ_ONLY
-    summary = "Search the folders the user added to NEXUS, by file name and by content."
+    summary = (
+        "Find a file or folder by its name, or a part of it, anywhere in the user's folders: cv, invoice, *.pdf. "
+        "Folders the user added to NEXUS are searched by content too."
+    )
     brings = frozenset({"private"})
     params = FindParams
     offered = True
@@ -128,22 +245,95 @@ class FilesFind(Tool[FindParams]):
         return say(self.name, language, text=params.text)
 
     def scope(self, params: FindParams, box: Toolbox) -> Scope:
-        return Scope(key="knowledge", label="The folders you added")
+        return Scope(key="knowledge", label="Your folders, and the ones you added")
 
     async def run(self, params: FindParams, box: Toolbox) -> Outcome:
+        named = await asyncio.to_thread(_by_name, box, params.text)
         found = await box.knowledge.search(params.text, limit=8)
-        if not found:
+        if not found and not named:
             raise ToolError(
                 f"Nothing matches “{params.text}” in your folders.",
                 hint="add-folder" if box.knowledge.empty() else None,
             )
-        names = list(dict.fromkeys(row["title"] for row in found))
-        fact = Fact(key="fact.found", values={"count": len(found), "names": ", ".join(names[:3])})
+        facts, told = [], []
+        if named:
+            shown = ", ".join(path.name for path in named[:3])
+            facts.append(Fact(key="fact.found_files", values={"count": len(named), "names": shown}))
+            told.append("By name:\n" + "\n".join(f"{path}{_beside(path)}" for path in named))
+        titles = list(dict.fromkeys(row["title"] for row in found))
+        if found:
+            facts.append(Fact(key="fact.found", values={"count": len(found), "names": ", ".join(titles[:3])}))
+            told.append("By content:\n" + "\n".join(f"{row['title']}: {row.get('text', '')[:200]}" for row in found))
         return Outcome(
-            summary=f"{len(found)} passages in {len(names)} files",
-            facts=[fact],
-            data={"passages": found},
+            summary=f"{len(named)} files by name, {len(found)} passages in {len(titles)} files",
+            facts=facts,
+            data={"passages": found, "paths": [str(path) for path in named]},
+            told="\n".join(told),
         )
+
+
+# Folders that hold thousands of files nobody looks for by name.
+_THICKETS = frozenset({"node_modules", "__pycache__", "venv", "env", "site-packages", "target", "dist", "appdata"})
+_FOUND, _DEEP, _LOOKING, _TOP = 12, 6, 4.0, 25
+# How much one zip may take in.
+_PACKED = 4_000_000_000
+
+
+def _by_name(box: Toolbox, text: str) -> list[Path]:
+    """Files and folders whose name holds these words, the closest first and the newest before the others.
+
+    It looks level by level, so what lies near the top is found before the time is up.
+    """
+    wanted, words = text.strip().strip("\"'").casefold(), fold(text).replace("*", " ").split()
+    if not words:
+        return []
+    found: list[tuple[int, float, Path]] = []
+    for path, _, facts in _around(box, [*box.places.roots, box.places.home], _DEEP):
+        name = path.name.casefold()
+        near = 0 if name == wanted else 1 if path.stem.casefold() == wanted else 2
+        if near < 2 or fnmatch.fnmatch(name, wanted) or all(word in fold(path.name) for word in words):
+            found.append((near, -facts.st_mtime, path))
+    return [path for _, _, path in sorted(found)[:_FOUND]]
+
+
+def _around(box: Toolbox, folders: list[Path], deep: int) -> Iterator[tuple[Path, bool, os.stat_result]]:
+    """What lies in these folders and below them, whether it is a folder, and its size and date.
+
+    It goes level by level, so what lies near the top is seen before the time is up.
+    """
+    level, until, seen = list(dict.fromkeys(folders)), time.monotonic() + _LOOKING, set[Path]()
+    for _ in range(deep):
+        below: list[Path] = []
+        for folder in level:
+            if folder in seen or time.monotonic() > until:
+                continue
+            seen.add(folder)
+            try:
+                entries = list(os.scandir(folder))
+            except OSError:
+                continue
+            for entry in entries:
+                name, path = entry.name.casefold(), Path(entry.path)
+                if name.startswith((".", "~$")) or name in _THICKETS:
+                    continue
+                try:
+                    box.places.never(path)
+                    inside, facts = entry.is_dir(follow_symlinks=False), entry.stat(follow_symlinks=False)
+                except (Forbidden, OSError):
+                    continue
+                if inside:
+                    below.append(path)
+                yield path, inside, facts
+        level = below
+
+
+def _beside(path: Path) -> str:
+    try:
+        facts = path.stat()
+    except OSError:
+        return ""
+    when = f"{datetime.fromtimestamp(facts.st_mtime):%Y-%m-%d}"
+    return f"  (folder, {when})" if path.is_dir() else f"  ({_size(facts.st_size)}, {when})"
 
 
 class FolderParams(Params):
@@ -155,8 +345,8 @@ class FilesFolder(Tool[FolderParams]):
     name = "files.folder"
     risk = Risk.SENSITIVE
     summary = (
-        "Create an empty folder (for a file, use files.write). "
-        "`place` is the folder it goes in: a path, or documents, desktop, downloads."
+        "Make an empty folder, like Work or Photos 2026. `place` is the folder it goes in: a path, or documents, "
+        "desktop, downloads. A name like notes.txt or app.py is a file: make it with files.write."
     )
     params = FolderParams
     offered = True
@@ -182,6 +372,9 @@ class FilesFolder(Tool[FolderParams]):
 
     async def run(self, params: FolderParams, box: Toolbox) -> Outcome:
         path = self._path(params, box)
+        if path.suffix[1:].casefold() in _ENDINGS:
+            # Small models make a folder called todo.txt, and then cannot write the file.
+            raise ToolError(f"{path.name} is the name of a file and not of a folder. Make it with files.write.")
         path.mkdir(parents=True)
         return Outcome(summary=f"Created {path}", data={"path": str(path)}, undo={"path": str(path)})
 
@@ -247,44 +440,110 @@ class FilesNote(Tool[NoteParams]):
 
 class MoveParams(Params):
     path: str
-    destination: str
+    # The folder it goes to. Empty leaves it where it is, for a new name.
+    destination: str = ""
+    # A new name, without a folder.
+    name: str = ""
+    # With a folder as `path`: only these files in it.
+    only: str = ""
 
 
 class FilesMove(Tool[MoveParams]):
     name = "files.move"
     risk = Risk.SENSITIVE
-    summary = "Move or rename one file or folder. An existing file is never replaced."
+    summary = (
+        "Move a file or folder: `destination` is the folder it goes to, like Pictures. Or rename it: `name` is the new "
+        "name, like final.txt. For many files at once, `path` is their folder and `only` says which: images, videos, "
+        "music, documents, or a pattern like *.pdf. Then `name` holiday-* puts holiday- before each old name, and "
+        "`name` trip makes trip-1, trip-2 and so on, in their order. An existing file is never replaced."
+    )
     params = MoveParams
     offered = True
 
     def title(self, params: MoveParams, box: Toolbox, language: Language) -> str:
-        return say(self.name, language, name=Path(params.path).name, place=params.destination)
+        name = f"{Path(params.path).name} ({params.only})" if params.only else Path(params.path).name
+        return say(self.name, language, name=name, place=params.destination or params.name)
+
+    @staticmethod
+    def _to(params: MoveParams, box: Toolbox) -> str:
+        """Where it goes, with its new name if it gets one."""
+        if params.only.strip():
+            return params.destination.strip() or params.path
+        if not params.name.strip():
+            return _where_to(box, params.path, params.destination)
+        if re.search(r"[\\/]", params.name):
+            return params.name
+        origin, name = box.places.locate(params.path), params.name.strip()
+        if origin.is_file() and not Path(name).suffix:
+            name += origin.suffix
+        return str((box.places.locate(params.destination) if params.destination.strip() else origin.parent) / name)
 
     def scope(self, params: MoveParams, box: Toolbox) -> Scope:
-        return _scope(box, params.path, params.destination)
+        try:
+            return _scope(box, params.path, self._to(params, box) or params.path)
+        except Forbidden as error:
+            return Scope(key=f"files:{params.path}", label=params.path, forbidden=str(error))
 
     async def run(self, params: MoveParams, box: Toolbox) -> Outcome:
-        origin = box.places.locate(params.path, change=True)
-        place = box.places.locate(params.destination, change=True)
-        if not origin.exists():
-            raise _missing(box, params.path, origin)
-        if origin in (place, *place.parents):
+        origin, said = box.places.locate(params.path, change=True), self._to(params, box)
+        if not said.strip():
+            raise ToolError("Say where it goes with `destination`, or its new name with `name`.")
+        place = box.places.locate(said, change=True)
+        chosen = _chosen(box, params.path, origin, params.only)
+        if chosen == [origin] and origin in (*box.places.roots, box.places.home):
+            # A real model was asked for the photos, and moved the whole Downloads folder.
+            raise ToolError(
+                f"{origin.name} is one of the user's own folders and stays where it is. To take the files in it, say "
+                "which with `only`, like images or *.pdf. To pack it, use files.copy with `zip`."
+            )
+        if chosen == [origin] and origin in (place, *place.parents):
             raise ToolError("A folder cannot be moved inside itself.")
-        target = _free(place / origin.name if place.is_dir() else place)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(shutil.move, str(origin), str(target))
+        if place == chosen[0].parent and not (params.only and params.name.strip()):
+            # A real model meant to rename two photos that way, and said that it had.
+            what = "They are" if params.only else f"{origin.name} is"
+            how = "`name`, with a star for the old name, like new-*" if params.only else "its new name as `name`"
+            raise ToolError(f"{what} in {place} already. To rename, give {how}.")
+        if params.only and not place.is_dir():
+            place.mkdir(parents=True, exist_ok=True)
+        moves = []
+        for number, path in enumerate(chosen, start=1):
+            if params.only and params.name.strip():
+                target = _free(place / _renamed(path, params.name.strip(), number if len(chosen) > 1 else 0))
+            else:
+                target = _landing(path, place)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            await asyncio.to_thread(shutil.move, str(path), str(target))
+            moves.append([str(path), str(target)])
         return Outcome(
-            summary=f"Moved to {target}",
-            data={"from": str(origin), "to": str(target)},
-            undo={"moves": [[str(origin), str(target)]]},
+            summary=f"Moved to {moves[0][1]}" if len(moves) == 1 else f"Moved {len(moves)} files to {place}",
+            data={"from": moves[0][0], "to": moves[0][1], "count": len(moves)},
+            told=_told_many("Moved", moves, place) if params.only else "",
+            undo={"moves": moves},
         )
 
     async def verify(self, params: MoveParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
-        moved = Path(outcome.data["to"]).exists() and not Path(outcome.data["from"]).exists()
-        return [Evidence(ok=moved, label=f"{Path(outcome.data['to']).name} is in its new place")]
+        moves = [(Path(origin), Path(target)) for origin, target in outcome.undo["moves"]] if outcome.undo else []
+        moved = all(target.exists() and not origin.exists() for origin, target in moves)
+        name = moves[0][1].name if len(moves) == 1 else f"{len(moves)} files"
+        return [Evidence(ok=moved, label=f"{name} is in its new place" if len(moves) == 1 else f"{name} are there")]
 
     async def undo(self, saved: dict[str, Any], box: Toolbox) -> Outcome:
         return await _move_back(saved["moves"], box)
+
+
+def _renamed(path: Path, wanted: str, number: int) -> str:
+    """The new name of one file of many: `holiday-*` keeps the old name after it, and `trip` counts `trip-1.jpg`.
+    When there is only one, its new name is what was said."""
+    stem = Path(wanted).stem if Path(wanted).suffix.casefold() == path.suffix.casefold() else wanted
+    if re.search(r"[\\/]", stem):
+        raise ToolError("`name` is a name, without a folder. The folder goes in `destination`.")
+    return (stem.replace("*", path.stem) if "*" in stem else f"{stem}-{number}" if number else stem) + path.suffix
+
+
+def _told_many(done: str, pairs: list[list[str]], place: Path) -> str:
+    names = [Path(target).name for _, target in pairs]
+    more = f" and {len(names) - 20} more" if len(names) > 20 else ""
+    return f"{done} {len(names)} files to {place}: {', '.join(names[:20])}{more}."
 
 
 async def _move_back(moves: list[list[str]], box: Toolbox) -> Outcome:
@@ -421,10 +680,12 @@ def _size(count: int) -> str:
 
 class ListParams(Params):
     path: str
-    # `*.pdf`, `report*`. Empty lists everything.
+    # `*.pdf`, `report*`, `images`. Empty lists everything.
     pattern: str = ""
-    # Also what lies in the folders below, three levels deep.
+    # Also what lies in the folders below.
     deep: bool = False
+    # size: the biggest files first. date: the newest first.
+    sort: Literal["name", "size", "date"] = "name"
 
 
 class FilesList(Tool[ListParams]):
@@ -432,7 +693,8 @@ class FilesList(Tool[ListParams]):
     risk = Risk.READ_ONLY
     summary = (
         "List what a folder holds: names, sizes and dates. `path` is a folder: a full path, or documents, "
-        "desktop, downloads, pictures, home. `pattern` filters by name, like *.pdf."
+        "desktop, downloads, pictures, home. `pattern` filters by name, like *.pdf, or images. `sort` size gives the "
+        "biggest files first, and date the newest; with `deep` in all folders below."
     )
     params = ListParams
     offered = True
@@ -443,6 +705,16 @@ class FilesList(Tool[ListParams]):
 
     def scope(self, params: ListParams, box: Toolbox) -> Scope:
         return _scope(box, params.path, change=False)
+
+    @staticmethod
+    def _first(folder: Path, params: ListParams, box: Toolbox) -> list[Path]:
+        """The biggest files, or the newest ones."""
+        found = [
+            (facts.st_size if params.sort == "size" else facts.st_mtime, path)
+            for path, inside, facts in _around(box, [folder], _DEEP if params.deep else 1)
+            if not inside and _wanted(path.name, params.pattern)
+        ]
+        return [path for _, path in heapq.nlargest(_TOP, found, key=lambda row: row[0])]
 
     def _entries(self, folder: Path, params: ListParams, box: Toolbox) -> list[Path]:
         found: list[Path] = []
@@ -460,7 +732,7 @@ class FilesList(Tool[ListParams]):
                     continue
                 if child.is_dir() and params.deep and depth < 2 and not child.is_symlink():
                     walk.append((child, depth + 1))
-                if not params.pattern or fnmatch.fnmatch(child.name.casefold(), params.pattern.casefold()):
+                if _wanted(child.name, params.pattern):
                     found.append(child)
         return found
 
@@ -472,7 +744,8 @@ class FilesList(Tool[ListParams]):
                 if folder.exists()
                 else _missing(box, params.path, folder)
             )
-        found = await asyncio.to_thread(self._entries, folder, params, box)
+        look = self._entries if params.sort == "name" else self._first
+        found = await asyncio.to_thread(look, folder, params, box)
         lines = []
         for entry in found[:_LISTED]:
             try:
@@ -503,7 +776,7 @@ class FilesRead(Tool[ReadParams]):
     name = "files.read"
     risk = Risk.READ_ONLY
     summary = (
-        "Read a text file, code, CSV, JSON or PDF. A long file comes in parts: "
+        "Read a text file, code, CSV, JSON, PDF, Word, Excel or PowerPoint. A long file comes in parts: "
         "ask again with `start` set to the line it stopped at."
     )
     params = ReadParams
@@ -518,6 +791,11 @@ class FilesRead(Tool[ReadParams]):
 
     @staticmethod
     def _text(path: Path) -> str:
+        if path.suffix.casefold() in office.READS:
+            try:
+                return office.read(path)
+            except office.Unreadable as error:
+                raise ToolError(str(error)) from error
         if path.suffix.casefold() == ".pdf":
             try:
                 _, passages = documents.read(path)
@@ -556,7 +834,7 @@ class FilesRead(Tool[ReadParams]):
             taken.append(line[:READ_CHARS])
             size += len(line) + 1
         last = first + len(taken) - 1
-        rest = f"\n[{len(lines) - last} more lines. Read on with start={last + 1}.]" if last < len(lines) else ""
+        rest = f"[{len(lines) - last} more lines. Read on with start={last + 1}.]" if last < len(lines) else ""
         body = "\n".join(taken) if taken else "(the file is empty)" if not lines else "(no line there)"
         return Outcome(
             summary=f"Read {path.name}, lines {first} to {last} of {len(lines)}" if taken else f"{path.name} is empty",
@@ -567,7 +845,8 @@ class FilesRead(Tool[ReadParams]):
                 "whole": first == 1 and last >= len(lines),
             },
             # What is read goes to a model, which may be a service: keys that sit in a file stay out of it.
-            told=f"{path} (lines {first}-{last} of {len(lines)})\n{redact(body)}{rest}",
+            # Nothing but the text. A small model translated the words around it as well, and wrote them down with it.
+            told=f"{redact(body)}\n\n{rest}" if rest else str(redact(body)),
         )
 
 
@@ -611,9 +890,10 @@ class FilesWrite(Tool[WriteParams]):
     name = "files.write"
     risk = Risk.SENSITIVE
     summary = (
-        "Write text into a file. mode create makes a new file and refuses to touch one you have not read; "
-        "replace rewrites the whole file; append adds at its end. Folders on the way are made. "
-        "To change a few lines of a file that is there, use files.edit."
+        "Make a file with this text in it: notes.txt, script.py, index.html. For Word name it like letter.docx (# for "
+        "a heading, ** for bold), and for Excel table.xlsx, with the text as rows of CSV. mode create is for a new "
+        "file and refuses to touch one you have not read; replace rewrites the whole file; append adds at its end. "
+        "Folders on the way are made. To change a few lines of a file that is there, use files.edit."
     )
     params = WriteParams
     offered = True
@@ -639,6 +919,13 @@ class FilesWrite(Tool[WriteParams]):
         path = box.places.locate(params.path, change=True)
         if path.is_dir():
             raise ToolError(f"{path} is a folder.")
+        if path.suffix.casefold() in office.WRITES:
+            return await self._for_office(path, params)
+        if path.suffix[1:].casefold() in _NO_TEXT:
+            raise ToolError(
+                f"This writes text, and a {path.suffix} file is not text. Use .docx for a document, .xlsx or .csv for "
+                "a table, .html for a page, or .txt."
+            )
         text, ends = params.text.replace("\r\n", "\n"), str(os.linesep)
         before: str | None = None
         if path.exists():
@@ -660,8 +947,42 @@ class FilesWrite(Tool[WriteParams]):
             undo={"path": str(path), "before": before, "after": _digest(after)},
         )
 
+    @staticmethod
+    async def _for_office(path: Path, params: WriteParams) -> Outcome:
+        """A letter for Word or a table for Excel. Of one that somebody else made, the looks would be lost."""
+        before, text = None, params.text
+        if path.exists():
+            if params.mode == "create" or not office.ours(path):
+                raise ToolError(f"{path.name} already exists, and it is not written over. Choose another name.")
+            before = path.read_bytes()
+            if params.mode == "append":
+                text = (
+                    f"{office.read(path)}\n\n{text}"
+                    if path.suffix.casefold() == ".docx"
+                    else f"{office.read(path)}\n{text}"
+                )
+        raw = await asyncio.to_thread(office.write, path, text)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(path.write_bytes, raw)
+        made = "Created" if before is None else "Rewrote"
+        return Outcome(
+            summary=f"{made} {path.name}",
+            data={"path": str(path), "raw": hashlib.sha256(raw).hexdigest()},
+            told=f"{made} {path} ({_size(len(raw))}).",
+            undo={
+                "path": str(path),
+                "raw": base64.b64encode(before).decode() if before else "",
+                "after": hashlib.sha256(raw).hexdigest(),
+            },
+        )
+
     async def verify(self, params: WriteParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
         path, text = Path(outcome.data["path"]), params.text.replace("\r\n", "\n")
+        if "raw" in outcome.data:
+            there = path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == outcome.data["raw"]
+            return [
+                Evidence(ok=there, label=f"{path.name} holds what was written" if there else f"{path.name} differs")
+            ]
         try:
             written, _ = _load(path)
         except ToolError:
@@ -677,6 +998,14 @@ def _taken_back(path: Path, saved: dict[str, Any]) -> Outcome:
     """The file as it was before a write or an edit, if nobody has changed it since."""
     if not path.is_file():
         raise ToolError(f"{path.name} was changed since, so it stays as it is.")
+    if "raw" in saved:
+        if hashlib.sha256(path.read_bytes()).hexdigest() != saved["after"]:
+            raise ToolError(f"{path.name} was changed since, so it stays as it is.")
+        if not saved["raw"]:
+            path.unlink()
+            return Outcome(summary=f"Removed {path.name}")
+        path.write_bytes(base64.b64decode(saved["raw"]))
+        return Outcome(summary=f"{path.name} is as it was")
     text, ends = _load(path)
     if _digest(text) != saved["after"]:
         raise ToolError(f"{path.name} was changed since, so it stays as it is.")
@@ -691,8 +1020,9 @@ class EditParams(Params):
     model_config = ConfigDict(frozen=True, extra="forbid", str_max_length=100_000)
 
     path: str
-    # The exact text that is there now, with enough of what stands around it to be the only one.
-    old: str = Field(min_length=1)
+    # The exact text that is there now, with enough of what stands around it to be the only one. Empty puts the new
+    # text at the end of the file.
+    old: str
     # What takes its place. Empty takes the old text out.
     new: str
 
@@ -702,7 +1032,7 @@ class FilesEdit(Tool[EditParams]):
     risk = Risk.SENSITIVE
     summary = (
         "Change one place in a text file: `old` is the exact text that is there now, copied from what you read, "
-        "and `new` takes its place. The rest of the file stays as it is. Use it for corrections."
+        "and `new` takes its place. With `old` empty, `new` is added at the end. The rest of the file stays as it is."
     )
     params = EditParams
     offered = True
@@ -734,7 +1064,7 @@ class FilesEdit(Tool[EditParams]):
         if not path.is_file():
             raise _missing(box, params.path, path)
         before, ends = _load(path)
-        found = before.count(old)
+        found = before.count(old) if old else 1
         if not found:
             raise ToolError(f"That text is not in {path.name}.{_closest(before, old)}")
         if found > 1:
@@ -743,10 +1073,14 @@ class FilesEdit(Tool[EditParams]):
             )
         if old == new:
             raise ToolError("The old and the new text are the same, so nothing would change.")
-        after = before.replace(old, new)
+        if old:
+            place, after = before.index(old), before.replace(old, new)
+        else:
+            # At the end, on a line of its own.
+            place, after = len(before), before + ("" if not before or before.endswith("\n") else "\n") + new
         _keeps_what_is_hidden(path.name, before, after)
         await asyncio.to_thread(_store, path, after, ends)
-        line = before[: before.index(old)].count("\n") + 1
+        line = after[:place].count("\n") + 1
         return Outcome(
             summary=f"Changed {path.name} at line {line}",
             data={"path": str(path), "after": _digest(after)},
@@ -782,12 +1116,20 @@ def _closest(text: str, wanted: str) -> str:
 class CopyParams(Params):
     path: str
     destination: str
+    # With a folder as `path`: only these files in it.
+    only: str = ""
+    # Into one .zip file.
+    zip: bool = False
 
 
 class FilesCopy(Tool[CopyParams]):
     name = "files.copy"
     risk = Risk.SENSITIVE
-    summary = "Copy one file or folder. `destination` is a folder or a new name. Nothing is ever replaced."
+    summary = (
+        "Copy a file or folder. `destination` is the folder it goes to, like Desktop, and the copy keeps its name. "
+        "Write a new name after the folder only if the user gave one. `only` takes many files, as in files.move. "
+        "`zip` true packs it all into one .zip file there."
+    )
     params = CopyParams
     offered = True
     limit = 300.0
@@ -796,43 +1138,67 @@ class FilesCopy(Tool[CopyParams]):
         return say(self.name, language, name=Path(params.path).name, place=params.destination)
 
     def scope(self, params: CopyParams, box: Toolbox) -> Scope:
-        scope = _scope(box, params.path, params.destination)
+        destination = _where_to(box, params.path, params.destination)
+        scope = _scope(box, params.path, destination)
         if scope.forbidden:
             return scope
         # Reading the original changes nothing: only where the copy lands decides whether it is asked.
         try:
-            landing = box.places.locate(params.destination, change=True)
+            landing = box.places.locate(destination, change=True)
         except Forbidden as error:
             return scope.model_copy(update={"forbidden": str(error)})
         return scope.model_copy(update={"outside": not box.places.own(landing)})
 
     async def run(self, params: CopyParams, box: Toolbox) -> Outcome:
         origin = box.places.locate(params.path)
-        place = box.places.locate(params.destination, change=True)
-        if not origin.exists():
-            raise _missing(box, params.path, origin)
-        if origin in (place, *place.parents):
+        place = box.places.locate(_where_to(box, params.path, params.destination), change=True)
+        chosen = _chosen(box, params.path, origin, params.only)
+        if params.zip or (place.suffix.casefold() == ".zip" and origin.suffix.casefold() != ".zip"):
+            target = _free(place if place.suffix.casefold() == ".zip" else place / f"{origin.stem}.zip")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            count = await asyncio.to_thread(_pack, box, chosen, target)
+            size = _size(target.stat().st_size)
+            return Outcome(
+                summary=f"Packed {count} files into {target.name}",
+                data={"from": str(origin), "to": str(target), "count": count},
+                told=f"Packed {count} files into {target} ({size}).",
+                undo={"paths": [str(target)]},
+            )
+        if chosen == [origin] and origin in (place, *place.parents):
             raise ToolError("A folder cannot be copied inside itself.")
-        target = _free(place / origin.name if place.is_dir() else place)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        copy = shutil.copytree if origin.is_dir() else shutil.copy2
-        try:
-            await asyncio.to_thread(copy, str(origin), str(target))
-        except OSError as error:
-            raise ToolError(f"{origin.name} could not be copied: {error.strerror or error}.") from error
+        if params.only and not place.is_dir():
+            place.mkdir(parents=True, exist_ok=True)
+        copies = []
+        for path in chosen:
+            target = _landing(path, place)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            copy = shutil.copytree if path.is_dir() else shutil.copy2
+            try:
+                await asyncio.to_thread(copy, str(path), str(target))
+            except OSError as error:
+                raise ToolError(f"{path.name} could not be copied: {error.strerror or error}.") from error
+            copies.append([str(path), str(target)])
         return Outcome(
-            summary=f"Copied to {target}",
-            data={"from": str(origin), "to": str(target)},
-            undo={"path": str(target)},
+            summary=f"Copied to {copies[0][1]}" if len(copies) == 1 else f"Copied {len(copies)} files to {place}",
+            data={"from": copies[0][0], "to": copies[0][1], "count": len(copies)},
+            told=_told_many("Copied", copies, place) if params.only else "",
+            undo={"paths": [target for _, target in copies]},
         )
 
     async def verify(self, params: CopyParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
-        there = Path(outcome.data["to"]).exists() and Path(outcome.data["from"]).exists()
-        return [Evidence(ok=there, label=f"{Path(outcome.data['to']).name} is there, and the original too")]
+        copies = [Path(path) for path in outcome.undo["paths"]] if outcome.undo else []
+        there = all(path.exists() for path in copies) and Path(outcome.data["from"]).exists()
+        if len(copies) == 1:
+            return [Evidence(ok=there, label=f"{copies[0].name} is there, and the original too")]
+        return [Evidence(ok=there, label=f"{len(copies)} copies are there")]
 
     async def undo(self, saved: dict[str, Any], box: Toolbox) -> Outcome:
-        path = box.places.locate(saved["path"], change=True)
-        if not path.exists():
+        # A copy made before 0.7 was written down as one path.
+        paths = [box.places.locate(path, change=True) for path in saved.get("paths") or [saved["path"]]]
+        there = [path for path in paths if path.exists()]
+        if not there:
             raise ToolError("The copy is no longer there.")
-        await asyncio.to_thread(send2trash, str(path))
-        return Outcome(summary=f"The copy {path.name} is in the recycle bin")
+        for path in there:
+            await asyncio.to_thread(send2trash, str(path))
+        name = f"The copy {there[0].name} is" if len(there) == 1 else f"The {len(there)} copies are"
+        return Outcome(summary=f"{name} in the recycle bin")

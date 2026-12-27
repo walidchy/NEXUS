@@ -1,12 +1,19 @@
 """The tools a model works with: files, a command line, a script, the clock, the clipboard."""
 
 import asyncio
+import os
+import re
+import shutil
+import subprocess
 import sys
+import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from nexus.application.agent import result_of
 from nexus.application.say import say
 from nexus.bootstrap import Nexus
 from nexus.domain.clock import new_id, stamp
@@ -14,6 +21,7 @@ from nexus.domain.language.types import Language
 from nexus.domain.plan import Origin, Plan, Step, StepState
 from nexus.infrastructure import clipboard
 from nexus.security.places import Forbidden
+from nexus.tools import shell
 
 
 async def use(nexus: Nexus, tool: str, **params: Any) -> Step:
@@ -70,11 +78,11 @@ async def test_a_folder_that_is_not_there_says_where_one_with_that_name_is(free:
 async def test_a_long_file_is_read_in_parts(free: Nexus, home: Path) -> None:
     (home / "Documents" / "long.txt").write_text("\n".join(f"line {number} " + "x" * 90 for number in range(1, 201)))
     first = await use(free, "files.read", path="Documents/long.txt")
-    assert first.told.startswith(f"{home / 'Documents' / 'long.txt'} (lines 1-")
+    assert first.told.startswith("line 1 ")
     stopped = int(first.told.rsplit("start=", 1)[1].rstrip(".]"))
     assert f"[{200 - stopped + 1} more lines. Read on with start={stopped}.]" in first.told
     second = await use(free, "files.read", path="Documents/long.txt", start=stopped)
-    assert second.told.splitlines()[1].startswith(f"line {stopped} ")
+    assert second.told.startswith(f"line {stopped} ")
 
 
 @pytest.mark.parametrize(
@@ -127,6 +135,42 @@ async def test_taking_back_a_new_file_removes_it(free: Nexus, home: Path) -> Non
     assert (home / "Documents" / "deep" / "er" / "new.md").read_text() == "# New\n"
     await free.registry.get("files.write").undo(made.data["undo"], free.box)
     assert not (home / "Documents" / "deep" / "er" / "new.md").exists()
+
+
+async def test_a_folder_is_not_made_with_the_name_of_a_file(free: Nexus, home: Path) -> None:
+    """A small model made a folder called todo.txt in three tasks out of five, and then could not write the file."""
+    step = await use(free, "files.folder", name="todo.txt", place="desktop")
+    assert step.state is StepState.FAILED and "files.write" in (step.error or "")
+    assert not (home / "Desktop" / "todo.txt").exists()
+    assert (await use(free, "files.folder", name="v1.2", place="desktop")).state is StepState.DONE
+
+
+async def test_a_file_is_found_by_a_part_of_its_name_wherever_it_lies(free: Nexus, home: Path) -> None:
+    """Until 0.7 only the folders that were added to NEXUS were searched, and almost nobody had added one."""
+    shop = home / "Documents" / "school" / "2026" / "shop"
+    shop.mkdir(parents=True)
+    (shop / "check.py").write_text("print(1)")
+    (home / "Downloads" / "Mon CV final.pdf").write_text("x")
+    (home / "Documents" / "node_modules" / "deep").mkdir(parents=True)
+    (home / "Documents" / "node_modules" / "deep" / "check.py").write_text("x")
+
+    step = await use(free, "files.find", text="check.py")
+    assert step.state is StepState.DONE and str(shop / "check.py") in step.told
+    assert "node_modules" not in step.told, "what a program brought along is not what somebody looks for"
+    for said in ("cv", "CV final", "*.pdf", "mon cv final"):
+        assert "Mon CV final.pdf" in (await use(free, "files.find", text=said)).told, said
+    assert "shop  (folder" in (await use(free, "files.find", text="shop")).told
+
+    missing = await use(free, "files.find", text="no such thing")
+    assert missing.state is StepState.FAILED and "Nothing matches" in (missing.error or "")
+
+
+async def test_what_holds_keys_is_not_found(free: Nexus, home: Path) -> None:
+    (home / "Documents" / ".env").write_text("KEY=1")
+    (home / ".ssh").mkdir(exist_ok=True)
+    (home / ".ssh" / "id_rsa").write_text("x")
+    for said in (".env", "id_rsa"):
+        assert (await use(free, "files.find", text=said)).state is StepState.FAILED
 
 
 async def test_one_place_in_a_file_is_changed_and_the_rest_stays(free: Nexus, home: Path) -> None:
@@ -302,9 +346,191 @@ async def test_a_script_prints_its_answer_and_leaves_nothing_behind(free: Nexus,
     assert list((home / "Documents" / "NEXUS" / "scratch").iterdir()) == []
 
 
+@pytest.mark.parametrize("tool", ["files.move", "files.copy"])
+async def test_a_new_name_alone_stays_in_the_folder_the_file_is_in(free: Nexus, home: Path, tool: str) -> None:
+    """Two real models renamed a file of the desktop to `final.txt`, and it was moved to the user's folder."""
+    (home / "Desktop" / "old-draft.txt").write_text("x")
+    step = await use(free, tool, path="Desktop/old-draft.txt", destination="final.txt")
+    assert step.state is StepState.DONE and (home / "Desktop" / "final.txt").is_file()
+    assert not (home / "final.txt").exists()
+    # A folder of the user's is still that folder, whatever it is called.
+    (home / "Holidays").mkdir()
+    for place in ("Holidays", "documents"):
+        step = await use(free, tool, path="Desktop/final.txt", destination=place)
+        assert step.state is StepState.DONE
+        (home / "Desktop" / "final.txt").write_text("x")
+    assert (home / "Holidays" / "final.txt").is_file() and (home / "Documents" / "final.txt").is_file()
+
+
+async def test_a_file_that_is_there_already_is_not_moved_and_called_something_else(free: Nexus, home: Path) -> None:
+    """A real model renamed two photos by moving them to the folder they were in, and one became `photo (2).jpg`."""
+    (home / "Downloads" / "photo.jpg").write_bytes(b"x")
+    step = await use(free, "files.move", path="Downloads/photo.jpg", destination="Downloads")
+    assert step.state is StepState.FAILED and "give its new name as `name`" in str(step.error)
+    assert [path.name for path in (home / "Downloads").iterdir()] == ["photo.jpg"]
+    for name in ("holiday-photo.jpg", "sea"):
+        step = await use(free, "files.move", path=str(next((home / "Downloads").iterdir())), name=name)
+        assert step.state is StepState.DONE
+    assert [path.name for path in (home / "Downloads").iterdir()] == ["sea.jpg"], "a new name keeps the ending"
+    step = await use(free, "files.move", path="Downloads/sea.jpg", destination="Desktop", name="sea-2.jpg")
+    assert (home / "Desktop" / "sea-2.jpg").is_file()
+
+
+async def test_many_files_are_moved_in_one_step_and_come_back(free: Nexus, home: Path) -> None:
+    downloads, pictures = home / "Downloads", home / "Pictures"
+    for name in ("a.jpg", "b.PNG", "invoice.pdf", "setup.exe"):
+        (downloads / name).write_bytes(b"x")
+    step = await use(free, "files.move", path="Downloads", destination="Pictures", only="images")
+    assert step.state is StepState.DONE and "a.jpg, b.PNG" in step.told
+    assert sorted(path.name for path in downloads.iterdir()) == ["invoice.pdf", "setup.exe"]
+    assert sorted(path.name for path in pictures.iterdir()) == ["a.jpg", "b.PNG"]
+    await free.registry.get("files.move").undo(step.data["undo"], free.box)
+    assert len(list(downloads.iterdir())) == 4
+    copied = await use(free, "files.copy", path="Downloads", destination="Documents/bills", only="*.pdf, exe")
+    assert copied.state is StepState.DONE and len(list((home / "Documents" / "bills").iterdir())) == 2
+    await free.registry.get("files.copy").undo(copied.data["undo"], free.box)
+    assert list((home / "Documents" / "bills").iterdir()) == [] and len(list(downloads.iterdir())) == 4
+    none = await use(free, "files.move", path="Downloads", destination="Music", only="music")
+    assert none.state is StepState.FAILED and "There is no such file" in str(none.error)
+
+
+async def test_many_files_are_renamed_in_one_step(free: Nexus, home: Path) -> None:
+    for name in ("b.jpg", "a.jpg", "c.png", "notes.txt"):
+        (home / "Pictures").mkdir(exist_ok=True)
+        (home / "Pictures" / name).write_bytes(b"x")
+
+    def there() -> list[str]:
+        return sorted(path.name for path in (home / "Pictures").iterdir())
+
+    step = await use(free, "files.move", path="Pictures", destination="Pictures", only="images")
+    assert step.state is StepState.FAILED and "with a star for the old name" in str(step.error)
+    step = await use(free, "files.move", path="Pictures", only="images", name="holiday-*")
+    assert step.state is StepState.DONE
+    assert there() == ["holiday-a.jpg", "holiday-b.jpg", "holiday-c.png", "notes.txt"]
+    await use(free, "files.move", path="Pictures", only="*.jpg", name="trip.jpg", destination="Pictures")
+    assert there() == ["holiday-c.png", "notes.txt", "trip-1.jpg", "trip-2.jpg"]
+    await use(free, "files.move", path="Pictures", only="trip-1.jpg", name="best.jpg")
+    assert there() == ["best.jpg", "holiday-c.png", "notes.txt", "trip-2.jpg"]
+    step = await use(free, "files.move", path="Pictures", only="*.jpg", name="../x-*")
+    assert step.state is StepState.FAILED and len(there()) == 4
+
+
+async def test_a_folder_is_packed_into_a_zip(free: Nexus, home: Path) -> None:
+    (home / "Documents" / "shop" / "src").mkdir(parents=True)
+    (home / "Documents" / "shop" / "src" / "app.py").write_text("print(1)")
+    (home / "Documents" / "shop" / ".env").write_text("KEY=1")
+    step = await use(free, "files.copy", path="Documents", destination="Desktop/documents.zip")
+    assert step.state is StepState.DONE and "Packed 1 files" in step.told
+    with zipfile.ZipFile(home / "Desktop" / "documents.zip") as held:
+        # What holds keys is in no zip that somebody may send on.
+        assert held.namelist() == ["Documents/shop/src/app.py"]
+    await free.registry.get("files.copy").undo(step.data["undo"], free.box)
+    assert list((home / "Desktop").iterdir()) == [] and (home / "Documents" / "shop" / ".env").is_file()
+    step = await use(free, "files.copy", path="Documents/shop/src", destination="Desktop", zip=True)
+    assert step.state is StepState.DONE and zipfile.is_zipfile(home / "Desktop" / "src.zip")
+    (home / "Documents" / "empty").mkdir()
+    step = await use(free, "files.copy", path="Documents/empty", destination="Desktop/empty.zip")
+    assert step.state is StepState.FAILED and not (home / "Desktop" / "empty.zip").exists()
+
+
+async def test_a_whole_personal_folder_stays_where_it_is(free: Nexus, home: Path) -> None:
+    """Asked for the photos in Downloads, a real model moved Downloads into Pictures, and all that was in it."""
+    (home / "Downloads" / "a.jpg").write_bytes(b"x")
+    for folder in ("Downloads", str(home)):
+        step = await use(free, "files.move", path=folder, destination="Pictures")
+        assert step.state is StepState.FAILED and "stays where it is" in str(step.error)
+    assert (home / "Downloads" / "a.jpg").is_file()
+
+
+async def test_a_list_can_begin_with_the_biggest_or_the_newest(free: Nexus, home: Path) -> None:
+    (home / "Documents" / "deep" / "er").mkdir(parents=True)
+    for name, size, age in (("a.txt", 10, 0), ("deep/b.bin", 9000, 500), ("deep/er/c.zip", 400, 50)):
+        path = home / "Documents" / name
+        path.write_bytes(b"x" * size)
+        os.utime(path, (time.time() - age, time.time() - age))
+    for sort, first in (("size", ["b.bin", "c.zip", "a.txt"]), ("date", ["a.txt", "c.zip", "b.bin"])):
+        step = await use(free, "files.list", path="Documents", deep=True, sort=sort)
+        assert [Path(line.split("  ")[0]).name for line in step.told.splitlines()[1:]] == first
+
+
+async def test_a_file_does_not_lose_its_ending_to_a_folder_that_is_not_there(free: Nexus, home: Path) -> None:
+    (home / "Pictures").mkdir(exist_ok=True)
+    (home / "Pictures" / "sea.jpg").write_bytes(b"x")
+    step = await use(free, "files.move", path="Pictures/sea.jpg", destination="Pictures/Holidays")
+    assert step.state is StepState.FAILED and "Make it first with files.folder" in str(step.error)
+    assert (home / "Pictures" / "sea.jpg").is_file()
+    step = await use(free, "files.move", path="Pictures/sea.jpg", destination="Pictures/README")
+    assert step.state is StepState.DONE
+
+
+async def test_a_command_that_misses_a_file_says_where_it_ran(free: Nexus, home: Path) -> None:
+    """Two real models ran `python Documents/words.py notes.txt`, read “not found” and gave up."""
+    (home / "Documents" / "notes.txt").write_text("a b c")
+    script = "import sys\ntry:\n    open('notes.txt')\nexcept OSError:\n    print('notes.txt introuvable')"
+    for step in (
+        await use(free, "shell.run", command=f'"{sys.executable}" -c "open(\'notes.txt\')"'),
+        await use(free, "code.run", code="open('notes.txt')"),
+        await use(free, "code.run", code=script),
+    ):
+        assert f"It ran in {home}" in step.told and str(home / "Documents" / "notes.txt") in step.told
+        # It is said to whoever wrote the command. The user reads what the program said.
+        assert "It ran in" not in f"{step.error} {step.data['output']}"
+    assert "It ran in" not in (await use(free, "shell.run", command="echo hello")).told
+
+
+async def test_a_script_begins_where_every_other_tool_does(free: Nexus, home: Path) -> None:
+    """Two real models wrote `open('Documents/budget.csv')`, as they do for every other tool, and it was not there."""
+    (home / "Documents" / "budget.csv").write_text("rent,3200\nfood,2049\n")
+    code = "print(sum(int(line.split(',')[1]) for line in open('Documents/budget.csv')))"
+    assert (await use(free, "code.run", code=code)).told == "exit code 0\n5249"
+
+
 async def test_a_script_with_a_mistake_says_which(free: Nexus) -> None:
     step = await use(free, "code.run", code="print(1/0)")
     assert step.state is StepState.FAILED and "ZeroDivisionError" in step.told
+
+
+async def test_a_script_runs_on_a_computer_that_has_no_python(free: Nexus, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The installed NEXUS brings one along. Only a script that needs more than the standard library asks for yours."""
+    asked: list[list[str]] = []
+
+    async def call(argv: list[str], limit: float = 30) -> tuple[int, str]:
+        asked.append(argv)
+        # What a new Windows says for `python`, which is a door to the Store.
+        return (9009, "Python was not found; run without arguments to install from the Microsoft Store")
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(Path("/service/nexus-service.exe")))
+    monkeypatch.setattr(free.box.host, "call", call, raising=False)
+    monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{name}")
+    ours = str(Path("/service/nexus-python.exe"))
+    assert await shell._python("import csv, json\nfrom statistics import mean\nprint(mean([1, 2]))", free.box) == ours
+    assert asked == []
+    assert await shell._python("import pandas as pd", free.box) == ours
+    assert [argv[0] for argv in asked] == ["/bin/python", "/bin/python3", "/bin/py"]
+
+    async def real(argv: list[str], limit: float = 30) -> tuple[int, str]:
+        return (0, "Python 3.12.4") if argv[0] == "/bin/py" else (9009, "Python was not found")
+
+    monkeypatch.setattr(free.box.host, "call", real, raising=False)
+    assert await shell._python("from pandas.core import frame", free.box) == "/bin/py"
+
+
+def test_the_python_that_comes_with_nexus_runs_a_script_like_any_other(tmp_path: Path) -> None:
+    beside = Path(__file__).parents[1] / "packaging" / "script.py"
+
+    def run(code: str) -> subprocess.CompletedProcess[str]:
+        script = tmp_path / "run.py"
+        script.write_text(code, encoding="utf-8")
+        return subprocess.run([sys.executable, str(beside), str(script)], capture_output=True, text=True, check=False)
+
+    fine = run("import sys\nif __name__ == '__main__':\n    print(len(sys.argv), 6 * 7)\n    exit(3)")
+    assert (fine.returncode, fine.stdout) == (3, "1 42\n")
+    wrong = run("def half(n):\n    return n / 0\nhalf(4)")
+    assert wrong.returncode == 1 and wrong.stderr.strip().endswith("ZeroDivisionError: division by zero")
+    # Whoever wrote the script reads where it went wrong, and nothing about how it was started.
+    assert "line 2, in half" in wrong.stderr and "script.py" not in wrong.stderr and "runpy" not in wrong.stderr
+    assert "SyntaxError" in run("print('a'").stderr
 
 
 async def test_a_script_that_deletes_is_asked_about_like_a_command(nexus: Nexus) -> None:
@@ -414,3 +640,21 @@ async def test_a_script_that_ends_on_a_value_shows_it(free: Nexus, code: str, pr
     """A model writes `2340 * 0.17` as it would at a prompt. Shown nothing, it would make the number up."""
     step = await use(free, "code.run", code=code)
     assert step.state is StepState.DONE and step.told == f"exit code 0\n{printed}"
+
+
+# -- the computer itself ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("topic", "said"),
+    [
+        ("memory", r"\d+% of the [\d.]+ GB of memory are used, [\d.]+ GB are free"),
+        ("network", r"The address of this computer on it is (?:\d+\.\d+\.\d+\.\d+|–)\."),
+        ("uptime", r"has been on for \d+ h \d+ min"),
+        ("system", r"This computer runs \w+.* on .+, with [\d.]+ GB of memory"),
+    ],
+)
+async def test_the_computer_says_what_it_is_and_how_it_does(free: Nexus, topic: str, said: str) -> None:
+    """Asked how much memory there is, NEXUS said how much was free. Asked for its address, how fast the network was."""
+    step = await use(free, "machine.report", topic=topic)
+    assert re.search(said, result_of(step))

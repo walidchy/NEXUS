@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 
+from nexus.infrastructure import office
+
 CODE = frozenset(
     [
         "py",
@@ -44,7 +46,8 @@ CODE = frozenset(
 )
 TEXT = frozenset(["md", "markdown", "txt", "rst", "adoc", "log", "tex"])
 DATA = frozenset(["json", "csv", "tsv", "yaml", "yml", "toml", "ini", "cfg", "xml"])
-READABLE = CODE | TEXT | DATA | {"pdf"}
+OFFICE = frozenset(["docx", "xlsx", "pptx"])
+READABLE = CODE | TEXT | DATA | OFFICE | {"pdf"}
 MAX_BYTES = 1_500_000
 MAX_PDF_BYTES = 40_000_000
 _SIZE = 1400
@@ -67,6 +70,8 @@ def kind_of(path: Path) -> str | None:
     suffix = path.suffix.lower().lstrip(".")
     if suffix not in READABLE:
         return None
+    if suffix in OFFICE:
+        return "office"
     return "pdf" if suffix == "pdf" else "code" if suffix in CODE else "data" if suffix in DATA else "text"
 
 
@@ -77,6 +82,12 @@ def read(path: Path) -> tuple[str, list[Passage]]:
         raise Unreadable("This kind of file is not supported.")
     if kind == "pdf":
         return _pdf(path)
+    if kind == "office":
+        try:
+            text = office.read(path)
+        except office.Unreadable as error:
+            raise Unreadable(str(error)) from error
+        return path.name, list(_table(text, ",") if path.suffix.casefold() == ".xlsx" else _prose(text))
     raw = path.read_bytes()
     if b"\0" in raw[:4096]:
         raise Unreadable("This is not a text file.")
