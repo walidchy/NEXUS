@@ -35,6 +35,7 @@ from nexus.voice import chimes
 from nexus.voice.claps import Claps
 from nexus.voice.commands import LANGUAGES, Word, command_of
 from nexus.voice.engine import Session, VoiceEngine, VoiceError, after_wake_word
+from nexus.voice.recorder import Recorder
 from nexus.voice.wake import Ears, Head, Heard, Listener
 
 log = logging.getLogger(__name__)
@@ -115,8 +116,11 @@ class Assistant:
         loudspeaker: Loudspeaker,
         detectors: "Detectors | None" = None,
         clock: Callable[[], float] = time.monotonic,
+        recorder: Recorder | None = None,
     ) -> None:
         self._bus, self._settings, self._engine, self._operator, self._runner = bus, settings, engine, operator, runner
+        # It is told what the voice hears, decides and does. It changes nothing of it.
+        self._recorder = recorder or Recorder(None)
         self._shell, self._microphone, self._loudspeaker = shell, microphone, loudspeaker
         self._detectors, self._clock = detectors or self._real_detectors, clock
         self._ears = Ears()
@@ -131,6 +135,7 @@ class Assistant:
         self._turn: asyncio.Task[None] | None = None
         self._until = self._greet_at = self._deaf_until = self._retry_at = 0.0
         self._last_word = -_LONG_AGO
+        self._score: float | None = None
         self._last_wake = -_LONG_AGO
         self._own: list[tuple[float, float]] = []
         # Called, and not greeted yet. The end of the name is often heard as speech, which is no reason to stay silent.
@@ -349,6 +354,7 @@ class Assistant:
         if not self.view.microphone:
             return  # it was on its way when the microphone was closed
         now, mode = self._clock(), self.view.mode
+        self._recorder.sound(block)
         if self.trial:
             await self._try(block)
             return
@@ -359,9 +365,14 @@ class Assistant:
             # hid the window, or was away, calls again and is answered again. Claps count while nobody speaks.
             called = await asyncio.to_thread(self._called, block, mode is not Mode.HEARING)
             # A second call right after the first is its echo, or the same claps once more.
-            if called and now - self._called_at >= self._settings.current.voice.wake_cooldown:
+            taken = bool(called) and now - self._called_at >= self._settings.current.voice.wake_cooldown
+            if called:
+                score = self._score if called[0] == "phrase" else None
+                self._recorder.note("call", by=called[0], phrase=called[1], score=score, taken=taken, during=mode.value)
+            if called and taken:
                 await self._wake(*called)
             elif mode is Mode.SLEEPING:
+                self._recorder.rest()
                 await self._rest_models(now)
                 if now >= self._look_at:
                     # The evening is greeted with other words than the morning, and a name can change.
@@ -371,6 +382,9 @@ class Assistant:
                 await self._listen(block, now)
         elif mode in {Mode.SPEAKING, Mode.THINKING}:
             interrupted = bool(self._listener) and await asyncio.to_thread(self._interrupted, block, now)
+            if interrupted:
+                taken = not self._settling
+                self._recorder.note("call", by="phrase", phrase=self.view.phrase, taken=taken, during=mode.value)
             if interrupted and not self._settling:
                 await self._wake("phrase", self.view.phrase, greet=False)
 
@@ -378,6 +392,7 @@ class Assistant:
         heard = self._listener.hear(block) if self._listener else None
         clapped = bool(self._claps and self._claps.hear(block))
         if heard:
+            self._score = round(float(heard.score), 3)
             return "phrase", heard.phrase
         return ("claps", "") if clapped and claps else None
 
@@ -456,6 +471,7 @@ class Assistant:
         if by in {"phrase", "claps"}:
             # Every call is answered where the user can see it, and not only the first one of a conversation.
             self._show(called=True)
+            self._recorder.clip()
         if now - self._last_wake > _LONG_AGO:
             self.view.conversation = None
         self._session = None
@@ -528,6 +544,7 @@ class Assistant:
         view = self._settings.current.voice.wake_view
         if called or view == "overlay":
             self._shell.summon(view)
+            self._recorder.note("summon", view=view)
 
     async def sleep(self) -> None:
         """The conversation is over, by a word or by hand. NEXUS waits for its name again."""
@@ -673,10 +690,18 @@ class Assistant:
         self._stop_reading()
         self._change(Mode.THINKING)
         self._settling = True
+        reading = self._clock()
         try:
             heard = await self._engine.transcribe(samples)
         finally:
             self._settling = False
+        self._recorder.note(
+            "heard",
+            seconds=round(len(samples) / RATE, 2),
+            read_ms=round(1000 * (self._clock() - reading)),
+            language=heard.language,
+            **self._recorder.said(heard.text),
+        )
         order, called = after_wake_word(heard.text)
         if called != "yes":
             order = heard.text
@@ -691,16 +716,34 @@ class Assistant:
             if due or called == "yes" or word == "wake":
                 if not due:
                     self._show(called=True)
+                self._recorder.note("decision", to_nexus=True, why="its name, and nothing else", did="greeting")
                 await self._greet()
             else:
+                self._recorder.note("decision", to_nexus=False, why="no words", did="nothing")
                 self._carry_on()
             return
-        meant = called == "yes" or due or bool(self.view.asking) or began <= self._meant_until
+        soon = began <= self._meant_until
+        meant = called == "yes" or due or bool(self.view.asking) or soon
         if not meant and word is None and not self._engine.reads(order):
             # Said in the room a while after the last answer, and no order NEXUS knows: it was not for NEXUS.
             # It is not answered, not shown and not kept, and it does not make the conversation longer.
+            self._recorder.note("decision", to_nexus=False, why="no name, and no order it knows", did="nothing")
             self._carry_on()
             return
+        why = (
+            "its name"
+            if called == "yes"
+            else "right after a call"
+            if due
+            else "an answer to its question"
+            if self.view.asking
+            else "soon after its own words"
+            if soon
+            else "a word it knows, without its name"
+            if word
+            else "an order it can read, without its name"
+        )
+        self._recorder.note("decision", to_nexus=True, why=why, did=f"word: {word}" if word else "order", meant=meant)
         await self._act(order, heard.language, word, meant)
 
     async def _act(self, order: str, language: str, word: Word | None, meant: bool) -> None:
@@ -786,6 +829,7 @@ class Assistant:
         reply = await self._operator.submit(text, self.view.conversation, "voice", addressed=meant)
         self.view.conversation = reply.conversation
         language = Language(reply.message["language"])
+        self._recorder.note("reply", plan=reply.plan is not None, letters=len(reply.message["text"]))
         if reply.plan is None:
             await self._speak(reply.message["text"], language, keep=True)
         else:
@@ -893,6 +937,7 @@ class Assistant:
         self._settling = False
         self._change(Mode.SPEAKING, said=said, language=language.value)
         self._bus.publish("voice.said", {"seconds": round(len(sound) / rate, 2), "levels": envelope(sound, rate)})
+        self._recorder.note("audio", kind_of="speech", seconds=round(len(sound) / rate, 2))
         try:
             self._loudspeaker.play(sound, rate, self._settings.current.voice.volume, done)
             await over.wait()
@@ -916,6 +961,7 @@ class Assistant:
     def _chime(self, sound: Wave) -> None:
         voice = self._settings.current.voice
         if voice.chime and self.view.mode is not Mode.ERROR:
+            self._recorder.note("audio", kind_of="chime")
             with contextlib.suppress(SoundError):
                 self._loudspeaker.play(sound, chimes.RATE, voice.volume * 0.5, lambda: None)
 
@@ -928,6 +974,8 @@ class Assistant:
             self._recent.clear()
         changes.setdefault("staying", self._stays and mode in _AWAKE)
         after = self.view.model_copy(update={"mode": mode, **changes})
+        if after.mode is not self.view.mode:
+            self._recorder.note("mode", to=after.mode.value, was=self.view.mode.value)
         if after != self.view:
             self.view = after
             self._bus.publish("voice.changed", after)

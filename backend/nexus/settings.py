@@ -109,6 +109,9 @@ class Settings(_Section):
     # Off until the user turns them on.
     vision: bool = False
     desktop_control: bool = False
+    # For a trial of the voice: until this moment, at most a day ahead, the words NEXUS hears are written to its
+    # log next to what it did with them, with three seconds of sound around every call. Empty, they never are.
+    keep_heard_until: str = Field(default="", max_length=40)
     automations_paused: bool = False
     # How much is done without asking first. The rules are in `nexus.security.policy`.
     trust: Trust = "ask"

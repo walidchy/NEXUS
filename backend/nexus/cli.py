@@ -298,6 +298,31 @@ def export(target: Path, home: Home = None) -> None:
 
 
 @app.command()
+def report(
+    home: Home = None,
+    hours: Annotated[float, typer.Option(help="How far back to look. The recorder keeps seven days.")] = 168,
+) -> None:
+    """What the voice did: calls nobody followed up, time per stage, cost at rest, and this computer.
+
+    It reads the flight recorder of the voice, `logs/voice.jsonl`. NEXUS does not have to run.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from nexus.infrastructure import hardware
+    from nexus.settings import Paths
+    from nexus.voice import recorder
+    from nexus.voice import report as voice_report
+
+    lines = recorder.read(Paths(home).logs / "voice.jsonl", datetime.now(UTC) - timedelta(hours=hours))
+    console.print(hardware.written(hardware.probe()), highlight=False)
+    console.print()
+    if not lines:
+        console.print("The flight recorder of the voice is empty. It writes while the microphone is on.")
+        raise typer.Exit(0)
+    console.print(voice_report.written(voice_report.summary(lines), hardware.processes()), highlight=False)
+
+
+@app.command()
 def version() -> None:
     """Print the version."""
     console.print(__version__)

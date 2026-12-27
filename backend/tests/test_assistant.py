@@ -1,8 +1,10 @@
 """The voice loop from the first call to going back to sleep, with a pretend room and a clock the test moves."""
 
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -12,6 +14,8 @@ from nexus.bootstrap import Nexus
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
 from nexus.voice.assistant import Assistant, Mode, envelope, pieces
 from nexus.voice.engine import Heard as Understood
+from nexus.voice.recorder import Recorder, read
+from nexus.voice.report import summary
 from nexus.voice.wake import Heard
 from tests.fake_sound import FakeLoudspeaker, FakeMicrophone
 
@@ -1062,3 +1066,43 @@ def test_the_levels_follow_the_sound() -> None:
     assert len(low) == 25
     assert np.argmax(low[5]) < np.argmax(high[5])
     assert max(max(row) for row in envelope(np.zeros(RATE, np.float32), RATE)) == 0
+
+
+# -- the flight recorder ------------------------------------------------------------------------------------------
+
+
+def recorded(folder: Path) -> list[dict[str, Any]]:
+    return read(folder / "voice.jsonl")
+
+
+async def test_a_call_and_an_order_leave_their_lines_and_no_words(room: Room, tmp_path: Path) -> None:
+    room.assistant._recorder = Recorder(tmp_path, clock=room.clock)
+    await awake(room)
+    await room.ask("how much RAM is free?")
+    lines = recorded(tmp_path)
+    kinds = [line["kind"] for line in lines if line["kind"] != "mode"]
+    # Called, shown, and answered aloud. The greeting asks for the window a second time: phase 1 looks at that.
+    assert kinds[:4] == ["call", "summon", "summon", "audio"]
+    turn = kinds[kinds.index("heard") :]
+    assert turn[:5] == ["heard", "decision", "summon", "reply", "summon"]
+    assert set(turn[5:]) == {"audio"}, "and then the answer, sentence by sentence"
+    call = next(line for line in lines if line["kind"] == "call")
+    assert (call["by"], call["phrase"], call["taken"], call["during"]) == ("phrase", "hey_jarvis", True, "sleeping")
+    decision = next(line for line in lines if line["kind"] == "decision")
+    assert (decision["to_nexus"], decision["why"], decision["did"]) == (True, "soon after its own words", "order")
+    assert "RAM" not in json.dumps(lines), "what was said is counted, not written"
+    assert next(line for line in lines if line["kind"] == "heard")["words"] == 5
+    found = summary(lines)
+    assert found["calls"]["with_request"] == 1 and found["latency_ms"]["speech_end_to_voice"]["n"] == 1
+
+
+async def test_what_was_not_for_nexus_is_recorded_as_such(room: Room, tmp_path: Path) -> None:
+    await awake(room)
+    await room.set(keep_listening=False)
+    await room.ask("how much RAM is free?")
+    room.assistant._recorder = Recorder(tmp_path, lambda: True, clock=room.clock)
+    room.clock.now += 20
+    await room.ask("I told her we would come on Sunday")
+    heard, decision = (line for line in recorded(tmp_path) if line["kind"] in {"heard", "decision"})
+    assert heard["text"] == "I told her we would come on Sunday", "in a trial the words are there to be judged"
+    assert (decision["to_nexus"], decision["did"]) == (False, "nothing")

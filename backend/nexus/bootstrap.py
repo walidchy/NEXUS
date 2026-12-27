@@ -48,6 +48,7 @@ from nexus.settings import Paths, SettingsStore
 from nexus.tools import Registry, Toolbox, build_registry
 from nexus.voice.assistant import Assistant
 from nexus.voice.engine import VoiceEngine
+from nexus.voice.recorder import Recorder, heard_is_kept
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +88,7 @@ class Nexus:
     assistant: Assistant
     updates: Updates
     phone: PhoneLink
+    recorder: Recorder
     _background: list[asyncio.Task[Any]] = field(default_factory=list)
 
     async def start(self) -> None:
@@ -213,6 +215,7 @@ def build(
     voice = VoiceEngine(downloads, settings)
     voice.reads = operator.reads
     shell = Shell()
+    recorder = Recorder(None if in_memory else paths.logs, lambda: heard_is_kept(settings.current.keep_heard_until))
     assistant = Assistant(
         bus,
         settings,
@@ -222,6 +225,7 @@ def build(
         shell,
         microphone or SystemMicrophone(),
         loudspeaker or SystemLoudspeaker(),
+        recorder=recorder,
     )
     sight = Sight(monitor, runner, operator, assistant, conversations)
     phone = PhoneLink(
@@ -270,4 +274,5 @@ def build(
         assistant,
         Updates(paths.data / "updates", bus, shell),
         phone,
+        recorder,
     )
