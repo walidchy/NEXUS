@@ -1,5 +1,18 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
+## New in 0.3.1: NEXUS reports on itself
+
+This version changes nothing in how the voice behaves. It makes that behaviour visible, so that the next version can fix it with numbers from a real room instead of a guess.
+
+- **A flight recorder of the voice.** Every call, every sentence that was read, whether NEXUS took it for itself and why, every time the small window came up, and how long each stage took. No sound is kept, and no words.
+- **`nexus report`, and a card under Settings, Diagnostics.** Calls that no request followed, per hour. The time from a call to the first sound, and from the end of a sentence to the first word aloud. What NEXUS costs at rest. How many of its programs run. What the computer is made of.
+- **A trial, for one day at a time.** One switch in Diagnostics also writes down the words NEXUS hears, with three seconds of sound around every call. It stays on your computer, turns itself off after a day and is removed after a week. [How to run a trial](https://github.com/walidchy/NEXUS/blob/main/docs/TRIAL.md).
+- **“Verified” means that it was looked at.** A step that ran and could not be checked, like a key press, is now marked “Done”. Until now every finished step was called verified.
+- **One look for every screen.** Projects, History, Machine and Settings open like the command center, with headings that can be read. A long line is cut short instead of running under what stands beside it, and every kind of entry in the sealed log has a name.
+
+**What is still wrong, and comes next.** After a call, NEXUS goes on listening and can answer people who did not speak to it. It reads a long answer of a language model aloud. Closing the window does not make it quiet. These are known, they are written down as tests that fail today, and the next version is about them.
+
+## New in 0.3: it answers every time, and a phone can watch
 ## New in 0.3: it answers every time, and a phone can watch
 
 - **Called twice, it answers twice.** NEXUS keeps listening after the first call. In 0.2 a second “Hey Jarvis” then met silence, and NEXUS looked deaf. Its name, two claps and “wake up” are now answered whenever they are said.
