@@ -12,7 +12,7 @@ import sys
 import threading
 import webbrowser
 from pathlib import Path
-from typing import Annotated
+from typing import IO, Annotated
 
 import typer
 from rich.console import Console
@@ -60,6 +60,32 @@ def _port(wanted: int) -> socket.socket:
     return listener
 
 
+ALREADY_RUNNING = "NEXUS is already running on this computer. Two of them would listen and speak at once."
+
+
+def only_one(data: Path) -> IO[str] | None:
+    """The one NEXUS that may run on a data folder holds this file. None means that another one does.
+
+    The system lets go of it when the process ends, however it ends, so a crash leaves nothing behind.
+    """
+    data.mkdir(parents=True, exist_ok=True)
+    held = (data / "nexus.lock").open("a+", encoding="utf-8")
+    try:
+        held.seek(0)
+        if sys.platform == "win32":
+            import msvcrt
+
+            msvcrt.locking(held.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        held.close()
+        return None
+    return held
+
+
 def _interface() -> Path | None:
     here = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
     return next(
@@ -88,6 +114,14 @@ def serve(
 
     token = os.environ.pop("NEXUS_TOKEN", "") or secrets.token_urlsafe(32)
     paths = Paths(home)
+    held = only_one(paths.data)
+    if held is None:
+        # The window that started this process shows the sentence. A terminal prints it.
+        if with_window:
+            print(json.dumps({"refused": ALREADY_RUNNING}), flush=True)
+        else:
+            console.print(ALREADY_RUNNING)
+        raise typer.Exit(3)
     _logging(paths.logs)
     nexus = build(home)
     listener = _port(port)
@@ -116,7 +150,8 @@ def serve(
         console.print(f"Open {address}" if interface else f"Port {chosen}, token {token}", soft_wrap=True)
         if open_browser and interface:
             webbrowser.open(address)
-    asyncio.run(server.serve(sockets=[listener]))
+    with held:
+        asyncio.run(server.serve(sockets=[listener]))
 
 
 def _until_closed(server: object) -> None:
@@ -153,7 +188,7 @@ async def _do(text: str, home: Path | None, dry_run: bool) -> None:
             for item in plan.unclear:
                 console.print(f"Not clear: {item.source}")
             return
-        async with nexus.bus.subscribe() as queue:
+        async with nexus.bus.subscribe(watching=True) as queue:
             reply = await nexus.operator.submit(text)
             console.print(reply.message["text"])
             waiting = asyncio.create_task(nexus.operator.wait())

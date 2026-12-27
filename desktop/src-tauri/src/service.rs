@@ -30,6 +30,12 @@ struct Ready {
     port: u16,
 }
 
+/// The service did not start, and says why in a sentence for the user: another NEXUS is already running.
+#[derive(Deserialize)]
+struct Refused {
+    refused: String,
+}
+
 /// What the service asks of the shell, one JSON line at a time. It never asks for more than this.
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "do", rename_all = "snake_case")]
@@ -146,10 +152,15 @@ impl Service {
         let state = match output.read_line(&mut line) {
             Ok(size) if size > 0 => serde_json::from_str::<Ready>(&line).map_or_else(
                 |_| {
-                    State::Failed(format!(
-                        "The service said something unexpected: {}",
-                        line.trim()
-                    ))
+                    serde_json::from_str::<Refused>(&line).map_or_else(
+                        |_| {
+                            State::Failed(format!(
+                                "The service said something unexpected: {}",
+                                line.trim()
+                            ))
+                        },
+                        |answer| State::Failed(answer.refused),
+                    )
                 },
                 |ready| State::Ready(ready.port),
             ),
@@ -335,6 +346,19 @@ mod tests {
             service
                 .connection()
                 .is_err_and(|reason| reason.contains("before it was ready"))
+        );
+    }
+
+    #[test]
+    fn a_service_that_refuses_to_start_says_why_in_its_own_words() {
+        let service = Service::new();
+        service.listen(
+            &b"{\"refused\": \"NEXUS is already running on this computer.\"}\n"[..],
+            |_| (),
+        );
+        assert_eq!(
+            service.connection().err().as_deref(),
+            Some("NEXUS is already running on this computer.")
         );
     }
 
