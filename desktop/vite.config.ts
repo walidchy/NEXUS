@@ -11,8 +11,16 @@ export default defineConfig({
   clearScreen: false,
   build: {
     target: 'es2023',
-    chunkSizeWarningLimit: 900,
+    // The largest file is three.js, whole: 940 kB. It is read from this computer's disk, and only by a window
+    // that draws the core in 3D. Anything else that grows past this is worth a warning.
+    chunkSizeWarningLimit: 1000,
     rolldownOptions: {
+      // The flow editor brings the runtime of the React compiler, which begins with a note for that compiler
+      // ("use no memo"). Nothing here compiles a library, so the note being dropped changes nothing.
+      onLog(level, log, print) {
+        if (log.code === 'MODULE_LEVEL_DIRECTIVE' && log.message.includes('react-compiler-runtime')) return
+        print(level, log)
+      },
       output: {
         codeSplitting: {
           groups: [
