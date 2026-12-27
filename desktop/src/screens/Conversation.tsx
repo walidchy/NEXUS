@@ -1,6 +1,7 @@
 import { motion } from 'motion/react'
 import { FileText, Mic, Plus, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { Answer } from '@/components/Answer'
 import { CommandBar } from '@/components/CommandBar'
 import { PlanCard } from '@/components/PlanCard'
 import { Button, cx, IconButton } from '@/components/ui'
@@ -44,14 +45,14 @@ function Line({ message, card, picked, onPick }: { message: Message; card: boole
     return (
       <div className="flex justify-end">
         <div className="max-w-[80%] rounded-card rounded-br-tag bg-raised px-4 py-2.5">
-          <p className="selectable text-body break-words whitespace-pre-line">{message.text}</p>
+          <p dir="auto" className="selectable text-body break-words whitespace-pre-line">{message.text}</p>
           <p className="mt-1 flex items-center justify-end gap-1.5 text-meta text-faint">{message.channel === 'voice' && <Mic size={13} aria-label="Spoken" />}<span className="num">{time(message.created_at)}</span></p>
         </div>
       </div>
     )
   return (
     <div className="max-w-[88%]">
-      <p className="selectable max-w-read text-body break-words whitespace-pre-line">{message.text}</p>
+      {by ? <Answer text={message.text} /> : <p dir="auto" className="selectable max-w-read text-body break-words whitespace-pre-line">{message.text}</p>}
       {by && <p className="mt-1 text-note text-faint">Written by {by}</p>}
       {suggestion && <Button className="mt-2.5" onClick={() => void order(suggestion)}>Yes, {suggestion}</Button>}
       {automation && <Button className="mt-2.5" onClick={() => open('automations', 'new')}>Review the automation</Button>}
@@ -114,7 +115,7 @@ export default function Conversation() {
                 <Line message={message} card={announced.has(message.id)} picked={picked} onPick={setPicked} />
               </motion.div>
             ))}
-            {piece && <p className="selectable max-w-read text-body whitespace-pre-line">{piece}<span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-cyan" aria-hidden /></p>}
+            {piece && <Answer text={piece}><span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-cyan" aria-hidden /></Answer>}
             <div ref={end} />
           </div>
         </div>
