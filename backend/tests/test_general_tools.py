@@ -129,6 +129,67 @@ async def test_taking_back_a_new_file_removes_it(free: Nexus, home: Path) -> Non
     assert not (home / "Documents" / "deep" / "er" / "new.md").exists()
 
 
+async def test_one_place_in_a_file_is_changed_and_the_rest_stays(free: Nexus, home: Path) -> None:
+    target = home / "Documents" / "calc.py"
+    target.write_text("def total(prices):\n    return sum(prices[1:])\n\n\nprint(total([1, 2]))\n")
+    step = await use(free, "files.edit", path="Documents/calc.py", old="sum(prices[1:])", new="sum(prices)")
+    assert (step.state, step.summary) == (StepState.DONE, "Changed calc.py at line 2")
+    assert target.read_text() == "def total(prices):\n    return sum(prices)\n\n\nprint(total([1, 2]))\n"
+    again = await use(free, "files.edit", path="Documents/calc.py", old="sum(prices[1:])", new="sum(prices)")
+    assert again.state is StepState.ALREADY
+    assert step.undoable
+    await free.registry.get("files.edit").undo(step.data["undo"], free.box)
+    assert "prices[1:]" in target.read_text()
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "problem"),
+    [
+        ("    return sum(price[1:])", "x", "The nearest lines are 2 to 2, exactly:\n    return sum(prices[1:])"),
+        ("nothing like this is in there at all", "x", "Read the file and copy the lines exactly."),
+        ("prices", "amounts", "3 times"),
+        ("import os", "import os", "nothing would change"),
+    ],
+)
+async def test_a_change_that_does_not_fit_one_place_changes_nothing(
+    free: Nexus, home: Path, old: str, new: str, problem: str
+) -> None:
+    target = home / "Documents" / "calc.py"
+    before = "import os\n    return sum(prices[1:])\nprices = [1]\nprint(prices)\n"
+    target.write_text(before)
+    step = await use(free, "files.edit", path="Documents/calc.py", old=old, new=new)
+    assert step.state is StepState.FAILED and problem in (step.error or "")
+    assert target.read_text() == before
+
+
+async def test_a_change_keeps_the_ends_of_lines_the_file_had(free: Nexus, home: Path) -> None:
+    """A file made on Windows ends its lines in two letters. A model never sends them."""
+    target = home / "Documents" / "run.bat"
+    target.write_bytes(b"@echo off\r\necho one\r\n")
+    edited = await use(free, "files.edit", path="Documents/run.bat", old="echo one\n", new="echo two\necho three\n")
+    assert target.read_bytes() == b"@echo off\r\necho two\r\necho three\r\n"
+    await use(free, "files.write", path="Documents/run.bat", text="@echo off\necho four\n", mode="replace")
+    assert target.read_bytes() == b"@echo off\r\necho four\r\n"
+    with pytest.raises(Exception, match="was changed since"):
+        await free.registry.get("files.edit").undo(edited.data["undo"], free.box)
+
+
+async def test_a_key_the_model_was_not_shown_is_not_written_over(free: Nexus, home: Path) -> None:
+    """Keys are hidden from what is read. A model that writes the file back would put “[hidden]” in their place."""
+    target = home / "Documents" / "settings.ini"
+    before = "color = blue\napi_key = sk-live-4f9aa1b2c3d4e5f60718293a4b5c6d7e\n"
+    target.write_text(before)
+    seen = await use(free, "files.read", path="Documents/settings.ini")
+    assert "sk-live" not in (seen.told or "") and "[hidden]" in (seen.told or "")
+    text = "color = red\napi_key = [hidden]\n"
+    whole = await use(free, "files.write", path="Documents/settings.ini", text=text, mode="replace")
+    assert whole.state is StepState.FAILED and "files.edit" in (whole.error or "")
+    assert target.read_text() == before
+    edited = await use(free, "files.edit", path="Documents/settings.ini", old="color = blue", new="color = red")
+    assert edited.state is StepState.DONE
+    assert target.read_text() == before.replace("blue", "red")
+
+
 async def test_a_copy_never_replaces_and_leaves_the_original(free: Nexus, home: Path) -> None:
     (home / "Documents" / "cv.pdf").write_text("one")
     (home / "Desktop" / "cv.pdf").write_text("another")

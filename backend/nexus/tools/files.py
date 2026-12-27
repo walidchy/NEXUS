@@ -7,6 +7,7 @@ and every place that can hold keys, stay closed.
 import asyncio
 import fnmatch
 import hashlib
+import os
 import shutil
 import time
 from collections import Counter
@@ -14,7 +15,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
+from rapidfuzz import fuzz
 from send2trash import send2trash
 
 from nexus.application.say import say
@@ -24,7 +26,7 @@ from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure import documents
 from nexus.security.places import Forbidden
 from nexus.security.policy import Scope
-from nexus.security.redaction import redact
+from nexus.security.redaction import HIDDEN, redact
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 
 # What one request may bring back to a model: a laptop's model reads a few thousand words at a time.
@@ -96,7 +98,9 @@ def _downloaded(box: Toolbox, path: Path) -> bool:
 def _missing(box: Toolbox, said: str, path: Path) -> ToolError:
     """Not there. If the name exists somewhere near, the error says where, so the next try is the right one."""
     near = [str(found) for found in box.places.named(said) if found != path]
-    return ToolError(f"{path} does not exist." + (f" Did you mean {' or '.join(near[:3])}?" if near else ""))
+    return ToolError(
+        f"{path} does not exist." + (f" Did you mean {' or '.join(near[:3])}?" if near else ""), absent=True
+    )
 
 
 def _free(path: Path) -> Path:
@@ -556,7 +560,12 @@ class FilesRead(Tool[ReadParams]):
         body = "\n".join(taken) if taken else "(the file is empty)" if not lines else "(no line there)"
         return Outcome(
             summary=f"Read {path.name}, lines {first} to {last} of {len(lines)}" if taken else f"{path.name} is empty",
-            data={"path": str(path), "lines": len(lines), "foreign": _downloaded(box, path)},
+            data={
+                "path": str(path),
+                "lines": len(lines),
+                "foreign": _downloaded(box, path),
+                "whole": first == 1 and last >= len(lines),
+            },
             # What is read goes to a model, which may be a service: keys that sit in a file stay out of it.
             told=f"{path} (lines {first}-{last} of {len(lines)})\n{redact(body)}{rest}",
         )
@@ -564,6 +573,28 @@ class FilesRead(Tool[ReadParams]):
 
 def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def _load(path: Path) -> tuple[str, str]:
+    """The text of a file, and how its lines end. A change keeps the ends it had."""
+    try:
+        raw = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ToolError(f"{path.name} is not a text file, so it is left as it is.") from error
+    return raw.replace("\r\n", "\n"), "\r\n" if "\r\n" in raw else "\n"
+
+
+def _store(path: Path, text: str, ends: str) -> None:
+    path.write_bytes(text.replace("\n", ends).encode("utf-8"))
+
+
+def _keeps_what_is_hidden(name: str, before: str, after: str) -> None:
+    """A key in a file is hidden from the model. Written back as it was read, the file would lose it."""
+    if after.count(HIDDEN) > before.count(HIDDEN):
+        raise ToolError(
+            f"{name} holds a key or a password that was not shown to you, and this would write {HIDDEN} in its "
+            "place. Use files.edit and leave that line out of both texts."
+        )
 
 
 class WriteParams(Params):
@@ -580,8 +611,9 @@ class FilesWrite(Tool[WriteParams]):
     name = "files.write"
     risk = Risk.SENSITIVE
     summary = (
-        "Write text into a file. mode create makes a new file and refuses to touch an existing one; "
-        "replace rewrites the whole file; append adds at its end. Folders on the way are made."
+        "Write text into a file. mode create makes a new file and refuses to touch one you have not read; "
+        "replace rewrites the whole file; append adds at its end. Folders on the way are made. "
+        "To change a few lines of a file that is there, use files.edit."
     )
     params = WriteParams
     offered = True
@@ -607,19 +639,19 @@ class FilesWrite(Tool[WriteParams]):
         path = box.places.locate(params.path, change=True)
         if path.is_dir():
             raise ToolError(f"{path} is a folder.")
+        text, ends = params.text.replace("\r\n", "\n"), str(os.linesep)
         before: str | None = None
         if path.exists():
             if params.mode == "create":
                 raise ToolError(
                     f"{path.name} already exists. Read it first, then use mode replace or append, or choose another name."
                 )
-            try:
-                before = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as error:
-                raise ToolError(f"{path.name} is not a text file, so it is left as it is.") from error
-        after = (before or "") + params.text if params.mode == "append" else params.text
+            before, ends = _load(path)
+        after = (before or "") + text if params.mode == "append" else text
+        if before is not None and params.mode == "replace":
+            _keeps_what_is_hidden(path.name, before, after)
         path.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(path.write_text, after, "utf-8")
+        await asyncio.to_thread(_store, path, after, ends)
         made = "Created" if before is None else "Added to" if params.mode == "append" else "Rewrote"
         return Outcome(
             summary=f"{made} {path.name} ({len(after.splitlines())} lines)",
@@ -629,23 +661,122 @@ class FilesWrite(Tool[WriteParams]):
         )
 
     async def verify(self, params: WriteParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
-        path = Path(outcome.data["path"])
+        path, text = Path(outcome.data["path"]), params.text.replace("\r\n", "\n")
         try:
-            written = path.read_text(encoding="utf-8")
-        except OSError:
+            written, _ = _load(path)
+        except ToolError:
             return [Evidence(ok=False, label=f"{path.name} is not there")]
-        kept = written.endswith(params.text) if params.mode == "append" else written == params.text
+        kept = written.endswith(text) if params.mode == "append" else written == text
         return [Evidence(ok=kept, label=f"{path.name} holds what was written" if kept else f"{path.name} differs")]
 
     async def undo(self, saved: dict[str, Any], box: Toolbox) -> Outcome:
-        path = box.places.locate(saved["path"], change=True)
-        if not path.is_file() or _digest(path.read_text(encoding="utf-8")) != saved["after"]:
-            raise ToolError(f"{path.name} was changed since, so it stays as it is.")
-        if saved["before"] is None:
-            path.unlink()
-            return Outcome(summary=f"Removed {path.name}")
-        path.write_text(saved["before"], encoding="utf-8")
-        return Outcome(summary=f"{path.name} is as it was")
+        return _taken_back(box.places.locate(saved["path"], change=True), saved)
+
+
+def _taken_back(path: Path, saved: dict[str, Any]) -> Outcome:
+    """The file as it was before a write or an edit, if nobody has changed it since."""
+    if not path.is_file():
+        raise ToolError(f"{path.name} was changed since, so it stays as it is.")
+    text, ends = _load(path)
+    if _digest(text) != saved["after"]:
+        raise ToolError(f"{path.name} was changed since, so it stays as it is.")
+    if saved["before"] is None:
+        path.unlink()
+        return Outcome(summary=f"Removed {path.name}")
+    _store(path, saved["before"], ends)
+    return Outcome(summary=f"{path.name} is as it was")
+
+
+class EditParams(Params):
+    model_config = ConfigDict(frozen=True, extra="forbid", str_max_length=100_000)
+
+    path: str
+    # The exact text that is there now, with enough of what stands around it to be the only one.
+    old: str = Field(min_length=1)
+    # What takes its place. Empty takes the old text out.
+    new: str
+
+
+class FilesEdit(Tool[EditParams]):
+    name = "files.edit"
+    risk = Risk.SENSITIVE
+    summary = (
+        "Change one place in a text file: `old` is the exact text that is there now, copied from what you read, "
+        "and `new` takes its place. The rest of the file stays as it is. Use it for corrections."
+    )
+    params = EditParams
+    offered = True
+
+    def title(self, params: EditParams, box: Toolbox, language: Language) -> str:
+        return say(self.name, language, name=Path(params.path).name)
+
+    def scope(self, params: EditParams, box: Toolbox) -> Scope:
+        return _scope(box, params.path)
+
+    @staticmethod
+    def _texts(params: EditParams) -> tuple[str, str]:
+        return params.old.replace("\r\n", "\n"), params.new.replace("\r\n", "\n")
+
+    async def satisfied(self, params: EditParams, box: Toolbox) -> Outcome | None:
+        path, (old, new) = box.places.locate(params.path, change=True), self._texts(params)
+        if not path.is_file():
+            return None
+        try:
+            text, _ = _load(path)
+        except ToolError:
+            return None
+        if old in text or len(new.strip()) < 3 or new not in text:
+            return None
+        return Outcome(summary=f"{path.name} already says this", data={"path": str(path)})
+
+    async def run(self, params: EditParams, box: Toolbox) -> Outcome:
+        path, (old, new) = box.places.locate(params.path, change=True), self._texts(params)
+        if not path.is_file():
+            raise _missing(box, params.path, path)
+        before, ends = _load(path)
+        found = before.count(old)
+        if not found:
+            raise ToolError(f"That text is not in {path.name}.{_closest(before, old)}")
+        if found > 1:
+            raise ToolError(
+                f"That text is in {path.name} {found} times. Send more of the lines around the one you mean."
+            )
+        if old == new:
+            raise ToolError("The old and the new text are the same, so nothing would change.")
+        after = before.replace(old, new)
+        _keeps_what_is_hidden(path.name, before, after)
+        await asyncio.to_thread(_store, path, after, ends)
+        line = before[: before.index(old)].count("\n") + 1
+        return Outcome(
+            summary=f"Changed {path.name} at line {line}",
+            data={"path": str(path), "after": _digest(after)},
+            told=f"Changed {path} at line {line}. It has {len(after.splitlines())} lines now.",
+            undo={"path": str(path), "before": before, "after": _digest(after)},
+        )
+
+    async def verify(self, params: EditParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
+        path = Path(outcome.data["path"])
+        if "after" not in outcome.data:
+            return []
+        try:
+            kept = _digest(_load(path)[0]) == outcome.data["after"]
+        except ToolError:
+            kept = False
+        return [Evidence(ok=kept, label=f"{path.name} holds the change" if kept else f"{path.name} differs")]
+
+    async def undo(self, saved: dict[str, Any], box: Toolbox) -> Outcome:
+        return _taken_back(box.places.locate(saved["path"], change=True), saved)
+
+
+def _closest(text: str, wanted: str) -> str:
+    """The lines of the file that come nearest, as they are, so the next try can copy them."""
+    lines, size = text.splitlines(), max(1, len(wanted.strip("\n").splitlines()))
+    places = range(0, max(1, min(len(lines), 4000) - size + 1))
+    best = max(places, key=lambda at: fuzz.ratio("\n".join(lines[at : at + size]), wanted), default=0)
+    near = "\n".join(lines[best : best + size])
+    if fuzz.ratio(near, wanted) < 60:
+        return " Read the file and copy the lines exactly."
+    return f" The nearest lines are {best + 1} to {best + size}, exactly:\n{redact(near)[:1500]}"
 
 
 class CopyParams(Params):

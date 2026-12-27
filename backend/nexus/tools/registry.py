@@ -35,6 +35,7 @@ def build_registry() -> Registry:
             files.FilesList(),
             files.FilesRead(),
             files.FilesWrite(),
+            files.FilesEdit(),
             files.FilesCopy(),
             files.FilesFind(),
             files.FilesFolder(),
