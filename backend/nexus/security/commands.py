@@ -7,7 +7,11 @@ waits for a yes, in every access level. A line that goes for keys, saved passwor
 defences never runs. Everything else is an ordinary change, and a line that only looks is read-only.
 """
 
+import ast
+import io
 import re
+import tokenize
+from pathlib import Path
 from typing import NamedTuple
 
 from nexus.domain.plan import Risk
@@ -37,6 +41,9 @@ _NEVER: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\bbitsadmin\b.*\/transfer",
             r"\bmshta\b",
             r"\bregsvr32\b.*(/i:|scrobj)",
+            # The same two tricks in a script: words that are unpacked or fetched, and then run.
+            r"\b(exec|eval)\s*\((?s:.){0,400}(b64decode|b85decode|fromhex|unhexlify|decompress|rot_?13|marshal)",
+            r"\b(exec|eval)\s*\((?s:.){0,400}(urlopen|requests\.get|httpx\.get)",
         ),
         "it runs code that is hidden or comes straight from the internet",
     ),
@@ -120,6 +127,20 @@ _NEVER: tuple[tuple[re.Pattern[str], str], ...] = (
 
 _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
     (
+        # A script that builds the names of what it calls cannot be read before it runs.
+        _any(
+            r"\b__import__\s*\(",
+            r"\b(exec|eval)\s*\(",
+            r"\bgetattr\s*\(\s*(os|shutil|subprocess|sys|builtins|__builtins__|importlib)\b",
+            r"\bimportlib\.import_module\s*\(",
+        ),
+        "It hides what it does",
+    ),
+    (
+        _any(r"\bimport\s+(ctypes|winreg)\b", r"\bfrom\s+(ctypes|winreg)\s+import\b"),
+        "It reaches into the system itself",
+    ),
+    (
         _any(
             r"\b(rm|del|erase|rmdir|rd|unlink|shred|rimraf|remove-item|ri|clear-content|clear-recyclebin|remove-itemproperty)\b",
             r"\bfind\b[^;&|]*\s-(delete|exec\s+rm)\b",
@@ -132,6 +153,8 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\btruncate\b",
             r"\bdocker\s+(rm|rmi|volume\s+rm|system\s+prune|image\s+prune|container\s+prune)\b",
             r"\b(os\.remove|os\.unlink|shutil\.rmtree|os\.rmdir|fs\.rm|fs\.unlink|rmSync|unlinkSync)\b",
+            r"\bfrom\s+(os|shutil)\s+import\b[^\n]*\b(remove|unlink|rmdir|removedirs|rmtree)\b",
+            r"\brmtree\s*\(",
             r"\.delete\(\s*\)",
             r"\[(system\.)?io\.(file|directory)\]::delete",
         ),
@@ -374,9 +397,16 @@ def _looks_only(command: str) -> bool:
     return True
 
 
+# `exec(open('words.py').read())` runs a file, as `python words.py` does. A small model writes it that way.
+_RUNS_A_FILE = re.compile(
+    r"\b(?:exec|eval)\s*\(\s*(?:compile\s*\(\s*)?"
+    r"(?:open\(\s*r?(['\"])[^'\"\n]+\1[^()\n]*\)\.read\(\)|(?:pathlib\.)?Path\(\s*r?(['\"])[^'\"\n]+\2\s*\)\.read_text\([^()\n]*\))"
+)
+
+
 def rate(command: str) -> Rating:
     """The highest cost that any part of the line can have."""
-    text = command.strip()
+    text = _RUNS_A_FILE.sub("run_a_file(", command.strip())
     for pattern, why in _NEVER:
         if pattern.search(text):
             return Rating(Risk.PROHIBITED, why)
@@ -386,3 +416,62 @@ def rate(command: str) -> Rating:
     if _looks_only(text):
         return Rating(Risk.READ_ONLY, "It only looks")
     return Rating(Risk.SENSITIVE, "It runs a command")
+
+
+# Files whose text runs. What a task writes into one of these is read like a line before it runs.
+_SCRIPTS = frozenset(
+    {".py", ".pyw", ".sh", ".bash", ".zsh", ".bat", ".cmd", ".ps1", ".js", ".mjs", ".cjs", ".vbs", ".rb", ".pl"}
+)
+
+
+def rate_script(code: str) -> Rating:
+    """A script in Python, read without what does nothing: its remarks, and `del`, which forgets a name and no file."""
+    return rate(_what_runs(code))
+
+
+def rate_file(path: Path) -> Rating | None:
+    """What a script on the disk would cost, or nothing for a file that does not run."""
+    if path.suffix.casefold() not in _SCRIPTS:
+        return None
+    try:
+        with path.open(encoding="utf-8", errors="replace") as file:
+            text = file.read(200_000)
+    except OSError:
+        return None
+    return rate_script(text) if path.suffix.casefold() in {".py", ".pyw"} else rate(text)
+
+
+def _what_runs(code: str) -> str:
+    try:
+        tree = ast.parse(code)
+        remarks = [
+            token for token in tokenize.generate_tokens(io.StringIO(code).readline) if token.type == tokenize.COMMENT
+        ]
+    except (SyntaxError, ValueError, tokenize.TokenError):
+        return code
+    lines = code.splitlines(keepends=True)
+    spans = [(*token.start, *token.end) for token in remarks]
+    for node in ast.walk(tree):
+        only_said = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        if isinstance(node, ast.Delete) or only_said:
+            assert isinstance(node, ast.stmt)
+            last = node.end_lineno or node.lineno
+            spans.append(
+                (
+                    node.lineno,
+                    _letters(lines[node.lineno - 1], node.col_offset),
+                    last,
+                    _letters(lines[last - 1], node.end_col_offset or 0),
+                )
+            )
+    for first, begin, last, end in spans:
+        for number in range(first, last + 1):
+            line = lines[number - 1]
+            left, right = begin if number == first else 0, end if number == last else len(line)
+            lines[number - 1] = line[:left] + re.sub(r"[^\n]", " ", line[left:right]) + line[right:]
+    return "".join(lines)
+
+
+def _letters(line: str, octets: int) -> int:
+    """A place in a line, which the parser counts in bytes."""
+    return len(line.encode("utf-8")[:octets].decode("utf-8", "ignore"))

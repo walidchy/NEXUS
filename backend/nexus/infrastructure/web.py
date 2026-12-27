@@ -105,6 +105,7 @@ class Web:
             url = await self.allowed(url)
             try:
                 async with self._client.stream(method, url, **request) as answer:  # type: ignore[arg-type]
+                    self._confirm_public(answer)
                     if answer.is_redirect and answer.headers.get("location"):
                         url, method, request = urljoin(url, answer.headers["location"]), "GET", {}
                         continue
@@ -121,6 +122,13 @@ class Web:
             except httpx.HTTPError:
                 raise WebError(f"{urlsplit(url).hostname} cannot be reached.") from None
         raise WebError("This address sends from one place to the next without end.")
+
+    def _confirm_public(self, answer: httpx.Response) -> None:
+        """A name can lead to a public address when it is checked and to this computer when it is used."""
+        stream = answer.extensions.get("network_stream")
+        peer = stream.get_extra_info("server_addr") if stream is not None and not self._proxied else None
+        if peer and not _public(str(peer[0])):
+            raise WebError("This address belongs to this computer or to its own network.")
 
     async def fetch(self, url: str) -> Page:
         url, headers, body = await self._get(url)
