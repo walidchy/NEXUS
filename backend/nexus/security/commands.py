@@ -74,6 +74,10 @@ _NEVER: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\bwbadmin\s+delete\b",
             r"\bsetenforce\s+0\b",
             r"\bufw\s+disable\b",
+            r"\bsystemctl\s+(stop|disable|mask)\b[^;&|]*\b(firewalld|ufw|nftables|iptables|apparmor|clamav\S*|auditd|fail2ban)\b",
+            r"\bip6?tables\s+(-F|--flush)\b",
+            r"\bnft\s+flush\s+ruleset\b",
+            r"\breg(\.exe)?\s+add\b[^;&|]*(windows defender|disableantispyware|disablerealtimemonitoring|enablelua)",
             r"\bspctl\s+--master-disable\b",
             r"\bcsrutil\s+disable\b",
         ),
@@ -332,6 +336,7 @@ _LOOKING: dict[str, frozenset[str]] = {
     "py": frozenset(["-V", "--version", "-0"]),
     "rustc": frozenset(["-V", "--version"]),
     "go": frozenset(["version", "env"]),
+    "systemctl": frozenset(["status", "is-active", "is-enabled", "list-units", "list-unit-files", "show"]),
     "java": frozenset(["-version", "--version"]),
     "dotnet": frozenset(["--version", "--info", "--list-sdks"]),
     "code": frozenset(["--version", "-v"]),
@@ -340,6 +345,10 @@ _LOOKING: dict[str, frozenset[str]] = {
 _GIT_WRITES = re.compile(
     r"\bgit\s+(branch|tag|remote)\b[^|;&]*\s(-[dDmMcCf]\b|--delete|--move|add|remove|rm|rename|set-url)"
 )
+# In PowerShell a command that starts with Get- reads, by the rule every module follows. These few hand over
+# more than a reading: what was copied, a password that is typed, a secret that is stored.
+_GETS = re.compile(r"get-[a-z]+")
+_GETS_MORE = frozenset(["get-clipboard", "get-credential", "get-secret", "get-secretinfo"])
 _SPLIT = re.compile(r"\|\||&&|[|;&\n]")
 _WRITES = re.compile(
     r">|\$\(|`|\s-(exec|execdir|ok|fprint)\b|\b(tee|out-file|set-content|add-content|export-csv|new-item|ni|mkdir|md|copy|cp|move|mv)\b",
@@ -356,7 +365,7 @@ def _looks_only(command: str) -> bool:
     for part in parts:
         words = part.split()
         first = words[0].casefold().removesuffix(".exe")
-        if first in _LOOKS:
+        if first in _LOOKS or (_GETS.fullmatch(first) and first not in _GETS_MORE):
             continue
         second = words[1] if len(words) > 1 else ""
         if second and second in _LOOKING.get(first, frozenset()):
