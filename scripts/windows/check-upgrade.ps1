@@ -40,7 +40,7 @@ function Kept {
   [ordered]@{
     # Over an older version, what was chosen has to stay. The newer one may know settings the older never had.
     settings = if ($From) {
-      "$($settings.interface.name) | $($settings.interface.preset) | $($settings.interface.reply_in) | $($settings.voice.speed) | $($settings.voice.speaker)"
+      "$($settings.interface.name) | $($settings.interface.reply_in) | $($settings.voice.speed) | $($settings.voice.speaker)"
     } else { $settings | ConvertTo-Json -Depth 9 -Compress }
     memories = (Ask GET /memories | ForEach-Object content | Sort-Object) -join ' | '
     automations = (Ask GET /automations | ForEach-Object { "$($_.name) $($_.enabled) $(@($_.nodes).Count)" } | Sort-Object) -join ' | '
@@ -84,7 +84,10 @@ Write-Host "Installed before: $older"
 
 # A NEXUS that has been used.
 With-Service {
-  Ask PATCH /settings @{ interface = @{ name = 'Walid'; preset = 'eco'; reply_in = 'ary' }; voice = @{ speed = 1.3; speaker = 'vega' } } | Out-Null
+  $interface = @{ name = 'Walid'; reply_in = 'ary' }
+  # A knob that is gone since 0.6. An older version saved it, and the update has to read past it.
+  if ($From) { $interface.preset = 'eco' }
+  Ask PATCH /settings @{ interface = $interface; voice = @{ speed = 1.3; speaker = 'vega' } } | Out-Null
   Ask POST /memories @{ content = 'PostgreSQL runs on port 5433' } | Out-Null
   Ask POST /memories @{ content = 'The demo is on Friday' } | Out-Null
   Ask POST /automations @{
