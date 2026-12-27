@@ -256,7 +256,7 @@ export function receive(event: LiveEvent): void {
       break
     }
     case 'answer.piece':
-      if (event.data.conversation === get().chat) set(({ piece }) => ({ piece: piece + event.data.text }))
+      if (event.data.conversation === get().chat) set(({ piece }) => ({ piece: event.data.again ? '' : piece + event.data.text }))
       break
     case 'run.started':
     case 'run.exited':
@@ -373,6 +373,15 @@ export async function order(text: string, channel: 'typed' | 'voice' = 'typed'):
   if (reply) set((state) => ({ chat: reply.conversation, ...(reply.plan ? { current: state.plans[reply.plan.id] ? state.current : reply.plan.id } : {}) }))
   set({ sending: false })
   return reply
+}
+
+let warmed = 0
+
+/** Somebody starts to type: a model on this computer loads now, so the answer does not wait for it. */
+export function warm(): void {
+  if (Date.now() - warmed < 60_000) return
+  warmed = Date.now()
+  void api.post('/mind/warm').catch(() => undefined)
 }
 
 export const cancelPlan = (id: string): Promise<unknown> => attempt(api.post(`/plans/${id}/cancel`))

@@ -4,7 +4,7 @@ import { LEVELS } from '@/components/Trust'
 
 /** Every kind the service writes. `tests/audit.test.ts` reads the service to make sure none is missing. */
 export const KINDS: Record<string, string> = {
-  'plan.created': 'Plan made', 'plan.cancelled': 'Plan cancelled',
+  'plan.created': 'Plan made', 'plan.cancelled': 'Plan cancelled', 'task.finished': 'Task finished',
   'permission.granted': 'You allowed', 'permission.refused': 'You refused', 'permission.revoked': 'Permission removed',
   'step.started': 'Started', 'step.done': 'Done', 'step.already': 'Already so', 'step.failed': 'Failed', 'step.denied': 'Blocked by a rule',
   'step.refused': 'Refused', 'step.blocked': 'Not started', 'step.cancelled': 'Cancelled', 'step.undone': 'Undone',
@@ -26,12 +26,16 @@ export const KINDS: Record<string, string> = {
 export const named = (kind: string, body: Record<string, unknown>): string =>
   kind === 'step.done' && Array.isArray(body['evidence']) && body['evidence'].length > 0 ? 'Verified' : (KINDS[kind] ?? kind)
 
-const level = (id: unknown): string => LEVELS.find((item) => item.id === id)?.name ?? String(id)
+/** A level that older versions wrote into the log, under the name it had then. */
+const ONCE: Record<string, string> = { trusted: 'Do what I ask' }
+
+const level = (id: unknown): string => LEVELS.find((item) => item.id === id)?.name ?? ONCE[String(id)] ?? String(id)
 
 /** The detail of an entry, in one line. The whole entry is in the export. */
 export function told(kind: string, body: Record<string, unknown>): string {
   if (kind === 'settings.trust') return `${level(body['before'])}, now ${level(body['now'])}`
   if (kind === 'update.installed') return `${String(body['from'])} to ${String(body['to'])}`
+  if (kind === 'task.finished') return `${String(body['tools'])} tools in ${(Number(body['took_ms']) / 1000).toFixed(1)} s`
   if (Array.isArray(body['command'])) return body['command'].join(' ')
   for (const key of ['request', 'scope', 'summary', 'error', 'name', 'tool', 'folder', 'pack', 'address', 'reason'] as const) if (typeof body[key] === 'string' && body[key]) return body[key]
   if (typeof body['enabled'] === 'boolean') return body['enabled'] ? 'Turned on' : 'Turned off'

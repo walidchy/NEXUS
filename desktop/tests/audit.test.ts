@@ -30,7 +30,10 @@ describe('the sealed log, in words', () => {
   })
 
   it('says the one detail of an entry in a line', () => {
-    expect(told('settings.trust', { before: 'ask', now: 'trusted' })).toBe('Ask me first, now Do what I ask')
+    expect(told('settings.trust', { before: 'ask', now: 'full' })).toBe('Ask before changes, now Full access')
+    // An entry written before 0.5 keeps the name its level had then.
+    expect(told('settings.trust', { before: 'trusted', now: 'ask' })).toBe('Do what I ask, now Ask before changes')
+    expect(told('task.finished', { state: 'completed', rounds: 3, tools: 2, first_ms: 900, took_ms: 4210 })).toBe('2 tools in 4.2 s')
     expect(told('project.edited', { project: 'p1', role: 'backend', command: ['npm', 'run', 'dev'] })).toBe('npm run dev')
     expect(told('phone.paired', { phone: 'p1', name: 'Walid’s iPhone', address: '192.168.1.20' })).toBe('Walid’s iPhone')
     expect(told('update.installed', { from: '0.3.0', to: '0.4.0', sha256: 'abc' })).toBe('0.3.0 to 0.4.0')

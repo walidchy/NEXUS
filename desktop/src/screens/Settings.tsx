@@ -44,14 +44,14 @@ function Slider({ label, value, min, max, step, show, onChange }: { label: strin
 }
 
 /** One optional part: what it is, how large it is, and where it stands. */
-function PackRow({ pack }: { pack: Pack }) {
+function PackRow({ pack, fits = false }: { pack: Pack; fits?: boolean }) {
   const live = useStore((state) => state.downloads[pack.id])
   const { state, done, total, error } = { ...pack, ...live }
   const busy = state === 'downloading' || state === 'unpacking'
   return (
     <li className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line py-3.5 first:border-0 first:pt-1">
       <div className="min-w-52 flex-1">
-        <p className="text-body font-medium">{pack.name}</p>
+        <p className="text-body font-medium">{pack.name}{fits && <span className="ml-2 text-note font-normal text-cyan">Fits this computer</span>}</p>
         <p className="mt-0.5 text-note text-pretty text-soft">{pack.detail} {pack.licence}.</p>
         {busy && (
           <div className="mt-2 flex items-center gap-3" role="status">
@@ -123,25 +123,29 @@ function Model() {
     if (provider === 'ollama') void api.get<string[]>(`/mind/ollama?url=${encodeURIComponent(url)}`).then(setNames).catch(() => setNames([]))
   }, [provider, url])
   const choose = (next: typeof provider): void => {
-    const ready = packs?.find((pack) => pack.state === 'ready')
-    void change({ model: { provider: next, url: '', name: next === 'local' ? (ready?.id ?? 'mind-small') : '' } })
+    // The model that fits this computer if it is installed, else one that is, else the one that fits: it is
+    // offered for download right below.
+    const installed = packs?.filter((pack) => pack.state === 'ready') ?? []
+    const fitting = mind?.suited.pack ?? 'mind-large'
+    const local = installed.find((pack) => pack.id === fitting)?.id ?? installed.at(-1)?.id ?? fitting
+    void change({ model: { provider: next, url: '', name: next === 'local' ? local : '' } })
     setAddress('')
     setModel('')
   }
   return (
     <div className="grid gap-4">
       <Card>
-        <Row label="Who answers open questions" detail="Orders never need a model. With one, NEXUS also answers questions, explains errors and reads unusual sentences. It can propose a step, never run one.">
+        <Row label="Who thinks" detail="Plain orders never need a model. With one, NEXUS carries out tasks of several steps by itself, looks things up and answers questions. Each step it takes still goes through Permissions.">
           <Choices label="Model" value={provider} onChange={choose} options={[{ value: 'none', label: 'Nobody' }, { value: 'local', label: 'This computer' }, { value: 'ollama', label: 'Ollama' }, { value: 'openai', label: 'A service' }]} />
         </Row>
         <p className={cx('flex items-center gap-2 border-t border-line pt-3 text-body', mind?.private ? 'text-soft' : 'text-amber')}>
           {mind?.private ? <CloudOff size={15} aria-hidden /> : <KeyRound size={15} aria-hidden />}
-          {provider === 'none' ? 'Nothing leaves this computer.' : mind?.private ? `${mind.label}. ${mind.ready ? 'Ready, and nothing leaves this computer.' : 'Not ready yet.'}` : 'Your questions, and the passages needed to answer them, are sent to this service.'}
+          {provider === 'none' ? 'Nothing leaves this computer.' : mind?.private ? `${mind.label}. ${mind.ready ? 'Ready, and nothing leaves this computer.' : 'Not ready yet.'}` : 'What you ask, and what NEXUS reads to carry it out (files, pages, the output of commands), is sent to this service. Passwords and keys are removed first.'}
         </p>
       </Card>
       {provider === 'local' && (
         <Card title="Models for this computer">
-          {!packs ? <Loading what="Reading the list" /> : <ul>{packs.map((pack) => <PackRow key={pack.id} pack={pack} />)}</ul>}
+          {!packs ? <Loading what="Reading the list" /> : <ul>{packs.map((pack) => <PackRow key={pack.id} pack={pack} fits={pack.id === mind?.suited.pack} />)}</ul>}
           {packs && packs.filter((pack) => pack.state === 'ready').length > 1 && <div className="border-t border-line pt-3"><Choices label="Use" value={name} onChange={(chosen) => void change({ model: { name: chosen } })} options={packs.filter((pack) => pack.state === 'ready').map((pack) => ({ value: pack.id, label: pack.name }))} /></div>}
         </Card>
       )}

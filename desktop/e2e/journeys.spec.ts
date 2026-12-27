@@ -42,9 +42,9 @@ test('the first minutes: a name, a folder, and the command center', async ({ pag
   await page.getByRole('button', { name: 'Continue' }).click()
   // What NEXUS may do without asking is chosen once, in so many words. This journey keeps every question.
   await expect(page.getByRole('heading', { name: 'How much may it do without asking?' })).toBeVisible()
-  await expect(page.getByRole('radio', { name: /Do what I ask/ })).toBeChecked()
+  await expect(page.getByRole('radio', { name: /Full access/ })).toBeChecked()
   await accessible(page)
-  await page.getByRole('radio', { name: /Ask me first/ }).click()
+  await page.getByRole('radio', { name: /Ask before changes/ }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
   // The microphone is asked for in so many words, and stays closed for whoever says no.
   await expect(page.getByRole('heading', { name: 'Call it by its name' })).toBeVisible()
@@ -106,7 +106,7 @@ test('permission given once: what is asked for is done without a question', asyn
     await expect(page.getByRole('radio', { name: level })).toBeChecked()
   }
   await open(page)
-  await choose(/Do what I ask/)
+  await choose(/Full access/)
   await page.getByRole('button', { name: 'Center' }).click()
   expect(await running()).toBe('nothing')
   await say(page, 'start the backend of shop')
@@ -115,7 +115,7 @@ test('permission given once: what is asked for is done without a question', asyn
   await say(page, 'stop the backend of shop')
   await expect.poll(running).toBe('nothing')
   // The journeys that follow are asked again.
-  await choose(/Ask me first/)
+  await choose(/Ask before changes/)
   expect(await (await request.get('/api/settings', { headers: { authorization: `Bearer ${TOKEN}` } })).json()).toMatchObject({ trust: 'ask' })
 })
 
@@ -166,7 +166,7 @@ test('every action is in the sealed log', async ({ page }) => {
   await open(page, 'guardian')
   await accessible(page)
   await page.getByRole('radio', { name: 'What it can do' }).click()
-  await expect(page.getByText('Close a running program. Unsaved work in it may be lost.')).toBeVisible()
+  await expect(page.getByText('Close a running program by its name, like notepad or chrome. Unsaved work in it may be lost.')).toBeVisible()
   await accessible(page)
   await page.getByRole('radio', { name: 'Audit log' }).click()
   await expect(page.getByRole('cell', { name: 'You allowed' }).first()).toBeVisible()

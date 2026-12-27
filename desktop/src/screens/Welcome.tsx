@@ -26,7 +26,7 @@ export function Welcome() {
   const [found, setFound] = useState<Project[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [startup, setStartup] = useState(false)
-  const [trust, setTrust] = useState<Settings['trust']>('trusted')
+  const [trust, setTrust] = useState<Settings['trust']>('full')
   const [hands, setHands] = useState(true)
   // The service says which computer this is. The window may be a browser on another one.
   const windows = useStore((state) => state.machine?.system.startsWith('Windows') ?? false)
@@ -53,7 +53,9 @@ export function Welcome() {
     await attempt(api.post(`/downloads/${pack.id}`))
     if (pack.kind === 'mind') await change({ model: { provider: 'local', name: pack.id } })
   }
-  const offered = packs.state === 'ready' ? packs.data.filter((pack) => pack.kind !== 'mind' || pack.id === 'mind-medium') : []
+  // One model is offered, not a list: the one that fits the memory of this computer.
+  const fitting = useStore((state) => state.mind?.suited.pack) ?? 'mind-large'
+  const offered = packs.state === 'ready' ? packs.data.filter((pack) => pack.kind !== 'mind' || pack.id === fitting) : []
 
   return (
     <div className="relative h-full overflow-hidden">
@@ -118,9 +120,9 @@ export function Welcome() {
               <h1 className="wide text-display font-medium">How much may it do without asking?</h1>
               <p className="mt-3 max-w-md text-pretty text-soft">You choose it once, here. NEXUS does not ask again every time, and you can change it in Settings.</p>
               <div className="mt-5 max-w-md"><Trust level={trust} onChange={setTrust} /></div>
-              {windows && trust !== 'ask' && <div className="mt-2 max-w-md border-t border-line"><Switch on={hands} label="Also in other applications" detail="It may press buttons and type in the windows of other programs, and read the screen when you ask." onChange={setHands} /></div>}
+              {windows && trust === 'full' && <div className="mt-2 max-w-md border-t border-line"><Switch on={hands} label="Also in other applications" detail="It may press buttons and type in the windows of other programs, and read the screen when you ask." onChange={setHands} /></div>}
               <p className="mt-4 max-w-md text-note text-pretty text-soft">{ALWAYS}</p>
-              <div className="mt-6"><Button tone="main" className="h-11" icon={ArrowRight} onClick={() => void change({ trust, trust_chosen: true, ...(windows && trust !== 'ask' && hands ? { desktop_control: true, vision: true } : {}) }).then(next)}>Continue</Button></div>
+              <div className="mt-6"><Button tone="main" className="h-11" icon={ArrowRight} onClick={() => void change({ trust, trust_chosen: true, ...(windows && trust === 'full' && hands ? { desktop_control: true, vision: true } : {}) }).then(next)}>Continue</Button></div>
             </>
           )}
           {step === 4 && (

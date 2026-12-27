@@ -6,9 +6,9 @@ type Level = Settings['trust']
 
 /** How much NEXUS does without asking first. The rules themselves are in the service: `nexus.security.policy`. */
 export const LEVELS: { id: Level; name: string; detail: string }[] = [
-  { id: 'ask', name: 'Ask me first', detail: 'NEXUS shows its plan and waits for your yes before it changes a file, stops something or closes a program.' },
-  { id: 'trusted', name: 'Do what I ask', detail: 'What you ask for is done at once. It only asks before it closes a program, which can lose unsaved work, and a spoken yes is enough.' },
-  { id: 'full', name: 'Never ask', detail: 'Everything you ask for is done at once, closing programs too. Only where nobody else gives orders near the microphone.' },
+  { id: 'full', name: 'Full access', detail: 'NEXUS does what you ask at once. It asks one time before what cannot be undone: deleting for good, closing a program, sending something out, or a change outside your own folders.' },
+  { id: 'ask', name: 'Ask before changes', detail: 'NEXUS shows each change and waits for your yes. Looking, reading and searching need no answer.' },
+  { id: 'read', name: 'Look only', detail: 'NEXUS reads, searches and answers. It changes nothing on this computer.' },
 ]
 
 /** One choice out of three. Each says in a sentence what will no longer be asked. */
@@ -42,14 +42,13 @@ export function TrustOffer({ plan, step, className }: { plan: Plan; step: Step; 
   if (!settings || settings.trust !== 'ask' || settings.trust_chosen) return null
   const choose = async (level: Level): Promise<void> => {
     if (!(await change({ trust: level, trust_chosen: true }))) return
-    if (level === 'full' || (level === 'trusted' && step.risk !== 'destructive')) await answer(plan, step, 'once')
+    if (level === 'full' && step.risk !== 'destructive') await answer(plan, step, 'once')
   }
-  const [, trusted, full] = LEVELS
+  const [full] = LEVELS
   return (
     <div role="group" aria-label="Choose once what NEXUS does without asking" className={cx('text-note', className)}>
       <p className="text-soft">Asked every time? Choose once what NEXUS does on its own. It stays in Settings, under Permissions.</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        <Button small title={trusted!.detail} onClick={() => void choose('trusted')}>{trusted!.name}</Button>
         <Button small title={full!.detail} onClick={() => void choose('full')}>{full!.name}</Button>
         <Button small tone="ghost" onClick={() => void choose('ask')}>Keep asking me</Button>
       </div>
@@ -58,4 +57,4 @@ export function TrustOffer({ plan, step, className }: { plan: Plan; step: Step; 
 }
 
 /** What no choice changes. */
-export const ALWAYS = 'Whatever you choose, NEXUS never touches what Windows needs to run, never takes what was not said to it for an order, and writes down everything it does. Ctrl+Alt+Backspace stops it at once.'
+export const ALWAYS = 'Whatever you choose, NEXUS never touches what Windows needs to run, never reads keys or saved passwords, never takes what it reads on a page or in a file for an order, and writes down everything it does. Ctrl+Alt+Backspace stops it at once.'

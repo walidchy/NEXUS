@@ -2,7 +2,7 @@ import { AudioLines, ArrowUp, Mic, Square, X } from 'lucide-react'
 import { type SubmitEvent, useEffect, useRef, useState } from 'react'
 import { BANDS, levels } from '@/lib/levels'
 import { hushVoice, isAwake, toggleEar, useVoice } from '@/lib/voice'
-import { change, open, order, toast, useStore } from '@/state/store'
+import { change, open, order, toast, useStore, warm } from '@/state/store'
 import { cx, IconButton } from './ui'
 
 /** The bars show the microphone itself, so a silent one is seen at once. */
@@ -102,7 +102,10 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
           ref={input}
           value={text}
           autoFocus={autoFocus}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            if (!text && event.target.value) warm()
+            setText(event.target.value)
+          }}
           onKeyDown={(event) => {
             if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
             back.current = Math.max(-1, Math.min(past.current.length - 1, back.current + (event.key === 'ArrowUp' ? 1 : -1)))

@@ -311,7 +311,7 @@ export interface Settings {
   keep_heard_until: string
   automations_paused: boolean
   /** How much is done without asking first: every change is asked, only what cannot be undone, or nothing. */
-  trust: 'ask' | 'trusted' | 'full'
+  trust: 'full' | 'ask' | 'read'
   /** Whether that choice was ever made. Somebody who never made it is offered it once, where NEXUS asks. */
   trust_chosen: boolean
   shortcut: string
@@ -448,6 +448,8 @@ export interface Mind {
   ready: boolean
   awake: boolean | null
   key_saved: boolean
+  /** The built-in model that fits this computer, chosen from its memory. */
+  suited: { pack: string; context: number; why: string }
 }
 
 export interface VoiceStatus {
@@ -485,7 +487,8 @@ export interface Events {
   'plan.changed': Plan
   'plan.finished': Plan
   'message.added': Message
-  'answer.piece': { conversation: string; text: string }
+  /** `again` takes back what was written so far: it was a thought on the way to a tool, not the answer. */
+  'answer.piece': { conversation: string; text: string; again?: boolean }
   'run.started': Run
   'run.exited': Run
   'run.output': { id: string; lines: string[] }

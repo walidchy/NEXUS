@@ -68,21 +68,21 @@ describe('the choice of what NEXUS does without asking, for somebody who never m
   it('is offered where NEXUS asks, and the step goes ahead when the answer covers it', async () => {
     settings()
     show([step('a', { state: 'waiting', risk: 'low' })])
-    await userEvent.click(within(offer()!).getByRole('button', { name: 'Do what I ask' }))
+    await userEvent.click(within(offer()!).getByRole('button', { name: 'Full access' }))
     await waitFor(() => expect(calls()).toHaveLength(2))
     expect(calls()).toEqual([
-      { url: '/settings', body: { trust: 'trusted', trust_chosen: true } },
+      { url: '/settings', body: { trust: 'full', trust_chosen: true } },
       { url: '/plans/plan_1/steps/a/answer', body: { choice: 'once', fingerprint: 'print-a' } },
     ])
     expect(offer()).toBeNull()
   })
 
-  it('does not allow what cannot be undone unless nothing is to be asked any more', async () => {
+  it('does not allow what cannot be undone: that is asked once in every level', async () => {
     settings()
     show([step('a', { state: 'waiting', risk: 'destructive', rememberable: false })])
-    await userEvent.click(within(offer()!).getByRole('button', { name: 'Do what I ask' }))
+    await userEvent.click(within(offer()!).getByRole('button', { name: 'Full access' }))
     await waitFor(() => expect(offer()).toBeNull())
-    expect(calls()).toEqual([{ url: '/settings', body: { trust: 'trusted', trust_chosen: true } }])
+    expect(calls()).toEqual([{ url: '/settings', body: { trust: 'full', trust_chosen: true } }])
   })
 
   it('is answered with “keep asking” once, and not offered again', async () => {
@@ -94,7 +94,7 @@ describe('the choice of what NEXUS does without asking, for somebody who never m
     expect(screen.getByRole('button', { name: 'Allow once' })).toBeDefined()
   })
 
-  it.each([{ trust_chosen: true }, { trust: 'trusted' as const }, { trust: 'full' as const }])('is not offered to somebody who chose: %o', (chosen) => {
+  it.each([{ trust_chosen: true }, { trust: 'read' as const }, { trust: 'full' as const }])('is not offered to somebody who chose: %o', (chosen) => {
     settings(chosen)
     show([step('a', { state: 'waiting' })])
     expect(offer()).toBeNull()
