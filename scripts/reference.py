@@ -22,7 +22,7 @@ EVENTS = {
     "plan.changed": "A step changed. The whole plan is sent, so a window never has to patch one.",
     "plan.finished": "The plan ended, whatever its end.",
     "message.added": "Something was said, by the user or by NEXUS.",
-    "answer.piece": "A piece of an answer a model is still writing.",
+    "answer.piece": "A piece of an answer a model is still writing. `again` takes back what came so far: it was a thought on the way to a tool.",
     "run.started": "A supervised program started.",
     "run.output": "Lines a supervised program printed. Secrets are removed.",
     "run.exited": "A supervised program ended, with its exit code.",

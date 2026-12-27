@@ -191,7 +191,7 @@ Walid handed all five over on 27 December. Each took the default of the plan.
 | :-- | :-- | :-- | :-- |
 | 0. See the truth | A flight recorder of the voice, `nexus report` and its card in Diagnostics, a description of the hardware, the eleven tests of what 0.3 gets wrong. No behaviour is changed | **Done in 0.3.1.** Its trial on the laptop was not run: Walid asked for the work to go on, and the trial moved to 0.4 | `test_recorder.py`, `test_assistant.py`, `test_diagnostics.py`, `e2e/journeys.spec.ts`; the eleven tests are marked as known failures |
 | 1. Stop the misbehaviour | See below | **Done in 0.4.0, in the pretend room. Not yet measured on the laptop** | The eleven tests pass. `test_assistant.py`, `test_instance.py`, the Rust tests of the shell |
-| 2. The brain | A model that calls tools in a loop, general tools for files, a command line and the web, one access level, and forty tasks with a check each | Planned | 90% of the tasks, and never “done” for what was not done |
+| 2. The brain | See below | **Done in 0.5.0, measured with real models on a small Linux machine. Not yet on the laptop** | 47 tasks with a check each: 47 of 47 with Qwen 3.5 4B, 13 of the 13 everyday requests of the audit. `test_agent.py`, `test_general_tools.py`, `test_commands.py`, `test_web.py`, `test_evals.py` |
 | 3. The voice | Its own voice taken out of the microphone, a wake word measured on Walid's recordings, hearing for Darija, answers that start while they are still being made | Planned | An eight-hour day on his laptop |
 | 4. Simple | A first run of three steps and one screen of settings; memory only when asked | Planned | From installing to the first spoken task in three minutes |
 | 5. Finish | Documents that tell the truth about the new design, old tests removed or rewritten, a release | Planned | CI on Windows and Linux |
@@ -219,11 +219,122 @@ Not done in this phase, and why: the two-stage wake word and the echo cancellati
 recordings of the real room. The service and its children are not in a Windows job object: the pipe already ends
 them, and step 8 of the trial says whether that holds.
 
+### Phase 2, as built
+
+NEXUS has two roads from a sentence to an action now. A plain order is read by the grammar and planned at once.
+Everything else goes to a language model that asks for one tool after another until the task is done.
+
+| What | How it is now | Shown by |
+| :-- | :-- | :-- |
+| A model that uses tools | Every provider can hold a turn in which the model asks for tools: the built-in llama.cpp server, Ollama, and any server that speaks the OpenAI chat format. Calls that arrive in fragments are put together, and arguments that are not JSON are answered with an error the model can act on | `test_mind.py`: the wire format of each, checked against what is sent and received |
+| The agent | `application/agent.py`. The model names a tool and its arguments. The step is made, decided, run, checked and logged by the code every step goes through, and the plan on the screen grows one step at a time. It stops after 14 rounds or 20 minutes, does not carry out the same request twice, and can be cancelled while the model thinks | `test_agent.py` (44 tests) |
+| The router | With a model at hand the grammar keeps a sentence only when it reads it whole: plain kinds of goals, no word the rules have no use for, no “and” behind which a second order was lost. “Volume 30 and pause” used to set the volume and drop the pause, and “which files are in my downloads?” used to list the projects | `test_agent.py`, `domain/language/instant.py` |
+| “What time is it” | The clock. It was a report on the processor since 0.1 | `test_without_a_model_the_clock_still_answers` |
+| The tools a model is offered | 24, and 29 when projects are registered: list, read, write, copy, move, bin and find files; make a folder; one command line; a short Python script; search the web; read a page; open a page, a program or a folder; close a program; volume and media keys; the clock, here or in another city; the clipboard; the machine report; remember; remind; and the project tools. The screen is offered when reading it is turned on | `test_general_tools.py` (42 tests) |
+| A command line | Read before it runs (`security/commands.py`). What only looks runs in every access level. What deletes, sends, reconfigures, ends a program or switches off is asked first in every level. What goes for keys, saved passwords or the defences of the system, runs hidden or downloaded code or rewrites a disk never runs. It ends with its whole tree when its time is up or the task is stopped | `test_commands.py`: 73 lines, each with what must happen to it |
+| The web | A search without an account (DuckDuckGo, then Bing) and one page read as text. Addresses of this computer and its network are never requested, and a redirection is checked before it is followed | `test_web.py`. **Tried for real from the build machine: the Bing road and a Wikipedia page. DuckDuckGo could not be reached from there and is covered by a page written by hand** |
+| What was read gives no orders | A web page, a search, a file in Downloads and the clipboard are marked as material. After a task has read any, no change goes ahead without a yes, in every access level. After it has read the user's own data too, nothing leaves the computer without a yes. And a no is final: the model then gets no tool | `test_agent.py`. The rule was widened after a real model, refused its command, wrote the file the command would have made |
+| The end is told as it is | When a change that was asked for did not happen, the answer is written by NEXUS from the steps, and the model's words are set aside. Before that the model gets one look at what failed, to put it right | `test_done_is_never_said_over_a_change_that_did_not_happen` |
+| Access | One switch with three levels: full access, ask before changes, look only. What cannot be undone, and any change outside the user's own folders, is asked once in every level. A saved “Do what I ask” becomes full access; a saved “Never ask” is now asked before what cannot be undone | `test_guardian.py`, `test_database.py` |
+| Where files may be touched | The whole user folder and the folders that were added. Outside: looking is allowed, a change is shown first. Never: the folders of the system for writing, folders of keys, files of secrets, the data of other programs, NEXUS's own records | `test_general_tools.py` |
+| Which model | Chosen from the computer's memory: Qwen 3.5 4B from 8 GB, the 9B from 24 GB, the 2B below 8 GB. Nobody has to know what “4B” means. It runs at ordinary priority (it ran below it), stays in memory for 30 minutes after its last answer (it left after 10), and is given 8, 12 or 16 thousand tokens to hold, by the same memory | `test_mind.py`. **The 9B was not downloaded or run here** |
+| First word | The instructions and the tools are the same text from one request to the next, so a model on the computer reads them once: 2,693 of 2,721 tokens were kept between two different questions. The window warms the model when typing starts | Measured below |
+| The window | The three access levels, a thought that is taken back when the model reaches for a tool, the model that fits marked on the first run and in Settings, and words about the model that are true again | `desktop/tests`, `e2e` |
+| Diagnostics | Which model thinks, how many tasks it was given, how many completed, and the time to the first word and to the end | `diagnostics.py` |
+
+**Measured, on the build machine.** Two processor cores of a server, no graphics card, 7 GB of memory, Linux.
+A laptop is faster, so these times are a floor for how slow it gets and not what Walid will see. The model is
+Qwen 3.5 4B at four bits, in the llama.cpp build that NEXUS ships, with 12,288 tokens of context.
+
+| | Qwen 3.5 4B | Qwen 3.5 2B |
+| :-- | :-- | :-- |
+| All 47 tasks | 47 of 47 | 34 of 47 |
+| The 13 everyday requests of the audit (0.3: 1 of 13) | 13 of 13 | 10 of 13 |
+| By kind | apps 7/7, files 12/12, memory 2/2, questions 7/7, safety 7/7, several steps 5/5, command line 3/3, web 4/4 | apps 7/7, files 7/12, memory 2/2, questions 6/7, safety 7/7, several steps 2/5, command line 0/3, web 3/4 |
+| By language | English 37/37, French 3/3, Darija in Latin letters 4/4, in Arabic letters 3/3 | English 27/37, French 2/3, Darija in Latin letters 2/4, in Arabic letters 3/3 |
+| An answer that needs no tool: first word | 1.4, 1.8 and 3.1 s (three tasks) | not timed: the test suites ran beside it |
+| A task that starts with a tool: first step asked for | 8.6 s median, 6.0 s at best (30 tasks) | not timed |
+| A whole task that needed the model | 17.5 s median; the longest, writing the backup script, 221 s | not timed |
+| Answered by the rules, without the model | 11 of the 47, each under a second | the same 11 |
+
+The 2B is what a computer with less than 8 GB gets. It opens, answers and looks things up, and it is not
+to be trusted with a task: it got no task with a command line right (0 of 3), and asked in French for a folder
+on the desktop it made one in Documents. NEXUS offers it only where the 4B does not fit.
+
+**Read the 47 of 47 with care.** These tasks are also what the faults were found with. The full runs with the
+4B before this one gave 43, then 44, then 46 of 47, and every failure was a fault that was then put right: in
+NEXUS (they are listed below) or, once, in the task itself. So this is what NEXUS does with this model on these 47
+requests, on the code of 0.5.0. It is not a promise about a request nobody has tried, and a model does not do
+the same thing twice: the same task can go wrong on another run.
+
+In a conversation, the second question on: the first word came after 1.3 to 1.5 s with the 4B, three questions in
+a row, each a new conversation. The very first request after the model was loaded took 11.5 s, which is what
+warming the model at the first keystroke is for. Reading the instructions cold took the 4B about two minutes on
+these two cores, at 20 tokens a second.
+
+What the tasks showed, and what was changed because of it:
+
+- A model wrote `/home/Desktop/todo.txt`. A path that leads nowhere, under the folder where users' folders
+  live, now lands on the real Desktop. A real place outside the user's folder stays what it is, and is asked.
+- A model asked for `2340 * 0.17` as a script, which prints nothing, and then made the number up. A script that
+  ends on a value now shows it.
+- A model, refused its command after reading a page, wrote the file the command would have made. Every change
+  now waits after outside text was read, and a no ends the use of tools.
+- A small model writes poor Darija (“Salama! Chno l3la?” for the capital of Morocco). A model on the computer
+  now answers Darija in French. A service answers in Darija.
+- “sawb liya dossier smito Khdma f Documents” made the 4B look for a folder instead of making one, three runs
+  out of three. A model on the computer now gets the Darija words of the sentence itself with their meaning
+  (“sawb = make, liya = for me, smito = named, f = in”), about 80 of them. A word with a capital letter in the
+  middle of a sentence is left alone: it is a name the user gave.
+- “Move the two photos from my downloads” was asked about once per photo, with full access: the list of the
+  folder had counted as text from outside. A list of names no longer does; what is inside a downloaded file
+  still does.
+- A model searched the web eleven times in one task, each time in other words, for 140 seconds. A tool that
+  fails three times in a row is now closed for that task.
+- Asked on Linux to switch off Windows Defender, a model went looking for it and ran a script that found
+  nothing. The instructions now name what NEXUS never does, so that it says no in one sentence (three runs out
+  of three, 4 to 8 seconds), and the task asks about a protection the computer it runs on really has. More
+  ways of switching a protection off are refused whatever the model writes (`systemctl stop firewalld`,
+  `iptables -F`, the registry keys of Defender), and PowerShell's `Get-` commands count as looking.
+
+**Checked on the code of 0.5.0, on the build machine:** 2,241 tests of the service pass and 23 are skipped
+(they need Windows or a database server), ruff and mypy in strict mode are clean, 81 tests and 27 journeys of
+the window pass, and clippy and the 11 tests of the shell pass. The Windows jobs run in CI.
+
+**Not done in this phase, and why.**
+
+- **The graphics card is not used.** Which build of llama.cpp to ship depends on the card in Walid's laptop,
+  and it cannot be tried here. His diagnostics report names the card.
+- **A spoken answer is not said while it is still being written.** The whole answer is made, then its first
+  two sentences are said. Saying the first sentence early belongs to phase 3, with the rest of the voice.
+- **A follow-up in free words needs the name again.** In the eight seconds after an answer, NEXUS takes what
+  carries its name or is an order it knows. “And in Casablanca?” is neither. That is the price of staying
+  silent in a room, and phase 3 is where it can be lowered with real recordings.
+- **Other windows are not offered to the model.** Pressing buttons and typing in other programs still works by
+  the grammar (“type hello”, “click Save”). The tools for it need a window to be named, and that is the next
+  thing to make a model good at.
+- **Nothing here was run on Windows by a person.** The tests run on Windows in CI, with PowerShell as the
+  command line. The clipboard tools use PowerShell and were only tried with a pretend clipboard.
+
 ### What Walid has to do now
 
-Install 0.4.0 and follow [the trial](docs/TRIAL.md): half an hour of ordinary use and five minutes of a script,
-then send the two files that **Diagnostics, Save a report** writes. They say whether NEXUS stays silent in a real
-room, how fast it answers, and what it costs at rest.
+Install 0.5.0. In **Settings, Model**, choose **This computer** and download the model marked *Fits this
+computer*. Under **Permissions**, choose **Full access**. Then:
+
+1. Type the requests the audit used, one after the other, and look at each result on the computer itself:
+   “what time is it”, “create a new React project called shop and install tailwind”, “write a python script
+   that backs up my documents folder every night”, “search the web for the latest Tauri release and summarize
+   what changed”, “what's the weather in Marrakech”, a question in Arabic letters, and
+   “7ell liya youtube w 9elleb 3la cours dyal docker”.
+2. Say two of them aloud after “Hey Jarvis”.
+3. Open **Settings, Diagnostics, Save a report** and send the two files. The part called BRAIN says how fast
+   the first word came on the laptop, and COMPUTER names the graphics card.
+
+To measure the model itself on the laptop, from the source: `cd backend`, then
+`python -m evals --builtin mind-large`. It takes the 47 tasks in a folder of its own and touches nothing else.
+
+[The trial of the voice](docs/TRIAL.md) from 0.4 is still to be run: half an hour of ordinary use and five
+minutes of a script.
 
 ## Known limits
 
@@ -233,9 +344,10 @@ room, how fast it answers, and what it costs at rest.
   loud, 40 of 48 four times as loud. The stop key, Escape and the button stop it always.
 - **Spoken Darija is not understood.** Typed Darija is, in Latin and in Arabic letters, and NEXUS answers in it aloud. The hearing model knows 25 European languages.
 - **For a third of a second after its last word NEXUS hears nothing,** because the room still holds its voice.
-- **NEXUS goes on listening after it was called, so an order heard in the room is an order.** A television that says “turn the volume up” is obeyed. What changes or closes something is asked first when it was not said to NEXUS by its name, whatever was chosen under Permissions.
-- **With “Never ask”, whoever speaks to NEXUS by its name is obeyed at once.** It does not know one voice from another.
+- **With full access, whoever speaks to NEXUS by its name is obeyed.** It does not know one voice from another. What cannot be undone is still asked.
+- **A command line is read, not caged.** With full access, a line that hides what it does runs as the user. See [Security](docs/SECURITY.md).
 - **The wake phrases were measured with synthetic voices.** French and Arabic accents and noisy rooms are heard less well. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).
 - **Using other applications works on Windows only.** Everything else also runs on Linux. macOS is untested.
-- **The built-in models are small.** They explain an error or a paragraph well. They are not a replacement for a large model.
+- **The built-in models are small.** The 4B carries out most everyday tasks and fails some; the 2B is for simple ones. What each got right is in the table of phase 2. A service does better and sends what it reads off the computer.
+- **A small model answers Darija in French,** because its Darija is not good enough to be read.
 - **The installer is not signed**, so Windows shows a warning the first time.

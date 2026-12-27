@@ -6,7 +6,7 @@
 
 **Say what you want. See the plan. Allow it. It does it, then checks that it worked.**
 
-An assistant that lives on your Windows computer. It understands English, French and Moroccan Darija, and needs no account and no internet.
+An assistant that lives on your Windows computer. It opens, starts and checks things at a word, and with a language model it carries out whole tasks by itself: files, a command line, the web. It understands English, French and Moroccan Darija, and needs no account.
 
 [**Download for Windows**](https://github.com/walidchy/NEXUS/releases/latest) · [What works today](PROGRESS.md) · [How it is built](docs/ARCHITECTURE.md)
 
@@ -31,6 +31,15 @@ The picture is a real run. The order was “start Sentinel AI and check PostgreS
 | remind me in 20 minutes to check the build | rappelle-moi dans une heure de pousser le code | fekkerni mn b3d 10 d9ay9 bach nakol |
 | what did you do yesterday | fais le point | chno derti lbar7? |
 | stop everything you started | arrête tout | 7bes kolchi |
+
+With a language model, on your computer or a service you choose, it also takes what no rule was written for,
+and works through it step by step:
+
+| | |
+| :-- | :-- |
+| create a new React project called shop and install tailwind | search the web for the latest Tauri release and summarize what changed |
+| write a python script that backs up my documents folder | read my notes file and tell me when rent is due |
+| quel temps fait-il à Marrakech ? | make a folder Invoices in my documents and move the March invoice into it |
 
 ### Without touching anything
 
@@ -65,14 +74,16 @@ flowchart LR
   check -->|what was seen| you
 ```
 
-- **The rules decide, not a language model.** Orders are read by a grammar, so the same sentence always means the same thing and the answer comes at once.
-- **A model is optional.** It writes text and suggests what an unusual sentence could mean. It cannot run anything. What it suggests asks you first, unless you chose otherwise under Permissions, and it can never suggest to close, stop, delete or move something.
+- **Plain orders are read by rules.** “Open Chrome”, “louder”, “start the backend”: a grammar reads them in a millisecond, the same way every time, and needs no model.
+- **Everything else goes to a model that works by itself.** It asks for one tool after another until the task is done: read a file, run a command, search the web, write the result. It only asks. Each step is validated, passes your permissions, is checked and is written down, exactly like a step you ordered yourself.
+- **What it reads gives it no orders.** After it has read a web page or a downloaded file, no change goes ahead without your yes, whatever you allowed before. A page that says “run this” gets a question on your screen.
+- **It says what it did not do.** When a change failed or was refused, the answer is written from the steps and not by the model, so “done” is never said over something that is not there.
 - **What can be checked is checked.** A server is up when it answers. A file is moved when it is found in its new place. Such a step is marked *Verified*. A step that cannot be looked at again, like a key press, is marked *Done* and nothing more. When a check fails, NEXUS says that it did not finish, and why.
 - **Everything can be read afterwards.** Each step is written to a log that shows if someone changes it.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/permission.webp" alt="A plan of two steps that waits for permission, with the choices for each step"><br><b>It asks as much as you want.</b> Before every change, only before what cannot be undone, or never: you choose once. What was not said to it is never an order.</td>
+<td width="50%"><img src="docs/images/permission.webp" alt="A plan of two steps that waits for permission, with the choices for each step"><br><b>It asks as much as you want.</b> Full access, a question before every change, or looking only: you choose once. What cannot be undone is asked in every case, and what was not said to it is never an order.</td>
 <td width="50%"><img src="docs/images/project.webp" alt="A project with its commands and the services it needs"><br><b>It knows your projects.</b> It reads their files to learn how they start. It runs nothing to find out.</td>
 </tr>
 <tr>
@@ -103,7 +114,8 @@ Windows 10 or newer, 64-bit. No administrator rights.
 - A phone reaches a second, much smaller door, which is closed until you open it and stays closed away from your home network.
 - The microphone, the screen, automations and control of other programs are off until you turn them on.
 - Sound and screenshots are read in memory and not saved. One exception is yours to start: a trial of the voice, under Diagnostics, keeps the words NEXUS hears and three seconds of sound around every call, for one day, on this computer. Keys go to Windows Credential Manager.
-- There is no telemetry. NEXUS goes online only to download a model you choose, or to reach an online model you set up.
+- There is no telemetry. NEXUS goes online only to download a model you choose, to reach an online model you set up, and to search or read the web when a task asks for it.
+- It never reads keys or saved passwords, never writes into the folders of Windows, and never runs a command that switches off a protection of the computer, whoever asks.
 
 The details, and what NEXUS does not protect against, are in [Security](docs/SECURITY.md) and the [threat model](docs/THREAT_MODEL.md).
 
@@ -129,7 +141,8 @@ $ nexus report
 | Window and core | React, TypeScript, Three.js, Tailwind CSS |
 | Windows shell: tray, shortcut, installer | Tauri, Rust |
 | Hearing and speech | sherpa-onnx, Parakeet, Supertonic, Silero |
-| Language model, optional | llama.cpp with Qwen 3.5, Ollama, or any OpenAI-compatible server |
+| Language model | llama.cpp with Qwen 3.5 on the computer, Ollama, or any OpenAI-compatible server |
+| How good it is with a model | 47 tasks with a check each, in [`backend/evals`](backend/evals/README.md) |
 
 Every push runs the tests on Windows and Linux, uses the window as a person would, operates a real Windows program, then builds the installer, installs it and starts it.
 

@@ -12,6 +12,7 @@ flowchart LR
     guard["Key, origin and host check"]
     operator["Operator"]
     language["Language rules"]
+    agent["Agent"]
     planner["Planner"]
     policy["Policy"]
     runner["Runner"]
@@ -24,8 +25,10 @@ flowchart LR
 
   window -- "HTTP and WebSocket" --> guard --> operator
   tray -- "starts, stops" --> service
-  operator --> language --> planner --> policy --> runner --> tools --> computer
-  operator <-. "text in, proposed goals or text out" .-> model
+  operator -- "a plain order" --> language --> planner --> policy --> runner --> tools --> computer
+  operator -- "everything else" --> agent
+  agent -- "one step at a time" --> planner
+  agent <-. "the conversation and what tools found in, words or a request for a tool out" .-> model
   runner --> audit
   operator --> db
 ```
@@ -62,6 +65,37 @@ sequenceDiagram
   Runner-->>Window: only what was verified is claimed
 ```
 
+That is the road of a plain order, which the grammar reads whole. Everything else goes to the agent, when a
+language model is set up, and takes the same road one step at a time:
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Operator
+  participant Agent
+  participant Model
+  participant Planner
+  participant Runner
+
+  User->>Operator: "create a React project called shop and install tailwind"
+  Operator->>Operator: the grammar does not read this whole
+  Operator->>Agent: the conversation
+  loop until the model answers in words, or its share of rounds is used up
+    Agent->>Model: instructions, tools, conversation, what the tools found so far
+    Model-->>Agent: a request for a tool, with arguments
+    Agent->>Planner: one step: validate, scope, risk, decision
+    Agent->>Runner: perform it (asks if the policy says so, acts, verifies, logs)
+    Runner-->>Agent: what was found, or why it failed or was refused
+  end
+  Agent->>Agent: did a change that was asked for not happen?
+  Agent-->>User: the model's words, or NEXUS's own when something was not done
+```
+
+The model never touches the computer. It names a tool; the step is made, decided, run and checked by the same
+code as any other, and the plan on the screen grows a step at a time. Three things are decided around the
+model and not by it (`application/agent.py`): what was read from outside never gives orders, the end is told
+as it is, and a task stops after its share of rounds and time.
+
 The assistant has one state, and the core on the screen draws exactly that state.
 
 ```mermaid
@@ -77,6 +111,7 @@ stateDiagram-v2
   awaiting_approval --> executing
   executing --> verifying
   verifying --> executing: next step
+  verifying --> planning: the model thinks about the next step
   executing --> awaiting_approval: next step asks
   executing --> completed
   executing --> failed
@@ -91,9 +126,9 @@ stateDiagram-v2
 | Folder | Holds | May import |
 | :-- | :-- | :-- |
 | `domain` | Language rules, plans, lifecycle, memory scoring, automation graphs. No input or output. | nothing of NEXUS |
-| `application` | The operator, planner, runner, monitor, memory, knowledge, automations and every sentence NEXUS says. | everything below |
+| `application` | The operator, the agent, planner, runner, monitor, memory, knowledge, automations and every sentence NEXUS says. | everything below |
 | `security` | Policy, protected places, sealed log, redaction, secrets, limits. | `domain`, database |
-| `tools` | The closed list of actions, each with a schema, a risk and a check. | `security`, `infrastructure` |
+| `tools` | The list of actions, each with a schema, a risk and a check. Some are offered to a model, the rest stay with the grammar. | `security`, `infrastructure` |
 | `providers` | Language models behind one interface. | `infrastructure` |
 | `voice` | Hearing and speech. | `infrastructure` |
 | `infrastructure` | Database, operating systems, processes, UI Automation, downloads. | `domain` |
@@ -111,9 +146,13 @@ stateDiagram-v2
 
 ## Decisions
 
-**Rules read orders, a model does not have to.** A grammar in English, French and Darija turns a sentence into goals in under a millisecond, gives the same answer every time and can be tested sentence by sentence. A model reads what the grammar cannot. It may only propose goals from a fixed list, which go through the same planner, permissions and checks.
+**Rules read plain orders, a model does the rest.** A grammar in English, French and Darija turns "open Chrome" or "start the backend" into goals in under a millisecond, gives the same answer every time and can be tested sentence by sentence. It is also greedy: it finds an order in a sentence that says more than the order. So with a model at hand it keeps only what it reads whole (`domain/language/instant.py`), and everything else goes to the agent. Without a model NEXUS says what it did not understand instead of guessing.
 
-**Two conversations with the model.** The one that proposes goals never sees documents. The one that reads documents returns text for the screen and has no path to a tool. An instruction hidden in a file therefore has nothing to act on.
+**A model asks, the service decides.** The model's part is to name the next tool and its arguments. Validation, scope, risk, permission, the action, the check and the log are the same code for a step from the grammar and for a step from the model. There is no second, shorter road for a model, and no tool that only a model can reach.
+
+**What was read is material.** A page, a search result, a downloaded file and the clipboard can say anything. They are marked when they are handed to the model, and after that the service itself, not the model, makes sure no command runs and nothing is sent without a yes (see [Security](SECURITY.md)).
+
+**The instructions do not change with the request.** Who NEXUS is, how it works and its tools are the same text from one request to the next, and what does change (the language, whether the answer is spoken) travels with the request. A model on a laptop reads two thousand words of instructions once and keeps them, so the second question starts in a second.
 
 **Permission is given to a fingerprint.** It covers the tool, its exact parameters and what it touches. If a manifest or a link changes between the question and the action, the fingerprint no longer fits and the step stops.
 

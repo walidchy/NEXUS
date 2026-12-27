@@ -4,51 +4,96 @@ NEXUS acts on a computer in someone's name. These are the rules it follows, and 
 
 ## What it may do
 
-There is a closed list of tools (`backend/nexus/tools`). None of them runs a command line that came from a sentence or a model. Programs start from argument lists that NEXUS built or found in a project's own manifest, never through a shell.
+NEXUS acts through tools (`backend/nexus/tools`). Each one is a typed command with a stated scope, an action
+and a way to check that the action took. A sentence reaches a tool by one of two roads:
 
-| Risk | Example | Asked, with “Ask me first” |
+- **The grammar.** Plain orders (open this, louder, start the backend, remind me) are read by rules and planned
+  at once. With a language model at hand, the grammar keeps a sentence only when it reads it whole
+  (`domain/language/instant.py`): every goal is of a plain kind, no word is left that the rules have no use
+  for, and no "and" hides a second order. Otherwise it does not guess.
+- **The agent** (`application/agent.py`). A language model asks for one tool after another until the task is
+  done. Asking is all it does. Each request becomes a step and takes the road every step takes: the arguments
+  are validated, the policy allows it, asks or refuses, the runner acts and looks again, and the sealed log
+  keeps it.
+
+Two tools run text that a model wrote: `shell.run` (one command line) and `code.run` (a short Python script).
+The line is read before it runs (`security/commands.py`), and what it may cost decides what happens:
+
+| The line | Example | What happens |
 | :-- | :-- | :-- |
-| Reads | which program uses port 3000 | never asks |
-| Easy to undo | open a project, start or stop its backend | once, an hour or always |
-| Changes something | move a file, press a button | once, an hour or always |
-| Cannot be undone | close a program, press “Send” | every single time |
-| Never allowed | change system folders, operate a terminal or a password manager | refused |
+| Only looks | `git status`, `dir`, `pip list` | runs, in every access level |
+| An ordinary change | `npm install`, `mkdir shop`, `python build.py` | runs with full access, is asked otherwise |
+| Deletes, sends, reconfigures, ends a program, switches off | `rm -rf build`, `git push`, `reg add`, `taskkill`, `shutdown` | asked first, in every access level |
+| Goes for keys, saved passwords or the defences of the system; runs hidden or downloaded code; rewrites a disk | `cat ~/.ssh/id_rsa`, `curl … \| sh`, `powershell -enc …`, `Set-MpPreference`, `format D:` | never runs |
 
-- A permission belongs to one tool and one scope: one project, one folder, one application.
-- An automation runs with exactly the steps that were reviewed. If one changes, it stops and asks.
-- What a model proposed never uses a standing permission.
-- Any tool can be turned off in Guardian.
+This reading is what a careful person would make of the line. It is not a sandbox: a line can be written to
+hide what it does, and a script can do what its text does not show. What stands behind it is the rest of this
+page: the program runs as the user and not as an administrator, text from outside cannot start it (below),
+everything is in the log, and Ctrl+Alt+Backspace ends it with every program it started.
+
+**What was read gives no orders.** Text from a web page, a search, a file in Downloads or the clipboard was
+written by strangers. It is handed to the model marked as material, and the agent does not rely on the model
+to respect that:
+
+- Once a task has read any such text, no change goes ahead without a yes, whatever the access level: not a
+  command, not a script, not a file that is written, moved or put in the bin. A page that says "run this"
+  gets a question on the screen with the command in it.
+- The names of the files in Downloads are shown to the model as material too, but a list of names does not
+  start those questions: "move the photos from my downloads to the desktop" would otherwise ask once per
+  photo. Reading what is inside a downloaded file does start them.
+- Once a task has read both the user's own data (a file, the output of a command, the screen) and text from
+  outside, nothing leaves the computer without a yes either: no page is fetched, no search is made, no address
+  is opened. So what was read cannot be sent away inside an address.
+- The web reader (`infrastructure/web.py`) never requests an address of this computer or of its network, and
+  follows a redirection only after checking where it leads.
+
+**The end is told as it is.** When a change that was asked for did not happen, the answer is written by NEXUS
+from the steps themselves: what did not work, and why. The model's words are set aside, so "Done" is never
+said over a step that failed, was refused or never ran.
 
 ## How much it asks
 
-The user chooses this once: on the first day, or under Settings, Permissions. It is the setting `trust`, and
+One switch, chosen on the first day and found under Settings, Permissions. It is the setting `trust`, and
 `security/policy.py` reads it each time a step is planned.
 
-| Choice | Runs without a question | Still asked |
+| Choice | Runs without a question | Asked |
 | :-- | :-- | :-- |
-| Ask me first | reading, and everyday actions such as opening a program | every new change, as in the table above. What cannot be undone is confirmed on the screen |
-| Do what I ask | everything the user asks for that can be undone | what cannot be undone. A spoken yes is enough |
-| Never ask | everything the user asks for | nothing |
+| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, closing a program, sending something out, and any change outside the user's own folders. A spoken yes is enough |
+| Ask before changes | looking, reading, searching, and everyday actions the user asked for, such as opening a program | every change, with a permission that can be given once, for an hour or for good. A model's change is asked every time |
+| Look only | looking, reading, searching | nothing: every change is refused |
 
-A new installation suggests “Do what I ask”. One that was never asked keeps “Ask me first”.
+Until 0.4 there were two levels above asking, "Do what I ask" and "Never ask". They are one now, and it is the
+more careful of the two: a saved "Never ask" is asked before what cannot be undone from 0.5 on.
 
-No choice reaches further than the user's own orders:
+No choice reaches further than this:
 
 - What is never allowed stays refused. So do the places that are off limits and the tools that were turned off.
 - **What was not said to NEXUS is not an order.** After a call, and for eight seconds after each answer, NEXUS
   listens for what follows. A sentence counts only if it carries its name, is the first thing after the call, or
   is an order it knows said in those seconds. Anything else is not answered, not shown and not kept. Past those
   seconds nothing is read at all: a voice in a room is not proof of who spoke, or to whom.
-- What a model made of a sentence is asked, unless it only opens or starts something. With “Never ask” it runs. A
-  model can still not propose to close, stop, delete or move anything (`providers/mind.py`).
-- An automation runs the steps that were reviewed with it, and nothing else.
+- An automation runs the steps that were reviewed with it, and nothing else. It has no model.
 - Every step is written in the sealed log with the reason it was allowed. A change of this choice is written there too.
 
 ## What it may touch
 
-- Files only in folders the user chose. Links are resolved first, so a link cannot lead outside.
-- System folders, browser profiles, SSH and key folders and NEXUS's own data are always refused (`security/places.py`).
-- “Delete” means the recycle bin.
+- The user's own folder, and the folders they added. Links are resolved first, so a link cannot lead outside.
+- Outside those folders, looking is allowed and every change is shown first, whatever the access level.
+- Never, in any level (`security/places.py`): the folders of the system for writing; folders of keys (`.ssh`,
+  `.aws`, `.gnupg`, `.git` and the like) and files that hold secrets (`.env`, `*.pem`, `credentials`…) for
+  reading or writing; the data of other programs at the top of the user's folder (`AppData`, `.config`,
+  `Library`), where browsers keep their profiles; and NEXUS's own records.
+- "Delete" means the recycle bin. A file is never replaced unseen: a rewrite keeps what was there, so it can
+  be taken back.
+
+## What leaves the computer
+
+- With the built-in model or a local Ollama, nothing. The window says which model answers and whether it is
+  on this computer.
+- With a model that is a service, the conversation and what the tools found are sent to it: that is how it
+  works. Passwords, keys and tokens are removed first (`security/redaction.py`), from sentences and from the
+  files that are read, and a copied password is not read from the clipboard at all.
+- `web.search` and `web.fetch` request public pages, as a browser would, when a task asks for them.
 
 ## What it keeps
 
