@@ -14,11 +14,11 @@ An assistant that lives on your Windows computer. It understands English, French
 [![Release](https://img.shields.io/github/v/release/walidchy/NEXUS?color=3fe0f0&label=release)](https://github.com/walidchy/NEXUS/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-8496a1)](LICENSE)
 
-<img src="docs/images/center.webp" alt="The command center after “prepare Sentinel AI and check PostgreSQL”: five steps, each one verified, in 10.3 seconds">
+<img src="docs/images/center.webp" alt="The command center after “start Sentinel AI and check PostgreSQL”: four steps, each one checked">
 
 </div>
 
-The picture is a real run. The order was “prepare Sentinel AI and check PostgreSQL”. NEXUS found the project, saw that PostgreSQL was already running, started the backend and the frontend, waited until both answered, and opened the page. Each numbered light is one step of the plan, and it pulls on the core while it works.
+The picture is a real run. The order was “start Sentinel AI and check PostgreSQL”. NEXUS found the project, saw that PostgreSQL was already answering, started the backend and the frontend, waited until both answered, and opened the page. Each numbered light is one step of the plan, and it pulls on the core while it works.
 
 ## What you can say
 
@@ -66,19 +66,21 @@ flowchart LR
 
 - **The rules decide, not a language model.** Orders are read by a grammar, so the same sentence always means the same thing and the answer comes at once.
 - **A model is optional.** It writes text and suggests what an unusual sentence could mean. It cannot run anything. What it suggests asks you first, unless you chose otherwise under Permissions, and it can never suggest to close, stop, delete or move something.
-- **Nothing is called done until it is checked.** A server is up when it answers. A file is moved when it is found in its new place. Otherwise NEXUS says that it did not finish, and why.
+- **What can be checked is checked.** A server is up when it answers. A file is moved when it is found in its new place. Such a step is marked *Verified*. A step that cannot be looked at again, like a key press, is marked *Done* and nothing more. When a check fails, NEXUS says that it did not finish, and why.
 - **Everything can be read afterwards.** Each step is written to a log that shows if someone changes it.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/permission.webp" alt="A plan that waits for permission"><br><b>It asks as much as you want.</b> Before every change, only before what cannot be undone, or never: you choose once. What it only overheard is always asked.</td>
+<td width="50%"><img src="docs/images/permission.webp" alt="A plan of two steps that waits for permission, with the choices for each step"><br><b>It asks as much as you want.</b> Before every change, only before what cannot be undone, or never: you choose once. What it only overheard is always asked.</td>
 <td width="50%"><img src="docs/images/project.webp" alt="A project with its commands and the services it needs"><br><b>It knows your projects.</b> It reads their files to learn how they start. It runs nothing to find out.</td>
 </tr>
 <tr>
-<td><img src="docs/images/history.webp" alt="The history of plans with their results"><br><b>It remembers what it did.</b> Say “undo that” and a file goes back where it was.</td>
-<td><img src="docs/images/machine.webp" alt="Processor, memory, programs and open ports"><br><b>It watches the computer,</b> and tells you which program is in the way.</td>
+<td><img src="docs/images/history.webp" alt="The history of plans, and one of them open with what was seen after each step"><br><b>It remembers what it did.</b> Say “undo that” and a file goes back where it was.</td>
+<td><img src="docs/images/machine.webp" alt="Processor, memory, network and disk, each with its last minutes"><br><b>It watches the computer,</b> and tells you which program is in the way.</td>
 </tr>
 </table>
+
+<sub>The pictures are real runs of this version on a small project made for them, on a Linux machine without a graphics card, with the motion of the core turned off.</sub>
 
 ## Install
 
