@@ -9,6 +9,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from nexus.domain.language import Grammar
+from nexus.domain.language.glossary import meanings
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.names import Named
 from nexus.domain.language.text import aloud, brief, fold, plain, words
@@ -153,8 +154,37 @@ def test_a_long_text_is_quoted_by_its_beginning() -> None:
             "One line and another one. Then a second sentence.",
         ),
         ("واش بغيتي؟ نعاونك. ونزيد.", "واش بغيتي؟ نعاونك."),
+        ("Call Mr. Alaoui on Monday. Then Dr. Smith. Bye.", "Call Mr. Alaoui on Monday. Then Dr. Smith."),
+        ("1. Open it. 2. Close it. 3. Done.", "1. Open it. 2. Close it."),
+        ("**July** sold best, says `sales.csv`. More.", "July sold best, says sales.csv. More."),
+        ("# Title\n- one.\n- two.\n- three.", "Title one. two."),
+        ("2 ** 3 is 8, in my_file_name.py.", "2 ** 3 is 8, in my_file_name.py."),
         ("", ""),
     ],
 )
 def test_what_is_said_aloud_is_the_beginning_of_what_was_written(written: str, said: str) -> None:
     assert aloud(written) == said
+
+
+@pytest.mark.parametrize(
+    ("said", "known"),
+    [
+        ("sawb liya dossier smito Khdma f Documents", {"sawb = make", "liya = for me", "smito = named", "f = in"}),
+        (
+            "goul liya imta khassni nkhelles lkra",
+            {"goul = tell", "imta = when", "khassni = I have to", "nkhelles = pay"},
+        ),
+        ("بغيت تقلب ليا على دروس", {"بغيت = I want", "تقلب = search", "ليا = for me"}),
+        ("علاش البيسي تقيل", {"علاش = why", "تقيل = slow"}),
+        ("ghadi njib tsawer", {"ghadi = will", "njib = get", "tsawer = pictures"}),
+    ],
+)
+def test_the_words_of_darija_are_given_their_meaning(said: str, known: set[str]) -> None:
+    """For a model that runs on a laptop, which was taught little Darija. Both scripts, and verbs with their person."""
+    found = meanings(said)
+    assert {pair for pair in known if pair in found} == known
+
+
+@pytest.mark.parametrize("said", ["create a React project called shop", "ouvre le dossier Khdma", "tabla"])
+def test_a_name_and_an_unknown_word_get_no_meaning(said: str) -> None:
+    assert "work" not in meanings(said) and "without" not in meanings(said)

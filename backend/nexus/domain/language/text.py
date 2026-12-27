@@ -58,11 +58,32 @@ def brief(text: str, most: int = 80) -> str:
 
 
 _SENTENCE = re.compile(r"(?<=[.!?…؟])\s+")
+# A full stop after one of these ends no sentence: “call Mr. Alaoui”, “p. ex. demain”, “1. Open the door”.
+_ABBREVIATED = re.compile(
+    r"(?i)(?:^|[\s(])(?:mr|mrs|ms|dr|st|vs|etc|no|nr|p|ex|m|mm|mme|mlle|e\.g|i\.e|env)\.$|^\d{1,3}\.$"
+)
+_MARKS = re.compile(r"(?m)^\s*(?:#{1,6}|[-*•])\s+|\*\*(?=\S)|(?<=\S)\*\*|`")
 
 
 def aloud(text: str, sentences: int = 2) -> str:
     """The beginning of an answer, for the ear: its first sentences, on one line. A voice that goes on is not heard out."""
-    return " ".join(_SENTENCE.split(" ".join(text.split()))[:sentences])
+    return " ".join(sentences_of(unmarked(text))[:sentences])
+
+
+def sentences_of(text: str) -> list[str]:
+    """The sentences of a text, on one line each. “Mr. Alaoui” is not where one ends."""
+    found: list[str] = []
+    for piece in _SENTENCE.split(" ".join(text.split())):
+        if found and _ABBREVIATED.search(found[-1]):
+            found[-1] += f" {piece}"
+        elif piece:
+            found.append(piece)
+    return found
+
+
+def unmarked(text: str) -> str:
+    """What a language model wrote, without the stars and strokes that stand for bold words, code and lists."""
+    return _MARKS.sub("", text)
 
 
 def fold(text: str) -> str:
