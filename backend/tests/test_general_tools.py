@@ -190,7 +190,7 @@ def test_nexus_does_not_touch_its_own_records(nexus: Nexus) -> None:
 
 
 async def test_a_command_runs_where_it_is_told_and_its_output_comes_back(free: Nexus, home: Path) -> None:
-    step = await use(free, "shell.run", command="echo hello from nexus", folder="documents")
+    step = await use(free, "shell.run", command="echo 'hello from nexus'", folder="documents")
     assert step.state is StepState.DONE
     assert step.told.startswith("exit code 0\n") and "hello from nexus" in step.told
     assert step.evidence[0].label == "The command ended without an error"

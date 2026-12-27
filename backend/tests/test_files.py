@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -57,12 +58,16 @@ async def test_a_note(nexus: Nexus, drive, home: Path) -> None:
     assert "call the bank" in note.read_text()
 
 
+# A folder of the system itself. On Windows "/etc" is only a folder outside the user's own: it is asked about.
+SYSTEM = r"C:\Windows\System32\drivers\etc" if sys.platform == "win32" else "/etc"
+
+
 @pytest.mark.parametrize(
     "order",
     [
         "delete ~/.ssh/id_rsa",
-        "delete /etc/passwd",
-        "move ~/Documents/a.txt to /etc",
+        f"delete {SYSTEM}{os.sep}hosts",
+        f"move ~/Documents/a.txt to {SYSTEM}",
         "delete ~/Documents",
         "organise ~/.config",
     ],
