@@ -52,12 +52,24 @@ class LanguageModel(ABC):
     # Tokens it can hold at once. A model on a laptop holds far fewer than a service does.
     context: int = 64_000
 
+    @property
+    def awake(self) -> bool:
+        """Whether it can begin at once. Only a model that NEXUS starts itself is ever asleep."""
+        return True
+
     @abstractmethod
     async def ready(self) -> bool: ...
 
     @abstractmethod
     def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
         """One turn of a model that may use tools: its words in pieces, and each call once it is whole."""
+
+    async def prepare(self, opening: list[Turn], tools: list[Offer]) -> None:
+        """Somebody is about to ask something: read what every conversation begins with, so that the request
+        waits only for itself. A service needs none of this."""
+        if self.private:
+            async for _ in self.converse([*opening, {"role": "user", "content": "."}], tools, 1):
+                pass
 
     async def embed(self, texts: list[str]) -> list[list[float]] | None:
         return None
@@ -111,6 +123,49 @@ def patience(private: bool) -> float:
 def wire_name(name: str) -> str:
     """`files.read` travels as `files_read`: most servers allow letters, digits, `_` and `-` only."""
     return name.replace(".", "_")
+
+
+_WRITTEN = re.compile(r"\b([a-z]+_[a-z_]+)\s*[({]\s*")
+_PAIR = re.compile(
+    r"""["']?(\w+)["']?\s*[:=]\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,(){}"']+)\s*,?\s*""", re.DOTALL
+)
+
+
+def written_out(text: str, tools: list[Offer]) -> tuple[str, Call] | None:
+    """A call that a small model wrote down as text instead of making it, and the words before it.
+
+    `shell_run{command: "pip install requests"}` and `files_folder(name: "Work", place: "Desktop")` both came from a
+    real one. It counts when the tool was offered and is given all it needs, and it is then a call like any other.
+    """
+    by_name = {wire_name(tool["name"]): tool for tool in tools}
+    text = text.replace('<|"|>', '"')
+    for found in _WRITTEN.finditer(text):
+        tool = by_name.get(found[1])
+        if tool is None:
+            continue
+        place, arguments = found.end(), dict[str, Any]()
+        while pair := _PAIR.match(text, place):
+            arguments[pair[1]], place = _value(pair[2]), pair.end()
+        known, needed = tool["parameters"].get("properties", {}), tool["parameters"].get("required", [])
+        if text[place : place + 1] in {")", "}"} and set(needed) <= set(arguments) <= set(known):
+            return text[: found.start()].strip(), Call(id="written", name=tool["name"], arguments=arguments)
+    return None
+
+
+def begins_a_call(text: str, tools: list[Offer]) -> bool:
+    """Whether a text that is still being written holds a call, or the beginning of one."""
+    names = {wire_name(tool["name"]) for tool in tools}
+    return any(found[1] in names for found in _WRITTEN.finditer(text))
+
+
+def _value(written: str) -> Any:
+    if written[0] == "'":
+        written = json.dumps(written[1:-1].replace("\\'", "'"))
+    try:
+        # `False` is how Python writes it, and a real line break may stand between the quotes.
+        return json.loads(written if written[0] == '"' else written.casefold(), strict=False)
+    except ValueError:
+        return written.strip('"')
 
 
 def offered(tools: list[Offer]) -> list[dict[str, Any]]:

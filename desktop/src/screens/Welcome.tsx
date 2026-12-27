@@ -31,7 +31,7 @@ export function Welcome() {
   const end = (): void => useStore.setState({ firstRun: false })
   const next = (): void => setStep(step + 1)
   // One model is offered, not a list: the one that fits the memory of this computer.
-  const fitting = useStore((state) => state.mind?.suited.pack) ?? 'mind-large'
+  const fitting = useStore((state) => state.mind?.suited.pack) ?? 'mind-quick'
   const pack = packs.state === 'ready' ? packs.data.find((found) => found.id === fitting) : undefined
   const { state, done, total } = { state: 'missing', done: 0, total: 0, ...pack, ...(pack ? live[pack.id] : {}) }
   const busy = state === 'downloading' || state === 'unpacking'

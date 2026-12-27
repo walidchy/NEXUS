@@ -55,6 +55,8 @@ from nexus.voice.engine import VoiceEngine
 from nexus.voice.recorder import Recorder, heard_is_kept
 
 log = logging.getLogger(__name__)
+# Seconds after the start before anything heavy is done that nobody asked for.
+_QUIET_MOMENT = 40.0
 
 
 @dataclass
@@ -116,6 +118,22 @@ class Nexus:
             await asyncio.sleep(3600)
             self.tidy()
 
+    async def _get_ready(self) -> None:
+        """A model on this computer reads instructions that are new to it: after an update, and once it was chosen."""
+        await asyncio.sleep(_QUIET_MOMENT)
+        async with self.bus.subscribe() as events:
+            while True:
+                await self.agent.get_ready()
+                while (await events.get()).type not in {"settings.changed", "downloads.changed"}:
+                    pass
+
+    async def _follow_downloads(self) -> None:
+        """Somebody pressed “Get it” on a better model. It is used from the moment it is here."""
+        async with self.bus.subscribe() as events:
+            while True:
+                if (await events.get()).type == "downloads.changed" and await self.mind.upgrade():
+                    self.bus.publish("settings.changed", self.settings.current)
+
     async def start(self) -> None:
         """Close what a crash left open, then begin to watch."""
         interrupted = self.plans.interrupt_unfinished()
@@ -131,6 +149,8 @@ class Nexus:
             (self.assistant.run(), "assistant"),
             (self.phone.run(), "phone link"),
             (self._keep_house(), "housekeeping"),
+            (self._get_ready(), "the model"),
+            (self._follow_downloads(), "a better model"),
         ):
             task = asyncio.create_task(work, name=name)
             task.add_done_callback(_report)

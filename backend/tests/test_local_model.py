@@ -1,0 +1,166 @@
+"""The built-in model: what its engine is asked for, with a pretend engine that writes down every request.
+
+The real engine is tried by `python -m evals --builtin mind-quick` and in the numbers of PROGRESS.md.
+"""
+
+import json
+import sys
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from nexus.providers.base import Offer, Turn
+from nexus.providers.choice import idle_for
+from nexus.providers.local import LocalModel
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the pretend engine is a script with a first line")
+
+ENGINE = """#!{python}
+import http.server, json, os, sys
+port = int(sys.argv[sys.argv.index("--port") + 1])
+kept = sys.argv[sys.argv.index("--slot-save-path") + 1] if "--slot-save-path" in sys.argv else ""
+log = open({log!r}, "a", buffering=1)
+print(json.dumps({{"do": "start", "argv": sys.argv[1:]}}), file=log)
+
+class Engine(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *said): ...
+    def answer(self, code, body=b"", kind="application/json"):
+        self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        self.answer(200, b"{{}}")
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.headers.get("Authorization") != "Bearer " + os.environ["LLAMA_API_KEY"]:
+            return self.answer(401)
+        if self.path.startswith("/slots/0"):
+            action, path = self.path.split("action=")[1], os.path.join(kept, body["filename"])
+            print(json.dumps({{"do": action, "file": body["filename"]}}), file=log)
+            if action == "save":
+                open(path, "w").write("what was read")
+            return self.answer(200 if open(path).read() == "what was read" else 400)
+        print(json.dumps({{"do": "read", "turns": [turn["content"] for turn in body["messages"]], "most": body["max_tokens"]}}), file=log)
+        piece = json.dumps({{"choices": [{{"delta": {{"content": "Yes."}}, "finish_reason": "stop"}}]}})
+        self.answer(200, f"data: {{piece}}\\n\\ndata: [DONE]\\n\\n".encode(), "text/event-stream")
+
+http.server.ThreadingHTTPServer(("127.0.0.1", port), Engine).serve_forever()
+"""
+TOOLS: list[Offer] = [{"name": "time.now", "description": "The clock.", "parameters": {}}]
+OPENING: list[Turn] = [
+    {"role": "system", "content": "You are NEXUS."},
+    {"role": "user", "content": "Today is Sunday."},
+    {"role": "assistant", "content": "Understood."},
+]
+
+
+class Bench:
+    """A folder with a pretend engine, and models that use it one after the other."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder, self.log, self.models = folder, folder / "log.jsonl", list[LocalModel]()
+        (folder / "engine").mkdir()
+        binary = folder / "engine" / "llama-server"
+        binary.write_text(ENGINE.format(python=sys.executable, log=str(self.log)))
+        binary.chmod(0o755)
+        (folder / "qwen.gguf").write_text("weights")
+
+    def model(self, **options: Any) -> LocalModel:
+        """NEXUS started anew."""
+        made = LocalModel(
+            self.folder / "engine", self.folder / "qwen.gguf", "Built-in", kept=self.folder / "read", **options
+        )
+        self.models.append(made)
+        return made
+
+    def did(self) -> list[Any]:
+        """What the engine was asked since the last look, without its starts."""
+        lines = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.log.write_text("")
+        return [line["turns"] if line["do"] == "read" else line["do"] for line in lines if line["do"] != "start"]
+
+    @property
+    def files(self) -> list[str]:
+        return sorted(path.name for path in (self.folder / "read").iterdir())
+
+
+@pytest.fixture
+async def bench(tmp_path: Path) -> AsyncIterator[Bench]:
+    made = Bench(tmp_path)
+    yield made
+    for model in made.models:
+        await model.close()
+
+
+async def ask(model: LocalModel, *said: str, opening: list[Turn] = OPENING) -> str:
+    roles = ("user", "assistant")
+    turns: list[Turn] = [*opening, *({"role": roles[place % 2], "content": text} for place, text in enumerate(said))]  # type: ignore[list-item]
+    return "".join([str(piece) async for piece in model.converse(turns, TOOLS)])
+
+
+async def test_the_instructions_are_read_once_and_put_back_at_every_start_after_that(bench: Bench) -> None:
+    system, note, noted = (turn["content"] for turn in OPENING)
+    assert await ask(bench.model(), "What time is it?") == "Yes."
+    assert bench.did() == [[system, "."], "save", [system, note, noted, "What time is it?"]]
+    assert len(bench.files) == 1 and bench.files[0].endswith(".read")
+    await ask(bench.model(), "And in Tokyo?")
+    assert bench.did() == ["restore", [system, note, noted, "And in Tokyo?"]], "nothing was read a second time"
+
+
+async def test_a_call_has_everything_ready_before_the_request_comes(bench: Bench) -> None:
+    system, note, noted = (turn["content"] for turn in OPENING)
+    model = bench.model()
+    assert not model.has_read(OPENING, TOOLS)
+    await model.prepare(OPENING, TOOLS)
+    assert bench.did() == [[system, "."], "save", [system, note, noted, "."]]
+    assert model.has_read(OPENING, TOOLS)
+    await model.prepare(OPENING, TOOLS)
+    assert bench.did() == [], "it holds them already"
+    await ask(model, "What time is it?")
+    assert bench.did() == [[system, note, noted, "What time is it?"]]
+
+
+async def test_other_instructions_are_read_anew_and_the_old_file_goes(bench: Bench) -> None:
+    await ask(bench.model(), "Hello?")
+    [before] = bench.files
+    changed: list[Turn] = [{"role": "system", "content": "You are NEXUS 0.7."}, *OPENING[1:]]
+    bench.did()
+    await ask(bench.model(), "Hello?", opening=changed)
+    assert bench.did()[:2] == [["You are NEXUS 0.7.", "."], "save"]
+    [after] = bench.files
+    assert after != before
+
+
+async def test_a_file_the_engine_cannot_use_is_made_again(bench: Bench) -> None:
+    await ask(bench.model(), "Hello?")
+    (bench.folder / "read" / bench.files[0]).write_text("half of it")
+    bench.did()
+    assert await ask(bench.model(), "Hello?") == "Yes."
+    assert bench.did()[:3] == ["restore", ["You are NEXUS.", "."], "save"]
+    assert (bench.folder / "read" / bench.files[0]).read_text() == "what was read"
+
+
+async def test_after_a_long_task_the_next_conversation_finds_the_instructions_again(bench: Bench) -> None:
+    """The engine lets go of its oldest places after some thirty. On two cores the next question then waited 46 seconds."""
+    model, said = bench.model(), ["Tidy my documents."]
+    for number in range(9):
+        await ask(model, *said)
+        said += [f"call {number}", f"result {number}"]
+    assert "restore" not in bench.did(), "a task that goes on is not interrupted"
+    await ask(model, "What time is it?")
+    assert bench.did()[0] == "restore"
+    await ask(model, "And in Tokyo?")
+    assert "restore" not in bench.did(), "a short conversation leaves them where they are"
+
+
+async def test_the_engine_keeps_no_old_conversations_in_memory(bench: Bench) -> None:
+    await ask(bench.model(), "Hello?")
+    started = json.loads(bench.log.read_text().splitlines()[0])["argv"]
+    assert started[started.index("--cache-ram") + 1] == "0"
+    assert not any("sk" in word or len(word) == 32 for word in started), "the key is not on the command line"
+
+
+@pytest.mark.parametrize(("memory", "minutes"), [(6, 10), (8, 10), (16, 60), (32, 240)])
+def test_a_small_computer_gets_its_memory_back_early(memory: float, minutes: float) -> None:
+    assert idle_for(memory) == minutes * 60

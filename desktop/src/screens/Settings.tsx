@@ -140,7 +140,7 @@ function Brain() {
   useEffect(() => {
     if (provider === 'ollama') void api.get<string[]>(`/mind/ollama?url=${encodeURIComponent(url)}`).then(setNames).catch(() => setNames([]))
   }, [provider, url])
-  const fitting = mind?.suited.pack ?? 'mind-large'
+  const fitting = mind?.suited.pack ?? 'mind-quick'
   const choose = (next: typeof provider): void => {
     // The model that fits this computer if it is installed, else one that is, else the one that fits: it is
     // offered for download right below.

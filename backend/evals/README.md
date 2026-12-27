@@ -13,11 +13,11 @@ computer, in English, French and Darija, and not saying "done" when it is not.
 From `backend/`, with the model you want to measure:
 
 ```
-python -m evals --builtin mind-large                     the Qwen 3.5 4B that NEXUS downloaded
+python -m evals --builtin mind-quick                     the Gemma 4 E2B that NEXUS downloaded
 python -m evals --ollama qwen3:4b                        a model of a local Ollama
 python -m evals --url http://127.0.0.1:8080/v1 --name x  any server that speaks the OpenAI chat format
 python -m evals --none                                   the grammar alone, with no model
-python -m evals --builtin mind-large --only weather time --out result.json
+python -m evals --builtin mind-quick --only weather time --out result.json
 ```
 
 For a service that needs a key, put it in the environment variable `NEXUS_EVAL_KEY`. It is not stored.

@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Maximize2, Minimize2, Square } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { BetterMind } from '@/components/Brain'
 import { CommandBar } from '@/components/CommandBar'
 import { VoiceLine } from '@/components/Voice'
 import { PlanCard } from '@/components/PlanCard'
@@ -190,6 +191,7 @@ export function Center() {
           <div className={cx('min-w-0 flex-1', !immersive && (plan ? 'lg:pr-96' : 'xl:pr-69'))}>
             <div className="pointer-events-auto mx-auto max-w-180">
               {quiet ? <Starters /> : <Caption />}
+              <BetterMind />
               <VoiceLine />
               <CommandBar />
             </div>

@@ -67,6 +67,8 @@ class Pack:
     detail: str
     licence: str
     parts: tuple[str, ...]
+    old: bool = False
+    """From an earlier NEXUS. Whoever has it keeps it until they take the better one, and nobody else is shown it."""
 
 
 def _engine() -> Part | None:
@@ -102,6 +104,22 @@ def _engine() -> Part | None:
 
 
 _PARTS = [
+    Part(
+        "gemma-e2b",
+        _HUB
+        + "gemma-4-E2B-it-qat-GGUF/resolve/66a399f68ddd113b06dff02fca9523e55465d11d/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf",
+        "e531007218dfab990486a5de7676a6932d6ea8dea233d1f698d7c21cf8a16889",
+        2620370976,
+        "mind",
+    ),
+    Part(
+        "gemma-e4b",
+        _HUB
+        + "gemma-4-E4B-it-qat-GGUF/resolve/8c5a9e4fd5482e2be20fe0bf013b4c262a8f4265/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+        "df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3",
+        4215695776,
+        "mind",
+    ),
     Part(
         "qwen-0.8b",
         _HUB + "Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_K_M.gguf",
@@ -167,28 +185,47 @@ PACKS = {
     pack.id: pack
     for pack in (
         Pack(
+            "mind-quick",
+            "mind",
+            "Quick",
+            "Gemma 4 E2B by Google. Answers fast on any computer, and carries out everyday tasks by itself.",
+            "Apache-2.0",
+            ("engine", "gemma-e2b"),
+        ),
+        Pack(
+            "mind-able",
+            "mind",
+            "Thorough",
+            "Gemma 4 E4B by Google. Better at tasks of many steps, at half the speed. Needs 12 GB of memory.",
+            "Apache-2.0",
+            ("engine", "gemma-e4b"),
+        ),
+        Pack(
             "mind-small",
             "mind",
             "Light",
-            "Qwen 3.5 0.8B. Talks, but is too small to carry out tasks by itself.",
+            "Qwen 3.5 0.8B, from an earlier NEXUS. Too small to carry out tasks.",
             "Apache-2.0",
             ("engine", "qwen-0.8b"),
+            old=True,
         ),
         Pack(
             "mind-medium",
             "mind",
             "Balanced",
-            "Qwen 3.5 2B. For a computer with less than 8 GB of memory. Simple tasks only.",
+            "Qwen 3.5 2B, from an earlier NEXUS. Simple tasks only.",
             "Apache-2.0",
             ("engine", "qwen-2b"),
+            old=True,
         ),
         Pack(
             "mind-large",
             "mind",
-            "Thorough",
-            "Qwen 3.5 4B. The one NEXUS is made for: it carries out tasks by itself. Needs 8 GB of memory.",
+            "Thorough, before 0.7",
+            "Qwen 3.5 4B, from an earlier NEXUS. Able, and slow.",
             "Apache-2.0",
             ("engine", "qwen-4b"),
+            old=True,
         ),
         Pack(
             "mind-deep",
@@ -255,6 +292,8 @@ class Downloads:
             if any(part not in PARTS for part in pack.parts):
                 continue  # this computer has no build of the engine
             missing = sum(PARTS[part].bytes for part in pack.parts if not self.has(part))
+            if pack.old and missing:
+                continue
             state = self._states.get(pack.id)
             if state is None or state.state == "ready":
                 state = DownloadState(pack=pack.id, state="ready" if missing == 0 else "absent")

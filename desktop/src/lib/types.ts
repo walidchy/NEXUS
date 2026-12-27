@@ -446,6 +446,8 @@ export interface Mind {
   key_saved: boolean
   /** The built-in model that fits this computer, chosen from its memory. */
   suited: { pack: string; context: number; why: string }
+  /** The one to get instead, for somebody who has a model of an earlier NEXUS. */
+  better: { pack: string; bytes: number } | null
 }
 
 export interface VoiceStatus {

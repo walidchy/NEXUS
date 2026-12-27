@@ -12,16 +12,18 @@ class Fit(NamedTuple):
 
 def suited(memory_gb: float) -> Fit:
     """The largest model that leaves the computer room to breathe."""
-    if memory_gb >= 23:
-        return Fit("mind-deep", 16384, f"{memory_gb:.0f} GB of memory: enough for the most able model")
     if memory_gb >= 15:
-        return Fit("mind-large", 16384, f"{memory_gb:.0f} GB of memory: the model NEXUS is made for, with room to read")
-    if memory_gb >= 7.5:
-        return Fit("mind-large", 12288, f"{memory_gb:.0f} GB of memory: the model NEXUS is made for")
-    return Fit("mind-medium", 8192, f"{memory_gb:.0f} GB of memory: a smaller model, for simple tasks")
+        return Fit("mind-able", 16384, f"{memory_gb:.0f} GB of memory: enough for tasks of many steps")
+    room = 12288 if memory_gb >= 7.5 else 8192
+    return Fit("mind-quick", room, f"{memory_gb:.0f} GB of memory: a quick model, for everyday tasks")
+
+
+def idle_for(memory_gb: float) -> float:
+    """Seconds a built-in model stays in memory after its last answer. It comes back in a few seconds, so a small
+    computer gets its memory back early."""
+    return 600.0 if memory_gb < 11 else 3600.0 if memory_gb < 23 else 4 * 3600.0
 
 
 def context_for(pack: str, memory_gb: float) -> int:
     """How much a chosen model may hold on this computer. A small model on a large computer gains nothing."""
-    fit = suited(memory_gb)
-    return fit.context if pack in {"mind-large", "mind-deep"} else 8192
+    return 8192 if pack in {"mind-small", "mind-medium"} else suited(memory_gb).context

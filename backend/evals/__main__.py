@@ -1,7 +1,7 @@
 """`python -m evals`: measure NEXUS with one language model.
 
-python -m evals --url http://127.0.0.1:8080/v1 --name local --label "Qwen 3.5 4B"
-python -m evals --builtin mind-medium          the model NEXUS downloaded for itself
+python -m evals --url http://127.0.0.1:8080/v1 --name local --label "Gemma 4 E2B"
+python -m evals --builtin mind-quick           the model NEXUS downloaded for itself
 python -m evals --ollama qwen3:4b
 python -m evals --none                         the grammar alone, with no model
 """

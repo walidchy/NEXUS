@@ -8,6 +8,7 @@ import pytest
 
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import PlanState
+from nexus.infrastructure.downloads import PACKS, PARTS
 from nexus.providers.base import Call, ModelError, Offer, TooLong, Turn, as_messages
 from nexus.providers.ollama import Ollama
 from nexus.providers.openai import OpenAICompatible
@@ -342,7 +343,7 @@ def test_a_schema_is_told_in_as_few_words_as_it_takes() -> None:
 
 @pytest.mark.parametrize(
     ("memory", "pack", "context"),
-    [(3.8, "mind-medium", 8192), (7.7, "mind-large", 12288), (15.8, "mind-large", 16384), (31.7, "mind-deep", 16384)],
+    [(3.8, "mind-quick", 8192), (7.7, "mind-quick", 12288), (15.8, "mind-able", 16384), (31.7, "mind-able", 16384)],
 )
 def test_the_built_in_model_is_chosen_from_the_computers_memory(memory: float, pack: str, context: int) -> None:
     from nexus.providers.choice import context_for, suited
@@ -354,7 +355,36 @@ def test_the_built_in_model_is_chosen_from_the_computers_memory(memory: float, p
 async def test_the_model_that_fits_is_told_with_the_state_of_the_model(tmp_path: Path) -> None:
     nexus, _, _ = with_model(tmp_path)
     suited = (await nexus.mind.status())["suited"]
-    assert suited["pack"] in {"mind-medium", "mind-large", "mind-deep"} and suited["why"].endswith(suited["why"][-3:])
+    assert suited["pack"] in {"mind-quick", "mind-able"} and "GB of memory" in suited["why"]
+
+
+async def test_somebody_with_an_old_model_is_offered_the_better_one_and_gets_it_with_one_press(nexus: Nexus) -> None:
+    mind, downloads = nexus.mind, nexus.downloads
+    for part in ("qwen-2b", "engine"):
+        path = downloads.path(part)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if PARTS[part].is_folder:
+            path.mkdir()
+            (path / ".complete").touch()
+        else:
+            path.write_text("old")
+    nexus.settings.update({"model": {"provider": "local", "name": "mind-medium"}})
+    better = (await mind.status())["better"]
+    assert better["pack"] in {"mind-quick", "mind-able"} and better["bytes"] > 2_000_000_000
+    assert not await mind.upgrade(), "it is not here yet, and the old one goes on"
+    assert nexus.settings.current.model.name == "mind-medium"
+
+    new = downloads.path(PACKS[better["pack"]].parts[1])
+    new.write_text("new")
+    assert await mind.upgrade()
+    assert nexus.settings.current.model.name == better["pack"]
+    assert not downloads.path("qwen-2b").exists() and new.exists() and downloads.has("engine")
+    assert (await mind.status())["better"] is None
+
+
+async def test_an_old_model_is_listed_only_for_who_has_it(nexus: Nexus) -> None:
+    listed = {row["id"] for row in nexus.downloads.listing() if row["kind"] == "mind"}
+    assert listed == {"mind-quick", "mind-able", "mind-deep"}
 
 
 def test_old_results_give_way_when_the_model_cannot_hold_everything() -> None:
@@ -424,7 +454,7 @@ async def test_a_task_that_became_too_long_goes_on_with_less(tmp_path: Path) -> 
 
     async def picky(turns: list[Turn], tools: list[Offer], limit: int = 800):  # type: ignore[no-untyped-def]
         sizes.append(len(turns))
-        if len(turns) > 2:
+        if len(turns) > 4:
             raise TooLong("x cannot hold a text this long.")
         yield "Paris."
 
@@ -434,4 +464,4 @@ async def test_a_task_that_became_too_long_goes_on_with_less(tmp_path: Path) -> 
     await nexus.operator.submit("what is the capital of France?", first.conversation)
     await nexus.operator.wait()
     assert nexus.conversations.messages(first.conversation)[-1]["text"] == "Paris."
-    assert sizes == [4, 2], "the conversation before it was left out, the request was not"
+    assert sizes == [6, 4], "the conversation before it was left out, the opening and the request were not"
