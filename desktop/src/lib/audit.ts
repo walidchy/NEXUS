@@ -14,6 +14,7 @@ export const KINDS: Record<string, string> = {
   'settings.trust': 'Permissions changed', 'settings.microphone': 'Microphone', 'settings.vision': 'Screen reading',
   'settings.desktop_control': 'Desktop control', 'settings.automations_paused': 'Automations paused',
   'settings.keep_heard': 'Words of the voice written down',
+  'conversations.cleared': 'Conversations deleted', 'conversations.expired': 'Old conversations let go',
   'secret.saved': 'Key saved', 'download.started': 'Download started', 'update.installed': 'Update installed',
   'phone.on': 'Phone Link turned on', 'phone.off': 'Phone Link turned off',
   'phone.certificate': 'Certificate made', 'phone.certificate.renewed': 'New certificate made',
@@ -35,6 +36,7 @@ const level = (id: unknown): string => LEVELS.find((item) => item.id === id)?.na
 export function told(kind: string, body: Record<string, unknown>): string {
   if (kind === 'settings.trust') return `${level(body['before'])}, now ${level(body['now'])}`
   if (kind === 'update.installed') return `${String(body['from'])} to ${String(body['to'])}`
+  if (kind.startsWith('conversations.')) return `${String(body['count'])} with their plans`
   if (kind === 'task.finished') return `${String(body['tools'])} tools in ${(Number(body['took_ms']) / 1000).toFixed(1)} s`
   if (Array.isArray(body['command'])) return body['command'].join(' ')
   for (const key of ['request', 'scope', 'summary', 'error', 'name', 'tool', 'folder', 'pack', 'address', 'reason'] as const) if (typeof body[key] === 'string' && body[key]) return body[key]

@@ -40,6 +40,5 @@ describe('the web of the core', () => {
     const pieces = (count: number): number => weave(count).threads.reduce((sum, thread) => sum + thread.pieces, 0)
     expect(pieces(PRESETS.eco.nodes)).toBeLessThan(4000)
     expect(pieces(PRESETS.balanced.nodes)).toBeLessThan(6500)
-    expect(pieces(PRESETS.high.nodes)).toBeLessThan(9500)
   })
 })

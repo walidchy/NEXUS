@@ -77,7 +77,7 @@ export const api = {
   post: <T>(path: string, body?: unknown) => call<T>('POST', path, body ?? {}),
   put: <T>(path: string, body: unknown) => call<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown) => call<T>('PATCH', path, body),
-  remove: (path: string) => call<undefined>('DELETE', path),
+  remove: <T = undefined>(path: string) => call<T>('DELETE', path),
 }
 
 export async function speech(text: string, language: Language): Promise<ArrayBuffer> {

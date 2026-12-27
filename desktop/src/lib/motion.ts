@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from 'react'
-import { useStore } from '@/state/store'
 
 /** The curve everything settles on. `styles/app.css` names the same values for what CSS moves. */
 export const SETTLE = [0.2, 0.8, 0.2, 1] as const
@@ -14,9 +13,7 @@ const listen = (tell: () => void): (() => void) => {
   return () => query.removeEventListener('change', tell)
 }
 
-/** Whether to hold still: the choice in the settings, or the one of the system. */
+/** Whether to hold still: what the user chose for every program, in the settings of the system. */
 export function useStill(): boolean {
-  const system = useSyncExternalStore(listen, () => query.matches)
-  const chosen = useStore((state) => state.settings?.interface.motion ?? 'system')
-  return chosen === 'system' ? system : chosen === 'reduced'
+  return useSyncExternalStore(listen, () => query.matches)
 }

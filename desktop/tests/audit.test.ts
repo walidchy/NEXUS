@@ -18,6 +18,8 @@ describe('the sealed log, in words', () => {
     for (const match of source.matchAll(/audit\.write\(\s*"([a-z_.]+)" if [^\n]+ else "([a-z_.]+)"/g)) written.add(match[1]!).add(match[2]!)
     for (const name of ['vision', 'desktop_control', 'automations_paused']) written.add(`settings.${name}`)
     for (const state of ['done', 'already', 'failed', 'refused', 'blocked', 'cancelled']) written.add(`step.${state}`)
+    // Deleted by the user, or let go by their age: one line of code writes both.
+    for (const how of ['cleared', 'expired']) written.add(`conversations.${how}`)
     expect(written.size).toBeGreaterThan(35)
     expect([...written].filter((kind) => !(kind in KINDS))).toEqual([])
   })
@@ -34,6 +36,7 @@ describe('the sealed log, in words', () => {
     // An entry written before 0.5 keeps the name its level had then.
     expect(told('settings.trust', { before: 'trusted', now: 'ask' })).toBe('Do what I ask, now Ask before changes')
     expect(told('task.finished', { state: 'completed', rounds: 3, tools: 2, first_ms: 900, took_ms: 4210 })).toBe('2 tools in 4.2 s')
+    expect(told('conversations.expired', { count: 4 })).toBe('4 with their plans')
     expect(told('project.edited', { project: 'p1', role: 'backend', command: ['npm', 'run', 'dev'] })).toBe('npm run dev')
     expect(told('phone.paired', { phone: 'p1', name: 'Walid’s iPhone', address: '192.168.1.20' })).toBe('Walid’s iPhone')
     expect(told('update.installed', { from: '0.3.0', to: '0.4.0', sha256: 'abc' })).toBe('0.3.0 to 0.4.0')

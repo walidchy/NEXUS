@@ -65,7 +65,7 @@ export default function Memory() {
   return (
     <Screen
       title="Memory"
-      lead="What NEXUS knows about you and your work. Passwords and keys are refused. What you never use fades, unless you pin it."
+      lead="Only what you asked NEXUS to remember: say “remember that …”. It notes nothing by itself, and passwords and keys are refused."
       actions={<Button icon={Download} onClick={() => void attempt(save('/memories/export', 'nexus-memory.json'))}>Export</Button>}
     >
       <form onSubmit={(event) => void add(event)} className="flex max-w-3xl gap-2">

@@ -29,29 +29,31 @@ const accessible = async (page: Page): Promise<void> => {
 
 test.describe.configure({ mode: 'serial' })
 
-test('the first minutes: a name, a folder, and the command center', async ({ page, request }) => {
+test('the first minute: a name, how much it asks, who thinks, and the command center', async ({ page, request }) => {
   await open(page)
   await expect(page.getByRole('heading', { name: 'Your computer, one sentence away' })).toBeVisible()
   await accessible(page)
   await page.getByLabel('Your name').fill('Walid')
   await page.getByRole('button', { name: 'Begin' }).click()
-  await page.getByLabel('Folder with your projects').fill(`${home}/code`)
-  await page.getByRole('button', { name: 'Look' }).click()
-  await expect(page.getByText('1 project found')).toBeVisible()
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByRole('button', { name: 'Continue' }).click()
   // What NEXUS may do without asking is chosen once, in so many words. This journey keeps every question.
   await expect(page.getByRole('heading', { name: 'How much may it do without asking?' })).toBeVisible()
   await expect(page.getByRole('radio', { name: /Full access/ })).toBeChecked()
   await accessible(page)
   await page.getByRole('radio', { name: /Ask before changes/ }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
-  // The microphone is asked for in so many words, and stays closed for whoever says no.
-  await expect(page.getByRole('heading', { name: 'Call it by its name' })).toBeVisible()
-  await expect(page.getByText('Nothing is recorded, and nothing is sent anywhere.')).toBeVisible()
+  // The third and last question. Nothing is downloaded and no model is chosen for whoever says "not now".
+  await expect(page.getByRole('heading', { name: 'Who thinks?' })).toBeVisible()
+  await expect(page.getByText('Nothing leaves this computer.')).toBeVisible()
   await accessible(page)
   await page.getByRole('button', { name: 'Not now' }).click()
+  // The folder with the code is not a question of the first minute any more. It is added where the projects are.
+  await page.getByRole('button', { name: 'Projects' }).click()
+  await page.getByLabel('Folder to look in').fill(`${home}/code`)
+  await page.getByRole('button', { name: 'Look for projects' }).click()
+  await expect(page.getByRole('heading', { name: 'Shop' }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Center' }).click()
   await expect(page.getByRole('button', { name: 'Prepare Shop' })).toBeVisible()
+  // The first run never opens the microphone: it is offered apart, in so many words.
   const saved = (await (await request.get('/api/settings', { headers: { authorization: `Bearer ${TOKEN}` } })).json()) as { voice: object; trust: string; desktop_control: boolean }
   expect(saved.voice).toMatchObject({ microphone: false, wake_word: false })
   expect(saved).toMatchObject({ trust: 'ask', desktop_control: false })
@@ -101,7 +103,6 @@ test('permission given once: what is asked for is done without a question', asyn
   const running = async (): Promise<string> => request.get('http://127.0.0.1:47912/').then((reply) => reply.text(), () => 'nothing')
   const choose = async (level: RegExp): Promise<void> => {
     await page.getByRole('button', { name: 'Settings' }).click()
-    await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Permissions' }).click()
     await page.getByRole('radio', { name: level }).click()
     await expect(page.getByRole('radio', { name: level })).toBeChecked()
   }
@@ -174,7 +175,7 @@ test('every action is in the sealed log', async ({ page }) => {
   await expect(page.getByText(/nothing was changed/)).toBeVisible()
 })
 
-for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/model', 'settings/voice', 'settings/control', 'settings/phone', 'settings/alerts', 'settings/data', 'settings/diagnostics', 'settings/updates', 'conversation'])
+for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/advanced', 'settings/phone', 'settings/diagnostics', 'settings/updates', 'conversation'])
   test(`${screen} can be used by everyone`, async ({ page }) => {
     await open(page, screen)
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()

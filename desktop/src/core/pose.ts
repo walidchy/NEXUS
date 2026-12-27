@@ -125,6 +125,5 @@ export function onOrbit(satellite: Pick<Satellite, 'orbit' | 'angle'>, time: num
 export const PRESETS = {
   eco: { sparks: 1800, nodes: 90, density: 1, resting: 20, working: 30 },
   balanced: { sparks: 4200, nodes: 150, density: 1.5, resting: 30, working: 60 },
-  high: { sparks: 8000, nodes: 220, density: 2, resting: 60, working: 60 },
 } as const
 export type Preset = keyof typeof PRESETS

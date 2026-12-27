@@ -3,7 +3,7 @@ import { useStill } from '@/lib/motion'
 import type { Phase, Plan } from '@/lib/types'
 import { useStore } from '@/state/store'
 import Flat from './Flat'
-import { LOOKS, progress, satellites } from './pose'
+import { LOOKS, type Preset, progress, satellites } from './pose'
 
 const Scene = lazy(() => import('./Scene'))
 
@@ -47,7 +47,8 @@ interface CoreProps {
 }
 
 export function Core({ phase, plan, onPick, picked, labels = true }: CoreProps) {
-  const preset = useStore((state) => state.settings?.interface.preset ?? 'balanced')
+  // On battery the core draws fewer sparks and fewer pictures a second. It was a setting until 0.5.
+  const preset: Preset = useStore((state) => state.vitals.at(-1)?.charging === false) ? 'eco' : 'balanced'
   const still = useStill()
   const [flat, setFlat] = useState(() => !has3D())
   const marks = useRef(new Map<string, HTMLElement>())

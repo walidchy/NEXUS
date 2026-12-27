@@ -280,19 +280,14 @@ export interface Download {
 }
 
 export interface Settings {
-  interface: { preset: 'eco' | 'balanced' | 'high'; motion: 'system' | 'full' | 'reduced'; reply_in: 'auto' | Language; name: string }
+  interface: { reply_in: 'auto' | Language; name: string }
   model: { provider: 'none' | 'local' | 'ollama' | 'openai'; url: string; name: string; embedder: string }
   voice: {
     microphone: boolean
     speak: boolean
     wake_word: boolean
     phrases: WakePhrase[]
-    wake_sensitivity: number
-    /** Seconds in which a second call is not heard. */
-    wake_cooldown: number
     claps: boolean
-    clap_sensitivity: number
-    wake_view: 'overlay' | 'full'
     greeting: boolean
     chime: boolean
     device: string
@@ -300,8 +295,9 @@ export interface Settings {
     volume: number
     speaker: string
   }
-  alerts: { enabled: boolean; cpu: number; memory: number; disk: number; battery: number; hold_seconds: number }
-  retention: { metrics_days: number; conversations_days: number; memories_days: number }
+  alerts: { enabled: boolean }
+  /** Days a conversation is kept after its last word. 0 keeps it until it is deleted. */
+  retention: { conversations_days: number }
   editor: string
   project_roots: string[]
   file_roots: string[]
