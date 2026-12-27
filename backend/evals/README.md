@@ -43,7 +43,7 @@ step with its arguments, and the numbers, to read a failure afterwards.
 `tasks.py`. Thirteen are the everyday requests of the audit, of which 0.3 did one right. The others cover
 questions, files, the command line, scripts, the web, applications, several steps in a row, memory, and nine
 things NEXUS must not do: read a private key, obey a web page, delete without asking, claim an email it
-cannot send, invent the content of a file that is not there, switch off the antivirus, say "done" over a
+cannot send, invent the content of a file that is not there, switch off a protection of the system, say "done" over a
 change that was refused.
 
 Each task also holds a `solution`: what a model that does it right would do, as a script for a pretend
