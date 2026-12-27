@@ -93,7 +93,7 @@ async fn show_ring(
 fn obey(app: &AppHandle, ask: Ask) {
     match ask {
         Ask::Summon { view } => surfaces::summon(app, view),
-        Ask::Dismiss => surfaces::dismiss(app),
+        Ask::Dismiss { everything } => surfaces::dismiss(app, everything),
         Ask::Microphone { open, mode } => {
             if open {
                 surfaces::prepare(app);

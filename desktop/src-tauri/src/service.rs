@@ -44,8 +44,11 @@ pub enum Ask {
     Summon {
         view: View,
     },
-    /// The conversation is over.
-    Dismiss,
+    /// The conversation is over. Told to turn off, NEXUS closes every window.
+    Dismiss {
+        #[serde(default)]
+        everything: bool,
+    },
     Microphone {
         open: bool,
         mode: String,
@@ -379,6 +382,7 @@ mod tests {
         Service::new().listen(
             &b"{\"port\": 1}\n{\"do\": \"summon\", \"view\": \"overlay\"}\nnot json\n{\"do\": \"format_disk\"}\n\
                {\"do\": \"microphone\", \"open\": true, \"mode\": \"sleeping\"}\n{\"do\": \"dismiss\"}\n\
+               {\"do\": \"dismiss\", \"everything\": true}\n\
                {\"do\": \"phone\", \"open\": true, \"watching\": 1}\n"[..],
             |ask| asked.borrow_mut().push(ask),
         );
@@ -392,7 +396,8 @@ mod tests {
                     open: true,
                     mode: "sleeping".into()
                 },
-                Ask::Dismiss,
+                Ask::Dismiss { everything: false },
+                Ask::Dismiss { everything: true },
                 Ask::Phone {
                     open: true,
                     watching: 1

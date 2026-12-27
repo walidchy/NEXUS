@@ -50,10 +50,14 @@ pub fn summon(app: &AppHandle, view: View) {
     );
 }
 
-pub fn dismiss(app: &AppHandle) {
+pub fn dismiss(app: &AppHandle, everything: bool) {
     if let Some(window) = app.get_webview_window(OVERLAY) {
         // The page fades out first, and hides itself.
         let _ = window.emit("dismiss", ());
+    }
+    if everything && let Some(window) = app.get_webview_window(MAIN) {
+        // The same as its own button: NEXUS goes on near the clock.
+        let _ = window.close();
     }
 }
 

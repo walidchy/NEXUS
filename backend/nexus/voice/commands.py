@@ -3,12 +3,13 @@
 These are answered from a fixed list, before anything is planned. A sentence that only contains one of them,
 such as “stop the backend”, is an order like any other.
 
-Five of them end something, and they are not the same thing:
+Six of them end something, and they are not the same thing:
 
     quiet   NEXUS stops talking. What it is doing goes on.
     stop    It stops talking, and what it is doing or asking is cancelled.
     halt    The emergency stop: every plan ends, and every program NEXUS started.
     sleep   The conversation is over. NEXUS waits for its name again.
+    away    The same, and its windows close: it was told to turn off, to hide, or to go.
     mute    The microphone is closed, and only a click or the shortcut opens it again.
 
 And one begins something: `wake` is a call without the name, said to a NEXUS that already listens. It answers
@@ -27,6 +28,7 @@ from nexus.domain.language.verbs import bones, skeleton
 Word = Literal[
     "wake",
     "sleep",
+    "away",
     "quiet",
     "stop",
     "halt",
@@ -51,16 +53,16 @@ _SAID: dict[Word, str] = {
         fi9|fi9 m3aya|nod|noud|wach nta hna|wach hna|wach katsme3ni|katsme3ni|sme3ni""",
     "sleep": """go to sleep|go back to sleep|sleep|sleep now|that is all|that's all|that will be all|nothing|nothing else
         never mind|nevermind|goodbye|bye|good night|you can go|dismissed|see you later
-        turn off|turn yourself off|switch off|switch yourself off|shut down|shut yourself down|power down|power off
-        close|close yourself|close the window|close your window|hide|hide yourself|go away|leave me|disappear
         stand by|standby|rest|rest now|take a rest|we are done|we're done|i am done|i'm done|that's it
         dors|rendors toi|va dormir|va te coucher|repose toi|c'est tout|ce sera tout|c'est bon|rien|rien d'autre
         laisse tomber|au revoir|bonne nuit|a plus tard
-        eteins toi|eteins|desactive toi|ferme toi|ferme la fenetre|ferme ta fenetre|cache toi|disparais|va t'en
         mets toi en veille|en veille|repose toi maintenant|on a fini|j'ai fini|c'est fini
         n3ess|sir tn3ess|sir n3ess|safi|safi chokran|safe|walo|hadchi li kan|bslama|tsba7 3la khir
-        tfi|tfa|tfi rasek|ttfa|tefi|tefi rasek|sedd rasek|sedd|sedd la fenetre|ghber|khtafi|rta7|rte7|sir rta7
-        sir f7alek|sir b7alek|salina|salit|khlas""",
+        rta7|rte7|sir rta7|salina|salit|khlas""",
+    "away": """turn off|turn yourself off|switch off|switch yourself off|shut down|shut yourself down|power down|power off
+        close|close yourself|close the window|close your window|hide|hide yourself|go away|leave me|disappear
+        eteins toi|eteins|desactive toi|ferme toi|ferme la fenetre|ferme ta fenetre|cache toi|disparais|va t'en
+        tfi|tfa|tfi rasek|ttfa|tefi|tefi rasek|sedd rasek|sedd|sedd la fenetre|ghber|khtafi|sir f7alek|sir b7alek""",
     "quiet": """stop talking|stop speaking|be quiet|quiet|silence|shut up|hush|enough talking
         tais toi|chut|arrete de parler
         sket|skout|baraka mn lhedra|baraka mn hedra""",

@@ -348,25 +348,52 @@ class Session:
 
 # "Nexus" is often written as another word that sounds like it. These count only before a clear order.
 _MAYBE = ("next", "next is", "nex", "nexa", "nixes", "texas")
+# What may come before the name in a call, in the three languages and as the hearing writes it.
+_CALLING = frozenset(
+    re.findall(
+        r"\w+",
+        """hey hi hello ok okay oh a ah ay eh he hei hay ey ya yo wake up week weak make walk woke now
+        bonjour salut dis reveille reveil toi fi9 fik fiq fick fique feek feq fic""",
+    )
+)
+
+
+def _name_at(words: list[str]) -> tuple[int, int] | None:
+    """Where the name is among the first words, and in how many words it was written: “Jarvis”, or “jar vis”."""
+    for index, word in enumerate(words[:3]):
+        pair = "".join(words[index : index + 2])
+        if max(fuzz.ratio(word, name) for name in WAKE_WORDS) >= 80:
+            return index, 1
+        if max(fuzz.ratio(pair, name) for name in WAKE_WORDS) >= 83:
+            return index, 2
+    return None
 
 
 def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
     """`Hey, Nexus, open Chrome` → (`open Chrome`, yes). Small hearing mistakes are forgiven."""
     pieces = list(re.finditer(r"[^\W_]+", text))
-    unsure: tuple[str, Literal["no", "maybe", "yes"]] = ("", "no")
-    for index, piece in enumerate(pieces[:3]):
-        word = fold(piece.group())
-        pair = word + (fold(pieces[index + 1].group()) if index + 1 < len(pieces) else "")
-        single = max(fuzz.ratio(word, name) for name in WAKE_WORDS) >= 80
-        double = not single and max(fuzz.ratio(pair, name) for name in WAKE_WORDS) >= 83
-        if single or double:
-            return text[pieces[index + 1].end() if double else piece.end() :].strip(_EDGES), "yes"
-        if index == 0 and word in _MAYBE:
-            skipped = (
-                pieces[1].end() if len(pieces) > 1 and f"{word} {fold(pieces[1].group())}" in _MAYBE else piece.end()
-            )
-            unsure = (text[skipped:].strip(_EDGES), "maybe")
-    return unsure
+    words = [fold(piece.group()) for piece in pieces]
+    if name := _name_at(words):
+        last = min(sum(name), len(pieces)) - 1
+        return text[pieces[last].end() :].strip(_EDGES), "yes"
+    if words and words[0] in _MAYBE:
+        both = " ".join(words[:2]) in _MAYBE and len(pieces) > 1
+        return text[pieces[1 if both else 0].end() :].strip(_EDGES), "maybe"
+    return "", "no"
+
+
+def is_call(text: str) -> bool:
+    """Whether the hearing found the name in a sound that the small detector was not sure of.
+
+    It counts at the beginning of a sentence, or after a word such as “hey” or “wake up”. “Do you know Jarvis?” is
+    somebody talking about it.
+    """
+    for sentence in re.split(r"[.!?…]+", text):
+        words = [fold(word) for word in re.findall(r"[^\W_]+", sentence)]
+        name = _name_at(words)
+        if name and all(word in _CALLING for word in words[: name[0]]):
+            return True
+    return False
 
 
 def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:

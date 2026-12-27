@@ -26,8 +26,9 @@ class Shell:
     def summon(self, view: str) -> None:
         self._tell(do="summon", view=view)
 
-    def dismiss(self) -> None:
-        self._tell(do="dismiss")
+    def dismiss(self, everything: bool = False) -> None:
+        """The small window leaves by itself. `everything` closes the large one too, as its own button does."""
+        self._tell(do="dismiss", everything=everything)
 
     def microphone(self, open: bool, mode: str) -> None:
         """For the icon near the clock, which shows it even when every window is closed."""

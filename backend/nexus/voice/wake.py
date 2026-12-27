@@ -4,7 +4,7 @@ Every 80 ms, sound becomes a picture of how loud each pitch is. A small network 
 into 96 numbers that describe speech, and a head trained for NEXUS says how much the last two seconds of them
 look like a wake phrase. `scripts/wake` holds the training and its results.
 
-Nothing is recorded. Sound older than two seconds no longer exists.
+Nothing is recorded. Sound older than three seconds no longer exists.
 """
 
 import threading
@@ -135,6 +135,8 @@ class Head:
 class Heard:
     phrase: str
     score: float
+    sure: bool = True
+    """Below the score that wakes NEXUS at once. What was said has to be read before it counts."""
 
 
 class Listener:
@@ -142,11 +144,17 @@ class Listener:
 
     # A phrase shows in several looks in a row. A door or a cough rarely does.
     _LOOKS, _NEEDED, _REST = 4, 2, 20
+    # What may have been a phrase is given a quarter of a second to become one, and then rests for a shorter time.
+    _WAIT, _PERHAPS_REST = 3, 10
 
-    def __init__(self, ears: Ears, heads: list[Head], thresholds: dict[str, float]) -> None:
+    def __init__(
+        self, ears: Ears, heads: list[Head], thresholds: dict[str, float], perhaps: dict[str, float] | None = None
+    ) -> None:
+        """From the score in `thresholds` on a phrase was heard, and from the one in `perhaps` on it may have been."""
         self._ears, self._heads = ears, heads
-        self._thresholds = np.array([thresholds.get(name, 2.0) for head in heads for name in head.names], np.float32)
         self._names = [name for head in heads for name in head.names]
+        self._thresholds = np.array([thresholds.get(name, 2.0) for name in self._names], np.float32)
+        self._perhaps = np.array([(perhaps or {}).get(name, 2.0) for name in self._names], np.float32)
         self._lock = threading.Lock()
         self.forget()
 
@@ -159,7 +167,8 @@ class Listener:
             still = self._ears.embed(self._rows[None])
             self._seen = np.repeat(still, WINDOW, axis=0)
             self._recent = np.zeros((self._LOOKS, len(self._names)), np.float32)
-            self._resting = 0
+            self._resting = self._waiting = 0
+            self._near: Heard | None = None
 
     def hear(self, sound: np.ndarray[Any, np.dtype[np.int16]]) -> Heard | None:
         with self._lock:
@@ -191,10 +200,22 @@ class Listener:
         if self._resting:
             self._resting -= 1
             return None
-        ready = (self._recent > self._thresholds).sum(axis=0) >= self._NEEDED
+        if heard := self._best(self._thresholds, True):
+            return self._told(heard, self._REST)
+        if self._near is None:
+            self._near, self._waiting = self._best(self._perhaps, False), self._WAIT
+            return None
+        self._waiting -= 1
+        return None if self._waiting else self._told(self._near, self._PERHAPS_REST)
+
+    def _best(self, thresholds: Array, sure: bool) -> Heard | None:
+        ready = (self._recent > thresholds).sum(axis=0) >= self._NEEDED
         if not ready.any():
             return None
         best = int(np.argmax(np.where(ready, self._recent.max(axis=0), 0)))
-        self._resting = self._REST
+        return Heard(self._names[best], round(float(self._recent[:, best].max()), 3), sure)
+
+    def _told(self, heard: Heard, rest: int) -> Heard:
+        self._resting, self._near = rest, None
         self._recent[:] = 0
-        return Heard(self._names[best], round(float(scores[best]), 3))
+        return heard

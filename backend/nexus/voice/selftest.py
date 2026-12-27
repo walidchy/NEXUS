@@ -52,7 +52,7 @@ def _claps() -> str:
     claps = Claps()
     if not (MODELS / "claps.npz").is_file():
         raise FileNotFoundError("the clap detector is not part of this build")
-    names = claps._head.names
+    names = claps._clap.names
     if claps.hear(_QUIET):
         raise ValueError("heard two claps in a quiet room")
     return f"loaded ({', '.join(names)}), silent in a quiet room"

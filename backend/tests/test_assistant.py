@@ -19,7 +19,7 @@ from nexus.voice.report import summary
 from nexus.voice.wake import Heard
 from tests.fake_sound import FakeLoudspeaker, FakeMicrophone
 
-CALL, CLAPS, SPEECH = 900, 500, 300  # the loudness of a block says what it is
+CALL, PERHAPS, CLAPS, SPEECH = 900, 700, 500, 300  # the loudness of a block says what it is
 
 
 def block(kind: int, count: int = 1) -> np.ndarray:
@@ -42,7 +42,10 @@ class Detector:
     def forget(self) -> None: ...
 
     def hear(self, sound: np.ndarray) -> Any:
-        if int(np.abs(sound).max()) != self.kind:
+        loud = int(np.abs(sound).max())
+        if self.kind == CALL and loud == PERHAPS:
+            return Heard("hey_jarvis", 0.4, sure=False)
+        if loud != self.kind:
             return None
         return Heard("hey_jarvis", 0.97) if self.kind == CALL else True
 
@@ -325,7 +328,7 @@ async def test_the_conversation_goes_on_without_the_wake_phrase(room: Room) -> N
     assert asked == ["why is my computer slow?", "how much RAM is free?"]
     await room.quiet(9)
     assert room.mode is Mode.SLEEPING, "and rests when nobody speaks any more"
-    assert room.shell.did("dismiss") == [()]
+    assert room.shell.did("dismiss") == [(False,)], "the large window stays where the user left it"
 
 
 def asked(room: Room) -> list[str]:
@@ -788,7 +791,7 @@ async def test_the_window_comes_back_for_every_order_and_leaves_with_every_go_to
     await room.ask("how much RAM is free?")
     assert summons(room) > shown, "an order that was taken is shown, wherever the user is"
     await room.ask("Go to sleep.")
-    assert room.shell.did("dismiss") == [()]
+    assert room.shell.did("dismiss") == [(False,)]
     shown = summons(room)
     room.clock.now += 60
     await room.hear(CALL)
@@ -797,7 +800,92 @@ async def test_the_window_comes_back_for_every_order_and_leaves_with_every_go_to
     await room.until(Mode.SPEAKING, Mode.LISTENING)
     await room.until(Mode.LISTENING)
     await room.ask("Go to sleep.")
-    assert room.shell.did("dismiss") == [(), ()], "the second time too"
+    assert room.shell.did("dismiss") == [(False,), (False,)], "the second time too"
+
+
+@pytest.mark.parametrize("said", ["Turn off.", "Jarvis, turn off please", "Éteins-toi.", "tfi", "Close the window."])
+async def test_told_to_turn_off_it_rests_and_every_window_goes(room: Room, said: str) -> None:
+    await awake(room)
+    await room.ask("how much RAM is free?")
+    spoken = len(room.engine.spoken)
+    await room.ask(said)
+    assert room.mode is Mode.SLEEPING
+    assert room.shell.did("dismiss") == [(True,)]
+    assert len(room.engine.spoken) == spoken, "it goes without a word"
+    room.clock.now += 60
+    await room.hear(CALL)
+    assert room.assistant.view.mode is not Mode.SLEEPING, "and it still hears its name"
+
+
+# -- a call that is not clear -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("read", ["Hey Jarvis.", "Hey, Jervis!", "Wake up, Jarvis.", "Okay. Hi Jarvis."])
+async def test_what_may_be_a_call_wakes_it_once_the_hearing_has_read_the_name(room: Room, read: str) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.engine.next.append(read)
+    await room.hear(0, 0, PERHAPS)
+    await room.settle()
+    assert room.assistant.view.by == "phrase" and room.mode is not Mode.SLEEPING
+    assert summons(room) == 1
+
+
+@pytest.mark.parametrize("read", ["Hey Travis.", "Do you know Jarvis?", "The service is down.", ""])
+async def test_what_only_sounded_like_a_call_wakes_nobody_and_is_told_to_nobody(room: Room, read: str) -> None:
+    await room.set(microphone=True, wake_word=True)
+    told: list[Any] = []
+    room.assistant._recorder.note = lambda kind, **values: told.append((kind, values))  # type: ignore[method-assign]
+    room.engine.next.append(read)
+    await room.hear(0, 0, PERHAPS, 0, 0)
+    await room.settle()
+    assert (room.mode, summons(room), room.assistant.view.heard) == (Mode.SLEEPING, 0, "")
+    assert ("second look", {"phrase": "hey_jarvis", "score": 0.4, "taken": False}) in told
+    assert not read or read not in repr(told)
+
+
+async def test_an_order_in_the_same_breath_is_not_lost_while_the_call_is_read(room: Room) -> None:
+    """On a slow computer the hearing is read from the disk first, and the user speaks on."""
+    await room.set(microphone=True, wake_word=True)
+    room.engine.reading = 0.15
+    room.engine.next += ["Hey Jarvis", "how much RAM is free?"]
+    await room.hear(0, PERHAPS, SPEECH, SPEECH, SPEECH, 0, 0)
+    assert room.mode is Mode.SLEEPING, "still being read"
+    await asyncio.sleep(0.4)
+    await room.quiet(1)
+    async with asyncio.timeout(10):
+        while not any(
+            m["role"] == "nexus" for m in room.nexus.conversations.messages(room.assistant.view.conversation or "")
+        ):
+            await asyncio.sleep(0.01)
+    asked = [
+        m["text"]
+        for m in room.nexus.conversations.messages(room.assistant.view.conversation or "")
+        if m["role"] == "user"
+    ]
+    assert asked == ["how much RAM is free?"]
+
+
+async def test_a_television_does_not_keep_the_hearing_busy_all_day(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    for _ in range(12):
+        room.engine.next.append("The service is down.")
+        await room.hear(PERHAPS, 0)
+        await room.settle()
+        room.clock.now += 5
+    assert len(room.engine.next) == 6, "six looks in ten minutes, and no more"
+    room.clock.now += 700
+    await room.hear(PERHAPS, 0)
+    await room.settle()
+    assert len(room.engine.next) == 5
+
+
+async def test_without_the_hearing_only_a_clear_call_counts(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.engine.ears = False
+    room.engine.next.append("Hey Jarvis")
+    await room.hear(PERHAPS, 0)
+    await room.settle()
+    assert room.mode is Mode.SLEEPING and room.engine.next == ["Hey Jarvis"]
 
 
 # -- a call is answered at once ----------------------------------------------------------------------------------
@@ -974,7 +1062,7 @@ async def test_a_second_call_while_the_answer_is_on_its_way_does_not_start_it_ov
     await room.until(Mode.SPEAKING, Mode.LISTENING)
     await room.until(Mode.LISTENING)
     assert asked(room) == ["how much RAM is free?"]
-    assert "Memory" in room.assistant.view.said
+    assert "of memory are used" in room.assistant.view.said
 
 
 async def test_a_trial_counts_and_does_not_wake(room: Room) -> None:
@@ -1091,4 +1179,91 @@ async def test_a_spoken_task_for_the_model_is_announced_done_and_told_in_two_sen
         ticking.cancel()
     assert (home / "Desktop" / "list.txt").read_text() == "milk\n"
     assert room.engine.spoken[-3:] == ["On it.", "I wrote the list on your desktop.", "It has one line."]
-    assert "spoken aloud" in model.asked[0][-1]["content"]
+    assert "that will be read aloud" in model.asked[0][-1]["content"]
+
+
+# -- an answer is said while it is still being written ------------------------------------------------------------
+
+
+@pytest.fixture
+async def talk(room: Room) -> AsyncIterator[Any]:
+    """A room with a model that writes a word every few hundredths of a second, and a clock that goes on."""
+    from tests.fakes import ScriptedModel
+
+    model = ScriptedModel()
+    model.pace = 0.03
+    room.nexus.mind.model = model
+    room.nexus.settings.update({"trust": "full"})
+    await awake(room)
+    room.engine.spoken.clear()  # the greeting
+
+    async def time_passes() -> None:
+        while True:
+            room.clock.now += 0.05
+            await asyncio.sleep(0.01)
+
+    ticking = asyncio.create_task(time_passes())
+    yield model
+    ticking.cancel()
+
+
+async def test_the_first_sentence_is_said_before_the_second_is_written(room: Room, talk: Any) -> None:
+    talk.script = ["Rabat is the capital of Morocco. " + "word " * 40 + "end."]
+    at: list[int] = []
+    sound = room.engine.sound
+
+    async def counted(text: str, language: str) -> Any:
+        at.append(talk.written)
+        return await sound(text, language)
+
+    room.engine.sound = counted  # type: ignore[method-assign]
+    await room.ask("what is the capital of Morocco, would you know")
+    said = [piece for piece in room.engine.spoken if piece != "On it."]
+    assert said[0] == "Rabat is the capital of Morocco."
+    assert at[0 if len(at) == len(said) else 1] < 12, "with most of the answer still to be written"
+    assert " ".join(said).endswith("end."), "and the rest of it follows, once"
+    assert " ".join(said).count("Rabat") == 1
+    assert room.assistant.view.said.startswith("Rabat is the capital of Morocco. word")
+
+
+async def test_what_is_said_ahead_and_the_answer_that_is_kept_are_the_same(room: Room, talk: Any) -> None:
+    talk.script = ["**Two** things. First, call Mr. Alaoui on Monday. And this is not said aloud. Nor is this."]
+    await room.ask("what do I have to do this week, would you know")
+    said = [piece for piece in room.engine.spoken if piece != "On it."]
+    assert " ".join(said) == "Two things. First, call Mr. Alaoui on Monday."
+    assert room.nexus.conversations.messages(room.assistant.view.conversation or "")[-1]["text"] == " ".join(said)
+
+
+async def test_a_thought_on_the_way_to_a_tool_is_said_and_the_answer_after_it(
+    room: Room, talk: Any, home: Path
+) -> None:
+    (home / "Documents").mkdir(exist_ok=True)
+    thought = "I will look at your documents. Then I will tell you."
+    talk.script = [[thought, ("files.list", {"path": "Documents"})], "There is nothing in them. That is all."]
+    await room.ask("is there anything in my documents, would you say")
+    said = [piece for piece in room.engine.spoken if piece != "On it."]
+    assert " ".join(said) == "I will look at your documents. There is nothing in them. That is all."
+
+
+async def test_over_a_change_that_failed_nothing_the_model_says_is_said_ahead(room: Room, talk: Any) -> None:
+    write = [("files.write", {"path": "/etc/passwd", "text": "x"})]
+    talk.script = [write, "It is done. The file is written. Everything is fine.", "It is done. The file is written."]
+    await room.ask("write a note about tea in the usual place, would you")
+    aloud = " ".join(room.engine.spoken)
+    assert "It is done" not in aloud and "did not work" in aloud
+
+
+async def test_whoever_interrupts_an_answer_is_not_given_the_rest_of_it(room: Room, talk: Any) -> None:
+    talk.script = ["The first thing is this. " + "word " * 60 + "end.", "Paris."]
+    room.loudspeaker.takes = 0.4
+    room.engine.next.append("tell me about something long, would you")
+    await room.hear(SPEECH, SPEECH, 0)
+    await room.until(Mode.SPEAKING)
+    while not any(piece.startswith("The first thing") for piece in room.engine.spoken):
+        await asyncio.sleep(0.01)
+    await room.until(Mode.SPEAKING)
+    await room.hear(CALL)
+    room.loudspeaker.takes = 0.0
+    await room.ask("what is the capital of France, would you know")
+    assert room.engine.spoken[-1] == "Paris."
+    assert not any(piece.endswith("end.") for piece in room.engine.spoken)
