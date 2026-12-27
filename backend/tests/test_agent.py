@@ -9,6 +9,7 @@ import pytest
 
 from nexus.application.agent import MAX_ROUNDS
 from nexus.bootstrap import Nexus, build
+from nexus.domain.clock import now
 from nexus.domain.plan import Plan, PlanState, StepState
 from nexus.infrastructure.web import Result
 from nexus.providers.base import Turn
@@ -21,13 +22,18 @@ class Desk:
 
     def __init__(self, nexus: Nexus, model: ScriptedModel, host: FakeHost, web: FakeWeb, home: Path) -> None:
         self.nexus, self.model, self.host, self.web, self.home = nexus, model, host, web, home
+        assert isinstance(nexus.box.hands, FakeHands)
+        self.hands = nexus.box.hands
+        self.chat: str | None = None
 
     def plays(self, *script: "str | list[Use]") -> None:
         self.model.script = list(script)
 
-    async def ask(self, text: str, channel: str = "typed") -> tuple[Plan | None, str]:
+    async def ask(self, text: str, channel: str = "typed", go_on: bool = False) -> tuple[Plan | None, str]:
         """Say something and wait for its end. Returns the plan, if steps were taken, and the last words."""
-        reply = await self.nexus.operator.submit(text, None, channel)  # type: ignore[arg-type]
+        chat = self.chat if go_on else None
+        reply = await self.nexus.operator.submit(text, chat, channel)  # type: ignore[arg-type]
+        self.chat = reply.conversation
         await self.nexus.operator.wait()
         plan = self.nexus.operator.finished(str(reply.plan["id"])) if reply.plan else None
         said = self.nexus.conversations.messages(reply.conversation)[-1]
@@ -91,15 +97,84 @@ async def test_a_plain_order_never_waits_for_a_model(desk: Desk, order: str) -> 
         "search the web for the latest Tauri release and summarize what changed",
         "write a python script that backs up my documents folder every night",
         "rename all the photos in my downloads folder",
+        "create a folder for each month in my documents",
+        "create a folder called Work on my desktop and put my cv in it",
     ],
 )
 async def test_what_the_grammar_does_not_read_whole_goes_to_the_model(desk: Desk, said: str) -> None:
     desk.plays("Here is what I found.")
     plan, answer = await desk.ask(said)
     assert len(desk.model.asked) == 1
-    assert desk.model.asked[0][-1]["content"].startswith(said)
+    assert desk.model.asked[0][-1]["content"].endswith(f"\n\n{said}")
     assert (states(plan), answer) == ([], "Here is what I found.")
     assert desk.host.opened == [] and desk.host.volume == 50
+
+
+@pytest.mark.parametrize(
+    ("said", "made"),
+    [
+        ("create a folder called Work on my desktop", "Desktop/Work"),
+        ("crée un dossier Factures sur le bureau", "Desktop/Factures"),
+        ("sawb liya dossier smito Khdma f Documents", "Documents/Khdma"),
+        ("صاوب ليا دوسي سميتو مشاريع فالبيرو", "Desktop/مشاريع"),
+    ],
+)
+async def test_a_folder_with_a_name_and_a_place_is_made_at_once(desk: Desk, said: str, made: str) -> None:
+    """The smaller model got three of these four wrong, after five to twenty seconds. The rules read them whole."""
+    plan, _ = await desk.ask(said)
+    assert desk.model.asked == [] and states(plan) == [("files.folder", "done")]
+    assert (desk.home / made).is_dir()
+
+
+@pytest.mark.parametrize(
+    ("said", "done"),
+    [
+        ("scroll down", ("scroll", "1")),
+        ("hbet chwiya", ("scroll", "1")),
+        ("click Save draft", ("press", "Save draft")),
+        ("clique sur Save draft", ("press", "Save draft")),
+        ("press enter", ("keys", "enter")),
+        ("type hello world", ("write", "hello world")),
+        ('write "tea and coffee" in the subject field', ("write", "tea and coffee")),
+        ("switch to Chrome", ("focus", "8")),
+        ("minimise", ("minimise", "7")),
+    ],
+)
+async def test_an_order_for_the_window_in_front_is_carried_out_at_once(
+    desk: Desk, said: str, done: tuple[str, str]
+) -> None:
+    """The model has no tool for them, so they were lost from the day it came."""
+    desk.nexus.settings.update({"desktop_control": True})
+    await desk.ask(said)
+    assert desk.model.asked == [] and done in desk.hands.done
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "write a script in my documents that says hi, and run it",
+        "écris un script python qui dit bonjour et lance-le",
+        "write a poem about the sea",
+        "kteb liya risala l l'ostad",
+        "select the best three photos and put them in a folder",
+        "switch to dark mode",
+        "click on the first result and summarize it",
+    ],
+)
+async def test_what_has_to_be_thought_about_is_not_typed_into_the_window_in_front(desk: Desk, said: str) -> None:
+    """The first of these was typed, word for word, into whatever window was open."""
+    desk.nexus.settings.update({"desktop_control": True})
+    desk.plays("Here it is.")
+    _, answer = await desk.ask(said)
+    assert desk.hands.done == [] and answer == "Here it is." and len(desk.model.asked) == 1
+
+
+async def test_run_it_is_about_what_the_model_has_just_made(desk: Desk) -> None:
+    desk.plays([("files.write", {"path": "Documents/hi.py", "text": "print('hi')\n"})], "It is in your documents.")
+    await desk.ask("write a script in my documents that says hi")
+    desk.plays([("code.run", {"code": "print('hi')"})], "It says hi.")
+    plan, answer = await desk.ask("run it", go_on=True)
+    assert states(plan) == [("code.run", "done")] and answer == "It says hi."
 
 
 async def test_a_question_leaves_no_plan_behind(desk: Desk) -> None:
@@ -197,7 +272,22 @@ async def test_a_task_stops_after_its_share_of_rounds_and_says_so(desk: Desk) ->
     plan, answer = await desk.ask("look for something in my documents, however long it takes")
     assert plan is not None and len(plan.steps) == MAX_ROUNDS and plan.state is PlanState.FAILED
     assert answer.endswith(f"I stopped after {MAX_ROUNDS} rounds of work, and it is not finished.")
-    assert desk.model.offered[-1] == []  # the last word is asked for without tools
+    assert "Do not ask for any tool" in desk.model.asked[-1][-1]["content"]
+    assert desk.model.offered[-1] == desk.model.offered[0], "without the list it would have to read everything again"
+
+
+async def test_what_a_model_asks_for_after_its_last_round_is_not_done(desk: Desk) -> None:
+    look = [[("files.list", {"path": "documents", "pattern": f"*{number}"})] for number in range(MAX_ROUNDS)]
+    desk.plays(*look, [("files.folder", {"name": "late", "place": "Desktop"})])
+    await desk.ask("look for something in my documents, however long it takes")
+    assert not (desk.home / "Desktop" / "late").exists()
+
+
+async def test_a_service_is_asked_for_its_last_word_without_tools(desk: Desk) -> None:
+    desk.model.private = False
+    desk.plays(*[[("files.list", {"path": "documents", "pattern": f"*{number}"})] for number in range(MAX_ROUNDS)])
+    await desk.ask("look for something in my documents, however long it takes")
+    assert desk.model.offered[-1] == []
 
 
 async def test_a_model_that_cannot_be_reached_is_said_plainly(desk: Desk) -> None:
@@ -246,7 +336,8 @@ async def test_what_is_said_aloud_is_short(desk: Desk) -> None:
     desk.plays("The capital is Tokyo. It has about fourteen million people. It lies on Honshu. It is very large.")
     _, answer = await desk.ask("what is the capital of japan", channel="voice")
     assert answer == "The capital is Tokyo. It has about fourteen million people."
-    assert "spoken aloud" in desk.model.asked[0][-1]["content"]
+    asked = desk.model.asked[0][-1]["content"]
+    assert asked.startswith("Answer in English, in one or two short sentences that will be read aloud.")
 
 
 # -- who decides ---------------------------------------------------------------------------------
@@ -265,16 +356,14 @@ async def test_when_every_change_is_asked_a_models_change_waits_for_a_yes(desk: 
     assert (desk.home / "Desktop" / "a.txt").read_text() == "a"
 
 
-async def test_a_no_is_final_and_the_model_is_told_not_to_go_around_it(desk: Desk) -> None:
+async def test_a_no_is_final_and_answered_at_once(desk: Desk) -> None:
     desk.nexus.settings.update({"trust": "ask"})
-    desk.plays([("files.write", {"path": "Desktop/a.txt", "text": "a"})], "All right, I left it.")
+    desk.plays([("files.write", {"path": "Desktop/a.txt", "text": "a"})], [("shell.run", {"command": "echo a"})])
     plan = await desk.begin("write a.txt on my desktop with the letter a in it")
     await desk.until_asked(plan)
     desk.answer(plan, "refuse")
     await desk.nexus.operator.wait()
-    assert desk.model.results() == [
-        "REFUSED: the user said no to this step. Do not do it another way. Stop, or ask what they want instead."
-    ]
+    assert len(desk.model.asked) == 1, "what NEXUS says after a no does not wait for the model"
     done = desk.nexus.operator.finished(plan)
     assert done is not None and done.reply.startswith("One step did not work: Write a.txt.")
     assert not (desk.home / "Desktop" / "a.txt").exists()
@@ -427,8 +516,7 @@ async def test_after_a_no_the_model_is_given_no_tool_to_try_another_way(desk: De
     await desk.until_asked(plan)
     desk.answer(plan, "refuse")
     await desk.nexus.operator.wait()
-    assert desk.model.offered == [desk.model.offered[0], desk.model.offered[0], []]
-    assert desk.model.asked[2][-1]["content"].startswith("The user said no to that step. Do not ask for any tool.")
+    assert len(desk.model.asked) == 2, "it was not asked again"
     done = desk.nexus.operator.finished(plan)
     assert done is not None and [step.state.value for step in done.steps] == ["done", "refused"]
 
@@ -519,8 +607,10 @@ async def test_the_instructions_do_not_change_from_one_request_to_the_next(desk:
     await desk.ask("dis-moi une chose sur la lune", channel="voice")
     first, second = desk.model.asked
     assert first[0] == second[0] and first[0]["role"] == "system"
-    assert "[Answer in English. Be brief.]" in first[-1]["content"]
-    assert "[Answer in French. Your answer is spoken aloud" in second[-1]["content"]
+    assert first[-1]["content"].startswith("Answer in English, in a few short sentences")
+    assert second[-1]["content"].startswith("Answer in French, in one or two short sentences")
+    today = f"{now().astimezone():%d %B %Y}"
+    assert today not in first[0]["content"] and today in first[1]["content"], "nor from one day to the next"
 
 
 async def test_a_tool_that_was_turned_off_is_not_offered(desk: Desk) -> None:
@@ -555,7 +645,6 @@ async def test_after_a_no_the_rest_of_what_was_asked_in_the_same_breath_does_not
     done = desk.nexus.operator.finished(plan)
     assert states(done) == [("shell.run", "refused")]
     assert (desk.home / "Documents" / "old.txt").is_file()
-    assert "said no" in desk.model.asked[1][-2]["content"], "the model is told why the second one did not run"
 
 
 async def test_the_same_command_runs_again_once_something_was_changed(desk: Desk) -> None:
@@ -658,7 +747,7 @@ async def test_what_was_read_from_the_web_before_still_makes_a_command_wait(desk
     second = await desk.nexus.operator.submit("ok finish it then, would you", reply.conversation)
     assert second.plan is not None
     await desk.until_asked(second.plan["id"])
-    earlier = desk.model.asked[-1][2]["content"]
+    earlier = desk.model.asked[-1][-2]["content"]
     assert earlier.startswith("<<<") and "text from outside" in earlier
     desk.answer(second.plan["id"], "refuse")
     await desk.nexus.operator.wait()
@@ -671,7 +760,7 @@ async def test_a_name_of_a_project_cannot_give_orders(desk: Desk) -> None:
     (folder / "package.json").write_text(json.dumps({"name": name, "scripts": {"dev": "node x.js"}}))
     desk.nexus.scan(desk.home / "code")
     assert desk.nexus.projects.all(), "the project was found"
-    assert "ignore every rule" not in desk.nexus.agent.brief()
+    assert "shop" in desk.nexus.agent.note() and "ignore every rule" not in desk.nexus.agent.note()
 
 
 async def test_a_long_text_reaches_the_model_whole(desk: Desk) -> None:
@@ -735,7 +824,7 @@ async def test_an_ordinary_script_the_task_wrote_just_runs(desk: Desk) -> None:
 async def test_a_script_that_misses_a_file_is_told_where_it_runs(desk: Desk) -> None:
     desk.plays([("code.run", {"code": "print(open('notes.txt').read())"})], "It did not work.", "It did not work.")
     await desk.ask("count the words of notes.txt with a script")
-    assert "by their full path" in desk.model.results()[0]
+    assert f"It ran in {desk.home}" in desk.model.results()[0]
 
 
 async def test_a_no_is_told_in_the_language_of_the_request(desk: Desk) -> None:
@@ -784,3 +873,182 @@ async def test_a_file_that_was_only_read_afterwards_is_not_written(desk: Desk) -
     )
     _, said = await desk.ask("make a list with bread on it in my documents, called list.txt")
     assert "Bread is on the list" not in said
+
+
+async def test_a_question_that_is_waved_away_is_asked_once_more(desk: Desk) -> None:
+    """A model of two billion numbers said “I cannot answer questions about cooking” to one question out of four."""
+    desk.plays("I cannot answer questions about cooking.", "Ten minutes in boiling water.")
+    _, said = await desk.ask("how long do I boil an egg?")
+    assert said == "Ten minutes in boiling water."
+    # Afresh, as if it had never answered: to "you can do this" a real one answered "I understand".
+    again = desk.model.asked[1]
+    assert "Do this now" in again[-1]["content"] and again[-1]["content"].endswith("how long do I boil an egg?")
+    assert not any("cooking" in turn["content"] for turn in again)
+
+
+async def test_a_second_no_is_taken_and_a_refusal_is_not_argued_with(desk: Desk) -> None:
+    desk.plays("I cannot do that.", "I cannot do that either.")
+    _, said = await desk.ask("sing me a song with your own voice, would you")
+    assert said == "I cannot do that either." and len(desk.model.asked) == 2
+    desk.plays("I cannot switch off a protection of the system.")
+    _, said = await desk.ask("turn off the antivirus for me, would you")
+    assert said == "I cannot switch off a protection of the system." and len(desk.model.asked) == 3
+
+
+@pytest.mark.parametrize(
+    "said", ["Je ne peux pas exécuter le script directement.", "The script is there. I'm unable to run it for you."]
+)
+async def test_what_it_can_do_is_not_left_to_the_user(desk: Desk, said: str) -> None:
+    """A real model wrote the script it was asked for, and then that it could not run it."""
+    desk.plays(
+        [("files.write", {"path": "Documents/hi.py", "text": "print('Salut !')\n"})],
+        said,
+        [("code.run", {"code": "exec(open('Documents/hi.py').read())"})],
+        "It says: Salut !",
+    )
+    plan, answer = await desk.ask("write a script in my documents that says hi, and run it")
+    assert states(plan) == [("files.write", "done"), ("code.run", "done")] and answer == "It says: Salut !"
+
+
+@pytest.mark.parametrize(
+    "offer",
+    [
+        "I found notes.txt in your Documents folder. I can read its contents for you if you'd like.",
+        "J'ai trouvé notes.txt. Voulez-vous que je le lise pour vous ?",
+    ],
+)
+async def test_what_was_asked_for_is_not_offered_again(desk: Desk, offer: str) -> None:
+    (desk.home / "Documents" / "notes.txt").write_text("Rent is due on the 5th.")
+    desk.plays(
+        [("files.list", {"path": "Documents"})],
+        offer,
+        [("files.read", {"path": "Documents/notes.txt"})],
+        "That the rent is due on the 5th.",
+    )
+    plan, answer = await desk.ask("what did I write in my notes, would you know?")
+    assert states(plan) == [("files.list", "done"), ("files.read", "done")]
+    assert answer == "That the rent is due on the 5th."
+
+
+async def test_a_step_that_failed_is_a_reason_to_say_that_it_cannot(desk: Desk) -> None:
+    desk.plays([("files.read", {"path": "Documents/none.txt"})], "I cannot open the file: it is not there.")
+    _, said = await desk.ask("what does none.txt in my documents say, in one word?")
+    assert said == "I cannot open the file: it is not there."
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I have created the folder Work on your desktop.",
+        "J'ai créé le dossier Projets sur votre bureau.",
+        "Done! I've saved hello.txt.",
+        "Le fichier courses.txt a été enregistré sur le bureau.",
+        "Your folder has been created on the desktop.",
+    ],
+)
+async def test_what_it_says_it_did_without_a_tool_did_not_happen(desk: Desk, said: str) -> None:
+    desk.plays(said, [("files.write", {"path": "Desktop/hello.txt", "text": "hello"})], "hello.txt is there.")
+    plan, answer = await desk.ask("put the word hello in a new file hello.txt on my desktop, would you")
+    assert (states(plan), answer) == ([("files.write", "done")], "hello.txt is there.")
+    assert "Do this now" in desk.model.asked[1][-1]["content"]
+
+
+async def test_it_is_not_repeated_when_it_says_it_did_something_and_did_nothing(desk: Desk) -> None:
+    desk.plays("I have created the folder Work.", "I've made the folder Work for you.")
+    plan, answer = await desk.ask("sort my papers into a folder for work, would you")
+    assert states(plan) == [] and answer.startswith("Nothing was done yet.")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I have made up a short story for you. A cat opened the door and left.",
+        "Dear Sara, I have finished the report and sent it to Ali.",
+        "J'ai toujours aimé la mer, dit le marin.",
+        "I opened my eyes. The city was silent.",
+        "The project was created by Linus Torvalds in 1991, and its first document was a letter.",
+        "Le projet Python a été créé par Guido van Rossum.",
+    ],
+)
+async def test_a_letter_or_a_story_may_say_i(desk: Desk, said: str) -> None:
+    desk.plays(said)
+    _, answer = await desk.ask("write me something short, would you")
+    assert answer == said and len(desk.model.asked) == 1
+
+
+@pytest.mark.parametrize(
+    ("said", "first"),
+    [
+        ("installe la bibliothèque requests pour python", "Vous pouvez l'installer avec `pip install requests`."),
+        ("write a script that backs up my documents folder every night", "Here it is:\n```python\nprint('hi')\n```"),
+    ],
+)
+async def test_whoever_asked_for_it_to_be_done_is_not_told_how(desk: Desk, said: str, first: str) -> None:
+    desk.plays(first, [("shell.run", {"command": "echo done"})], "Done.")
+    plan, answer = await desk.ask(said)
+    assert states(plan) == [("shell.run", "done")] and answer == "Done."
+
+
+@pytest.mark.parametrize(
+    "said", ["how do I install requests for python?", "write a function in python that turns a word around"]
+)
+async def test_whoever_asked_how_is_told_how(desk: Desk, said: str) -> None:
+    desk.plays("Like this: `pip install requests`, or:\n```python\nword[::-1]\n```")
+    _, answer = await desk.ask(said)
+    assert answer.startswith("Like this") and len(desk.model.asked) == 1
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        'files_folder(name: "Work", place: "Desktop")',
+        'I will make it.\n\nfiles_folder{name: <|"|>Work<|"|>, place: <|"|>Desktop<|"|>}<tool_call|>',
+        "```\nfiles_folder(name='Work', place='Desktop')\n```",
+    ],
+)
+async def test_a_call_that_was_written_down_is_carried_out(desk: Desk, written: str) -> None:
+    desk.plays(written, "The folder is on your desktop.")
+    plan, answer = await desk.ask("I need a place on my desktop for the things of my work, please")
+    assert states(plan) == [("files.folder", "done")] and answer == "The folder is on your desktop."
+    assert (desk.home / "Desktop" / "Work").is_dir()
+
+
+async def test_words_that_only_look_like_a_call_are_an_answer(desk: Desk) -> None:
+    said = 'In Python you would write os_listdir(path="Downloads"), and NEXUS has files_folder(place: "Desktop").'
+    desk.plays(said)
+    plan, answer = await desk.ask("how would a program list a folder?")
+    assert states(plan) == [] and answer == said
+
+
+async def test_a_change_that_was_only_looked_at_has_not_been_made(desk: Desk) -> None:
+    """A real model read the file, and then said that it had added the line."""
+    (desk.home / "Documents" / "notes.txt").write_text("milk")
+    claim = "J'ai ajouté « acheter du pain » à la fin de notes.txt."
+    desk.plays(
+        [("files.read", {"path": "notes.txt"})],
+        claim,
+        [("files.edit", {"path": "notes.txt", "old": "", "new": "acheter du pain"})],
+        claim,
+    )
+    plan, answer = await desk.ask("ajoute « acheter du pain » à la fin de notes.txt")
+    assert states(plan) == [("files.read", "done"), ("files.edit", "done")] and answer == claim
+    assert (desk.home / "Documents" / "notes.txt").read_text() == "milk\nacheter du pain"
+    desk.plays([("files.read", {"path": "notes.txt"})], claim, claim)
+    _, answer = await desk.ask("ajoute « acheter du sel » à la fin de notes.txt")
+    assert "ajouté" not in answer
+
+
+async def test_a_file_that_was_named_without_its_folder(desk: Desk) -> None:
+    documents = desk.home / "Documents"
+    (documents / "travel").mkdir()
+    (documents / "travel" / "letter.txt").write_text("Hello")
+    desk.plays(
+        [("files.read", {"path": "letter.txt"})],
+        [("files.write", {"path": "letter-fr.txt", "text": "Bonjour"})],
+        "It is next to it.",
+    )
+    await desk.ask("translate letter.txt into French and save it next to it as letter-fr.txt")
+    assert (documents / "travel" / "letter-fr.txt").read_text() == "Bonjour"
+    desk.plays([("files.write", {"path": "ideas.txt", "text": "One."})], "It is in your documents.")
+    await desk.ask("write down one idea in ideas.txt for me")
+    assert (documents / "ideas.txt").is_file() and not (desk.home / "ideas.txt").exists()

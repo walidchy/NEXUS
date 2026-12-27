@@ -19,10 +19,13 @@ class Order(BaseModel):
     text: str = ""
     field: str = ""
     amount: int = 1
+    # The words to type were given as they are: in quotes, for a field, or after a verb that means nothing else.
+    exact: bool = False
 
 
 _CLICK = r"(?:click(?: on)?|tap|select|clique(?:r)?(?: sur)?|appuie sur le bouton|kliki(?: 3la)?|clicki(?: 3la)?|brek 3la|werrek 3la)"
 _TYPE = r"(?:type|write|enter|tape|écris|ecris|saisis|kteb|tapi)"
+_KEYS_ONLY = re.compile(r"(?:type|enter|tape|saisis|tapi)\b", re.IGNORECASE)
 _INTO = r"(?:in|into|in the|dans|f|fi)"
 _PRESS = r"(?:press|hit|appuie sur|presse|werrek)"
 _KEYS = {
@@ -152,15 +155,15 @@ def read(text: str) -> Order | None:
         if motion == "type":
             quoted = re.match(rf"^[\"“«]\s*(.+?)\s*[\"”»](?:\s+{_INTO}\s+(?P<field>.+))?$", said, re.DOTALL)
             if quoted:
-                return Order(motion="type", text=quoted.group(1), field=_field(quoted.group("field")))
+                return Order(motion="type", text=quoted.group(1), field=_field(quoted.group("field")), exact=True)
             split = re.match(
                 rf"^(.+?)\s+{_INTO}\s+(?:the |le |la |l')?(.+?(?:box|field|bar|champ|zone|barre)(?: .+)?)$",
                 said,
                 re.IGNORECASE,
             )
             if split:
-                return Order(motion="type", text=split.group(1), field=_field(split.group(2)))
-            return Order(motion="type", text=said)
+                return Order(motion="type", text=split.group(1), field=_field(split.group(2)), exact=True)
+            return Order(motion="type", text=said, exact=_KEYS_ONLY.match(clause) is not None)
         return Order(motion=motion, text=_unquote(_ARTICLE.sub("", said)))
     return None
 

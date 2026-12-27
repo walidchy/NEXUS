@@ -10,13 +10,14 @@ Everything else is for the model, which can ask, look things up and take several
 
 import re
 
+from nexus.domain.language import control, verbs
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language import tokens as written
-from nexus.domain.language import verbs
 from nexus.domain.language.grammar import Grammar, without_wake_word
 from nexus.domain.language.names import service_names
 from nexus.domain.language.numbers import with_digits
-from nexus.domain.language.types import Kind, Understanding, Verb
+from nexus.domain.language.text import keys
+from nexus.domain.language.types import Goal, Kind, Understanding, Verb
 
 # One clear action each, on things the grammar can name with certainty.
 PLAIN = frozenset(
@@ -55,7 +56,17 @@ ASKED_BACK = frozenset({"ambiguous", "bare", "unsure", "undefined", "nowhere", "
 _FIGURES = re.compile(r"[\d.,:%/+-]+")
 _SIGNS = frozenset({",", ".", "!", "?", ":", ";"})
 _ALSO_KNOWN = frozenset({"port", "ports"})
+_NAMING = frozenset({"called", "named", "appele", "appelee", "nomme", "nommee", "smito", "smitou", "smiyto", "smiytha"})
 _RUNS = frozenset({"running", "runs", "started", "tourne", "tournent", "khddam", "khddamin"})
+# What may follow “scroll”: which way, and how far.
+_WAYS = frozenset(
+    {
+        *("up", "down", "a", "an", "the", "to", "of", "bit", "lot", "little", "more", "again", "page", "pages"),
+        *("top", "bottom", "please", "en", "bas", "haut", "vers", "de", "du", "le", "la", "l", "un", "une", "d"),
+        *("d'une", "peu", "beaucoup", "encore", "jusqu", "jusqu'en"),
+        *("lfo9", "fo9", "lte7t", "te7t", "chwiya", "bezzaf", "3afak"),
+    }
+)
 
 
 def strangers(grammar: Grammar, text: str) -> list[str]:
@@ -83,12 +94,14 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     goals = reading.goals
     if not goals or reading.unclear or reading.refused or reading.doubt or reading.trigger:
         return False
-    if any(goal.verb not in PLAIN for goal in goals):
+    folders = [goal for goal in goals if _a_folder(goal, reading.text)]
+    motions = [goal for goal in goals if _a_motion(grammar, goal)]
+    if any(goal.verb not in PLAIN and goal not in folders and goal not in motions for goal in goals):
         return False
     # "Search the web for…" wants an answer. "Search YouTube for…" wants the page.
     if any(goal.verb is Verb.SEARCH and not (goal.target and goal.target.kind is Kind.SITE) for goal in goals):
         return False
-    own = all(goal.verb in _OWN_WORDS for goal in goals)
+    own = all(goal.verb in _OWN_WORDS or goal in motions for goal in goals)
     read = written.tokens_of(with_digits(reading.text), grammar.things.knows)
     said = {word.key for word in read.words}
     # "List" means the projects when nothing else is named. "Which files are in my downloads?" names something else.
@@ -97,4 +110,41 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     joined = sum(1 for word in read.words if word.key in lex.JOINERS)
     if joined >= len(goals) and not own:
         return False
-    return own or not strangers(grammar, reading.text)
+    named = {key for goal in [*folders, *motions] for key in keys(goal.text or "")}
+    named |= _NAMING if folders else frozenset()
+    return own or not set(strangers(grammar, reading.text)) - named
+
+
+def _a_motion(grammar: Grammar, goal: Goal) -> bool:
+    """“Scroll down”, “click Save”, “type hello”: one motion in the window in front, and no task.
+
+    “Write” is one only when it says exactly what to type. What follows it is nearly always to be made up first: a
+    letter, a script, an e-mail.
+    """
+    order = control.read(goal.text or "") if goal.verb is Verb.CONTROL else None
+    if order is None:
+        return False
+    match order.motion:
+        case "type":
+            return order.exact
+        case "click":
+            named = keys(order.text)
+            return len(named) <= 5 and not lex.JOINERS & set(named)
+        case "scroll":
+            return set(keys(goal.text or "")[1:]) <= _WAYS
+        case "focus" | "minimise" | "maximise":
+            return not strangers(grammar, order.text)
+        case _:
+            return True
+
+
+def _a_folder(goal: Goal, text: str) -> bool:
+    """“Create a folder called Work on my desktop”: a name of a few words, and a place that is known.
+
+    The name has to be given as one. “A folder for each month in my documents” reads the same to the grammar, and
+    asks for twelve of them.
+    """
+    if goal.verb is not Verb.CREATE or goal.target is None or goal.target.kind is not Kind.PATH or not goal.text:
+        return False
+    given = bool(_NAMING & set(keys(text))) or (" " not in goal.text and goal.text[:1].isupper())
+    return given and len(goal.text.split()) <= 3

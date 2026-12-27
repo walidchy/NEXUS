@@ -26,7 +26,7 @@ from nexus.domain.clock import new_id, now, stamp
 from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
 from nexus.domain.language.grammar import Catalogue
-from nexus.domain.language.instant import ASKED_BACK
+from nexus.domain.language.instant import ASKED_BACK, PLAIN
 from nexus.domain.language.instant import plain as read_whole
 from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
@@ -105,6 +105,8 @@ class Operator:
         # Between two tools the model reads and thinks, and the interface shows that.
         self._agent.thinking = lambda: self.enter(Phase.PLANNING)
         self._done: dict[str, Plan] = {}
+        # For a spoken task: what can be said of its answer before it is whole. See `telling`.
+        self._telling: dict[str, list[str | None]] = {}
         self._conversations, self._plans, self._audit, self._bus = conversations, plans, audit, bus
         self.lifecycle = Lifecycle()
         self._runner.on_change = self._follow
@@ -216,6 +218,11 @@ class Operator:
             seen.setdefault((target.kind.value, target.id), target)
         self._context[chat] = Context(recent=tuple(seen.values())[:8], last=tuple(goals) or before.last)
 
+    def expect(self) -> None:
+        """NEXUS was called. A model on this computer loads while the request is still being said."""
+        if (model := self._mind.model) and not model.awake:
+            self._start(self._agent.warm(), "warm the model")
+
     async def submit(
         self,
         text: str,
@@ -253,7 +260,7 @@ class Operator:
             # It is remembered through the same step as "remember that…", and what was asked before is done now.
             goals, unclear = self._taught(chat, definition, goals), []
         self._remember_context(chat, goals, unclear)
-        if self._mind.model is not None and not self._for_grammar(grammar, reading, goals, unclear):
+        if self._mind.model is not None and not self._for_grammar(chat, grammar, reading, goals, unclear):
             return await self._work(chat, text, language, channel, said)
         aside = [goal for goal in goals if goal.verb in _ASIDE]
         if aside and len(goals) == len(aside) and not unclear:
@@ -345,12 +352,17 @@ class Operator:
         chosen = self._box.settings.current.interface.reply_in
         return heard if chosen == "auto" else Language(chosen)
 
-    @staticmethod
-    def _for_grammar(grammar: Grammar, reading: Understanding, goals: list[Goal], unclear: list[Unclear]) -> bool:
+    def _for_grammar(
+        self, chat: str, grammar: Grammar, reading: Understanding, goals: list[Goal], unclear: list[Unclear]
+    ) -> bool:
         """Whether the grammar keeps this sentence although a model is there to think about it."""
         if unclear and all(item.reason in ASKED_BACK for item in unclear):
-            # "Which one?", "where?": the grammar asks back about what it half understood.
-            return True
+            # "Which one?", "where?": the grammar asks back about what it half understood, and does the rest. Not
+            # when the rest is a task ("write a script that says hi, and run it"), and not right after the model
+            # has done one: "run it" is then about what it made.
+            last = self._latest
+            follows = last is not None and last.conversation == chat and last.origin.by == "model"
+            return not follows and all(goal.verb in PLAIN for goal in goals)
         return read_whole(grammar, reading.model_copy(update={"goals": tuple(goals), "unclear": tuple(unclear)}))
 
     # -- a task for the model -----------------------------------------------------------------
@@ -378,14 +390,17 @@ class Operator:
 
     async def _think(self, plan: Plan, spoken: bool) -> None:
         told = Told()
+        ahead = self._telling[plan.id] = []
         async with self._runner.working(plan):
-            told = await self._agent.work(plan, self._history(plan.conversation, plan.request), spoken)
+            history = self._history(plan.conversation, plan.request)
+            told = await self._agent.work(plan, history, spoken, ahead.append)
         well = not (told.problem or told.unfinished or told.stopped) and plan.state is not PlanState.CANCELLED
         plan.reply = self._agent.reply(plan, told, spoken)
         self._runner.close(plan, PlanState.COMPLETED if well else PlanState.FAILED)
         self._done[plan.id] = plan
         while len(self._done) > _REMEMBERED:
-            self._done.pop(next(iter(self._done)))
+            self._telling.pop(gone := next(iter(self._done)), None)
+            self._done.pop(gone)
         numbers = {
             "rounds": told.rounds,
             "tools": told.calls,
@@ -803,6 +818,13 @@ class Operator:
         """A plan that has ended, with what there is to say about it."""
         plan = self._done.get(id) or self._plans.get(id)
         return plan if plan and plan.reply else None
+
+    def telling(self, id: str) -> list[str | None]:
+        """What can be said of the answer to a spoken task while the model still writes the rest, in order.
+
+        `None` stands where the model went on to a tool: what it said before was a thought, and not the answer.
+        """
+        return self._telling.get(id, [])
 
     @property
     def busy(self) -> bool:
