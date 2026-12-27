@@ -11,12 +11,12 @@ import { TrustOffer } from './Trust'
 import { Button, cx, IconButton, RiskTag } from './ui'
 
 /** How a step stands, in a word. */
-export const STATES: Record<StepState, string> = {
+const STATES: Record<StepState, string> = {
   pending: 'Next',
   waiting: 'Needs you',
   running: 'Working',
   verifying: 'Checking',
-  done: 'Verified',
+  done: 'Done',
   already: 'Already so',
   failed: 'Failed',
   refused: 'Refused',
@@ -24,6 +24,10 @@ export const STATES: Record<StepState, string> = {
   cancelled: 'Cancelled',
   undone: 'Undone',
 }
+/** The word for one step. Only a step that was looked at again, and found as it should be, is called verified. */
+export const standing = (state: StepState, checked: boolean, allowed = false): string =>
+  state === 'pending' && allowed ? 'Allowed' : state === 'done' && checked ? 'Verified' : STATES[state]
+
 const OPEN = new Set(['planned', 'waiting', 'running'])
 
 function Mark({ step, number }: { step: Step; number: number }) {
@@ -107,7 +111,7 @@ function Row({ plan, step, number, last, picked, onPick }: { plan: Plan; step: S
         >
           <span className={cx('text-body leading-snug', quiet && 'text-soft')}>{step.title}</span>
           <span className="flex shrink-0 items-center gap-1.5 text-note" style={{ color: quiet ? 'var(--color-faint)' : LOOKS[step.state].css }}>
-            {step.state === 'pending' && step.allowed ? 'Allowed' : STATES[step.state]}
+            {standing(step.state, step.evidence.length > 0, step.allowed)}
             {detail && <ChevronDown size={13} aria-hidden className={cx('text-faint transition-transform', picked && 'rotate-180')} />}
           </span>
         </button>
@@ -171,7 +175,7 @@ export function PlanCard({ plan, picked, onPick, onClose, className }: {
               {plan.origin.channel === 'voice' ? <Mic size={13} aria-hidden /> : plan.origin.channel === 'automation' ? <Clock3 size={13} aria-hidden /> : <CornerDownLeft size={13} aria-hidden />}
               {plan.origin.channel === 'voice' ? 'Spoken' : plan.origin.channel === 'automation' ? 'Automation' : 'Typed'}
             </span>
-            <span>{Math.round(done * plan.steps.length)} of {plan.steps.length} verified</span>
+            <span>{Math.round(done * plan.steps.length)} of {plan.steps.length} finished</span>
             {plan.finished_at && <span className="num">{took(plan.created_at, plan.finished_at)}</span>}
             {plan.origin.by === 'model' && <span>Read by the model</span>}
           </p>

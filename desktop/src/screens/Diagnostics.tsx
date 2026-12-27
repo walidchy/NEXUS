@@ -1,6 +1,6 @@
 import { CircleCheck, CircleMinus, CircleX, Download, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { STATES } from '@/components/PlanCard'
+import { standing } from '@/components/PlanCard'
 import { Button, Card, cx, Failure, Loading, Meter } from '@/components/ui'
 import { api } from '@/lib/api'
 import { bytes, PLAN_STATE, percent, when } from '@/lib/format'
@@ -70,7 +70,7 @@ export default function Diagnostics() {
               <p className="selectable font-medium">“{last.request}”</p>
               <p className="selectable text-note text-soft"><span className={cx('mr-2 font-medium', last.state === 'completed' ? 'text-cyan' : 'text-amber')}>{PLAN_STATE[last.state]}</span>{last.reply}</p>
               <ul className="border-t border-line pt-2.5 text-note text-soft">
-                {last.steps.map((step, index) => <li key={index} className="flex justify-between gap-3 py-0.5"><span className="truncate">{step.title}</span><span className={cx('shrink-0', step.state === 'failed' ? 'text-red' : 'text-faint')}>{STATES[step.state]}</span></li>)}
+                {last.steps.map((step, index) => <li key={index} className="flex justify-between gap-3 py-0.5"><span className="truncate">{step.title}</span><span className={cx('shrink-0', step.state === 'failed' ? 'text-red' : 'text-faint')}>{standing(step.state, step.checked)}</span></li>)}
               </ul>
               <p className="text-note text-faint">{when(last.finished_at ?? last.created_at)}, {last.channel === 'voice' ? 'spoken' : last.channel}, read by the {last.by}</p>
             </div>

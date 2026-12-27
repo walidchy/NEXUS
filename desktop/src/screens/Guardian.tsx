@@ -2,7 +2,7 @@ import { CheckCircle2, Download, OctagonX, ShieldAlert, ShieldCheck, Trash2 } fr
 import { useState } from 'react'
 import { Button, Card, Choices, cx, Empty, Failure, IconButton, Loading, RISKS, Screen, Switch } from '@/components/ui'
 import { api, save } from '@/lib/api'
-import { KINDS, told } from '@/lib/audit'
+import { named, told } from '@/lib/audit'
 import { plural, when } from '@/lib/format'
 import type { AuditCheck, AuditEntry, Guardian as Guards, Risk } from '@/lib/types'
 import { useLoad } from '@/lib/use'
@@ -81,7 +81,7 @@ function Audit() {
             <tr key={entry.seq} className="border-t border-line transition-colors hover:bg-raised/40">
               <td className="num w-16 py-2 text-faint">{entry.seq}</td>
               <td className="w-36 py-2 text-note text-soft">{when(entry.at)}</td>
-              <td className={cx('w-48 py-2 font-medium', entry.kind.includes('failed') || entry.kind.includes('denied') ? 'text-red' : entry.kind.startsWith('permission') ? 'text-amber' : 'text-ink')}>{KINDS[entry.kind] ?? entry.kind}</td>
+              <td className={cx('w-48 py-2 font-medium', entry.kind.includes('failed') || entry.kind.includes('denied') ? 'text-red' : entry.kind.startsWith('permission') ? 'text-amber' : 'text-ink')}>{named(entry.kind, entry.body)}</td>
               <td className="selectable max-w-0 truncate py-2 text-soft" title={told(entry.kind, entry.body)}>{told(entry.kind, entry.body)}</td>
               <td className="num w-24 py-2 text-right text-faint" title={entry.digest}>{entry.digest.slice(0, 8)}</td>
             </tr>

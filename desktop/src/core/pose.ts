@@ -104,7 +104,7 @@ export function satellites(plan: Plan | null | undefined): Satellite[] {
 
 const SETTLED = new Set<StepState>(['done', 'already'])
 
-/** The share of steps that are verified. Anything else would be a guess. */
+/** The share of steps that are finished. A step that still runs counts for nothing: anything else would be a guess. */
 export const progress = (plan: Plan | null | undefined): number =>
   plan?.steps.length ? plan.steps.filter((step) => SETTLED.has(step.state)).length / plan.steps.length : 0
 

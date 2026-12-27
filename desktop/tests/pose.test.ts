@@ -24,7 +24,7 @@ describe('the core', () => {
     expect(satellites(plan(Array.from({ length: 30 }, (_, index) => step(`s${index}`))))).toHaveLength(MAX_SATELLITES)
   })
 
-  it('counts as progress only what was verified', () => {
+  it('counts as progress only what is finished', () => {
     expect(progress(plan([step('a', { state: 'done' }), step('b', { state: 'already' }), step('c', { state: 'running' }), step('d', { state: 'failed' })]))).toBe(0.5)
     expect(progress(null)).toBe(0)
   })

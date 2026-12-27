@@ -15,6 +15,22 @@ beforeEach(() => {
 const calls = () => sent.mock.calls.map(([url, init]) => ({ url: url.replace(/^.*\/api/, ''), body: JSON.parse(init?.body as string) as unknown }))
 const show = (steps: ReturnType<typeof step>[], more = {}) => render(<PlanCard plan={plan(steps, more)} picked={null} onPick={() => undefined} />)
 
+describe('a finished step', () => {
+  it('is called verified only when it was looked at again', () => {
+    show([
+      step('a', { state: 'done', title: 'Start the backend', evidence: [{ ok: true, label: 'Port 8000 answers', detail: '', took_ms: 12 }] }),
+      step('b', { state: 'done', title: 'Open the folder' }),
+      step('c', { state: 'already', title: 'Start PostgreSQL' }),
+    ])
+    const word = (title: string): string => within(screen.getByText(title).closest('button')!).getByText(/^(Verified|Done|Already so)$/).textContent
+    expect(word('Start the backend')).toBe('Verified')
+    expect(word('Open the folder')).toBe('Done')
+    expect(word('Start PostgreSQL')).toBe('Already so')
+    // The count above them is of what is finished, checked or not.
+    expect(screen.getByText('3 of 3 finished')).toBeDefined()
+  })
+})
+
 describe('permission', () => {
   it('is given for exactly the step that was shown', async () => {
     show([step('a', { state: 'waiting' })])

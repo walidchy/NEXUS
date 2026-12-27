@@ -44,6 +44,11 @@ async def test_the_last_order_is_shown_with_its_result(nexus: Nexus, drive) -> N
     assert last["reply"]
     assert last["steps"]
     assert all(step["state"] in {"done", "already"} for step in last["steps"])
+    # Reading the machine is done, not verified: nothing was looked at a second time.
+    assert [step["checked"] for step in last["steps"]] == [
+        bool(step.evidence) for step in nexus.plans.recent(1)[0].steps
+    ]
+    assert not any(step["checked"] for step in last["steps"] if step["tool"] == "machine.report")
 
 
 async def test_a_wake_phrase_without_its_detector_is_a_fault(nexus: Nexus, monkeypatch: pytest.MonkeyPatch) -> None:

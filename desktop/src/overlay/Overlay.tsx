@@ -157,7 +157,7 @@ export function Overlay() {
               <div className="min-w-0 flex-1">
                 <p className={cx('selectable line-clamp-4 text-lead text-pretty whitespace-pre-line', heard && !active && !waiting && link !== 'lost' && 'text-soft')} data-overlay-text={heard ? 'heard' : 'said'}>{shown}</p>
                 {marks.length > 1 && (
-                  <div className="mt-2.5 flex items-center gap-1" role="img" aria-label={`${Math.round(progress(plan) * marks.length)} of ${marks.length} steps verified`}>
+                  <div className="mt-2.5 flex items-center gap-1" role="img" aria-label={`${Math.round(progress(plan) * marks.length)} of ${marks.length} steps finished`}>
                     {marks.map((step) => <span key={step.id} title={step.title} className="h-1 flex-1 rounded-full transition-colors duration-(--move)" style={{ background: LOOKS[step.state].css }} />)}
                   </div>
                 )}

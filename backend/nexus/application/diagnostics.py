@@ -224,7 +224,13 @@ async def report(app: "Nexus") -> dict[str, Any]:
             "created_at": plan.created_at,
             "finished_at": plan.finished_at,
             "steps": [
-                {"title": sanitize(step.title), "tool": step.tool, "state": str(step.state.value)}
+                {
+                    "title": sanitize(step.title),
+                    "tool": step.tool,
+                    "state": str(step.state.value),
+                    # Whether the step was looked at again after it ran. Without that it is done, not verified.
+                    "checked": bool(step.evidence),
+                }
                 for step in plan.steps
             ],
         }

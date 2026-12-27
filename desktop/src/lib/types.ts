@@ -384,7 +384,8 @@ export interface Diagnosis {
     channel: 'typed' | 'voice' | 'automation'
     created_at: string
     finished_at: string | null
-    steps: { title: string; tool: string; state: StepState }[]
+    /** `checked` is true when the step was looked at again after it ran. */
+    steps: { title: string; tool: string; state: StepState; checked: boolean }[]
   } | null
   errors: { at: string; level: string; source: string; message: string }[]
   usage: { cpu: number; memory: number; memory_used: number; memory_total: number; nexus_cpu: number; nexus_memory: number }

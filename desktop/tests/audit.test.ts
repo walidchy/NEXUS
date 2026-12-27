@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { KINDS, told } from '@/lib/audit'
+import { KINDS, named, told } from '@/lib/audit'
 
 /** Every Python file of the service, as one text. */
 function service(folder = join(__dirname, '../../backend/nexus')): string {
@@ -20,6 +20,13 @@ describe('the sealed log, in words', () => {
     for (const state of ['done', 'already', 'failed', 'refused', 'blocked', 'cancelled']) written.add(`step.${state}`)
     expect(written.size).toBeGreaterThan(35)
     expect([...written].filter((kind) => !(kind in KINDS))).toEqual([])
+  })
+
+  it('calls a finished step verified only when the entry holds what was seen', () => {
+    expect(named('step.done', { tool: 'task.start', evidence: ['ok: Port 8000 answers'] })).toBe('Verified')
+    expect(named('step.done', { tool: 'folder.open', evidence: [] })).toBe('Done')
+    expect(named('step.failed', { tool: 'task.start', evidence: ['no: Port 8000 answers'] })).toBe('Failed')
+    expect(named('a.kind.from.later', {})).toBe('a.kind.from.later')
   })
 
   it('says the one detail of an entry in a line', () => {

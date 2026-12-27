@@ -6,7 +6,7 @@ import { LEVELS } from '@/components/Trust'
 export const KINDS: Record<string, string> = {
   'plan.created': 'Plan made', 'plan.cancelled': 'Plan cancelled',
   'permission.granted': 'You allowed', 'permission.refused': 'You refused', 'permission.revoked': 'Permission removed',
-  'step.started': 'Started', 'step.done': 'Verified', 'step.already': 'Already so', 'step.failed': 'Failed', 'step.denied': 'Blocked by a rule',
+  'step.started': 'Started', 'step.done': 'Done', 'step.already': 'Already so', 'step.failed': 'Failed', 'step.denied': 'Blocked by a rule',
   'step.refused': 'Refused', 'step.blocked': 'Not started', 'step.cancelled': 'Cancelled', 'step.undone': 'Undone',
   'emergency.stop': 'Everything stopped', 'nexus.recovered': 'Found unfinished after a restart',
   'projects.scanned': 'Looked for projects', 'project.edited': 'Command of a project changed', 'knowledge.folder_added': 'Folder added to the library',
@@ -20,6 +20,10 @@ export const KINDS: Record<string, string> = {
   'phone.pairing.asked': 'A phone asked to be paired', 'phone.pairing.wrong_code': 'Wrong pairing code', 'phone.pairing.refused': 'You refused a phone',
   'phone.paired': 'Phone paired', 'phone.connected': 'Phone connected', 'phone.removed': 'Phone removed',
 }
+
+/** What an entry is called. A finished step is called verified only when the entry holds what was seen. */
+export const named = (kind: string, body: Record<string, unknown>): string =>
+  kind === 'step.done' && Array.isArray(body['evidence']) && body['evidence'].length > 0 ? 'Verified' : (KINDS[kind] ?? kind)
 
 const level = (id: unknown): string => LEVELS.find((item) => item.id === id)?.name ?? String(id)
 
