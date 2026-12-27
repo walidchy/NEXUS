@@ -123,7 +123,7 @@ function receive(message: FromEar, mode: 'push' | 'wake'): void {
 const AWAKE = new Set<Assistant['mode']>(['listening', 'hearing', 'thinking', 'speaking'])
 
 /** Whether the service hears and speaks by itself. Then the window only shows it. */
-export const native = (): boolean => Boolean(useStore.getState().voice?.native)
+const native = (): boolean => Boolean(useStore.getState().voice?.native)
 export const isAwake = (assistant: Assistant | null | undefined): boolean => assistant != null && AWAKE.has(assistant.mode)
 
 /** What the core shows: the voice comes first while nothing else is going on. */

@@ -8,7 +8,7 @@
 
 export type Point = readonly [number, number, number]
 
-export interface Node {
+interface Node {
   at: Point
   /** 0 on the wide shell, 1 close to the sun. */
   warm: number
@@ -34,7 +34,7 @@ export interface Web {
 }
 
 export const HULL = 1.2
-export const WIDE = 0.94
+const WIDE = 0.94
 export const NEAR = 0.54
 const SUN = 0.32
 /** How many large nodes stand around the sun. */

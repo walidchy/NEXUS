@@ -9,7 +9,7 @@ import { type Loaded, useLoad } from '@/lib/use'
 import { attempt, open, order, useStore } from '@/state/store'
 import { Source } from './Conversation'
 
-export function AddRoot({ onDone, first }: { onDone: () => void; first?: boolean }) {
+function AddRoot({ onDone, first }: { onDone: () => void; first?: boolean }) {
   const [path, setPath] = useState('')
   const add = async (folder: string): Promise<void> => {
     if (await attempt(api.post('/knowledge/folders', { path: folder }))) {

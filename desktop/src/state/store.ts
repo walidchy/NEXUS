@@ -7,11 +7,11 @@ import type {
   State, Trial, Update, Vitals, VoiceStatus,
 } from '@/lib/types'
 
-export const SCREENS = [
+const SCREENS = [
   'center', 'conversation', 'machine', 'projects', 'automations', 'knowledge', 'memory', 'timeline', 'guardian', 'settings',
 ] as const
 export type Screen = (typeof SCREENS)[number]
-export type Link = 'starting' | 'live' | 'lost' | 'refused'
+type Link = 'starting' | 'live' | 'lost' | 'refused'
 
 /** Two minutes of readings, one a second. */
 const HISTORY = 120
@@ -191,7 +191,7 @@ function lose(problem: string): void {
   timer = setTimeout(() => void start(), Math.min(5000, 250 * 1.6 ** Math.min(retry, 7)))
 }
 
-export async function refresh(): Promise<void> {
+async function refresh(): Promise<void> {
   try {
     const [state, chats] = await Promise.all([api.get<State>('/state'), api.get<Chat[]>('/conversations')])
     retry = 0

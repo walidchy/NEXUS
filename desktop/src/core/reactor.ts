@@ -17,7 +17,7 @@ const LAST = BANDS - 1
 const LIGHT = 'gl_FragColor.a = clamp(max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b)), 0.0, 1.0);'
 
 /** Sparks spread evenly over a sphere, the same on every start. */
-export function sparkGeometry(count: number): BufferGeometry {
+function sparkGeometry(count: number): BufferGeometry {
   const geometry = new BufferGeometry()
   const place = new Float32Array(count * 3)
   const seed = new Float32Array(count)
@@ -229,7 +229,7 @@ const nodeShader = {
 }
 
 /** The web as the graphics card wants it: every thread in short straight pieces, and every node as a point. */
-export function webGeometry(count: number): { threads: BufferGeometry; nodes: BufferGeometry } {
+function webGeometry(count: number): { threads: BufferGeometry; nodes: BufferGeometry } {
   const web = weave(count)
   const place: number[] = []
   const edge: number[] = []
@@ -396,5 +396,3 @@ export function reactor(count: number, nodes: number) {
     dial: new Mesh(new PlaneGeometry(1.9, 1.9), dial),
   }
 }
-
-export type Reactor = ReturnType<typeof reactor>

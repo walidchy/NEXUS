@@ -11,7 +11,7 @@ import type { Message, Passage } from '@/lib/types'
 import { attempt, open, openChat, order, useStore } from '@/state/store'
 
 /** The words that matched, marked inside the passage. */
-export function Marked({ text, words }: { text: string; words: string[] }) {
+function Marked({ text, words }: { text: string; words: string[] }) {
   if (!words.length) return text
   const pattern = new RegExp(`(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi')
   return text.split(pattern).map((part, index) => (index % 2 ? <mark key={index} className="rounded-tag bg-cyan/20 px-0.5 text-ink">{part}</mark> : <Fragment key={index}>{part}</Fragment>))

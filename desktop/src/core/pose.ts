@@ -32,9 +32,9 @@ export const POSES: Record<Phase, Pose> = {
 /** In sRGB, as a stylesheet writes them. The scene converts them to linear light. */
 export type Rgb = readonly [number, number, number]
 export const CYAN: Rgb = [0.255, 0.894, 0.957]
-export const BLUE: Rgb = [0.357, 0.616, 1]
-export const AMBER: Rgb = [1, 0.722, 0.302]
-export const RED: Rgb = [1, 0.478, 0.42]
+const BLUE: Rgb = [0.357, 0.616, 1]
+const AMBER: Rgb = [1, 0.722, 0.302]
+const RED: Rgb = [1, 0.478, 0.42]
 const STEEL: Rgb = [0.42, 0.52, 0.58]
 
 /** The light of the core: amber while it waits for you, red when it could not finish. */

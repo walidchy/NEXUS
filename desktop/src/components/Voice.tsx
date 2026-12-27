@@ -21,7 +21,7 @@ const MODES: Record<VoiceMode, { label: string; icon: typeof Mic; tone: string }
 }
 
 /** How NEXUS can be called right now, in words. */
-export function calls(assistant: Assistant | null, voice: { wake_word: boolean; claps: boolean; phrases: WakePhrase[] } | undefined): string {
+function calls(assistant: Assistant | null, voice: { wake_word: boolean; claps: boolean; phrases: WakePhrase[] } | undefined): string {
   if (!assistant || !voice) return ''
   const ways = [voice.wake_word && voice.phrases[0] ? `say “${PHRASES[voice.phrases[0]]}”` : '', voice.claps ? 'clap twice' : ''].filter(Boolean)
   return ways.length ? ways.join(' or ') : 'press the microphone'
