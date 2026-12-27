@@ -114,7 +114,7 @@ class Grammar:
         said, text = text, with_digits(text)
         read = tokens_of(text, self.things.knows)
         self._darija = read.darija
-        tokens = _without_wake_word(list(read.words))
+        tokens = without_wake_word(list(read.words))
         language = language_in(tokens)
         trigger: Trigger | None = None
         found = find_trigger(tokens)
@@ -744,7 +744,7 @@ class Grammar:
 # -- helpers ----------------------------------------------------------------------------------
 
 
-def _without_wake_word(tokens: list[Word]) -> list[Word]:
+def without_wake_word(tokens: list[Word]) -> list[Word]:
     index = 0
     if tokens and tokens[0].key in {"hey", "ok", "okay", "dis", "salut", "a"} and len(tokens) > 1:
         index = 1 if tokens[1].key in lex.WAKE_WORDS else 0

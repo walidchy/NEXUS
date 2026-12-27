@@ -638,6 +638,16 @@ async def mind(request: Request) -> dict[str, Any]:
     return await nexus(request).mind.status()
 
 
+@router.post("/mind/warm", tags=["assistant"], status_code=202)
+async def warm(request: Request) -> dict[str, bool]:
+    """Somebody is about to ask something. A model on this computer loads, and reads its instructions, now."""
+    app = nexus(request)
+    private = app.mind.model is not None and app.mind.model.private
+    if private:
+        app.keep(app.agent.warm(), "warm the model")
+    return {"warming": private}
+
+
 class Key(Body):
     key: str = Field(min_length=8, max_length=400)
 

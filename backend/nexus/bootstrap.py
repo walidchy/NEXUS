@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from nexus.application import diagnostics
+from nexus.application.agent import Agent
 from nexus.application.automations import Automations
 from nexus.application.briefing import Briefing
 from nexus.application.bus import Bus
@@ -38,6 +39,7 @@ from nexus.infrastructure.shell import Shell
 from nexus.infrastructure.sound import Loudspeaker, Microphone, SystemLoudspeaker, SystemMicrophone
 from nexus.infrastructure.supervisor import Supervisor
 from nexus.infrastructure.vision import Camera, Reader, Vision
+from nexus.infrastructure.web import Web
 from nexus.phone.link import PhoneLink
 from nexus.phone.network import Network
 from nexus.phone.sight import Sight
@@ -83,6 +85,7 @@ class Nexus:
     runner: Runner
     briefing: Briefing
     operator: Operator
+    agent: Agent
     automations: Automations
     shell: Shell
     assistant: Assistant
@@ -147,6 +150,7 @@ class Nexus:
             await self.runner.cancel(plan.id)
         await self.operator.wait()
         await self.supervisor.stop_all()
+        await self.box.web.close()
         await self.mind.close()
         self.database.close()
 
@@ -168,6 +172,7 @@ def build(
     microphone: Microphone | None = None,
     loudspeaker: Loudspeaker | None = None,
     network: Network | None = None,
+    web: Web | None = None,
     in_memory: bool = False,
 ) -> Nexus:
     diagnostics.watch()
@@ -204,13 +209,15 @@ def build(
         vision=vision,
         hands=hands or current_hands(),
         applications=applications or [],
+        web=web or Web(),
         data_folder=paths.data,
     )
     planner = Planner(registry, policy, box)
     planner.disabled = tools.disabled()
     runner = Runner(registry, policy, audit, plans, bus, box)
     briefing = Briefing(box, plans)
-    operator = Operator(box, planner, runner, mind, briefing, conversations, plans, audit, bus)
+    agent = Agent(registry, planner, runner, mind, box, audit, bus)
+    operator = Operator(box, planner, runner, mind, briefing, conversations, plans, audit, bus, agent)
     automations = Automations(database, bus, operator, briefing, notifications, audit, settings)
     voice = VoiceEngine(downloads, settings)
     voice.reads = operator.reads
@@ -269,6 +276,7 @@ def build(
         runner,
         briefing,
         operator,
+        agent,
         automations,
         shell,
         assistant,

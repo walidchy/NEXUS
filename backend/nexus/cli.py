@@ -190,7 +190,8 @@ async def _do(text: str, home: Path | None, dry_run: bool) -> None:
             return
         async with nexus.bus.subscribe(watching=True) as queue:
             reply = await nexus.operator.submit(text)
-            console.print(reply.message["text"])
+            if reply.message["role"] == "nexus":
+                console.print(reply.message["text"])
             waiting = asyncio.create_task(nexus.operator.wait())
             shown: dict[str, str] = {}
             while not (waiting.done() and queue.empty()):

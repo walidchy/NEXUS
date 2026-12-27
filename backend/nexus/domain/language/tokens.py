@@ -61,7 +61,7 @@ _ENDS = {
 }
 _ENDS |= {"li": "liya", "lina": "liya"}
 _HAS_DIGIT = re.compile(r"[379]")
-_LISTED = lex.VOCABULARY | topics.VOCABULARY | when.VOCABULARY | things.VOCABULARY | frame.SMALL
+LISTED = lex.VOCABULARY | topics.VOCABULARY | when.VOCABULARY | things.VOCABULARY | frame.SMALL
 
 
 def _one_spelling(listed: frozenset[str]) -> dict[str, str]:
@@ -75,7 +75,7 @@ def _one_spelling(listed: frozenset[str]) -> dict[str, str]:
 
 
 # One spelling for each word of the lists, found by its long vowels and its consonants.
-_WRITTEN = _one_spelling(_LISTED)
+_WRITTEN = _one_spelling(LISTED)
 # Typed in Latin letters, only a word with a digit in it is Darija for certain.
 _SPELLING = {kept: word for kept, word in _WRITTEN.items() if _HAS_DIGIT.search(word)}
 # The names of things are written by their sound: `الباكاند`, `السيرفور`, `الداتاباز`.
@@ -161,7 +161,7 @@ def _parts(word: Word, darija: bool, knows: Callable[[str], bool]) -> Sequence[W
 def _without_article(word: Word) -> list[Word]:
     """`l-musique` → `l` `musique`. `l-backend` is in the lists as it stands."""
     key = word.key
-    if not key.startswith("l-") or key in _LISTED or key[2:] not in _LISTED or len(key) != len(word.text):
+    if not key.startswith("l-") or key in LISTED or key[2:] not in LISTED or len(key) != len(word.text):
         return []
     return [
         Word(word.text[:1], "l", word.start, word.start + 1),
@@ -171,7 +171,7 @@ def _without_article(word: Word) -> list[Word]:
 
 def _without_small_word(word: Word, knows: Callable[[str], bool]) -> list[Word]:
     """`وقلب` → `w` `9lb`, when what is left is a verb, a name or a word of the lists, and the whole is none."""
-    if not arabic.may_be_tied(word.text) or in_darija(word.key) or knows(word.key) or word.key in _LISTED:
+    if not arabic.may_be_tied(word.text) or in_darija(word.key) or knows(word.key) or word.key in LISTED:
         return [word]
     rest = arabic.latin(word.text[1:])
     in_lists = len(word.text) >= 4 and arabic.listed(word.text[1:]) is not None
@@ -191,7 +191,7 @@ def _without_end(word: Word, knows: Callable[[str], bool]) -> list[Word]:
         begins_an_order(key)
         or stands_in_darija(key)
         or knows(key)
-        or key in _LISTED
+        or key in LISTED
         or "-" in key
         or (len(key) != len(word.text) and not arabic.is_arabic(word.text))
     ):
@@ -221,7 +221,7 @@ def _untied(word: Word) -> list[Word]:
 
 def _spelled_as_listed(word: Word, darija: bool, knows: Callable[[str], bool]) -> Word:
     """A Darija word written another way (`n9s`, `هبط`, `الباكاند`) is brought to the spelling the lists use."""
-    if not darija or word.is_break or begins_an_order(word.key) or word.key in _LISTED:
+    if not darija or word.is_break or begins_an_order(word.key) or word.key in LISTED:
         return word
     if arabic.is_arabic(word.text):
         listed = _from_arabic(word.key, knows)

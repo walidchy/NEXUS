@@ -139,33 +139,34 @@ class Plans(Repository):
                     state=plan.state.value,
                 )
                 session.add(row)
-                row.steps = [
-                    ExecutionStep(
-                        position=position,
-                        key=step.id,
-                        tool=step.tool,
-                        params=redact(step.params),
-                        title=str(redact(step.title)),
-                        needs=step.needs,
-                        risk=step.risk.value,
-                        scope=step.scope,
-                        scope_label=str(redact(step.scope_label)),
-                        fingerprint=step.fingerprint,
-                        decision=step.decision,
-                        reason=step.reason,
-                        rememberable=step.rememberable,
-                        state=step.state.value,
-                    )
-                    for position, step in enumerate(plan.steps)
-                ]
-            else:
-                states = {step.id: step for step in plan.steps}
-                for stored in row.steps:
-                    step = states[stored.key]
-                    stored.state, stored.decision, stored.reason = (
-                        step.state.value,
-                        step.decision,
-                        step.reason,
+            states = {step.id: step for step in plan.steps}
+            for stored in row.steps:
+                step = states.pop(stored.key)
+                stored.state, stored.decision, stored.reason = (
+                    step.state.value,
+                    step.decision,
+                    step.reason,
+                )
+            # A plan that a model makes as it goes gets its steps one at a time.
+            for position, step in enumerate(plan.steps):
+                if step.id in states:
+                    row.steps.append(
+                        ExecutionStep(
+                            position=position,
+                            key=step.id,
+                            tool=step.tool,
+                            params=redact(step.params),
+                            title=str(redact(step.title)),
+                            needs=step.needs,
+                            risk=step.risk.value,
+                            scope=step.scope,
+                            scope_label=str(redact(step.scope_label)),
+                            fingerprint=step.fingerprint,
+                            decision=step.decision,
+                            reason=step.reason,
+                            rememberable=step.rememberable,
+                            state=step.state.value,
+                        )
                     )
             row.state, row.reply, row.finished_at = plan.state.value, plan.reply, plan.finished_at
 

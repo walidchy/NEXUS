@@ -22,9 +22,14 @@ _NEXT: dict[Phase, frozenset[Phase]] = {
     Phase.UNDERSTANDING: frozenset({Phase.PLANNING, Phase.COMPLETED, Phase.FAILED, Phase.IDLE}),
     # Cancelling is neither a success nor a failure, so every working phase can also rest.
     Phase.PLANNING: frozenset({Phase.AWAITING_APPROVAL, Phase.EXECUTING, Phase.COMPLETED, Phase.FAILED, Phase.IDLE}),
-    Phase.AWAITING_APPROVAL: frozenset({Phase.EXECUTING, Phase.COMPLETED, Phase.FAILED, Phase.IDLE}),
-    Phase.EXECUTING: frozenset({Phase.VERIFYING, Phase.AWAITING_APPROVAL, Phase.COMPLETED, Phase.FAILED, Phase.IDLE}),
-    Phase.VERIFYING: frozenset({Phase.EXECUTING, Phase.AWAITING_APPROVAL, Phase.COMPLETED, Phase.FAILED, Phase.IDLE}),
+    Phase.AWAITING_APPROVAL: frozenset({Phase.EXECUTING, Phase.PLANNING, Phase.COMPLETED, Phase.FAILED, Phase.IDLE}),
+    # Between two tools, a model reads what the first one found and thinks about the next.
+    Phase.EXECUTING: frozenset(
+        {Phase.VERIFYING, Phase.AWAITING_APPROVAL, Phase.PLANNING, Phase.COMPLETED, Phase.FAILED, Phase.IDLE}
+    ),
+    Phase.VERIFYING: frozenset(
+        {Phase.EXECUTING, Phase.AWAITING_APPROVAL, Phase.PLANNING, Phase.COMPLETED, Phase.FAILED, Phase.IDLE}
+    ),
     Phase.COMPLETED: frozenset({Phase.IDLE, Phase.LISTENING, Phase.UNDERSTANDING}),
     Phase.FAILED: frozenset({Phase.IDLE, Phase.LISTENING, Phase.UNDERSTANDING}),
 }

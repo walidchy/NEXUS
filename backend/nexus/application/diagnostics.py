@@ -14,7 +14,7 @@ import re
 import socket
 import time
 from collections import deque
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -245,6 +245,7 @@ async def report(app: "Nexus") -> dict[str, Any]:
     return {
         "hardware": await asyncio.to_thread(hardware.probe),
         "processes": await asyncio.to_thread(hardware.processes),
+        "brain": await _brain(app),
         "voice": {
             **voice_report.summary(heard),
             # Until when the words NEXUS hears are written down too. Empty when they are not.
@@ -268,6 +269,37 @@ async def report(app: "Nexus") -> dict[str, Any]:
     }
 
 
+async def _brain(app: "Nexus") -> dict[str, Any]:
+    """Which model thinks, and how the tasks it carried out in the last seven days went."""
+    status = await app.mind.status()
+    since = (datetime.now(UTC) - timedelta(days=7)).isoformat(timespec="seconds")
+    tasks = [entry.body for entry in app.audit.read(limit=500, kind="task.finished", since=since)]
+    return {
+        "model": status["label"],
+        "private": status["private"],
+        "suited": status["suited"]["pack"],
+        "tasks": len(tasks),
+        "completed": sum(task.get("state") == "completed" for task in tasks),
+        "first_ms": voice_report.spread([task["first_ms"] for task in tasks if task.get("first_ms") is not None]),
+        "took_ms": voice_report.spread([task["took_ms"] for task in tasks if task.get("took_ms") is not None]),
+        "tools": sum(int(task.get("tools") or 0) for task in tasks),
+    }
+
+
+def _brain_written(brain: dict[str, Any]) -> list[str]:
+    where = "on this computer" if brain["private"] else "a service: what it is asked leaves this computer"
+    lines = [f"{brain['model']} ({where}). The built-in model that fits this computer: {brain['suited']}."]
+    if not brain["tasks"]:
+        return [*lines, "No task was given to a model yet."]
+    first, took = brain["first_ms"], brain["took_ms"]
+    lines.append(f"{brain['tasks']} tasks, {brain['completed']} completed, {brain['tools']} tools used.")
+    if first:
+        lines.append(f"First word after {first['p50']} ms (median), {first['p95']} ms (95th).")
+    if took:
+        lines.append(f"Whole task: {took['p50']} ms (median), {took['p95']} ms (95th).")
+    return lines
+
+
 def written(found: dict[str, Any], log: Path) -> str:
     """The report as plain text, followed by the end of the log. Sanitised once more as a whole."""
     megabytes = 1024 * 1024
@@ -283,6 +315,9 @@ def written(found: dict[str, Any], log: Path) -> str:
         f"  processor {usage['cpu']:.0f}%, memory {usage['memory']:.0f}% of {usage['memory_total'] / megabytes / 1024:.1f} GB",
         f"  NEXUS itself: processor {usage['nexus_cpu']:.1f}%, memory {usage['nexus_memory'] / megabytes:.0f} MB",
         *(f"  {line}" for line in hardware.written(found["hardware"]).splitlines()),
+        "",
+        "BRAIN (the last seven days)",
+        *(f"  {line}" for line in _brain_written(found["brain"])),
         "",
         "VOICE, FROM ITS FLIGHT RECORDER (the last seven days)",
         *(f"  {line}" for line in voice_report.written(found["voice"], found["processes"]).splitlines()),

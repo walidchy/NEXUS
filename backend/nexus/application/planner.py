@@ -7,10 +7,14 @@ from nexus.domain.clock import new_id, stamp
 from nexus.domain.language import control
 from nexus.domain.language.known import WEB_SEARCH, site
 from nexus.domain.language.types import Goal, Kind, Language, Unclear, Verb
-from nexus.domain.plan import Origin, Plan, Step, order
+from nexus.domain.plan import Origin, Plan, Risk, Step, order
 from nexus.infrastructure.detect import Project
 from nexus.security.policy import Policy, fingerprint
 from nexus.tools.base import Registry, Toolbox, ToolError
+
+# Why a step that would otherwise just run is shown first. Both are said to the user as they are.
+AFTER_OUTSIDE = "NEXUS read text from outside in this task, so it shows every change first"
+AFTER_BOTH = "NEXUS has read your own data and text from outside in this task, so it asks before anything leaves"
 
 
 @dataclass
@@ -74,20 +78,33 @@ class Planner:
         params: dict[str, Any],
         needs: list[str],
         approved: frozenset[str] = frozenset(),
+        read: frozenset[str] = frozenset(),
     ) -> Step:
-        """A step with its scope, its risk and the decision that applies to it."""
+        """A step with its scope, its risk and the decision that applies to it.
+
+        `read` is what the task has taken in so far: "outside" for text written by strangers, "private"
+        for the user's own data. It never widens what a step may do. It only makes some steps wait.
+        """
         found = self._registry.get(tool)
         valid = self._registry.validate(tool, params)
         clean = valid.model_dump(mode="json")
         scope = found.scope(valid, self._box)
+        risk = found.risk_of(valid)
+        caution = None
+        if "outside" in read and (found.free or risk in {Risk.SENSITIVE, Risk.DESTRUCTIVE}):
+            # A page can ask for a file to be written as easily as for a command to be run.
+            caution = AFTER_OUTSIDE
+        elif {"outside", "private"} <= read and found.sends:
+            caution = AFTER_BOTH
         decision = self._policy.decide(
             tool,
-            found.risk_of(valid),
+            risk,
             scope,
             plan.origin,
             enabled=tool not in self.disabled,
             approved_ahead=fingerprint(tool, clean, scope.key) in approved,
             instant=found.instant,
+            caution=caution,
         )
         return Step(
             id=id,
@@ -95,7 +112,7 @@ class Planner:
             params=clean,
             title=found.title(valid, self._box, plan.language),
             needs=needs,
-            risk=found.risk_of(valid),
+            risk=risk,
             scope=scope.key,
             scope_label=scope.label,
             fingerprint=fingerprint(tool, clean, scope.key, plan.id, id),
@@ -142,6 +159,8 @@ class Planner:
             case Verb.REPORT if target:
                 if target.kind is Kind.PORT:
                     return [_Draft("machine.port", {"port": int(target.id)})]
+                if target.id in {"time", "date"}:
+                    return [_Draft("time.now", {"about": target.id})]
                 return [_Draft("machine.report", {"topic": target.id})]
             case Verb.FIND if target and target.kind is Kind.PROJECT:
                 return (

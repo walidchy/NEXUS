@@ -11,8 +11,7 @@ import pytest
 from nexus.domain.language import Grammar
 from nexus.domain.language.names import Named
 from nexus.domain.language.things import Catalogue, Context
-from nexus.domain.language.types import Kind, Target, Verb
-from nexus.providers.mind import _OFFERED
+from nexus.domain.language.types import Kind, Target
 
 
 def _project(id: str, name: str, *aliases: str) -> Named:
@@ -186,11 +185,3 @@ ARABIC = [
 @pytest.mark.parametrize(("said", "expected"), ARABIC, ids=range(len(ARABIC)))
 def test_in_arabic_letters(said: str, expected: str) -> None:
     _run([(said, expected)])
-
-
-# -- the safety line: a model can never propose closing, stopping or deleting -------------------
-
-
-def test_a_model_is_never_offered_a_destructive_verb() -> None:
-    for verb in (Verb.STOP, Verb.RESTART, Verb.DELETE, Verb.MOVE, Verb.CANCEL):
-        assert verb not in _OFFERED

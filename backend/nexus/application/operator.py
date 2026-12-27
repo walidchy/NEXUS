@@ -1,36 +1,43 @@
-"""The assistant itself: one request in, one verified answer out."""
+"""The assistant itself: one request in, one verified answer out.
+
+A sentence takes one of two roads. What the grammar reads whole and plainly (open this, louder, start
+the backend, remind me) is planned at once and needs no model. Everything else goes to the agent, a
+language model that uses tools until the task is done, when one is set up. Without a model NEXUS says
+what it did not understand instead of guessing.
+"""
 
 import asyncio
 import logging
 import re
 import time
-from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from nexus.application.agent import Agent, Told
 from nexus.application.briefing import Briefing
 from nexus.application.bus import Bus
 from nexus.application.memory import own_name
 from nexus.application.planner import Planner
 from nexus.application.runner import Runner, public
 from nexus.application.say import closed, join, say
-from nexus.domain.clock import now, stamp
+from nexus.domain.clock import new_id, now, stamp
 from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
 from nexus.domain.language.grammar import Catalogue
+from nexus.domain.language.instant import ASKED_BACK
+from nexus.domain.language.instant import plain as read_whole
 from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
-from nexus.domain.language.text import aloud, brief, fold, plain
+from nexus.domain.language.text import brief, fold, plain
 from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
 from nexus.domain.plan import FINISHED, SATISFIED, Origin, Plan, PlanState, Risk, StepState
 from nexus.infrastructure.database.repositories import Conversations, Plans
-from nexus.providers import Mind, ModelError
+from nexus.providers import Mind
 from nexus.providers.base import Turn
-from nexus.providers.mind import Proposal
 from nexus.security.audit import AuditTrail
 from nexus.security.redaction import redact
 from nexus.tools.base import Toolbox, ToolError
@@ -70,6 +77,8 @@ _YES = frozenset(
         "safi",
     )
 )
+# Tasks that have ended, kept for whoever asks what became of them. A conversation leaves no stored plan.
+_REMEMBERED = 24
 _SUGGESTION_SECONDS = 60.0
 # How long "what is your portfolio?" stays open, so that "walidchyboub.com" alone is the answer.
 _QUESTION_SECONDS = 180.0
@@ -100,6 +109,7 @@ class Operator:
         plans: Plans,
         audit: AuditTrail,
         bus: Bus,
+        agent: Agent,
     ) -> None:
         self._box, self._planner, self._runner, self._mind, self._briefing = (
             box,
@@ -108,6 +118,10 @@ class Operator:
             mind,
             briefing,
         )
+        self._agent = agent
+        # Between two tools the model reads and thinks, and the interface shows that.
+        self._agent.thinking = lambda: self.enter(Phase.PLANNING)
+        self._done: dict[str, Plan] = {}
         self._conversations, self._plans, self._audit, self._bus = conversations, plans, audit, bus
         self.lifecycle = Lifecycle()
         self._runner.on_change = self._follow
@@ -240,7 +254,7 @@ class Operator:
             text = suggested[0]
         reading = grammar.read(text)
         language = self._language(reading.language)
-        self._say("user", chat, str(redact(text)), language, channel)
+        said = self._say("user", chat, str(redact(text)), language, channel)
         origin = Origin(channel=channel)
         goals, unclear = list(reading.goals), list(reading.unclear)
 
@@ -254,28 +268,11 @@ class Operator:
             # It is remembered through the same step as "remember that…", and what was asked before is done now.
             goals, unclear = self._taught(chat, definition, goals), []
         self._remember_context(chat, goals, unclear)
+        if self._mind.model is not None and not self._for_grammar(grammar, reading, goals, unclear):
+            return await self._work(chat, text, language, channel, said)
         aside = [goal for goal in goals if goal.verb in _ASIDE]
         if aside and len(goals) == len(aside) and not unclear:
             return await self._aside(chat, aside, text, language, origin)
-        if (unclear or not goals) and self._needs_model(goals, unclear):
-            proposed = await self._mind.interpret(
-                text,
-                language,
-                [project.label for project in grammar.catalogue.projects],
-                [app.label for app in grammar.catalogue.apps],
-            )
-            if proposed and proposed.goals:
-                read = self._resolve(proposed.goals, grammar)
-                if read:
-                    goals, unclear, origin = read, [], Origin(channel=channel, by="model")
-                    self._remember_context(chat, goals, unclear)
-            elif proposed and proposed.reply and not goals:
-                return self._answer(
-                    chat,
-                    aloud(proposed.reply) if spoken else proposed.reply,
-                    language,
-                    {"by": self._mind.model.label if self._mind.model else ""},
-                )
         if not goals:
             return await self._cannot(chat, text, unclear, language, spoken)
         return await self._plan(
@@ -342,49 +339,65 @@ class Operator:
         chosen = self._box.settings.current.interface.reply_in
         return heard if chosen == "auto" else Language(chosen)
 
-    def _needs_model(self, goals: list[Goal], unclear: list[Unclear]) -> bool:
-        """A name that fits several things is the user's choice, not a model's guess."""
-        return self._mind.model is not None and all(
-            item.reason in {"no_action", "unknown_target", "no_target"} for item in unclear
+    @staticmethod
+    def _for_grammar(grammar: Grammar, reading: Understanding, goals: list[Goal], unclear: list[Unclear]) -> bool:
+        """Whether the grammar keeps this sentence although a model is there to think about it."""
+        if unclear and all(item.reason in ASKED_BACK for item in unclear):
+            # "Which one?", "where?": the grammar asks back about what it half understood.
+            return True
+        return read_whole(grammar, reading.model_copy(update={"goals": tuple(goals), "unclear": tuple(unclear)}))
+
+    # -- a task for the model -----------------------------------------------------------------
+
+    async def _work(
+        self, chat: str, text: str, language: Language, channel: Literal["typed", "voice"], said: dict[str, Any]
+    ) -> Reply:
+        """Hand the request to the agent. It goes on in the background, and its answer comes when it is done."""
+        self.enter(Phase.PLANNING)
+        plan = Plan(
+            id=new_id("plan"),
+            conversation=chat,
+            request=text,
+            language=language,
+            origin=Origin(channel=channel, by="model"),
+            created_at=stamp(),
         )
+        self._audit.write(
+            "plan.created", {"request": text, "steps": [], "read_by": "model", "channel": channel}, plan.id
+        )
+        self._latest = plan
+        self._start(self._think(plan, channel == "voice"), f"task {plan.id}")
+        await asyncio.sleep(0)  # the task is registered before anyone can ask about it
+        return Reply(conversation=chat, message=said, plan=public(plan), phase=self.lifecycle.phase)
 
-    def _resolve(self, proposals: list[Proposal], grammar: Grammar) -> list[Goal]:
-        """A model's goals go back through the grammar, so its names must match real things too.
-
-        A model is never offered a verb that closes, stops or deletes, and everything it does propose is
-        confirmed before it runs. So a garbled transcript can, at worst, suggest opening something.
-        """
-        goals: list[Goal] = []
-        for proposal in proposals:
-            pieces = [
-                "how is" if proposal.verb is Verb.REPORT else proposal.verb.value,
-                proposal.target,
-                f"of {proposal.project}" if proposal.project and proposal.project != proposal.target else "",
-            ]
-            verb = proposal.verb
-            if verb in {Verb.ASK, Verb.FIND, Verb.REMEMBER}:
-                goals.append(
-                    Goal(
-                        verb=verb,
-                        text=proposal.text or proposal.target,
-                        source=proposal.text or proposal.target,
-                    )
-                )
-                continue
-            if verb is Verb.REMIND:
-                if proposal.minutes > 0:
-                    goals.append(
-                        Goal(
-                            verb=verb,
-                            text=proposal.text,
-                            minutes=proposal.minutes,
-                            source=proposal.text,
-                        )
-                    )
-                continue
-            read = grammar.read(" ".join(piece for piece in pieces if piece))
-            goals += [goal for goal in read.goals if goal.verb is verb or goal.verb is Verb.OPEN]
-        return goals
+    async def _think(self, plan: Plan, spoken: bool) -> None:
+        told = Told()
+        async with self._runner.working(plan):
+            told = await self._agent.work(plan, self._history(plan.conversation, plan.request), spoken)
+        well = not (told.problem or told.unfinished or told.stopped) and plan.state is not PlanState.CANCELLED
+        plan.reply = self._agent.reply(plan, told, spoken)
+        self._runner.close(plan, PlanState.COMPLETED if well else PlanState.FAILED)
+        self._done[plan.id] = plan
+        while len(self._done) > _REMEMBERED:
+            self._done.pop(next(iter(self._done)))
+        numbers = {
+            "rounds": told.rounds,
+            "tools": told.calls,
+            "first_ms": round(told.first_ms) if told.first_ms is not None else None,
+            "took_ms": round(told.took_ms),
+        }
+        self._audit.write("task.finished", {"state": plan.state.value, **numbers}, plan.id)
+        data: dict[str, Any] = {"by": self._mind.model.label if self._mind.model else "", **numbers}
+        if plan.steps:
+            data |= {"plan": plan.id, "result": plan.state.value}
+        self._say("nexus", plan.conversation, plan.reply, plan.language, data=data)
+        if plan.steps:
+            self._bus.publish("plan.finished", public(plan))
+        if not self._runner.active:
+            if plan.state is PlanState.CANCELLED:
+                self.enter(Phase.IDLE)
+            else:
+                self._settle(well)
 
     async def _plan(
         self,
@@ -440,8 +453,6 @@ class Operator:
             plan.language,
             data={"plan": plan.id, "result": plan.state.value, "after": message},
         )
-        from nexus.application.runner import public
-
         self._bus.publish("plan.finished", public(plan))
         self._remember_episode(plan)
         if not self._runner.active:
@@ -557,7 +568,7 @@ class Operator:
                 stopped = [await self._runner.cancel(plan.id) for plan in self._runner.active]
                 reply = say("cancelled", language, done="") if stopped else say("refused", language)
             case _:
-                return await self._ask(chat, goal.text or text, language, origin.channel == "voice")
+                return await self._ask(chat, goal.text or text, language)
         return self._answer(chat, reply, language, data)
 
     def _list(self, topic: str, language: Language) -> str:
@@ -584,9 +595,12 @@ class Operator:
                 return self._answer(chat, say("undone", language, facts=outcome.summary + "."), language)
         return self._answer(chat, say("nothing_to_undo", language), language)
 
-    async def _ask(self, chat: str, question: str, language: Language, spoken: bool = False) -> Reply:
-        """Files first, with sources. A model writes the sentence if there is one, and it is marked."""
+    async def _ask(self, chat: str, question: str, language: Language) -> Reply:
+        """Without a model, a question is answered by the passage of the user's files that fits it best."""
         passages = [] if self._box.knowledge.empty() else await self._box.knowledge.search(question, limit=5)
+        if not passages:
+            key = "no_files" if self._box.knowledge.empty() else "no_answer"
+            return self._answer(chat, say(key, language), language)
         shown = [
             {
                 key: row[key]
@@ -602,38 +616,7 @@ class Operator:
             }
             for row in passages
         ]
-        if self._mind.model is None:
-            if not passages:
-                key = "no_files" if self._box.knowledge.empty() else "no_answer"
-                return self._answer(chat, say(key, language), language)
-            return self._answer(
-                chat,
-                passages[0]["excerpt"]["text"],
-                language,
-                {"sources": shown, "by": "your files"},
-            )
-        label = self._mind.model.label
-        pieces = (
-            self._mind.answer(question, passages, language)
-            if passages
-            else self._mind.chat(self._history(chat, question), language, self._background(), spoken)
-        )
-        try:
-            # What is said aloud appears with its sound, as a whole, and is the first sentences of what was written.
-            reply = aloud(await self._stream(chat, pieces, shown=False)) if spoken else await self._stream(chat, pieces)
-        except ModelError as error:
-            reply = passages[0]["excerpt"]["text"] if passages else str(error)
-            label = "your files" if passages else ""
-        return self._answer(chat, reply, language, {"sources": shown, "by": label} if passages else {"by": label})
-
-    async def _stream(self, chat: str, pieces: AsyncIterator[str], shown: bool = True) -> str:
-        """Words appear as they are written."""
-        whole = ""
-        async for piece in pieces:
-            whole += piece
-            if shown:
-                self._bus.publish("answer.piece", {"conversation": chat, "text": piece})
-        return whole.strip()
+        return self._answer(chat, passages[0]["excerpt"]["text"], language, {"sources": shown, "by": "your files"})
 
     def _history(self, chat: str, question: str) -> list[Turn]:
         rows = self._conversations.messages(chat, limit=9)
@@ -645,17 +628,6 @@ class Operator:
             for row in rows
         ]
         return turns or [{"role": "user", "content": question}]
-
-    def _background(self) -> str:
-        """What a conversation may know: names and facts, never file contents."""
-        projects = ", ".join(project.name for project in self._box.projects.all()[:12]) or "none"
-        facts = "\n".join(
-            f"- {row['content']}"
-            for row in self._box.memory.recall("", limit=6, touch=False)
-            if row["type"] in {"fact", "preference"}
-        )
-        vitals = self._box.monitor.latest
-        return str(redact(f"Projects: {projects}.\nProcessor {vitals.cpu:.0f}%, memory {vitals.memory:.0f}%.\n{facts}"))
 
     async def _look_again(self) -> bool:
         """Read the list of applications once more. True when it is not the list NEXUS had."""
@@ -699,8 +671,6 @@ class Operator:
             if item.reason == "undefined" and item.detail:
                 self._undefined[chat] = (own_name(item.detail), text, time.monotonic() + _QUESTION_SECONDS)
         nothing = all(item.reason == "no_action" for item in unclear)
-        if self._mind.model is not None and nothing:
-            return await self._ask(chat, text, language, spoken)
         if spoken and nothing:
             # Aloud, what was heard is not said back, and neither is what a language model would be good for.
             return self._answer(chat, say("voice.unclear", language), language, well=False)
@@ -837,7 +807,7 @@ class Operator:
 
     def finished(self, id: str) -> Plan | None:
         """A plan that has ended, with what there is to say about it."""
-        plan = self._plans.get(id)
+        plan = self._done.get(id) or self._plans.get(id)
         return plan if plan and plan.reply else None
 
     @property

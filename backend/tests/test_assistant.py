@@ -640,7 +640,7 @@ async def said_and_asked(room: Room, order: str) -> str:
 
 
 async def test_what_is_asked_for_is_done_without_a_question_once_the_user_chose_so(room: Room, shop: str) -> None:
-    room.nexus.settings.update({"trust": "trusted"})
+    room.nexus.settings.update({"trust": "full"})
     await awake(room)
     await room.ask("start the backend of shop")
     async with asyncio.timeout(20):
@@ -652,7 +652,7 @@ async def test_what_is_asked_for_is_done_without_a_question_once_the_user_chose_
 
 
 async def test_closing_a_program_is_asked_aloud_and_a_spoken_yes_is_enough(room: Room) -> None:
-    room.nexus.settings.update({"trust": "trusted"})
+    room.nexus.settings.update({"trust": "full"})
     await awake(room)
     question = await said_and_asked(room, "close frobnicator")
     assert "permission" in question, "it cannot be undone, so this one is still asked"
@@ -660,14 +660,6 @@ async def test_closing_a_program_is_asked_aloud_and_a_spoken_yes_is_enough(room:
     await room.ask("Yes.")
     assert not room.assistant.view.asking
     assert "not running" in " ".join(room.engine.spoken[-2:]), "it went to do it, and found no such program"
-
-
-async def test_with_every_permission_given_a_program_is_closed_at_once(room: Room) -> None:
-    room.nexus.settings.update({"trust": "full"})
-    await awake(room)
-    await room.ask("close frobnicator")
-    assert not room.assistant.view.asking
-    assert "not running" in " ".join(room.engine.spoken[-2:])
 
 
 async def test_an_order_that_nobody_gave_nexus_is_not_carried_out_and_not_asked_about(room: Room) -> None:
@@ -1080,3 +1072,31 @@ async def test_what_was_not_for_nexus_is_recorded_as_such(room: Room, tmp_path: 
     heard, decision = (line for line in recorded(tmp_path) if line["kind"] in {"heard", "decision"})
     assert heard["text"] == "I told her we would come on Sunday", "in a trial the words are there to be judged"
     assert (decision["to_nexus"], decision["did"]) == (False, "nothing")
+
+
+async def test_a_spoken_task_for_the_model_is_announced_done_and_told_in_two_sentences(room: Room, home: Path) -> None:
+    """Said aloud, a task that takes a model and a tool: "On it." after a moment, then the short of it."""
+    from tests.fakes import ScriptedModel
+
+    model = ScriptedModel(
+        [("files.write", {"path": "Desktop/list.txt", "text": "milk\n"})],
+        "I wrote the list on your desktop. It has one line. There is more I could say. And still more.",
+    )
+    model.slow = 0.3
+    room.nexus.mind.model = model
+    room.nexus.settings.update({"trust": "full"})
+    await awake(room)
+
+    async def time_passes() -> None:
+        while True:
+            room.clock.now += 0.2
+            await asyncio.sleep(0.01)
+
+    ticking = asyncio.create_task(time_passes())
+    try:
+        await room.ask("write a shopping list with milk on it and put it on my desktop")
+    finally:
+        ticking.cancel()
+    assert (home / "Desktop" / "list.txt").read_text() == "milk\n"
+    assert room.engine.spoken[-3:] == ["On it.", "I wrote the list on your desktop.", "It has one line."]
+    assert "spoken aloud" in model.asked[0][-1]["content"]

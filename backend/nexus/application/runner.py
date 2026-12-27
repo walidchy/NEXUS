@@ -5,9 +5,10 @@ allowed, write down the intention, act, look at the machine, write down the resu
 """
 
 import asyncio
+import contextlib
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from nexus.application.bus import Bus
@@ -81,6 +82,46 @@ class Runner:
         self._plans.save(plan)
         self._publish(plan)
         return plan
+
+    @contextlib.asynccontextmanager
+    async def working(self, plan: Plan) -> AsyncIterator[None]:
+        """Keep a plan whose steps are not known yet: a model adds them one by one, with `perform`.
+
+        It counts as running from the first moment, so it can be asked about and cancelled while the
+        model still thinks. It is stored once it has a step: a question that needed no tool is a
+        conversation, and leaves no plan behind.
+        """
+        task = asyncio.current_task()
+        assert task is not None
+        self._active[plan.id] = (plan, task)
+        plan.state = PlanState.RUNNING
+        try:
+            yield
+        except asyncio.CancelledError:
+            self._close_open_steps(plan)
+            plan.state = PlanState.CANCELLED
+            self._audit.write("plan.cancelled", {"request": plan.request}, plan.id)
+        finally:
+            self._active.pop(plan.id, None)
+            for key in [key for key in self._answers if key[0] == plan.id]:
+                self._answers.pop(key).cancel()
+        plan.finished_at = stamp()
+
+    async def perform(self, plan: Plan, step: Step) -> Step:
+        """Add one step to a plan that is being worked on, and take it to its end."""
+        plan.steps.append(step)
+        self._plans.save(plan)
+        self._publish(plan)
+        await self._perform(plan, step)
+        return step
+
+    def close(self, plan: Plan, state: PlanState) -> None:
+        """The end of a plan made with `working`, said by whoever made it."""
+        if plan.state is not PlanState.CANCELLED:
+            plan.state = state
+        if plan.steps:
+            self._plans.save(plan)
+            self._publish(plan)
 
     async def _drive(self, plan: Plan) -> None:
         running: dict[str, asyncio.Task[None]] = {}
@@ -212,7 +253,7 @@ class Runner:
 
     @staticmethod
     def _take(step: Step, outcome: Outcome, evidence: list[Evidence] | None = None) -> None:
-        step.summary, step.evidence = outcome.summary, evidence or []
+        step.summary, step.evidence, step.told = outcome.summary, evidence or [], outcome.told
         step.data = {**outcome.data, "facts": [fact.model_dump() for fact in outcome.facts]}
         step.undoable = outcome.undo is not None
         if outcome.undo is not None:
