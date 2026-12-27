@@ -7,7 +7,18 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from nexus.providers.base import LanguageModel, ModelError, Turn, readable
+from nexus.providers.base import (
+    Call,
+    LanguageModel,
+    ModelError,
+    Offer,
+    Turn,
+    as_messages,
+    names_of,
+    offered,
+    read_arguments,
+    readable,
+)
 
 DEFAULT_URL = "http://127.0.0.1:11434"
 
@@ -54,6 +65,49 @@ class Ollama(LanguageModel):
                         if piece.get("error"):
                             raise ModelError(f"Ollama: {piece['error']}")
                         yield piece.get("message", {}).get("content", "")
+        except httpx.HTTPError as error:
+            raise readable(error, "Ollama") from error
+
+    async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
+        messages = as_messages(turns, spelled=False)
+        for message in messages:
+            if message["role"] == "tool":
+                # Ollama names the tool a result belongs to, and has no identifiers for calls.
+                message["tool_name"] = message.pop("name")
+                message.pop("tool_call_id")
+            for call in message.get("tool_calls") or []:
+                call.pop("id")
+        body: dict[str, Any] = {
+            "model": self._name,
+            "messages": messages,
+            "stream": True,
+            "think": False,
+            "options": {"num_predict": limit, "temperature": 0.2},
+        }
+        if tools:
+            body["tools"] = offered(tools)
+        names, count = names_of(tools), 0
+        try:
+            async with self._client.stream("POST", f"{self._url}/api/chat", json=body) as answer:
+                answer.raise_for_status()
+                async for line in answer.aiter_lines():
+                    if not line.strip():
+                        continue
+                    piece = json.loads(line)
+                    if piece.get("error"):
+                        raise ModelError(f"Ollama: {piece['error']}")
+                    message = piece.get("message") or {}
+                    if message.get("content"):
+                        yield message["content"]
+                    for asked in message.get("tool_calls") or []:
+                        function = asked.get("function") or {}
+                        arguments, unread = read_arguments(function.get("arguments"))
+                        name = str(function.get("name") or "")
+                        call = Call(id=f"call_{count}", name=names.get(name, name), arguments=arguments)
+                        if unread is not None:
+                            call["unread"] = unread
+                        count += 1
+                        yield call
         except httpx.HTTPError as error:
             raise readable(error, "Ollama") from error
 

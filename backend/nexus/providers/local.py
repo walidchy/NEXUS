@@ -16,10 +16,11 @@ import httpx
 import psutil
 
 from nexus.infrastructure.leash import Leash, before_start
-from nexus.providers.base import LanguageModel, ModelError, Turn
+from nexus.providers.base import Call, LanguageModel, ModelError, Offer, Turn
 from nexus.providers.openai import OpenAICompatible
 
-IDLE_SECONDS = 600
+# How long the model stays in memory after its last answer. Loading it again costs the next answer seconds.
+IDLE_SECONDS = 1800
 
 
 class LocalModel(LanguageModel):
@@ -32,8 +33,10 @@ class LocalModel(LanguageModel):
         label: str,
         idle: float = IDLE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        context: int = 8192,
     ) -> None:
         self._engine, self._weights, self.label = engine, weights, label
+        self.context = context
         self._idle, self._clock = idle, clock
         self._process: subprocess.Popen[bytes] | None = None
         self._leash = Leash()
@@ -73,7 +76,7 @@ class LocalModel(LanguageModel):
                 "--port",
                 str(port),
                 "--ctx-size",
-                "8192",
+                str(self.context),
                 "--threads",
                 str(threads),
                 "--parallel",
@@ -82,9 +85,10 @@ class LocalModel(LanguageModel):
                 "--no-webui",
                 "--log-disable",
             ]
+            # It works while the user waits for it, so it gets its ordinary share of the processor.
             flags = 0
             if sys.platform == "win32":
-                flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+                flags = subprocess.CREATE_NO_WINDOW
             # The key goes through the environment. A command line can be read by other programs.
             environment = {**os.environ, "LLAMA_API_KEY": key, "LD_LIBRARY_PATH": str(self._engine)}
             environment.pop("NEXUS_TOKEN", None)
@@ -143,6 +147,16 @@ class LocalModel(LanguageModel):
         self._busy += 1
         try:
             async for piece in client.stream(turns, schema, limit):
+                yield piece
+        finally:
+            self._busy -= 1
+            self._used = self._clock()
+
+    async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
+        client = await self.wake()
+        self._busy += 1
+        try:
+            async for piece in client.converse(turns, tools, limit):
                 yield piece
         finally:
             self._busy -= 1

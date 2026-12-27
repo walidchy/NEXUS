@@ -7,7 +7,18 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from nexus.providers.base import LanguageModel, Turn, readable
+from nexus.providers.base import (
+    Call,
+    LanguageModel,
+    ModelError,
+    Offer,
+    Turn,
+    as_messages,
+    names_of,
+    offered,
+    read_arguments,
+    readable,
+)
 
 DEFAULT_URL = "https://api.openai.com/v1"
 
@@ -72,6 +83,54 @@ class OpenAICompatible(LanguageModel):
         except httpx.HTTPError as error:
             raise readable(error, self.label) from error
 
+    async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
+        body: dict[str, Any] = {
+            "model": self._name,
+            "messages": as_messages(turns),
+            "stream": True,
+            "max_tokens": limit,
+            "temperature": 0.2,
+            **self._extra,
+        }
+        if tools:
+            body["tools"] = offered(tools)
+        names = names_of(tools)
+        # A call arrives in fragments, by its place in the list: the name first, then its arguments.
+        calls: dict[int, dict[str, str]] = {}
+        try:
+            async with self._client.stream("POST", f"{self._url}/chat/completions", json=body) as answer:
+                answer.raise_for_status()
+                async for line in answer.aiter_lines():
+                    data = line.removeprefix("data:").strip()
+                    if not line.startswith("data:") or data == "[DONE]":
+                        continue
+                    piece = json.loads(data)
+                    if piece.get("error"):
+                        raise ModelError(f"{self.label}: {_said(piece['error'])}")
+                    delta = ((piece.get("choices") or [{}])[0]).get("delta") or {}
+                    if delta.get("content"):
+                        yield delta["content"]
+                    for part in delta.get("tool_calls") or []:
+                        begun = calls.setdefault(int(part.get("index") or 0), {"id": "", "name": "", "arguments": ""})
+                        function = part.get("function") or {}
+                        begun["id"] = part.get("id") or begun["id"]
+                        begun["name"] += function.get("name") or ""
+                        written = function.get("arguments")
+                        begun["arguments"] += written if isinstance(written, str) else json.dumps(written or {})
+        except httpx.HTTPError as error:
+            raise readable(error, self.label) from error
+        for place in sorted(calls):
+            found = calls[place]
+            arguments, unread = read_arguments(found["arguments"])
+            call = Call(
+                id=found["id"] or f"call_{place}",
+                name=names.get(found["name"], found["name"]),
+                arguments=arguments,
+            )
+            if unread is not None:
+                call["unread"] = unread
+            yield call
+
     async def embed(self, texts: list[str]) -> list[list[float]] | None:
         if not self._embedder:
             return None
@@ -83,3 +142,7 @@ class OpenAICompatible(LanguageModel):
 
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def _said(error: object) -> str:
+    return str(error.get("message") or error) if isinstance(error, dict) else str(error)

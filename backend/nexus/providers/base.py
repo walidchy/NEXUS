@@ -1,8 +1,9 @@
 """The strategy every provider follows. NEXUS never depends on a particular one."""
 
+import json
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 import httpx
 
@@ -11,15 +12,38 @@ class ModelError(Exception):
     """The model could not answer. The message is written for the user."""
 
 
+class Call(TypedDict):
+    """One use of a tool that a model asks for. Asking is all a model can do: the runner decides."""
+
+    id: str
+    name: str
+    arguments: dict[str, Any]
+    # What the model wrote, when it was not a JSON object. The call is then answered with an error.
+    unread: NotRequired[str]
+
+
 class Turn(TypedDict):
-    role: Literal["system", "user", "assistant"]
+    role: Literal["system", "user", "assistant", "tool"]
     content: str
+    # On an assistant turn: the tools it asked for. On a tool turn: the call it answers.
+    calls: NotRequired[list[Call]]
+    call: NotRequired[Call]
+
+
+class Offer(TypedDict):
+    """A tool as a model is told about it: a name, one sentence and a JSON schema."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]
 
 
 class LanguageModel(ABC):
     label: str
     # Whether requests stay on this computer. The interface always shows it.
     private: bool
+    # Tokens it can hold at once. A model on a laptop holds far fewer than a service does.
+    context: int = 64_000
 
     @abstractmethod
     async def ready(self) -> bool: ...
@@ -30,6 +54,10 @@ class LanguageModel(ABC):
 
     async def complete(self, turns: list[Turn], schema: dict[str, Any] | None = None, limit: int = 600) -> str:
         return "".join([piece async for piece in self.stream(turns, schema, limit)])
+
+    def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
+        """One turn of a model that may use tools: its words in pieces, and each call once it is whole."""
+        raise ModelError(f"{self.label} cannot use tools.")
 
     async def embed(self, texts: list[str]) -> list[list[float]] | None:
         return None
@@ -52,3 +80,82 @@ def readable(error: httpx.HTTPError, label: str) -> ModelError:
     if isinstance(error, httpx.TimeoutException):
         return ModelError(f"{label} took too long to answer.")
     return ModelError(f"{label} cannot be reached.")
+
+
+# -- tools, as the OpenAI chat format writes them -----------------------------------------------
+
+
+def wire_name(name: str) -> str:
+    """`files.read` travels as `files_read`: most servers allow letters, digits, `_` and `-` only."""
+    return name.replace(".", "_")
+
+
+def offered(tools: list[Offer]) -> list[dict[str, Any]]:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": wire_name(tool["name"]),
+                "description": tool["description"],
+                "parameters": tool["parameters"],
+            },
+        }
+        for tool in tools
+    ]
+
+
+def names_of(tools: list[Offer]) -> dict[str, str]:
+    """From the name on the wire back to the tool's own."""
+    return {wire_name(tool["name"]): tool["name"] for tool in tools}
+
+
+def read_arguments(written: str | dict[str, Any] | None) -> tuple[dict[str, Any], str | None]:
+    """The arguments of a call, and the text itself when it is not a JSON object."""
+    if isinstance(written, dict):
+        return written, None
+    if not written or not written.strip():
+        return {}, None
+    try:
+        found = json.loads(written)
+    except ValueError:
+        return {}, written
+    return (found, None) if isinstance(found, dict) else ({}, written)
+
+
+def as_messages(turns: list[Turn], spelled: bool = True) -> list[dict[str, Any]]:
+    """Turns in the chat format. `spelled` writes arguments as a JSON string, the way OpenAI does."""
+    messages: list[dict[str, Any]] = []
+    for turn in turns:
+        if turn["role"] == "assistant" and turn.get("calls"):
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": turn["content"] or None,
+                    "tool_calls": [
+                        {
+                            "id": call["id"],
+                            "type": "function",
+                            "function": {
+                                "name": wire_name(call["name"]),
+                                "arguments": json.dumps(call["arguments"], ensure_ascii=False)
+                                if spelled
+                                else call["arguments"],
+                            },
+                        }
+                        for call in turn["calls"]
+                    ],
+                }
+            )
+        elif turn["role"] == "tool":
+            call = turn["call"]
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": call["id"],
+                    "name": wire_name(call["name"]),
+                    "content": turn["content"],
+                }
+            )
+        else:
+            messages.append({"role": turn["role"], "content": turn["content"]})
+    return messages
