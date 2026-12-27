@@ -2,8 +2,8 @@ import { Canvas, useFrame, useStore, useThree } from '@react-three/fiber'
 import { type RefObject, useEffect, useMemo, useRef } from 'react'
 import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Color, Line, LineBasicMaterial, LineLoop, type Material, MathUtils,
-  Mesh, MeshBasicMaterial, type PerspectiveCamera, Ray, RingGeometry, ShaderMaterial, Sphere, SphereGeometry, SRGBColorSpace,
-  Vector2, Vector3,
+  Mesh, MeshBasicMaterial, type PerspectiveCamera, Ray, RingGeometry, setConsoleFunction, ShaderMaterial, Sphere, SphereGeometry,
+  SRGBColorSpace, Vector2, Vector3,
 } from 'three'
 import { BANDS, levels } from '@/lib/levels'
 import type { Phase } from '@/lib/types'
@@ -18,6 +18,13 @@ export interface SceneProps {
   still: boolean
   marks: RefObject<Map<string, HTMLElement>>
 }
+
+// React Three Fiber 9 keeps its time in a THREE.Clock, and three says on every new canvas that this clock is on
+// its way out. That notice is for the library, and it is the only thing dropped. The rest is printed as before.
+setConsoleFunction((type, message, ...rest) => {
+  if (type === 'warn' && message.startsWith('THREE.Clock:')) return
+  console[type](message, ...rest)
+})
 
 const LINK_POINTS = 28
 const light = ([red, green, blue]: Rgb): Color => new Color().setRGB(red, green, blue, SRGBColorSpace)
