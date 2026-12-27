@@ -31,6 +31,8 @@ class Scope(BaseModel):
     label: str
     # Set when this place is off limits whatever the user answers.
     forbidden: str | None = None
+    # A change outside the user's own folders. It is shown first, whatever the access level.
+    outside: bool = False
 
 
 class Decision(BaseModel):
@@ -74,37 +76,44 @@ class Policy:
         enabled: bool = True,
         approved_ahead: bool = False,
         instant: bool = False,
+        caution: str | None = None,
     ) -> Decision:
+        """`caution` is a reason to show this step first even though it would otherwise just run."""
+        if scope.forbidden:
+            # The scope knows why, in words for the user. Without it, the risk alone says never.
+            return Decision(kind="deny", reason=scope.forbidden)
         if risk is Risk.PROHIBITED:
             return Decision(kind="deny", reason="NEXUS never does this")
-        if scope.forbidden:
-            return Decision(kind="deny", reason=scope.forbidden)
         if not enabled:
             return Decision(kind="deny", reason="You turned this tool off")
+        if caution:
+            return Decision(kind="ask", reason=caution)
         if risk is Risk.READ_ONLY:
             return Decision(kind="allow", reason="Reads only")
         trust = self._trust()
+        if trust == "read":
+            return Decision(kind="deny", reason="NEXUS is set to look only, so it changes nothing")
         automated = origin.channel == "automation"
-        if risk is Risk.DESTRUCTIVE:
-            if trust == "full" and origin.by == "grammar" and (approved_ahead or not automated):
-                return Decision(kind="allow", reason="You let NEXUS act without asking")
-            return Decision(kind="ask", reason="Cannot be undone")
+        if risk is Risk.DESTRUCTIVE or scope.outside:
+            if automated and approved_ahead and trust == "full":
+                return Decision(kind="allow", reason="Approved with the automation")
+            return Decision(
+                kind="ask", reason="Cannot be undone" if risk is Risk.DESTRUCTIVE else "Outside your own folders"
+            )
         if automated:
             if approved_ahead:
                 return Decision(kind="allow", reason="Approved with the automation")
             return Decision(kind="ask", reason="Changed since the automation was approved")
+        if trust == "full":
+            return Decision(kind="allow", reason="You gave NEXUS full access")
         if origin.by == "model":
             # A stored permission covers what the user says, not what a model proposes.
-            if trust == "full" or (trust == "trusted" and risk is Risk.LOW):
-                return Decision(kind="allow", reason="You let NEXUS act on what it understands")
             return Decision(kind="ask", reason="Proposed by the language model")
         if instant and risk is Risk.LOW:
             # Opening, launching, searching, volume and the like: what NEXUS is for. They just run.
             return Decision(kind="allow", reason="An everyday action")
         if self._valid(tool, scope.key):
             return Decision(kind="allow", reason="You allowed this", rememberable=True)
-        if trust != "ask":
-            return Decision(kind="allow", reason="You let NEXUS act on what you ask")
         reason = "Opens, starts or stops something" if risk is Risk.LOW else "Changes something"
         return Decision(kind="ask", reason=reason, rememberable=True)
 

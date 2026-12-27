@@ -118,11 +118,16 @@ def trusting(level: Trust) -> Policy:
 @pytest.mark.parametrize(
     ("level", "risk", "kind"),
     [
-        ("trusted", Risk.LOW, "allow"),
-        ("trusted", Risk.SENSITIVE, "allow"),
-        ("trusted", Risk.DESTRUCTIVE, "ask"),
+        ("full", Risk.LOW, "allow"),
         ("full", Risk.SENSITIVE, "allow"),
-        ("full", Risk.DESTRUCTIVE, "allow"),
+        # What cannot be undone is asked once, in every level that lets NEXUS change things.
+        ("full", Risk.DESTRUCTIVE, "ask"),
+        ("ask", Risk.SENSITIVE, "ask"),
+        ("ask", Risk.DESTRUCTIVE, "ask"),
+        ("read", Risk.READ_ONLY, "allow"),
+        ("read", Risk.LOW, "deny"),
+        ("read", Risk.SENSITIVE, "deny"),
+        ("read", Risk.DESTRUCTIVE, "deny"),
     ],
 )
 def test_what_the_user_asks_for_is_done_as_far_as_they_chose(level: Trust, risk: Risk, kind: str) -> None:
@@ -130,7 +135,7 @@ def test_what_the_user_asks_for_is_done_as_far_as_they_chose(level: Trust, risk:
     assert trusting(level).decide("x", risk, SCOPE, SPOKEN).kind == kind
 
 
-@pytest.mark.parametrize("level", ["ask", "trusted", "full"])
+@pytest.mark.parametrize("level", ["ask", "read", "full"])
 def test_no_choice_reaches_what_is_never_done(level: Trust) -> None:
     policy = trusting(level)
     blocked = SCOPE.model_copy(update={"forbidden": "The system needs this program"})
@@ -140,11 +145,36 @@ def test_no_choice_reaches_what_is_never_done(level: Trust) -> None:
 
 
 def test_a_model_is_trusted_less_than_the_user() -> None:
+    """Where every change is asked, a model's change is asked although the same one from the user would run."""
     proposed = Origin(by="model")
-    assert trusting("trusted").decide("x", Risk.LOW, SCOPE, proposed).kind == "allow"
-    assert trusting("trusted").decide("x", Risk.SENSITIVE, SCOPE, proposed).kind == "ask"
+    assert trusting("ask").decide("x", Risk.LOW, SCOPE, TYPED, instant=True).kind == "allow"
+    assert trusting("ask").decide("x", Risk.LOW, SCOPE, proposed, instant=True).kind == "ask"
+    assert trusting("ask").decide("x", Risk.READ_ONLY, SCOPE, proposed).kind == "allow"
     assert trusting("full").decide("x", Risk.SENSITIVE, SCOPE, proposed).kind == "allow"
     assert trusting("full").decide("x", Risk.DESTRUCTIVE, SCOPE, proposed).kind == "ask"
+
+
+def test_outside_the_users_own_folders_a_change_is_shown_first() -> None:
+    outside = SCOPE.model_copy(update={"outside": True})
+    asked = trusting("full").decide("x", Risk.SENSITIVE, outside, TYPED)
+    assert (asked.kind, asked.reason, asked.rememberable) == ("ask", "Outside your own folders", False)
+    assert trusting("full").decide("x", Risk.READ_ONLY, outside, TYPED).kind == "allow"
+
+
+def test_a_reason_for_caution_makes_even_a_look_wait() -> None:
+    """After text from outside was read, what would otherwise just run is shown first."""
+    why = "NEXUS read text from outside in this task, so it shows every change first"
+    for risk in (Risk.READ_ONLY, Risk.LOW, Risk.SENSITIVE):
+        decided = trusting("full").decide("x", risk, SCOPE, Origin(by="model"), caution=why)
+        assert (decided.kind, decided.reason) == ("ask", why)
+    blocked = SCOPE.model_copy(update={"forbidden": "The system needs this program"})
+    assert trusting("full").decide("x", Risk.LOW, blocked, TYPED, caution=why).kind == "deny"
+
+
+def test_a_refusal_gives_its_own_reason() -> None:
+    blocked = SCOPE.model_copy(update={"forbidden": "NEXUS never runs this: it reaches for keys"})
+    assert trusting("full").decide("x", Risk.PROHIBITED, blocked, TYPED).reason == blocked.forbidden
+    assert trusting("full").decide("x", Risk.PROHIBITED, SCOPE, TYPED).reason == "NEXUS never does this"
 
 
 def test_an_automation_still_only_does_what_was_approved() -> None:
@@ -152,21 +182,20 @@ def test_an_automation_still_only_does_what_was_approved() -> None:
     assert trusting("full").decide("x", Risk.LOW, SCOPE, robot).kind == "ask"
     assert trusting("full").decide("x", Risk.DESTRUCTIVE, SCOPE, robot).kind == "ask"
     assert trusting("full").decide("x", Risk.DESTRUCTIVE, SCOPE, robot, approved_ahead=True).kind == "allow"
-    assert trusting("trusted").decide("x", Risk.DESTRUCTIVE, SCOPE, robot, approved_ahead=True).kind == "ask"
+    assert trusting("ask").decide("x", Risk.DESTRUCTIVE, SCOPE, robot, approved_ahead=True).kind == "ask"
 
 
-@pytest.mark.parametrize("level", ["trusted", "full"])
 @pytest.mark.parametrize("risk", [Risk.SENSITIVE, Risk.DESTRUCTIVE])
-def test_a_spoken_yes_is_enough_once_the_user_chose_so(level: Trust, risk: Risk) -> None:
+def test_a_spoken_yes_is_enough_once_the_user_chose_so(risk: Risk) -> None:
     yes = Approval(choice="once", fingerprint="f", channel="voice")
-    assert trusting(level).accept(yes, "f", "x", risk, SCOPE, rememberable=False) is True
+    assert trusting("full").accept(yes, "f", "x", risk, SCOPE, rememberable=False) is True
 
 
 def test_the_choice_is_read_each_time() -> None:
     level: list[Trust] = ["ask"]
     policy = Policy(Database(), lambda: level[0])
     assert policy.decide("x", Risk.SENSITIVE, SCOPE, TYPED).kind == "ask"
-    level[0] = "trusted"
+    level[0] = "full"
     assert policy.decide("x", Risk.SENSITIVE, SCOPE, TYPED).kind == "allow"
 
 

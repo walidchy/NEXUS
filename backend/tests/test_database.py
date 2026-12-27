@@ -84,7 +84,7 @@ def test_the_three_phrases_of_an_older_version_were_not_a_choice(database: Datab
     saved = {"microphone": True, "phrases": ["hey_jarvis", "wake_up_jarvis", "hey_nexus"], "keep_listening": True}
     table.set("settings", {"voice": {**saved, "follow_up_seconds": 60}, "trust": "trusted", "trust_chosen": True})
     found = SettingsStore(table).current
-    assert (found.voice.phrases, found.voice.microphone, found.trust) == (("hey_jarvis",), True, "trusted")
+    assert (found.voice.phrases, found.voice.microphone, found.trust) == (("hey_jarvis",), True, "full")
     assert "keep_listening" not in found.voice.model_dump()
     table.set("settings", {"voice": {"phrases": ["hey_nexus", "hey_jarvis"]}})
     assert SettingsStore(table).current.voice.phrases == ("hey_nexus", "hey_jarvis")
@@ -106,7 +106,10 @@ def test_who_never_chose_what_nexus_may_do_unasked_is_known(database: Database, 
     table.set("settings", saved)
     store = SettingsStore(table)
     assert store.current.trust_chosen is chosen
-    assert store.current.trust == saved.get("trust", "ask"), "and nothing is widened by reading it"
+    # "trusted" and "full" are one level since 0.5, and it asks before what cannot be undone: the old
+    # "trusted" keeps what it had, and the old "full" is asked a little more than before.
+    expected = "full" if saved.get("trust") == "trusted" else saved.get("trust", "ask")
+    assert store.current.trust == expected, "and nothing is widened by reading it"
 
 
 def test_the_data_is_not_in_the_folder_of_the_program(monkeypatch: pytest.MonkeyPatch) -> None:

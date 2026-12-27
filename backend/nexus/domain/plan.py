@@ -63,11 +63,12 @@ class Evidence(BaseModel):
     took_ms: float = 0.0
 
 
-# How much NEXUS does without asking first. The user chooses it once, on the first day or in the settings.
-#   ask      every new change is shown and waits for a yes
-#   trusted  what the user asks for is done; only what cannot be undone is asked, and a spoken yes is enough
-#   full     what the user asks for is done, whatever it is
-Trust = Literal["ask", "trusted", "full"]
+# How much NEXUS does without asking first: one switch, chosen on the first day and kept in the settings.
+#   full  everything runs, and one yes is asked for what cannot be undone or lies outside the user's folders
+#   ask   every change is shown and waits for a yes
+#   read  NEXUS looks and answers, and changes nothing
+# The places and commands that are never touched stay closed in all three.
+Trust = Literal["full", "ask", "read"]
 
 
 class Origin(BaseModel):
@@ -105,6 +106,9 @@ class Step(BaseModel):
     hint: Shown | None = None
     evidence: list[Evidence] = Field(default_factory=list)
     data: dict[str, Any] = Field(default_factory=dict)
+    # What the step found, in full, for the model that asked for it: the text of a file, the output of a
+    # command. It lives as long as the task and is neither stored nor shown.
+    told: str = Field(default="", exclude=True, repr=False)
     undoable: bool = False
     started_at: str | None = None
     finished_at: str | None = None

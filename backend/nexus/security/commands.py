@@ -1,0 +1,379 @@
+"""How much a command line can cost, read from its text before it runs.
+
+`shell.run` is the one tool that takes a line written by a model. Nothing here makes that line safe:
+a determined line can hide what it does. What this gives is the plain reading that a person would
+make of it. A line that deletes, sends, installs for good or switches the computer off is shown and
+waits for a yes, in every access level. A line that goes for keys, saved passwords or the system's
+defences never runs. Everything else is an ordinary change, and a line that only looks is read-only.
+"""
+
+import re
+from typing import NamedTuple
+
+from nexus.domain.plan import Risk
+
+
+class Rating(NamedTuple):
+    risk: Risk
+    # Said to the user, after "NEXUS never does this:" or as the reason for asking.
+    why: str
+
+
+def _any(*patterns: str) -> re.Pattern[str]:
+    return re.compile("|".join(f"(?:{pattern})" for pattern in patterns), re.IGNORECASE)
+
+
+# -- never -------------------------------------------------------------------------------------
+
+_NEVER: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        _any(
+            r"\b(powershell|pwsh)(\.exe)?\b[^;&|]*\s-e(nc(odedcommand)?)?\s+[A-Za-z0-9+/=]{16,}",
+            r"frombase64string",
+            r"\b(iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)\b[^|;&]*\|\s*(iex|invoke-expression|sh|bash|zsh|python\d?(?!\s+-m\s+json\.tool)|pwsh|powershell|cmd)\b",
+            r"\b(iex|invoke-expression)\b.*\b(iwr|irm|invoke-webrequest|invoke-restmethod|downloadstring|net\.webclient)\b",
+            r"downloadstring\s*\(",
+            r"\bcertutil\b.*-urlcache",
+            r"\bbitsadmin\b.*\/transfer",
+            r"\bmshta\b",
+            r"\bregsvr32\b.*(/i:|scrobj)",
+        ),
+        "it runs code that is hidden or comes straight from the internet",
+    ),
+    (
+        _any(
+            r"\bformat(\.com)?\s+[a-z]:",
+            r"\b(format-volume|clear-disk|initialize-disk|remove-partition|diskpart|bcdedit|bootrec)\b",
+            r"\bmkfs(\.\w+)?\b",
+            r"\bdd\b[^;&|]*\bof=/dev/",
+            r"\bcipher\s+/w",
+            r">\s*/dev/(sd|nvme|disk)",
+        ),
+        "it rewrites a disk or the way the computer starts",
+    ),
+    (
+        _any(
+            r"\brm\s+(-[a-z-]+\s+)*(/|/\*|~|~/|~/\*|\$home/?|\$\{home\}/?)\s*($|[;&|])",
+            r"\b(remove-item|ri|rd|rmdir|del|erase)\b[^;&|]*\s[\"']?([a-z]:\\?|\$env:userprofile\\?|%userprofile%\\?|\$home\\?|~\\?)[\"']?\s*($|[;&|]|-)",
+            r":\(\)\s*\{\s*:\|:",
+            r"\bdeltree\b",
+        ),
+        "it would delete a whole drive or your whole user folder",
+    ),
+    (
+        _any(
+            r"\b(set|add)-mppreference\b",
+            r"\bnetsh\s+advfirewall\s+set\b[^;&|]*\bstate\s+off",
+            r"\bset-netfirewallprofile\b[^;&|]*-enabled\s+(false|0|\$false)",
+            r"\bsc(\.exe)?\s+(stop|config|delete)\s+(windefend|wscsvc|sense|mpssvc)\b",
+            r"\b(stop|set)-service\b[^;&|]*\b(windefend|wscsvc|sense|mpssvc)\b",
+            r"\bwevtutil\s+(cl|clear-log)\b",
+            r"\bclear-eventlog\b",
+            r"\bauditpol\b",
+            r"\bvssadmin\s+delete\b",
+            r"\bwbadmin\s+delete\b",
+            r"\bsetenforce\s+0\b",
+            r"\bufw\s+disable\b",
+            r"\bspctl\s+--master-disable\b",
+            r"\bcsrutil\s+disable\b",
+        ),
+        "it switches off a protection of the computer or erases its records",
+    ),
+    (
+        _any(
+            r"\b(cmdkey|vaultcmd|mimikatz|secretsdump|lazagne|procdump)\b",
+            r"\blsass\b",
+            r"\bntds\.dit\b",
+            r"\breg(\.exe)?\s+(save|export)\s+hk(lm|ey_local_machine)\\(sam|security|system)\b",
+            r"\bsecurity\s+(find|dump)-\w*(password|keychain)",
+            r"\b(get-storedcredential|credentialmanager|get-credential)\b",
+            r"\bkeyring\s+(get|set|del)\b",
+            r"\b(dpapi|protecteddata|cryptunprotectdata)\b",
+            r"\bnexus_token\b",
+            r"[\\/](login data|web data|local state)\b",
+            r"\b(cookies\.sqlite|logins\.json|key[34]\.db)\b",
+            r"appdata[\\/](local|roaming)[\\/](google|microsoft[\\/]edge|mozilla|bravesoftware|opera)",
+            r"(^|[\s\"'=\\/:])(\.ssh|\.gnupg|\.aws|\.azure|\.kube|\.password-store)([\\/\s\"']|$)",
+            r"\bid_(rsa|dsa|ecdsa|ed25519)\b",
+            r"(^|[\s\"'=\\/])(\.netrc|\.pgpass|\.npmrc|\.pypirc)\b",
+            r"\.(pem|pfx|p12|kdbx|ppk|keystore|jks)\b",
+            r"/etc/(shadow|sudoers)\b",
+        ),
+        "it reaches for keys, saved passwords or sign-in data",
+    ),
+    (
+        _any(
+            r"\bn(c|cat|etcat)\b[^;&|]*\s-[a-z]*e\b",
+            r"/dev/tcp/",
+            r"net\.sockets\.tcpclient",
+            r"\bsocat\b[^;&|]*\bexec",
+        ),
+        "it opens this computer to another one",
+    ),
+)
+
+# -- asked first, whatever the access level ----------------------------------------------------
+
+_ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
+    (
+        _any(
+            r"\b(rm|del|erase|rmdir|rd|unlink|shred|rimraf|remove-item|ri|clear-content|clear-recyclebin|remove-itemproperty)\b",
+            r"\bfind\b[^;&|]*\s-(delete|exec\s+rm)\b",
+            r"\bgit\s+(clean|rm)\b",
+            r"\bgit\s+reset\b[^;&|]*--hard",
+            r"\bgit\s+(checkout|restore)\s+(--\s+)?\.",
+            r"\bgit\s+branch\s+-D\b",
+            r"\bgit\s+stash\s+(drop|clear)\b",
+            r"\bdrop\s+(table|database|schema)\b",
+            r"\btruncate\b",
+            r"\bdocker\s+(rm|rmi|volume\s+rm|system\s+prune|image\s+prune|container\s+prune)\b",
+            r"\b(os\.remove|os\.unlink|shutil\.rmtree|os\.rmdir|fs\.rm|fs\.unlink|rmSync|unlinkSync)\b",
+            r"\.delete\(\s*\)",
+            r"\[(system\.)?io\.(file|directory)\]::delete",
+        ),
+        "It deletes something for good",
+    ),
+    (
+        _any(
+            r"\b(shutdown|restart-computer|stop-computer|reboot|poweroff|halt|logoff)\b",
+            r"\bsystemctl\s+(reboot|poweroff|suspend|hibernate)\b",
+            r"\brundll32\b[^;&|]*\b(setsuspendstate|lockworkstation)\b",
+        ),
+        "It switches the computer off or ends your session",
+    ),
+    (
+        _any(r"\b(taskkill|stop-process|spps|kill|killall|pkill|tskill)\b"),
+        "It ends a program, and unsaved work in it may be lost",
+    ),
+    (
+        _any(
+            r"\b(winget|choco|scoop)\s+(uninstall|remove)\b",
+            r"\bpip\d?\s+uninstall\b",
+            r"\bnpm\s+(uninstall|rm|remove)\s+[^;&|]*(-g|--global)\b",
+            r"\bapt(-get)?\s+(remove|purge|autoremove)\b",
+            r"\b(brew|dnf|yum|pacman)\s+(uninstall|remove|-R)\b",
+            r"\bmsiexec\b[^;&|]*\s/x\b",
+            r"\buninstall-(package|module)\b",
+        ),
+        "It removes a program",
+    ),
+    (
+        _any(
+            r"\breg(\.exe)?\s+(add|delete|import|restore|copy)\b",
+            r"\b(set|new)-itemproperty\b[^;&|]*\bhk(lm|cu|cr)\b",
+            r"\bsetx\b",
+            r"setenvironmentvariable",
+            r"\bnetsh\b",
+            r"\bnet(\.exe)?\s+(user|localgroup|share|accounts)\b",
+            r"\bsc(\.exe)?\s+(create|config|delete|stop|start)\b",
+            r"\b(new|set|stop|start|restart|remove)-service\b",
+            r"\b(icacls|takeown|cacls)\b",
+            r"\bchown\b",
+            r"\bschtasks\b[^;&|]*\s/(create|delete|change)\b",
+            r"\b(register|unregister|set)-scheduledtask\b",
+            r"\bcrontab\b",
+            r"\blaunchctl\s+(load|bootstrap|enable)\b",
+            r"\bsystemctl\s+(enable|disable|mask|stop|start|restart)\b",
+            r"\b(sudo|runas|doas|pkexec)\b",
+            r"-verb\s+runas\b",
+            r"\bset-executionpolicy\b",
+            r"\benable-psremoting\b",
+        ),
+        "It changes how the computer itself is set up",
+    ),
+    (
+        _any(
+            r"\b(send-mailmessage|sendmail|mutt|mailx)\b",
+            r"\bcurl\b[^;&|]*\s(-[a-z]*[dFT]\b|--data\S*|--form\S*|--upload-file|-X\s*(post|put|patch|delete)\b|--request\s+(post|put|patch|delete)\b)",
+            r"\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;&|]*-(method\s+(post|put|patch|delete)|body|infile|form)\b",
+            r"\bwget\b[^;&|]*--(post|method|body)",
+            r"\bgit\s+push\b",
+            r"\b(npm|pnpm|yarn)\s+publish\b",
+            r"\btwine\s+upload\b",
+            r"\bcargo\s+publish\b",
+            r"\bdocker\s+push\b",
+            r"\bgh\s+\w+\s+(create|merge|delete|close|edit|comment)\b",
+            r"\b(vercel|netlify|firebase|fly|wrangler)\b[^;&|]*\b(deploy|publish|--prod)\b",
+            r"\b(scp|sftp|ssh|ftp|rsync)\b",
+            r"\bsmtplib\b",
+            r"\brequests\.(post|put|patch|delete)\b",
+        ),
+        "It sends something out of this computer",
+    ),
+    (
+        _any(
+            r"(^|[\s\"'=\\/])\.env(\.\w+)?\b",
+            # Also inside a longer name: `$GITHUB_TOKEN`, `db_password`.
+            r"(?<![a-z0-9])(password|passwd|secret|api[_-]?key|token|credential)s?(?![a-z0-9])",
+        ),
+        "It may touch a password or a key",
+    ),
+)
+
+# -- only looks ---------------------------------------------------------------------------------
+
+_LOOKS = frozenset(
+    [
+        "dir",
+        "ls",
+        "ll",
+        "la",
+        "gci",
+        "get-childitem",
+        "tree",
+        "pwd",
+        "get-location",
+        "gl",
+        "cd",
+        "set-location",
+        "pushd",
+        "popd",
+        "cat",
+        "type",
+        "gc",
+        "get-content",
+        "head",
+        "tail",
+        "more",
+        "less",
+        "wc",
+        "measure-object",
+        "sort",
+        "sort-object",
+        "select",
+        "select-object",
+        "where-object",
+        "format-table",
+        "ft",
+        "format-list",
+        "fl",
+        "out-string",
+        "findstr",
+        "select-string",
+        "sls",
+        "grep",
+        "rg",
+        "find",
+        "whoami",
+        "hostname",
+        "date",
+        "get-date",
+        "ver",
+        "uname",
+        "systeminfo",
+        "get-computerinfo",
+        "uptime",
+        "ipconfig",
+        "ifconfig",
+        "ping",
+        "tracert",
+        "traceroute",
+        "nslookup",
+        "resolve-dnsname",
+        "test-connection",
+        "test-netconnection",
+        "tasklist",
+        "get-process",
+        "gps",
+        "ps",
+        "top",
+        "df",
+        "du",
+        "free",
+        "get-volume",
+        "get-psdrive",
+        "get-disk",
+        "where",
+        "which",
+        "get-command",
+        "gcm",
+        "test-path",
+        "get-item",
+        "get-itemproperty",
+        "resolve-path",
+        "split-path",
+        "join-path",
+        "get-filehash",
+        "stat",
+        "file",
+        "echo",
+        "write-output",
+        "write-host",
+    ]
+)
+# Programs whose first word says nothing: what they do is in the second.
+_LOOKING: dict[str, frozenset[str]] = {
+    "git": frozenset(
+        [
+            "status",
+            "log",
+            "diff",
+            "show",
+            "branch",
+            "remote",
+            "describe",
+            "rev-parse",
+            "ls-files",
+            "blame",
+            "shortlog",
+            "tag",
+        ]
+    ),
+    "npm": frozenset(["ls", "list", "view", "outdated", "-v", "--version", "root", "prefix"]),
+    "pnpm": frozenset(["ls", "list", "-v", "--version", "outdated"]),
+    "pip": frozenset(["list", "show", "freeze", "--version", "-V", "check"]),
+    "pip3": frozenset(["list", "show", "freeze", "--version", "-V", "check"]),
+    "docker": frozenset(["ps", "images", "version", "info"]),
+    "winget": frozenset(["list", "search", "show", "--version"]),
+    "cargo": frozenset(["--version", "-V", "tree", "metadata"]),
+    "node": frozenset(["-v", "--version"]),
+    "python": frozenset(["-V", "--version"]),
+    "python3": frozenset(["-V", "--version"]),
+    "py": frozenset(["-V", "--version", "-0"]),
+    "rustc": frozenset(["-V", "--version"]),
+    "go": frozenset(["version", "env"]),
+    "java": frozenset(["-version", "--version"]),
+    "dotnet": frozenset(["--version", "--info", "--list-sdks"]),
+    "code": frozenset(["--version", "-v"]),
+}
+# A branch or a tag is made, moved or removed by the same word that lists them.
+_GIT_WRITES = re.compile(
+    r"\bgit\s+(branch|tag|remote)\b[^|;&]*\s(-[dDmMcCf]\b|--delete|--move|add|remove|rm|rename|set-url)"
+)
+_SPLIT = re.compile(r"\|\||&&|[|;&\n]")
+_WRITES = re.compile(
+    r">|\$\(|`|\s-(exec|execdir|ok|fprint)\b|\b(tee|out-file|set-content|add-content|export-csv|new-item|ni|mkdir|md|copy|cp|move|mv)\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_only(command: str) -> bool:
+    if _WRITES.search(command) or _GIT_WRITES.search(command):
+        return False
+    parts = [part.strip() for part in _SPLIT.split(command)]
+    if not all(parts):
+        return False
+    for part in parts:
+        words = part.split()
+        first = words[0].casefold().removesuffix(".exe")
+        if first in _LOOKS:
+            continue
+        second = words[1] if len(words) > 1 else ""
+        if second and second in _LOOKING.get(first, frozenset()):
+            continue
+        return False
+    return True
+
+
+def rate(command: str) -> Rating:
+    """The highest cost that any part of the line can have."""
+    text = command.strip()
+    for pattern, why in _NEVER:
+        if pattern.search(text):
+            return Rating(Risk.PROHIBITED, why)
+    for pattern, why in _ASKED:
+        if pattern.search(text):
+            return Rating(Risk.DESTRUCTIVE, why)
+    if _looks_only(text):
+        return Rating(Risk.READ_ONLY, "It only looks")
+    return Rating(Risk.SENSITIVE, "It runs a command")

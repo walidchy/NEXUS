@@ -146,6 +146,10 @@ def readable(saved: dict[str, Any]) -> Settings:
     if kept and "trust_chosen" not in kept and kept.get("trust") in {"trusted", "full"}:
         # Written by 0.2.0, which did not record the choice. Nobody is asked less without having chosen it.
         kept["trust_chosen"] = True
+    if kept.get("trust") == "trusted":
+        # Until 0.4 there were two levels above asking. They are one now: everything runs, and what cannot
+        # be undone is asked once. That is what "trusted" meant, and less than the old "full" allowed.
+        kept["trust"] = "full"
     while True:
         try:
             return Settings.model_validate(kept)
