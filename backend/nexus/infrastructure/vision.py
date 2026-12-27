@@ -2,6 +2,7 @@
 
 import asyncio
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from nexus.application.bus import Bus
@@ -49,6 +50,21 @@ class ScreenCamera:
         except Exception as error:
             raise ToolError("The screen could not be captured on this computer.") from error
         return picture, front_window()
+
+
+def picture_of_the_screen(path: Path) -> None:
+    """All screens in one picture, in a file the user asked for."""
+    try:
+        import mss
+        import mss.tools
+    except ImportError as error:
+        raise ToolError("Pictures of the screen are not installed.") from error
+    try:
+        with mss.mss() as screen:
+            shot = screen.grab(screen.monitors[0])
+            mss.tools.to_png(shot.rgb, shot.size, output=str(path))
+    except Exception as error:
+        raise ToolError("The screen could not be captured on this computer.") from error
 
 
 def front_window() -> str | None:

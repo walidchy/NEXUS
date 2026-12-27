@@ -26,8 +26,8 @@ class WebSearch(Tool[SearchParams]):
     name = "web.search"
     risk = Risk.READ_ONLY
     summary = (
-        "Search the web. Returns titles, addresses and a line of each result. "
-        "For anything recent or that you are not sure of: read the best result with web.fetch before answering."
+        "Search the web for what changes with time: news, weather, prices, results, the newest version of something. "
+        "Returns titles, addresses and a line of each result. Read the best one with web.fetch before answering."
     )
     params = SearchParams
     offered = True

@@ -1,0 +1,191 @@
+"""The computer itself: its colours, its picture, its radios, its power, a picture of the screen. And an e-mail to send.
+
+A small model does not know the commands of Windows by heart, and one it half remembers does something else. So these
+are given to it by name, each with one way to do it and what it may cost.
+"""
+
+import asyncio
+import re
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import ClassVar, Literal
+from urllib.parse import quote
+
+from nexus.application.say import say
+from nexus.domain.clock import now
+from nexus.domain.language.types import Language
+from nexus.domain.plan import Evidence, Risk
+from nexus.infrastructure.hosts import HostError
+from nexus.infrastructure.vision import picture_of_the_screen
+from nexus.security.policy import Scope
+from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
+
+Action = Literal[
+    "dark mode",
+    "light mode",
+    "wallpaper",
+    "brightness",
+    "wifi on",
+    "wifi off",
+    "bluetooth on",
+    "bluetooth off",
+    "lock",
+    "sleep",
+    "shut down",
+    "restart",
+    "cancel shut down",
+    "empty recycle bin",
+    "screenshot",
+]
+# What may lose somebody's work or cannot come back. It is asked in every access level.
+_COSTS = frozenset({"sleep", "shut down", "restart", "empty recycle bin"})
+_HARMLESS = frozenset({"lock", "cancel shut down"})
+_PICTURES = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
+# Time enough to say "cancel".
+_SOON = 30
+
+
+def seconds_until(value: str, moment: datetime) -> int:
+    """`10` is ten minutes from now, `23:00` and `11 pm` the next time it is that late. Nothing said is soon."""
+    said = value.strip().casefold()
+    if not said:
+        return _SOON
+    if waits := re.fullmatch(r"(?:in )?(\d{1,4})(?: ?(?:m|min|mins|minutes?))?", said):
+        return max(_SOON, int(waits[1]) * 60)
+    if hours := re.fullmatch(r"(?:in )?(\d{1,2}) ?(?:h|hours?|heures?)", said):
+        return int(hours[1]) * 3600
+    clock = re.fullmatch(r"(?:at |à )?(\d{1,2})(?:[:h.](\d{2}))? ?(am|pm)?", said)
+    if clock is None or int(clock[1]) > 23 or int(clock[2] or 0) > 59:
+        raise ToolError(f"“{value}” is no time. Give the minutes to wait, like 10, or a time like 23:00.")
+    hour = int(clock[1]) % 12 + (12 if clock[3] == "pm" else 0) if clock[3] else int(clock[1])
+    at = moment.replace(hour=hour, minute=int(clock[2] or 0), second=0, microsecond=0)
+    if at <= moment:
+        at += timedelta(days=1)
+    return int((at - moment).total_seconds())
+
+
+class ComputerParams(Params):
+    action: Action
+    value: str = ""
+
+
+class ComputerDo(Tool[ComputerParams]):
+    name = "computer.do"
+    risk = Risk.SENSITIVE
+    summary = (
+        "Change something of the computer itself: colours, wallpaper, brightness, Wi-Fi, Bluetooth, lock, power, "
+        "recycle bin, screenshot. `value` is, for brightness, 0 to 100; for wallpaper, the path of a picture; for "
+        "shut down and restart, the minutes to wait or a time like 23:00; for screenshot, the folder it goes to."
+    )
+    params = ComputerParams
+    offered = True
+    limit: ClassVar[float] = 60.0
+
+    def risk_of(self, params: ComputerParams) -> Risk:
+        if params.action in _COSTS:
+            return Risk.DESTRUCTIVE
+        return Risk.LOW if params.action in _HARMLESS else Risk.SENSITIVE
+
+    def title(self, params: ComputerParams, box: Toolbox, language: Language) -> str:
+        return say(f"computer.{params.action.replace(' ', '_')}", language, value=params.value.strip() or "–")
+
+    def scope(self, params: ComputerParams, box: Toolbox) -> Scope:
+        label = f"{params.action} {params.value}".strip()
+        return Scope(key=f"computer:{params.action}", label=label[:120])
+
+    async def run(self, params: ComputerParams, box: Toolbox) -> Outcome:
+        action, value = params.action, params.value.strip()
+        if action == "screenshot":
+            return await self._screenshot(value, box)
+        if action == "wallpaper":
+            value = str(self._picture(value, box))
+        elif action == "brightness":
+            level = re.search(r"\d{1,3}", value)
+            if level is None:
+                raise ToolError("Say how bright it should be with `value`, from 0 to 100.")
+            value = str(min(100, int(level[0])))
+        elif action in {"shut down", "restart"}:
+            value = str(seconds_until(value, now().astimezone()))
+        try:
+            said, seen = await box.host.control(action, value)
+        except HostError as error:
+            raise ToolError(str(error)) from error
+        return Outcome(summary=said, data={"seen": seen})
+
+    async def verify(self, params: ComputerParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
+        seen = outcome.data.get("seen")
+        return [] if seen is None else [Evidence(ok=bool(seen), label=outcome.summary)]
+
+    @staticmethod
+    def _picture(value: str, box: Toolbox) -> Path:
+        if not value:
+            raise ToolError("Say which picture with `value`, like Pictures/sea.jpg.")
+        path = box.places.locate(value)
+        if not path.is_file() and len(near := [found for found in box.places.named(value) if found.is_file()]) == 1:
+            path = near[0]
+        if not path.is_file():
+            raise ToolError(f"{path} does not exist. Look for it with files.find.", absent=True)
+        if path.suffix.casefold() not in _PICTURES:
+            raise ToolError(f"{path.name} is not a picture that Windows can show there.")
+        return path
+
+    @staticmethod
+    async def _screenshot(value: str, box: Toolbox) -> Outcome:
+        path = box.places.locate(value or "Pictures/Screenshots", change=True)
+        if path.suffix.casefold() != ".png":
+            path = path / f"Screenshot {now().astimezone():%Y-%m-%d %H.%M.%S}.png"
+        if path.exists():
+            raise ToolError(f"{path.name} is there already. Choose another name.")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(picture_of_the_screen, path)
+        return Outcome(
+            summary=f"Saved {path.name}",
+            data={"path": str(path), "seen": path.is_file()},
+            told=f"The screenshot is {path}.",
+            undo={"path": str(path)},
+        )
+
+    async def undo(self, saved: dict[str, str], box: Toolbox) -> Outcome:
+        path = box.places.locate(saved["path"], change=True)
+        path.unlink(missing_ok=True)
+        return Outcome(summary=f"Removed {path.name}")
+
+
+class MailParams(Params):
+    to: str = ""
+    subject: str = ""
+    text: str
+
+
+class MailDraft(Tool[MailParams]):
+    name = "mail.draft"
+    risk = Risk.LOW
+    summary = (
+        "Write an e-mail for the user: it opens in their mail program, written and not sent. `to` is an address; "
+        "leave it empty when you do not know it. Say afterwards that they only have to press send."
+    )
+    params = MailParams
+    offered = True
+
+    def title(self, params: MailParams, box: Toolbox, language: Language) -> str:
+        return say(self.name, language, to=params.to.strip() or "…")
+
+    def scope(self, params: MailParams, box: Toolbox) -> Scope:
+        return Scope(key="mail:draft", label=params.to.strip() or params.subject.strip() or "An e-mail")
+
+    async def run(self, params: MailParams, box: Toolbox) -> Outcome:
+        to = params.to.strip()
+        if to and not re.fullmatch(r"[^@\s,;?&<>\"]+@[^@\s,;?&<>\"]+\.[^@\s,;?&<>\"]+", to):
+            raise ToolError(f"{to} is not an e-mail address. Leave `to` empty, and the user fills it in.")
+        text = params.text.replace("\r\n", "\n").replace("\n", "\r\n")
+        address = f"mailto:{quote(to, safe='@')}?subject={quote(params.subject.strip())}&body={quote(text)}"
+        if len(address) > 6000:
+            raise ToolError("This is too long to hand to a mail program. Write it to a file instead.")
+        try:
+            await box.host.open_mail(address)
+        except HostError as error:
+            raise ToolError(str(error)) from error
+        return Outcome(
+            summary="The e-mail is written and waits in the mail program",
+            told="The e-mail is open in the user's mail program. It is not sent: they read it and press send.",
+        )

@@ -53,8 +53,8 @@ class MachineReport(Tool[ReportParams]):
     name = "machine.report"
     risk = Risk.READ_ONLY
     summary = (
-        "Read this computer's processor, memory, disk, battery, network and busiest programs. "
-        "`topic` is machine, cpu, memory, disk, battery, network, or slow to find why it is slow."
+        "Read what this computer is and how it does. `topic` is machine, cpu, memory, disk, battery, network, uptime, "
+        "slow to find why it is slow, or system for its version of Windows, processor and graphics card."
     )
     params = ReportParams
     offered = True

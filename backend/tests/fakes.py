@@ -27,6 +27,7 @@ class FakeHost(Host):
         self.refuse: str | None = None
         self.volume = 50
         self.media: list[str] = []
+        self.controlled: list[tuple[str, str]] = []
 
     def editor(self, chosen: str = "auto") -> tuple[str, str] | None:
         return "/usr/bin/code", "VS Code"
@@ -69,6 +70,15 @@ class FakeHost(Host):
 
     async def media_key(self, action: str) -> None:
         self.media.append(action)
+
+    async def open_mail(self, address: str) -> None:
+        self.opened.append(address)
+
+    async def control(self, action: str, value: str = "") -> tuple[str, bool | None]:
+        if self.refuse:
+            raise HostError(self.refuse)
+        self.controlled.append((action, value))
+        return f"{action} {value}".strip(), True
 
 
 class FakeHands(Hands):
@@ -134,6 +144,8 @@ class ScriptedModel(LanguageModel):
         self.fail: str | None = None
         # Set to make every turn wait, so that a test can cancel while the model thinks.
         self.slow = 0.0
+        # Seconds between two words, for a model that writes slowly, and how many words it has written.
+        self.pace, self.written = 0.0, 0
 
     async def ready(self) -> bool:
         return True
@@ -150,9 +162,13 @@ class ScriptedModel(LanguageModel):
             act = act(turns)
         if isinstance(act, str):
             for piece in act.split(" "):
-                await asyncio.sleep(0)
+                await asyncio.sleep(self.pace)
+                self.written += 1
                 yield piece + " "
             return
+        if act and isinstance(act[0], str):  # a thought, and then the tools
+            yield act[0]
+            act = act[1:]
         for number, (name, arguments) in enumerate(act):
             yield Call(id=f"call_{len(self.asked)}_{number}", name=name, arguments=arguments)
 

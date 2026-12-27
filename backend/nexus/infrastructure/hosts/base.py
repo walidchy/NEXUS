@@ -110,6 +110,17 @@ class Host(ABC):
         if not await asyncio.to_thread(webbrowser.open, address):
             raise HostError("No browser is available on this computer.")
 
+    async def open_mail(self, address: str) -> None:
+        """A `mailto:` address, in the program that writes the user's e-mails. Nothing is sent."""
+        if not address.startswith("mailto:"):
+            raise HostError("This is not an e-mail.")
+        if not await asyncio.to_thread(webbrowser.open, address):
+            raise HostError("No mail program is set up on this computer.")
+
+    async def control(self, action: str, value: str = "") -> tuple[str, bool | None]:
+        """Change something of the computer itself. Says what is so now, and whether a second look saw it."""
+        raise HostError("NEXUS can only do this on Windows.")
+
     async def set_volume(self, action: str, amount: float) -> int | None:
         """Raise, lower, set or mute the loudness. Returns the level after, when it is known."""
         raise HostError("Changing the volume is not supported on this computer.")

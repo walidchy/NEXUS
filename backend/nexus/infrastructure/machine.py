@@ -52,6 +52,14 @@ class PortView(BaseModel):
     process: str | None
 
 
+def address() -> str | None:
+    """The address of this computer on its network. The system is only asked which way leads out: nothing is sent."""
+    with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.connect(("198.51.100.1", 9))
+        return str(probe.getsockname()[0])
+    return None
+
+
 class Machine:
     def __init__(self) -> None:
         self._last_net = self._traffic()

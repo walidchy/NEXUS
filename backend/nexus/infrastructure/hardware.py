@@ -73,6 +73,11 @@ def _fixed() -> dict[str, Any]:
     }
 
 
+def made_of() -> dict[str, Any]:
+    """The system, the processor, the memory and the graphics cards. They do not change while it runs."""
+    return _fixed()
+
+
 def _sound() -> dict[str, Any]:
     """The devices the system would use, and how long a sound takes to leave the loudspeaker by its own account."""
     try:

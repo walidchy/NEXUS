@@ -32,6 +32,16 @@ runs it never runs. It is not a sandbox all the same: a line can be written so t
 effect. What stands behind it is the rest of this page: the program runs as the user and not as an administrator, text from outside cannot start it (below),
 everything is in the log, and Ctrl+Alt+Backspace ends it with every program it started.
 
+A script runs with the Python that comes with NEXUS (`nexus-python.exe`, the standard library and nothing else),
+or with the user's own when it needs a library that is installed there. Neither is a cage: it is read first like a
+command line, and it runs as the user.
+
+**The switches of the computer are a closed list.** Dark mode, wallpaper, brightness, Wi-Fi, Bluetooth, lock,
+sleep, shut down, restart, the recycle bin and a screenshot are words a model chooses from (`tools/computer.py`),
+each with one way to do it, and none of its own text reaches Windows. Sleep, shut down, restart and emptying the
+recycle bin wait for a yes in every access level. A screenshot is a file in the user's Pictures and goes nowhere
+by itself. An e-mail is opened in the user's own mail program, written and not sent: sending is theirs.
+
 **What was read gives no orders.** Text from a web page, a search, a file in Downloads or the clipboard was
 written by strangers. It is handed to the model marked as material, and the agent does not rely on the model
 to respect that:
@@ -67,7 +77,7 @@ One switch, chosen on the first day and found on the first screen of Settings. I
 
 | Choice | Runs without a question | Asked |
 | :-- | :-- | :-- |
-| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, closing a program, sending something out, and any change outside the user's own folders. A spoken yes is enough |
+| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, closing a program, sending something out, switching the computer off, and any change outside the user's own folders. A spoken yes is enough |
 | Ask before changes | looking, reading, searching, and everyday actions the user asked for, such as opening a program | every change, with a permission that can be given once, for an hour or for good. A model's change is asked every time |
 | Look only | looking, reading, searching | nothing: every change is refused |
 
@@ -95,7 +105,9 @@ No choice reaches further than this:
   reading or writing; the data of other programs at the top of the user's folder (`AppData`, `.config`,
   `Library`), where browsers keep their profiles; and NEXUS's own records.
 - "Delete" means the recycle bin. A file is never replaced unseen: a rewrite keeps what was there, so it can
-  be taken back.
+  be taken back. A Word or Excel file that somebody else made is never written over.
+- Desktop, Documents, Downloads and the other folders every user has are never moved, only what is in them.
+- A zip that NEXUS packs leaves out the files that hold keys, because a zip is made to be sent.
 
 ## What leaves the computer
 

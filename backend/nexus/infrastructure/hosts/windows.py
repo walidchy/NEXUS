@@ -120,6 +120,56 @@ class WindowsHost(Host):
             ctypes.windll.user32.keybd_event(code, 0, 0, 0)  # type: ignore[attr-defined]
             ctypes.windll.user32.keybd_event(code, 0, 2, 0)  # type: ignore[attr-defined]
 
+    async def open_mail(self, address: str) -> None:
+        if sys.platform != "win32" or not address.startswith("mailto:"):
+            raise HostError("This is not an e-mail.")
+        try:
+            await asyncio.to_thread(os.startfile, address)
+        except OSError as error:
+            raise HostError("No mail program is set up on this computer.") from error
+
+    async def control(self, action: str, value: str = "") -> tuple[str, bool | None]:
+        if sys.platform != "win32":
+            raise HostError("This only works on Windows.")
+        return await asyncio.to_thread(self._change, action, value)
+
+    @staticmethod
+    def _change(action: str, value: str) -> tuple[str, bool | None]:
+        if sys.platform != "win32":
+            raise HostError("This only works on Windows.")
+        from nexus.infrastructure.hosts import windows_control as windows
+
+        match action:
+            case "dark mode" | "light mode":
+                return f"{action.capitalize()} is on", windows.set_shade(action == "light mode")
+            case "wallpaper":
+                return f"{Path(value).name} is the wallpaper", windows.set_wallpaper(Path(value))
+            case "brightness":
+                level = windows.set_brightness(int(value))
+                return f"The brightness is {level}%", abs(level - int(value)) <= 5
+            case "wifi on" | "wifi off" | "bluetooth on" | "bluetooth off":
+                kind, _, state = action.partition(" ")
+                named = "Wi-Fi" if kind == "wifi" else "Bluetooth"
+                return f"{named} is {state}", windows.set_radio("WiFi" if kind == "wifi" else named, state == "on")
+            case "lock":
+                windows.lock()
+                return "The computer is locked", None
+            case "sleep":
+                windows.sleep()
+                return "The computer goes to sleep", None
+            case "shut down" | "restart":
+                windows.switch_off(int(value), action == "restart")
+                when = f"in {round(int(value) / 60)} minutes" if int(value) >= 60 else f"in {value} seconds"
+                word = "restarts" if action == "restart" else "shuts down"
+                return f"The computer {word} {when}. “Cancel the shut down” stops it", None
+            case "cancel shut down":
+                there = windows.stay_on()
+                return "The computer stays on" if there else "No shut down was waiting. The computer stays on", None
+            case "empty recycle bin":
+                windows.empty_bin()
+                return "The recycle bin is empty", None
+        raise HostError(f"NEXUS cannot do this: {action}.")
+
     async def set_volume(self, action: str, amount: float) -> int | None:
         if sys.platform != "win32":
             raise HostError("This only works on Windows.")

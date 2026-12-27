@@ -1,6 +1,6 @@
 """The allowlist: every tool, once."""
 
-from nexus.tools import apps, files, machine, mind, projects, services, shell, system, web
+from nexus.tools import apps, computer, files, machine, mind, projects, services, shell, system, web
 from nexus.tools.base import Registry
 
 
@@ -32,6 +32,8 @@ def build_registry() -> Registry:
             system.ClipboardRead(),
             system.ClipboardWrite(),
             system.ScreenRead(),
+            computer.ComputerDo(),
+            computer.MailDraft(),
             files.FilesList(),
             files.FilesRead(),
             files.FilesWrite(),

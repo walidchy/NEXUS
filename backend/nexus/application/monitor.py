@@ -10,8 +10,9 @@ from typing import Any, Literal
 
 from nexus.application.bus import Bus
 from nexus.domain.clock import now, stamp
+from nexus.infrastructure import hardware
 from nexus.infrastructure.database.repositories import Metrics, Notifications
-from nexus.infrastructure.machine import Machine, ProcessView, Vitals
+from nexus.infrastructure.machine import Machine, ProcessView, Vitals, address
 from nexus.settings import SettingsStore
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,16 @@ class Alarm:
             self.raised = True
             return "raised"
         return None
+
+
+def _made_of() -> dict[str, str]:
+    found = hardware.made_of()
+    return {
+        "system": found["system"],
+        "processor": found["processor"],
+        "memory": f"{found['memory_gb']}",
+        "graphics": ", ".join(card["name"] for card in found["graphics"]) or "–",
+    }
 
 
 class Monitor:
@@ -239,6 +250,7 @@ class Monitor:
                 "key": "fact.memory",
                 "values": {
                     "value": f"{vitals.memory:.0f}",
+                    "total": f"{vitals.memory_total / gigabytes:.1f}",
                     "free": f"{(vitals.memory_total - vitals.memory_used) / gigabytes:.1f}",
                     "name": name,
                     "used": f"{(top[0].memory_bytes if top else 0) / gigabytes:.1f}",
@@ -256,9 +268,11 @@ class Monitor:
                 "values": {
                     "down": f"{vitals.received / 1024:.0f}",
                     "up": f"{vitals.sent / 1024:.0f}",
+                    "address": address() or "–",
                 },
             },
             "uptime": {"key": "fact.uptime", "values": {"hours": hours, "minutes": minutes}},
+            "system": {"key": "fact.system", "values": _made_of() if topic == "system" else {}},
         }
         if vitals.battery is None:
             facts["battery"] = {"key": "fact.no_battery", "values": {}}

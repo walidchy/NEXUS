@@ -103,7 +103,10 @@ def _zone(place: str) -> ZoneInfo | None:
 class TimeNow(Tool[TimeParams]):
     name = "time.now"
     risk = Risk.READ_ONLY
-    summary = "The date and time right now, here or in another city (`place`: Tokyo, Paris, America/New_York)."
+    summary = (
+        "The date and time right now, here or in another city (`place`: Tokyo, Paris, America/New_York). "
+        "You have no clock of your own: ask this one every time."
+    )
     params = TimeParams
     offered = True
 
