@@ -1,13 +1,17 @@
 """Linux: desktop entries list the applications, systemd manages services."""
 
+import asyncio
 import configparser
 import os
 import shlex
 import shutil
+import subprocess
 from pathlib import Path
 from typing import ClassVar
 
 from nexus.infrastructure.hosts.base import Application, Host, HostError
+
+_OPENER_ANSWERS_WITHIN = 2.0
 
 
 class LinuxHost(Host):
@@ -25,7 +29,25 @@ class LinuxHost(Host):
         opener = shutil.which("xdg-open")
         if opener is None:
             raise HostError("No file manager is available on this computer.")
-        await self.spawn([opener, str(path)])
+        try:
+            process = await asyncio.create_subprocess_exec(
+                opener,
+                str(path),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+        except OSError as error:
+            raise HostError(f"xdg-open did not start: {error.strerror or error}.") from error
+        # It says no with its exit code, and quickly. A file manager that stays in front of it says nothing.
+        try:
+            async with asyncio.timeout(_OPENER_ANSWERS_WITHIN):
+                refused = await process.wait()
+        except TimeoutError:
+            return
+        if refused:
+            raise HostError("No file manager is available on this computer.")
 
     def applications(self) -> list[Application]:
         data = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
