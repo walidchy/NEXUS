@@ -12,7 +12,7 @@ from nexus.domain.language import Grammar
 from nexus.domain.language.glossary import meanings
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.names import Named
-from nexus.domain.language.text import aloud, brief, fold, plain, words
+from nexus.domain.language.text import aloud, brief, complete, fold, plain, words
 from nexus.domain.language.types import Kind, Verb
 
 
@@ -188,3 +188,23 @@ def test_the_words_of_darija_are_given_their_meaning(said: str, known: set[str])
 @pytest.mark.parametrize("said", ["create a React project called shop", "ouvre le dossier Khdma", "tabla"])
 def test_a_name_and_an_unknown_word_get_no_meaning(said: str) -> None:
     assert "work" not in meanings(said) and "without" not in meanings(said)
+
+
+@given(st.integers(min_value=0, max_value=400))
+def test_what_is_said_ahead_never_changes(cut: int) -> None:
+    """Whatever part of an answer has been written, what may be said of it is how the whole answer begins."""
+    whole = (
+        "**First**, look at the list, which is longer than anybody would like it to be on a morning like this one. "
+        "Then call Mr. Alaoui. 1. Open `a.txt`. That is all, e.g. for today. And more."
+    )
+    ahead = complete(whole[:cut])
+    assert aloud(whole).startswith(ahead)
+    assert len(ahead) <= len(complete(whole))
+
+
+def test_a_long_first_sentence_is_said_from_its_first_clause_on() -> None:
+    text = "The processor is at twelve percent, the memory at sixty-one percent and the disk at seventy percent of its size"
+    assert complete(text) == "The processor is at twelve percent,"
+    assert (
+        complete("It is fine") == "" and complete("It is fine. ") == "" and complete("It is fine. The") == "It is fine."
+    )

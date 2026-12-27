@@ -3,35 +3,40 @@
 A model that runs on a laptop reads French and English well and Darija badly. Given the words of the sentence with
 their meaning beside it, it does what was asked instead of guessing. This is a dictionary and no grammar: it
 decides nothing, and a word that is not in it is left to the model.
+
+The words of a request are here. The other words of a day, from the sky to the tea, are in `darija`.
 """
 
 import re
+from collections.abc import Callable
 
-from nexus.domain.language import arabic
+from nexus.domain.language import arabic, darija
 from nexus.domain.language.text import words
 from nexus.domain.language.verbs import bones, skeleton
 
 # What somebody asks for. These also come with the letter of who does it: `t9elleb`, `نحل`, `kan9leb`.
 _ACTS = {
     "make, create": "sawb sayeb saweb",
-    "do, make": "dir dirli",
+    "do, make": "dir dirli derti dert drti dart diri dirou derna",
     "run, start": "khdem khedem kheddem",
     "open": "7ell 7el 7elli fte7",
-    "close": "sedd sed",
-    "put": "7ett 7et",
-    "remove": "7yed 7iyed 7eyed",
+    "close": "sedd sed ghle9",
+    "put": "7ett 7et 7ott 7ot",
+    "remove": "7yed 7iyed 7eyed zewwel zowel",
     "delete": "mse7 mes7",
     "search": "9elleb 9eleb 9leb",
-    "find": "l9a l9ali",
+    "find": "l9a l9ali l9it l9iti",
     "read": "9ra 9rali",
     "write": "kteb ktebli",
     "send": "sift sifet",
     "change": "bedel beddel",
     "move": "7ewwel 7ewel",
-    "copy": "nqel n9el",
+    "move or copy": "nqel n9el nta9el",
+    "give the name": "semmi smmi smi",
     "show": "werri wri werrini wrini",
-    "tell": "gol goul goli goulli",
-    "give me": "3tini",
+    "tell": "gol goul goli goulli golha golih golhom",
+    "give me": "3tini 3tiwni",
+    "give": "3ti 3ta 3tih 3tiha",
     "get, bring": "jib jibli",
     "add up, gather": "jme3 jma3",
     "count, work out": "7seb 7sebli",
@@ -46,7 +51,7 @@ _ACTS = {
     "stop": "7bes wqef w9ef",
     "go on, finish": "kemmel",
     "start": "bda",
-    "try": "jerreb jereb",
+    "try": "jerreb jereb 7awel",
     "know": "3ref",
 }
 _MEANS = {
@@ -80,6 +85,7 @@ _MEANS = {
     "for me": "liya lia",
     "for him": "lih",
     "for her": "liha",
+    "with, by": "b",
     "named": "smito smiytha smiyto smiya",
     "of": "dyal dial",
     "my": "dyali diali",
@@ -134,7 +140,7 @@ _MEANS = {
     "everything": "kolchi koulchi",
     "all": "ga3",
     "some, a": "chi",
-    "one, a": "wa7ed we7da",
+    "one, a": "wa7ed we7da wahda wa7da",
     "a lot": "bzaf bezzaf",
     "money": "flous lflous",
     "price": "taman ttaman",
@@ -150,42 +156,99 @@ _MEANS = {
     "I have": "3ndi",
     "you have": "3ndek",
 }
-_KNOWN = {word: meaning for meaning, said in _MEANS.items() for word in said.split()}
+_OURS = {word: meaning for meaning, said in _MEANS.items() for word in said.split()}
+_DAILY = darija.read(darija.ACTS) | darija.read(darija.WORDS)
+_DOING = frozenset(_ACTS) | frozenset(darija.read(darija.ACTS).values())
 
 
-def _only_one(spelling: list[tuple[str, str]]) -> dict[str, str]:
-    """The spellings that belong to one meaning alone."""
+def _only_one(words: dict[str, str], shape: Callable[[str], str], letters: int = 0) -> dict[str, str]:
+    """The shapes that belong to one meaning alone."""
     found: dict[str, set[str]] = {}
-    for key, meaning in spelling:
-        found.setdefault(key, set()).add(meaning)
+    for word, meaning in words.items():
+        if len(shape(word)) >= letters:
+            found.setdefault(shape(word), set()).add(meaning)
     return {key: next(iter(meanings)) for key, meanings in found.items() if len(meanings) == 1}
 
 
-_BY_BONES = _only_one([(bones(word), meaning) for word, meaning in _KNOWN.items()])
-_BY_CONSONANTS = _only_one([(skeleton(word), meaning) for word, meaning in _KNOWN.items() if len(skeleton(word)) >= 3])
-
-
+# From the surest to the least: a word as it is listed, then what is left of it without its vowels. The words of a
+# request come before the others each time.
+_LOOKS: list[tuple[dict[str, str], Callable[[str], str]]] = [
+    (_OURS, str),
+    (_DAILY, str),
+    (_only_one(_OURS, bones), bones),
+    (_only_one(_DAILY, bones), bones),
+    (_only_one(_OURS, skeleton, 3), skeleton),
+    (_only_one(_DAILY, skeleton, 3), skeleton),
+]
 _WHO = re.compile(r"^(?:gha|ka)?[nty](?=.{2})")
+_NOW = re.compile(r"^(?:gha|ka|ta)(?=.{3})")
+# “It” and “them” at the end of an act: `mse7ha`, `beddelhom`.
+_WHOM = (("hom", " them"), ("ha", " it"), ("ih", " it"), ("eh", " it"), ("h", " it"))
+_NOT = re.compile(r"^ma[- ]?(.{3,})ch$")
+# “The”, and the small words that Arabic letters write together with the next one: `flmdina`, `فالمدينة`.
+_BEFORE = [("fl", "in the "), ("bl", "with the "), ("wl", "and the "), ("l", "the "), ("f", "in "), ("w", "and ")]
+
+
+def _listed(word: str) -> str | None:
+    return next((found for meanings, shape in _LOOKS if (found := meanings.get(shape(word)))), None)
+
+
+def _exactly(word: str) -> str | None:
+    """An act as it is listed, or with other vowels. Three consonants alone can be found in anything."""
+    found = _OURS.get(word) or _DAILY.get(word) or _BY_BONES.get(bones(word))
+    return found if found in _DOING else None
+
+
+def _act(word: str) -> str | None:
+    """`nkteb`, `kan9leb`, `ghatsift`: an act with the letters of who does it, and when."""
+    for before in (_WHO, _NOW):
+        act = before.sub("", word)
+        if act != word and (found := _listed(act)) in _DOING:
+            return found
+    return None
 
 
 def meaning_of(word: str) -> str | None:
     """`bghit`, `brit` and `بغيت` are one word, and so are `kteb`, `ktb` and `كتب`."""
-    if found := _KNOWN.get(word) or _BY_BONES.get(bones(word)) or _BY_CONSONANTS.get(skeleton(word)):
+    if found := _listed(word):
         return found
-    act = _WHO.sub("", word)
-    found = _KNOWN.get(act) or _BY_BONES.get(bones(act)) if act != word else None
-    return found if found in _ACTS else None
+    if found := _act(word):
+        return found
+    for letters, whom in _WHOM:
+        rest = word.removesuffix(letters)
+        if rest != word and len(rest) >= 3 and (found := _act(rest) or (_exactly(rest) if len(rest) >= 3 else None)):
+            return found + whom
+    if (without := _NOT.match(word)) and (found := meaning_of(without[1])):
+        return f"not {found}"
+    for letters, meaning in _BEFORE:
+        rest = word.removeprefix(letters)
+        # Only a word that is listed as it stands: three consonants can be found in anything.
+        if (
+            rest != word
+            and len(rest) >= 3
+            and (found := _OURS.get(rest) or _DAILY.get(rest) or _BY_BONES.get(bones(rest)))
+        ):
+            return meaning + found
+    return None
+
+
+_BY_BONES = _LOOKS[3][0] | _LOOKS[2][0]
 
 
 def meanings(sentence: str) -> str:
     """The words of a Darija sentence that are known, each with its meaning, in the order they were said."""
     known: dict[str, str] = {}
+    denied = False
     for word in words(sentence):
         # A capital letter in the middle of a sentence is a name the user gave (“Khdma”), not a word.
         name = word.start > 0 and word.text[:1].isupper()
         if word.is_break or name or word.text in known or re.search(r"\d{2,}|[./\\]", word.text):
             continue
         latin = word.key if arabic.is_arabic(word.text) else word.text.lower()
+        if denied and latin.endswith("ch"):
+            # `ma t9rach`: the word before said "not", and this one ends it.
+            latin = latin.removesuffix("ch")
+        denied = latin == "ma"
         if meaning := meaning_of(latin):
             known[word.text] = meaning
     return ", ".join(f"{said} = {meaning}" for said, meaning in known.items())

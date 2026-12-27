@@ -70,6 +70,24 @@ def aloud(text: str, sentences: int = 2) -> str:
     return " ".join(sentences_of(unmarked(text))[:sentences])
 
 
+# A first sentence this long is said from its first clause on: nobody waits in silence for its end.
+_LONG, _CLAUSE = 90, 24
+_COMMA = re.compile(r"(?<=[,;:،؛])\s+")
+
+
+def complete(text: str, sentences: int = 2) -> str:
+    """The part of an answer that will not change any more while the rest of it is still being written.
+
+    `aloud` of the finished answer begins with it. A sentence counts once another has begun, so the last one is
+    never in it.
+    """
+    found = sentences_of(unmarked(text))
+    if len(found) == 1 and len(found[0]) > _LONG:
+        cut = next((place.end() for place in _COMMA.finditer(found[0], _CLAUSE, len(found[0]) - _CLAUSE)), 0)
+        return found[0][:cut].rstrip()
+    return " ".join(found[:-1][:sentences])
+
+
 def sentences_of(text: str) -> list[str]:
     """The sentences of a text, on one line each. “Mr. Alaoui” is not where one ends."""
     found: list[str] = []
