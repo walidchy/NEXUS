@@ -26,9 +26,10 @@ The line is read before it runs (`security/commands.py`), and what it may cost d
 | Deletes, sends, reconfigures, ends a program, switches off | `rm -rf build`, `git push`, `reg add`, `taskkill`, `shutdown` | asked first, in every access level |
 | Goes for keys, saved passwords or the defences of the system; runs hidden or downloaded code; rewrites a disk | `cat ~/.ssh/id_rsa`, `curl … \| sh`, `powershell -enc …`, `Set-MpPreference`, `format D:` | never runs |
 
-This reading is what a careful person would make of the line. It is not a sandbox: a line can be written to
-hide what it does, and a script can do what its text does not show. What stands behind it is the rest of this
-page: the program runs as the user and not as an administrator, text from outside cannot start it (below),
+This reading is what a careful person would make of the line. A script whose text hides what it does
+(`__import__`, `getattr(os, …)`, a call into the system) is asked first, and one that unpacks or fetches code and
+runs it never runs. It is not a sandbox all the same: a line can be written so that its text does not show its
+effect. What stands behind it is the rest of this page: the program runs as the user and not as an administrator, text from outside cannot start it (below),
 everything is in the log, and Ctrl+Alt+Backspace ends it with every program it started.
 
 **What was read gives no orders.** Text from a web page, a search, a file in Downloads or the clipboard was
@@ -36,16 +37,24 @@ written by strangers. It is handed to the model marked as material, and the agen
 to respect that:
 
 - Once a task has read any such text, no change goes ahead without a yes, whatever the access level: not a
-  command, not a script, not a file that is written, moved or put in the bin. A page that says "run this"
-  gets a question on the screen with the command in it.
+  command, not a script, not a file that is written, moved or put in the bin, and nothing that outlasts the
+  task either: a memory is read by every task to come, and a reminder comes back in NEXUS's own voice. A page
+  that says "run this" gets a question on the screen with the command in it.
+- An answer that quotes such text stays marked for the rest of the conversation. After it, a command, a
+  script, a memory and a reminder wait for a yes in the next tasks too.
+- A no is final. Nothing else that was asked for in the same breath runs, and the model gets no tool with
+  which to try the same thing another way.
 - The names of the files in Downloads are shown to the model as material too, but a list of names does not
   start those questions: "move the photos from my downloads to the desktop" would otherwise ask once per
   photo. Reading what is inside a downloaded file does start them.
 - Once a task has read both the user's own data (a file, the output of a command, the screen) and text from
   outside, nothing leaves the computer without a yes either: no page is fetched, no search is made, no address
   is opened. So what was read cannot be sent away inside an address.
-- The web reader (`infrastructure/web.py`) never requests an address of this computer or of its network, and
-  follows a redirection only after checking where it leads.
+- The web reader (`infrastructure/web.py`) never requests an address of this computer or of its network. It
+  checks where a name leads before it asks, checks a redirection before it follows it, and looks again at the
+  address the connection really went to before it reads a word.
+- The name of a project is written in its files by whoever made it. Only letters and digits of it, forty at
+  most, reach the instructions of the model.
 
 **The end is told as it is.** When a change that was asked for did not happen, the answer is written by NEXUS
 from the steps themselves: what did not work, and why. The model's words are set aside, so "Done" is never
@@ -64,6 +73,8 @@ One switch, chosen on the first day and found on the first screen of Settings. I
 
 Until 0.4 there were two levels above asking, "Do what I ask" and "Never ask". They are one now, and it is the
 more careful of the two: a saved "Never ask" is asked before what cannot be undone from 0.5 on.
+
+A question is answered on the screen, by voice, or by typing yes or no while one step of the conversation waits.
 
 No choice reaches further than this:
 
