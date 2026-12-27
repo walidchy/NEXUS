@@ -4,6 +4,7 @@ Everything here is read from the parts themselves at the moment it is asked. Not
 report never holds a secret, a name of a person, or the place of the home folder.
 """
 
+import asyncio
 import contextlib
 import getpass
 import logging
@@ -20,8 +21,10 @@ from typing import TYPE_CHECKING, Any, Literal
 import psutil
 
 from nexus import __version__
-from nexus.infrastructure import sound
+from nexus.infrastructure import hardware, sound
 from nexus.security.redaction import redact
+from nexus.voice import recorder
+from nexus.voice import report as voice_report
 
 if TYPE_CHECKING:
     from nexus.bootstrap import Nexus
@@ -238,7 +241,15 @@ async def report(app: "Nexus") -> dict[str, Any]:
     vitals, process = app.monitor.latest, psutil.Process(os.getpid())
     with process.oneshot():
         own_memory, own_cpu = process.memory_info().rss, process.cpu_percent(None)
+    heard = await asyncio.to_thread(recorder.read, app.recorder.file)
     return {
+        "hardware": await asyncio.to_thread(hardware.probe),
+        "processes": await asyncio.to_thread(hardware.processes),
+        "voice": {
+            **voice_report.summary(heard),
+            # Until when the words NEXUS hears are written down too. Empty when they are not.
+            "kept_until": until if recorder.heard_is_kept(until := settings.keep_heard_until) else "",
+        },
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
         "version": __version__,
         "system": f"{platform.system()} {platform.release()}",
@@ -271,6 +282,10 @@ def written(found: dict[str, Any], log: Path) -> str:
         "COMPUTER",
         f"  processor {usage['cpu']:.0f}%, memory {usage['memory']:.0f}% of {usage['memory_total'] / megabytes / 1024:.1f} GB",
         f"  NEXUS itself: processor {usage['nexus_cpu']:.1f}%, memory {usage['nexus_memory'] / megabytes:.0f} MB",
+        *(f"  {line}" for line in hardware.written(found["hardware"]).splitlines()),
+        "",
+        "VOICE, FROM ITS FLIGHT RECORDER (the last seven days)",
+        *(f"  {line}" for line in voice_report.written(found["voice"], found["processes"]).splitlines()),
         "",
         "LAST ORDER",
     ]
@@ -298,6 +313,12 @@ def written(found: dict[str, Any], log: Path) -> str:
 def export(found: dict[str, Any], log: Path, folder: Path) -> Path:
     """Write the report where the user will find it, and say where."""
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"NEXUS-diagnostics-{datetime.now().strftime('%Y%m%d-%H%M%S')}.txt"
+    moment = datetime.now().strftime("%Y%m%d-%H%M%S")
+    target = folder / f"NEXUS-diagnostics-{moment}.txt"
     target.write_text(written(found, log), encoding="utf-8")
+    # The lines of the flight recorder go with it: they are what the numbers above were counted from.
+    lines = log.with_name("voice.jsonl")
+    if lines.exists():
+        cleaned = sanitize(lines.read_text(encoding="utf-8", errors="replace"))
+        (folder / f"NEXUS-voice-{moment}.jsonl").write_text(cleaned, encoding="utf-8")
     return target

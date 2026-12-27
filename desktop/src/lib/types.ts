@@ -311,6 +311,8 @@ export interface Settings {
   file_roots: string[]
   vision: boolean
   desktop_control: boolean
+  /** For a trial of the voice: until this moment, at most a day ahead, the words NEXUS hears are written to its log. */
+  keep_heard_until: string
   automations_paused: boolean
   /** How much is done without asking first: every change is asked, only what cannot be undone, or nothing. */
   trust: 'ask' | 'trusted' | 'full'
@@ -370,7 +372,36 @@ export interface PhoneLink {
 export type PartState = 'ok' | 'warn' | 'bad' | 'off'
 
 /** What `/diagnostics` answers. */
+/** The middle value and the one only one in twenty is slower than, in milliseconds. */
+export interface Spread { p50: number; p95: number; n: number }
+
+/** What the flight recorder of the voice counted in the last seven days. */
+export interface VoiceReport {
+  /** Until when the words are written down too. Empty when they are not. */
+  kept_until: string
+  hours: { resting: number; awake: number }
+  calls: { all: number; phrase: number; claps: number; dropped: number; with_request: number; without_request: number; without_request_per_hour: number | null }
+  windows: number
+  spoken: number
+  heard: { sentences: number; seconds: number; to_nexus: number; why: Record<string, number> }
+  latency_ms: Record<'call_to_window' | 'call_to_sound' | 'speech_end_to_text' | 'speech_end_to_reply' | 'speech_end_to_voice', Spread | null>
+  rest: { readings: number; cpu: number | null; cpu_max: number | null; memory_mb: number | null }
+}
+
+export interface Hardware {
+  system: string
+  processor: string
+  cores: number | null
+  threads: number | null
+  memory_gb: number
+  graphics: { name: string; memory_gb: number | null }[]
+  sound: { available: boolean; microphone?: { name: string; rate: number; latency_ms: number } | null; loudspeaker?: { name: string; rate: number; latency_ms: number } | null }
+}
+
 export interface Diagnosis {
+  hardware: Hardware
+  processes: { service: number; window: number; model: number }
+  voice: VoiceReport
   at: string
   version: string
   system: string

@@ -3,6 +3,7 @@
 import getpass
 import logging
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -98,10 +99,11 @@ def test_the_folder_of_any_user_is_taken_out_also_in_its_short_form() -> None:
     assert "~/projects" in clean
 
 
-async def test_the_export_is_one_sanitised_file(
+async def test_the_export_is_sanitised_and_the_lines_of_the_voice_go_with_it(
     nexus: Nexus, client: httpx.AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = tmp_path / "home"
+    nexus.recorder.note("mode", to="sleeping", was="off")
     (home / "Downloads").mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr(Path, "home", lambda: home)
     nexus.paths.logs.mkdir(parents=True, exist_ok=True)
@@ -121,8 +123,33 @@ async def test_the_export_is_one_sanitised_file(
     assert "~/Documents/cv.pdf" in text
     assert str(home) not in text
     assert "sk-abcdefghij" not in text
+    assert "VOICE, FROM ITS FLIGHT RECORDER" in text and "Graphics:" in text
+    (lines,) = (home / "Downloads").glob("NEXUS-voice-*.jsonl")
+    assert '"kind": "mode"' in lines.read_text(encoding="utf-8")
 
 
 async def test_the_page_reads_it_through_the_api(client: httpx.AsyncClient) -> None:
     found = (await client.get("/api/diagnostics")).json()
     assert {"at", "version", "system", "uptime_seconds", "parts", "last", "errors", "usage"} <= set(found)
+    assert {"hardware", "processes", "voice"} <= set(found)
+    assert found["voice"]["kept_until"] == "" and found["voice"]["calls"]["all"] == 0
+
+
+async def test_words_are_written_down_only_after_the_user_asked_and_the_sealed_log_says_since_when(
+    client: httpx.AsyncClient, nexus: Nexus
+) -> None:
+    """A trial of the voice. It is asked for one day at a time, in Diagnostics, and it can be ended at once."""
+    assert nexus.recorder.said("open Chrome") == {"words": 2}
+    until = (datetime.now(UTC) + timedelta(hours=24)).isoformat(timespec="seconds")
+    assert (await client.patch("/api/settings", json={"keep_heard_until": until})).status_code == 200
+    assert nexus.recorder.said("open Chrome") == {"words": 2, "text": "open Chrome"}
+    assert (await client.get("/api/diagnostics")).json()["voice"]["kept_until"] == until
+    newest = nexus.audit.read(limit=1)[0]
+    assert (newest.kind, newest.body) == ("settings.keep_heard", {"enabled": True})
+    await client.patch("/api/settings", json={"keep_heard_until": ""})
+    assert nexus.recorder.said("open Chrome") == {"words": 2}
+    assert nexus.audit.read(limit=1)[0].body == {"enabled": False}
+    # Asked for a week at once, it is not asked for at all.
+    far = (datetime.now(UTC) + timedelta(days=7)).isoformat(timespec="seconds")
+    await client.patch("/api/settings", json={"keep_heard_until": far})
+    assert nexus.recorder.said("open Chrome") == {"words": 2}

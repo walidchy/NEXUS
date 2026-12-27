@@ -1,18 +1,28 @@
 import { CircleCheck, CircleMinus, CircleX, Download, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { standing } from '@/components/PlanCard'
-import { Button, Card, cx, Failure, Loading, Meter } from '@/components/ui'
+import { Button, Card, cx, Failure, Loading, Meter, Switch } from '@/components/ui'
 import { api } from '@/lib/api'
 import { bytes, PLAN_STATE, percent, when } from '@/lib/format'
-import type { Diagnosis, PartState } from '@/lib/types'
+import type { Diagnosis, PartState, Spread } from '@/lib/types'
 import { useLoad } from '@/lib/use'
-import { attempt, toast } from '@/state/store'
+import { attempt, change, toast } from '@/state/store'
 
 const LOOK: Record<PartState, { icon: typeof CircleCheck; tone: string; word: string }> = {
   ok: { icon: CircleCheck, tone: 'text-cyan', word: 'Works' },
   warn: { icon: TriangleAlert, tone: 'text-amber', word: 'Needs attention' },
   bad: { icon: CircleX, tone: 'text-red', word: 'Does not work' },
   off: { icon: CircleMinus, tone: 'text-faint', word: 'Off' },
+}
+
+const DAY = 24 * 3600 * 1000
+
+/** “420 ms, 1 300 ms at the slow end”, or that nothing was measured yet. */
+const took = (found: Spread | null): string => (found ? `${found.p50} ms, ${found.p95} ms at the slow end` : 'Not measured yet')
+
+/** One reading of the voice: what it is, and what it was. */
+function Reading({ name, children, warn = false }: { name: string; children: React.ReactNode; warn?: boolean }) {
+  return <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 border-t border-line py-2.5 text-body first:border-0 first:pt-1"><dt>{name}</dt><dd className={warn ? 'text-amber' : 'text-soft'}>{children}</dd></div>
 }
 
 const lasted = (seconds: number): string => (seconds < 90 ? `${seconds} s` : seconds < 5400 ? `${Math.round(seconds / 60)} min` : `${(seconds / 3600).toFixed(1)} h`)
@@ -29,7 +39,8 @@ export default function Diagnostics() {
   }, [])
   if (found.state === 'loading') return <Loading what="Checking every part" />
   if (found.state === 'failed') return <Failure message={found.message} retry={reload} />
-  const { parts, last, errors, usage, version, system, uptime_seconds: uptime } = found.data
+  const { parts, last, errors, usage, version, system, uptime_seconds: uptime, voice, hardware, processes } = found.data
+  const card = hardware.graphics.map((graphics) => graphics.name + (graphics.memory_gb ? ` (${graphics.memory_gb} GB)` : '')).join(', ')
 
   const report = async (): Promise<void> => {
     setSaving(true)
@@ -77,6 +88,26 @@ export default function Diagnostics() {
           )}
         </Card>
       </div>
+      <Card title="Voice, from its flight recorder">
+        <p className="max-w-read text-note text-pretty text-soft">Counted from what the voice wrote down about itself in the last seven days: every call, every sentence it read, what it took for itself, and how long each stage took. No sound is kept, and no words.</p>
+        <dl className="mt-4">
+          <Reading name="Calls">{voice.calls.all ? `${voice.calls.all}, of which ${voice.calls.without_request} with no request after them${voice.calls.without_request_per_hour === null ? '' : ` (${voice.calls.without_request_per_hour} an hour)`}` : 'None yet'}</Reading>
+          <Reading name="Sentences read">{voice.heard.sentences ? `${voice.heard.sentences}, of which ${voice.heard.to_nexus} taken for NEXUS` : 'None yet'}</Reading>
+          <Reading name="From a call to the first sound">{took(voice.latency_ms.call_to_sound)}</Reading>
+          <Reading name="From the end of a sentence to the first word aloud">{took(voice.latency_ms.speech_end_to_voice)}</Reading>
+          <Reading name="At rest">{voice.rest.cpu === null ? 'Not measured yet' : `${voice.rest.cpu}% of one processor core, ${voice.rest.memory_mb} MB`}</Reading>
+          <Reading name="Programs of NEXUS that run" warn={processes.service > 1}>{processes.service} service, {processes.window} window, {processes.model} model</Reading>
+          <Reading name="This computer">{hardware.processor}, {hardware.memory_gb} GB{card ? `, ${card}` : ''}</Reading>
+        </dl>
+        <div className="mt-2 border-t border-line">
+          <Switch
+            on={voice.kept_until !== ''}
+            label="Write down the words too, for one day"
+            detail={voice.kept_until ? `Until ${when(voice.kept_until)}, what NEXUS hears is written next to what it did with it, with three seconds of sound around every call. It stays on this computer and is removed after a week.` : 'For a trial. What NEXUS hears is then written next to what it did with it, with three seconds of sound around every call. It stays on this computer, is removed after a week, and the switch turns itself off after a day.'}
+            onChange={(on) => void change({ keep_heard_until: on ? new Date(Date.now() + DAY).toISOString() : '' }).then(reload)}
+          />
+        </div>
+      </Card>
       <Card title="Recent warnings and errors">
         {!errors.length ? <p className="text-body text-soft">None since NEXUS started.</p> : (
           <ul className="max-h-72 overflow-auto">
@@ -91,7 +122,7 @@ export default function Diagnostics() {
       </Card>
       <Card title="Report a problem">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <p className="max-w-read text-note text-pretty text-soft">Saves this page and the end of the log as one text file. Passwords, keys, your name, the name of this computer, your home folder, mail and network addresses are taken out first. Read it before you send it.</p>
+          <p className="max-w-read text-note text-pretty text-soft">Saves this page and the end of the log as one text file, and the lines of the voice's flight recorder next to it. Passwords, keys, your name, the name of this computer, your home folder, mail and network addresses are taken out first. Read it before you send it.</p>
           <Button tone="main" icon={Download} disabled={saving} onClick={() => void report()}>Save a report</Button>
         </div>
         {saved && <p className="selectable num mt-4 border-t border-line pt-3.5 break-all text-cyan" role="status">{saved}</p>}

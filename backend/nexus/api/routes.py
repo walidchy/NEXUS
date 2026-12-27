@@ -27,6 +27,7 @@ from nexus.providers.ollama import Ollama
 from nexus.security import Approval, Forbidden, Mismatch
 from nexus.tools.base import ToolError
 from nexus.voice.engine import VoiceError
+from nexus.voice.recorder import heard_is_kept
 
 router = APIRouter()
 
@@ -621,6 +622,9 @@ async def change_settings(request: Request, body: dict[str, Any]) -> dict[str, A
         app.audit.write("settings.microphone", {"enabled": updated.voice.microphone})
     if before.trust != updated.trust:
         app.audit.write("settings.trust", {"before": before.trust, "now": updated.trust})
+    if (kept := heard_is_kept(updated.keep_heard_until)) != heard_is_kept(before.keep_heard_until):
+        # What is said in the room is written down from here on, or no longer. The sealed log says since when.
+        app.audit.write("settings.keep_heard", {"enabled": kept})
     shell = ("shortcut", "stop_shortcut", "start_with_system")
     if any(getattr(before, name) != getattr(updated, name) for name in shell):
         app.configure_shell()
@@ -734,7 +738,10 @@ async def diagnose(request: Request) -> dict[str, Any]:
 
 @router.post("/diagnostics/export", tags=["diagnostics"], status_code=201)
 async def export_diagnostics(request: Request) -> dict[str, Any]:
-    """Write the report and the end of the log, without secrets or names, into the Downloads folder."""
+    """Write the report and the end of the log, without secrets or names, into the Downloads folder.
+
+    The lines of the voice's flight recorder are put next to it. They hold words only if the user asked for that.
+    """
     app = nexus(request)
     downloads = Path.home() / "Downloads"
     found = await diagnostics.report(app)

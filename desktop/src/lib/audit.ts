@@ -13,6 +13,7 @@ export const KINDS: Record<string, string> = {
   'automation.enabled': 'Automation turned on', 'tool.enabled': 'Tool turned on', 'tool.disabled': 'Tool turned off',
   'settings.trust': 'Permissions changed', 'settings.microphone': 'Microphone', 'settings.vision': 'Screen reading',
   'settings.desktop_control': 'Desktop control', 'settings.automations_paused': 'Automations paused',
+  'settings.keep_heard': 'Words of the voice written down',
   'secret.saved': 'Key saved', 'download.started': 'Download started', 'update.installed': 'Update installed',
   'phone.on': 'Phone Link turned on', 'phone.off': 'Phone Link turned off',
   'phone.certificate': 'Certificate made', 'phone.certificate.renewed': 'New certificate made',
