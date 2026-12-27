@@ -10,6 +10,7 @@ from typing import Any
 from nexus.application.monitor import Monitor
 from nexus.application.operator import Operator
 from nexus.application.runner import Runner
+from nexus.domain.language.text import unmarked
 from nexus.infrastructure.database.repositories import Conversations
 from nexus.security.redaction import redact
 from nexus.voice.assistant import Assistant
@@ -18,7 +19,7 @@ _LINES, _STEPS, _PLANS = 6, 12, 3
 
 
 def _short(text: str, most: int) -> str:
-    text = str(redact(" ".join(text.split())))
+    text = str(redact(" ".join(unmarked(text).split())))
     return text if len(text) <= most else text[: most - 1].rstrip() + "…"
 
 

@@ -75,7 +75,8 @@ async def state(request: Request) -> dict[str, Any]:
 
 
 class Order(Body):
-    text: str = Field(min_length=1, max_length=2000)
+    # Long enough for a letter to translate or the output of a program that failed.
+    text: str = Field(min_length=1, max_length=20_000)
     conversation: str | None = Field(default=None, max_length=40)
     channel: Literal["typed", "voice"] = "typed"
 

@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from nexus.application.agent import Agent, Told
+from nexus.application.agent import Agent, Told, quoted
 from nexus.application.briefing import Briefing
 from nexus.application.bus import Bus
 from nexus.application.memory import own_name
@@ -30,7 +30,7 @@ from nexus.domain.language.instant import ASKED_BACK
 from nexus.domain.language.instant import plain as read_whole
 from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
-from nexus.domain.language.text import brief, fold, plain
+from nexus.domain.language.text import brief, plain
 from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
@@ -39,8 +39,10 @@ from nexus.infrastructure.database.repositories import Conversations, Plans
 from nexus.providers import Mind
 from nexus.providers.base import Turn
 from nexus.security.audit import AuditTrail
+from nexus.security.policy import Approval, Mismatch
 from nexus.security.redaction import redact
 from nexus.tools.base import Toolbox, ToolError
+from nexus.voice.commands import command_of
 
 log = logging.getLogger(__name__)
 # Answered without a plan, because nothing on the machine changes and nothing is measured.
@@ -58,25 +60,6 @@ _TALK = {
 }
 # Answered by the operator itself, never planned: talk, plus questions about NEXUS and "go to sleep".
 _ASIDE = _TALK | {Verb.ABOUT, Verb.REST}
-_YES = frozenset(
-    (
-        "yes",
-        "yeah",
-        "yep",
-        "sure",
-        "ok",
-        "okay",
-        "oui",
-        "ouais",
-        "d'accord",
-        "c'est ca",
-        "iyeh",
-        "ah",
-        "ih",
-        "wakha",
-        "safi",
-    )
-)
 # Tasks that have ended, kept for whoever asks what became of them. A conversation leaves no stored plan.
 _REMEMBERED = 24
 _SUGGESTION_SECONDS = 60.0
@@ -240,6 +223,8 @@ class Operator:
         channel: Literal["typed", "voice"] = "typed",
     ) -> Reply:
         text, spoken = plain(text).strip(), channel == "voice"
+        if not spoken and (answered := self._answered(text, conversation)):
+            return answered
         chat = self._conversations.open(conversation, title=text)
         if (
             self.lifecycle.phase not in RESTING
@@ -250,7 +235,7 @@ class Operator:
         self.enter(Phase.UNDERSTANDING)
         grammar = Grammar(self.catalogue(chat))
         suggested, self._suggested = self._suggested, None
-        if suggested and time.monotonic() < suggested[1] and fold(text).strip(" .!,") in _YES:
+        if suggested and time.monotonic() < suggested[1] and command_of(text) == "yes":
             text = suggested[0]
         reading = grammar.read(text)
         language = self._language(reading.language)
@@ -283,6 +268,27 @@ class Operator:
             unclear,
             origin,
         )
+
+    def _answered(self, text: str, conversation: str | None) -> Reply | None:
+        """A yes or a no that was typed while a step of this conversation waits for one."""
+        word = command_of(text)
+        if word not in {"yes", "no"}:
+            return None
+        waiting = [plan for plan in self._runner.active if plan.waiting and conversation in {None, plan.conversation}]
+        if len(waiting) != 1:
+            return None
+        plan = waiting[0]
+        said = self._say("user", plan.conversation, text, plan.language)
+        for step in plan.waiting:
+            try:
+                self._runner.answer(
+                    plan.id,
+                    step.id,
+                    Approval(choice="once" if word == "yes" else "refuse", fingerprint=step.fingerprint),
+                )
+            except Mismatch:
+                log.info("The step was answered on the screen at the same moment")
+        return Reply(conversation=plan.conversation, message=said, plan=public(plan), phase=self.lifecycle.phase)
 
     async def _aside(self, chat: str, goals: list[Goal], text: str, language: Language, origin: Origin) -> Reply:
         """What is answered without a plan: a question about NEXUS, "go to sleep", or ordinary talk."""
@@ -388,6 +394,8 @@ class Operator:
         }
         self._audit.write("task.finished", {"state": plan.state.value, **numbers}, plan.id)
         data: dict[str, Any] = {"by": self._mind.model.label if self._mind.model else "", **numbers}
+        if told.outside:
+            data["outside"] = True
         if plan.steps:
             data |= {"plan": plan.id, "result": plan.state.value}
         self._say("nexus", plan.conversation, plan.reply, plan.language, data=data)
@@ -604,13 +612,15 @@ class Operator:
 
     def _history(self, chat: str, question: str) -> list[Turn]:
         rows = self._conversations.messages(chat, limit=9)
-        turns: list[Turn] = [
-            {
-                "role": "user" if row["role"] == "user" else "assistant",
-                "content": row["text"][:1500],
-            }
-            for row in rows
-        ]
+        turns: list[Turn] = []
+        for row in rows:
+            # The request itself is given whole. What came before it is there for the thread of the talk.
+            said = row["text"] if row is rows[-1] else row["text"][:1500]
+            if row["role"] == "user":
+                turns.append({"role": "user", "content": said})
+            else:
+                # An answer made from a web page may repeat what the page said, orders included.
+                turns.append({"role": "assistant", "content": quoted(said) if row["data"].get("outside") else said})
         return turns or [{"role": "user", "content": question}]
 
     async def _look_again(self) -> bool:

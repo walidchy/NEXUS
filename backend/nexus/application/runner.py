@@ -184,6 +184,8 @@ class Runner:
             await self._act(plan, step, tool, params)
             step.data.setdefault("took_ms", round((time.perf_counter() - started) * 1000))
         except (ToolError, Forbidden, Mismatch) as error:
+            if getattr(error, "absent", False):
+                step.data["absent"] = True
             self._finish(plan, step, StepState.FAILED, error=str(error), hint=getattr(error, "hint", None))
         except TimeoutError:
             self._finish(

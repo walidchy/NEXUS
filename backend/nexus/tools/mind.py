@@ -31,6 +31,7 @@ class Remember(_MemoryTool):
     risk = Risk.READ_ONLY
     summary = "Keep a fact or a preference for later conversations. Only when the user asks you to remember it."
     offered = True
+    lasting = True
 
     async def run(self, params: TextParams, box: Toolbox) -> Outcome:
         if holds_secret(params.text):
@@ -84,6 +85,7 @@ class RemindSet(Tool[RemindParams]):
     summary = "Remind the user later: `minutes` from now, and the `message` to show then."
     params = RemindParams
     offered = True
+    lasting = True
 
     def title(self, params: RemindParams, box: Toolbox, language: Language) -> str:
         return say(self.name, language, delay=delay(params.minutes, language))

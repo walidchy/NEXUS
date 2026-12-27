@@ -25,7 +25,7 @@ from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hosts import HostError
 from nexus.infrastructure.supervisor import Run
-from nexus.security.commands import Rating, rate
+from nexus.security.commands import Rating, rate, rate_script
 from nexus.security.places import Forbidden
 from nexus.security.policy import Scope
 from nexus.security.redaction import redact
@@ -262,7 +262,7 @@ class CodeRun(Tool[CodeParams]):
     limit: ClassVar[float] = 630.0
 
     def risk_of(self, params: CodeParams) -> Risk:
-        risk = rate(params.code).risk
+        risk = rate_script(params.code).risk
         # A script cannot be shown to only look, however harmless it reads.
         return Risk.SENSITIVE if risk is Risk.READ_ONLY else risk
 
@@ -274,7 +274,7 @@ class CodeRun(Tool[CodeParams]):
         return say(self.name, language, lines=len(params.code.strip().splitlines()))
 
     def scope(self, params: CodeParams, box: Toolbox) -> Scope:
-        rating = rate(params.code)
+        rating = rate_script(params.code)
         first = _brief(params.code.strip().splitlines()[0] if params.code.strip() else "", 120)
         forbidden = None
         if rating.risk is Risk.PROHIBITED:
@@ -308,6 +308,12 @@ class CodeRun(Tool[CodeParams]):
         finally:
             script.unlink(missing_ok=True)
         code, output = run.process.returncode or 0, _shown(list(run.log))
+        if code and "FileNotFoundError" in output:
+            # A real model tried four times to find out why `open('notes.txt')` found nothing.
+            output += (
+                "\nThe script runs in a folder of its own. Open the user's files by their full path, "
+                f"like {box.places.home / 'Documents' / 'notes.txt'}."
+            )
         return Outcome(
             summary=f"Exit code {code} after {time.perf_counter() - began:.1f} s",
             data={"code": code, "output": output[-1500:]},

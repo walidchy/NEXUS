@@ -133,7 +133,7 @@ async def test_an_order_from_start_to_end(client: httpx.AsyncClient, nexus: Nexu
 
 @pytest.mark.parametrize(
     "body",
-    [{}, {"text": ""}, {"text": "x" * 3000}, {"text": "hi", "sudo": True}, {"text": "hi", "channel": "automation"}],
+    [{}, {"text": ""}, {"text": "x" * 20_001}, {"text": "hi", "sudo": True}, {"text": "hi", "channel": "automation"}],
 )
 async def test_orders_are_typed(client: httpx.AsyncClient, body: dict[str, object]) -> None:
     assert (await client.post("/api/orders", json=body)).status_code == 422

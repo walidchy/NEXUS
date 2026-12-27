@@ -1,19 +1,22 @@
 """From goals to a graph of steps. The planner knows what depends on what; it runs nothing."""
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from nexus.domain.clock import new_id, stamp
 from nexus.domain.language import control
 from nexus.domain.language.known import WEB_SEARCH, site
 from nexus.domain.language.types import Goal, Kind, Language, Unclear, Verb
-from nexus.domain.plan import Origin, Plan, Risk, Step, order
+from nexus.domain.plan import SATISFIED, Origin, Plan, Risk, Step, order
 from nexus.infrastructure.detect import Project
+from nexus.security.commands import Rating, rate_file
 from nexus.security.policy import Policy, fingerprint
-from nexus.tools.base import Registry, Toolbox, ToolError
+from nexus.tools.base import Params, Registry, Toolbox, ToolError
 
 # Why a step that would otherwise just run is shown first. Both are said to the user as they are.
 AFTER_OUTSIDE = "NEXUS read text from outside in this task, so it shows every change first"
+AFTER_EARLIER = "This conversation quotes text from outside, so NEXUS shows a command before it runs it"
 AFTER_BOTH = "NEXUS has read your own data and text from outside in this task, so it asks before anything leaves"
 
 
@@ -83,17 +86,29 @@ class Planner:
         """A step with its scope, its risk and the decision that applies to it.
 
         `read` is what the task has taken in so far: "outside" for text written by strangers, "private"
-        for the user's own data. It never widens what a step may do. It only makes some steps wait.
+        for the user's own data, "earlier" for an answer given before in this conversation that quotes
+        text from outside. It never widens what a step may do. It only makes some steps wait.
         """
         found = self._registry.get(tool)
         valid = self._registry.validate(tool, params)
         clean = valid.model_dump(mode="json")
         scope = found.scope(valid, self._box)
         risk = found.risk_of(valid)
+        if found.free and (script := self._written_here(plan, valid)):
+            # `python clean.py` says nothing of what clean.py does, and this task wrote it a moment ago.
+            if script.risk is Risk.PROHIBITED:
+                never = f"NEXUS never runs this: {script.why}"
+                scope = scope.model_copy(update={"forbidden": scope.forbidden or never})
+            elif script.risk is Risk.DESTRUCTIVE and risk is not Risk.DESTRUCTIVE:
+                risk = script.risk
+                scope = scope.model_copy(update={"label": f"{scope.label} — {script.why}"})
         caution = None
-        if "outside" in read and (found.free or risk in {Risk.SENSITIVE, Risk.DESTRUCTIVE}):
-            # A page can ask for a file to be written as easily as for a command to be run.
+        if "outside" in read and (found.free or found.lasting or risk in {Risk.SENSITIVE, Risk.DESTRUCTIVE}):
+            # A page can ask for a file to be written as easily as for a command to be run, or for something to
+            # be remembered, which every later task would then be told.
             caution = AFTER_OUTSIDE
+        elif "earlier" in read and (found.free or found.lasting):
+            caution = AFTER_EARLIER
         elif {"outside", "private"} <= read and found.sends:
             caution = AFTER_BOTH
         decision = self._policy.decide(
@@ -120,6 +135,18 @@ class Planner:
             reason=decision.reason,
             rememberable=decision.rememberable,
         )
+
+    @staticmethod
+    def _written_here(plan: Plan, params: Params) -> Rating | None:
+        """The most that a script this task wrote can cost, when the line about to run names it."""
+        line = " ".join(value for value in params.model_dump().values() if isinstance(value, str))
+        written = {
+            Path(step.data["path"])
+            for step in plan.steps
+            if step.tool == "files.write" and step.state in SATISFIED and step.data.get("path")
+        }
+        costs = [found for path in written if path.name in line and (found := rate_file(path))]
+        return max(costs, key=lambda cost: list(Risk).index(cost.risk), default=None)
 
     @staticmethod
     def _merge(drafts: list[_Draft]) -> list[_Draft]:

@@ -116,7 +116,7 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
           placeholder={awake ? 'Go on, I am listening' : 'Tell NEXUS what to do'}
           spellCheck={false}
           autoComplete="off"
-          maxLength={2000}
+          maxLength={20000}
           className="h-full min-w-0 flex-1 bg-transparent px-1 text-heading text-ink outline-none placeholder:text-faint select-text"
         />
       )}

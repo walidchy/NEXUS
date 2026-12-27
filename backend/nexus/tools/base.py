@@ -40,9 +40,11 @@ class Params(BaseModel):
 class ToolError(Exception):
     """Something went wrong in a way the user can act on."""
 
-    def __init__(self, message: str, hint: str | None = None) -> None:
+    def __init__(self, message: str, hint: str | None = None, absent: bool = False) -> None:
         super().__init__(message)
         self.hint = hint
+        # There is nothing by the name that was given: a slip of whoever named it, or a thing that is gone.
+        self.absent = absent
 
 
 class Fact(BaseModel):
@@ -111,6 +113,8 @@ class Tool[P: Params](ABC):
     free: ClassVar[bool] = False
     # It reaches out of this computer.
     sends: ClassVar[bool] = False
+    # What it does outlasts the task without being rated as a change: something remembered, a reminder.
+    lasting: ClassVar[bool] = False
     # What its result brings into the conversation: the user's own data ("private"), text written by
     # strangers ("outside"), or both. A step may add "outside" itself, for a file that was downloaded.
     brings: ClassVar[frozenset[str]] = frozenset()

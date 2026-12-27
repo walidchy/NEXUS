@@ -63,6 +63,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "files.write": ("Write {name}", "Écrire {name}", "Nkteb {name}"),
     "files.write.replace": ("Rewrite {name}", "Réécrire {name}", "N3awed nkteb {name}"),
     "files.write.append": ("Add to {name}", "Ajouter à {name}", "Nzid f {name}"),
+    "files.edit": ("Change {name}", "Modifier {name}", "Nbeddel f {name}"),
     "files.copy": ("Copy {name} to {place}", "Copier {name} vers {place}", "Ghadi ncopi {name} l {place}"),
     "shell.run": ("Run: {command}", "Exécuter : {command}", "Ghadi nkhdem: {command}"),
     "code.run": (
@@ -172,6 +173,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "{count} étapes n'ont pas marché, la première : {step}. {problem}",
         "{count} dyal les étapes ma khdmouch, l-lowla: {step}. {problem}",
     ),
+    "agent.you_said_no": ("You said no to it.", "Vous avez dit non.", "Ma bghitihach."),
     "agent.was_done": ("What was done: {steps}.", "Ce qui a été fait : {steps}.", "Li tdar: {steps}."),
     "agent.stopped_steps": (
         "I stopped after {count} rounds of work, and it is not finished.",
@@ -182,6 +184,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "I stopped because it was taking too long, and it is not finished.",
         "Je me suis arrêté car c'était trop long, et ce n'est pas terminé.",
         "7best 7it tawlat bezzaf, w mazal ma salat.",
+    ),
+    "agent.cut": (
+        "Your text was longer than this model can read at once, so I left out a part in the middle.",
+        "Votre texte était plus long que ce que ce modèle peut lire d'un coup, j'ai donc laissé de côté une partie du milieu.",
+        "Ma 9ritch kolchi: lktaba li sifti twila 3la had l-modèle, donc khellit chi 7aja mn lwest.",
     ),
     "agent.silent_done": ("Done.", "C'est fait.", "Safi."),
     "agent.silent": ("I have no answer for that.", "Je n'ai pas de réponse à cela.", "Ma 3ndich jwab 3la hadchi."),
