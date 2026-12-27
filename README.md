@@ -34,14 +34,15 @@ The picture is a real run. The order was “start Sentinel AI and check PostgreS
 
 ### Without touching anything
 
-NEXUS waits near the clock for **“Hey Jarvis”**, **“Hey NEXUS”** or two claps, greets you by name, answers
-aloud and keeps listening for what you say next. A small window comes over whatever you are doing, shows what
-it heard and what it says, and makes room again by itself. “Go to sleep” ends the conversation and “mute your
-microphone” closes the microphone. Said to NEXUS itself: stop talking, cancel that, keep listening, repeat
+NEXUS waits near the clock for **“Hey Jarvis”** or two claps, greets you by name and answers aloud. For eight
+seconds after each answer it listens for what you say next, with no name needed. Then it rests and waits for
+its name again: what people say in the room is not for it, and it does not answer them. A small window comes
+over whatever you are doing, shows what it heard and what it says, and makes room again by itself. Closing the
+window makes it quiet. Said to NEXUS itself: stop talking, cancel that, keep listening, go to sleep, repeat
 that, speak louder, speak more slowly, switch to French, what are you doing.
 
-The microphone opens only after you said yes to it. A small detector on your computer waits for the phrase
-and drops everything else at once. Nothing is recorded and nothing is sent anywhere.
+The microphone opens only after you said yes to it. While NEXUS rests, a small detector on your computer waits
+for the phrase and drops everything else at once: nothing is read. No sound is kept and nothing is sent anywhere.
 
 It also opens applications, finds things inside your files, explains the error on your screen, moves and renames files, runs the tests of a project, remembers what you tell it, clicks and types in other programs, and repeats a job every morning.
 
@@ -71,7 +72,7 @@ flowchart LR
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/permission.webp" alt="A plan of two steps that waits for permission, with the choices for each step"><br><b>It asks as much as you want.</b> Before every change, only before what cannot be undone, or never: you choose once. What it only overheard is always asked.</td>
+<td width="50%"><img src="docs/images/permission.webp" alt="A plan of two steps that waits for permission, with the choices for each step"><br><b>It asks as much as you want.</b> Before every change, only before what cannot be undone, or never: you choose once. What was not said to it is never an order.</td>
 <td width="50%"><img src="docs/images/project.webp" alt="A project with its commands and the services it needs"><br><b>It knows your projects.</b> It reads their files to learn how they start. It runs nothing to find out.</td>
 </tr>
 <tr>
@@ -136,7 +137,7 @@ Every push runs the tests on Windows and Linux, uses the window as a person woul
 
 ## Where it stands
 
-Tried in a real room with a real microphone, 0.3 went on listening after a call and answered people who had not spoken to it. Version 0.3.1 changes nothing of that yet: it measures it. The voice now keeps a flight recorder, and the work goes on in phases, each one ending with a measurement on a real laptop. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
+Tried in a real room with a real microphone, 0.3 went on listening after a call and answered people who had not spoken to it. 0.3.1 gave the voice a flight recorder, and 0.4 ends that behaviour: NEXUS acts only on what is said to it. Eleven tests that failed on 0.3 say so, in a pretend room. The proof on a real laptop, the model that carries out tasks by itself, and fewer settings are the next phases. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
 
 ## License
 

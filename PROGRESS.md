@@ -189,8 +189,8 @@ Walid handed all five over on 27 December. Each took the default of the plan.
 
 | Phase | What | State | Shown by |
 | :-- | :-- | :-- | :-- |
-| 0. See the truth | A flight recorder of the voice, `nexus report` and its card in Diagnostics, a description of the hardware, the eleven tests of what 0.3 gets wrong. No behaviour is changed | **Done in 0.3.1, and waiting for its trial** | `test_recorder.py`, `test_assistant.py`, `test_diagnostics.py`, `e2e/journeys.spec.ts`; the eleven tests are marked as known failures |
-| 1. Stop the misbehaviour | Attention only after a call and for eight seconds after an answer, nothing for sound that was not addressed, one NEXUS at a time, close means quiet, quit ends everything, the monitor rests | Next | The eleven tests pass, and two hours on Walid's laptop show one false activation at most |
+| 0. See the truth | A flight recorder of the voice, `nexus report` and its card in Diagnostics, a description of the hardware, the eleven tests of what 0.3 gets wrong. No behaviour is changed | **Done in 0.3.1.** Its trial on the laptop was not run: Walid asked for the work to go on, and the trial moved to 0.4 | `test_recorder.py`, `test_assistant.py`, `test_diagnostics.py`, `e2e/journeys.spec.ts`; the eleven tests are marked as known failures |
+| 1. Stop the misbehaviour | See below | **Done in 0.4.0, in the pretend room. Not yet measured on the laptop** | The eleven tests pass. `test_assistant.py`, `test_instance.py`, the Rust tests of the shell |
 | 2. The brain | A model that calls tools in a loop, general tools for files, a command line and the web, one access level, and forty tasks with a check each | Planned | 90% of the tasks, and never “done” for what was not done |
 | 3. The voice | Its own voice taken out of the microphone, a wake word measured on Walid's recordings, hearing for Darija, answers that start while they are still being made | Planned | An eight-hour day on his laptop |
 | 4. Simple | A first run of three steps and one screen of settings; memory only when asked | Planned | From installing to the first spoken task in three minutes |
@@ -199,10 +199,31 @@ Walid handed all five over on 27 December. Each took the default of the plan.
 Parked until phases 1 to 4 pass: Phone Link beyond its first step, new screens, new rules of the grammar, new work
 on the look.
 
+### Phase 1, as built
+
+| What | How it is now | Shown by |
+| :-- | :-- | :-- |
+| Attention | After a call, and for eight seconds after each answer, NEXUS listens on. A sentence is for NEXUS when it carries its name, is the first thing after a call, or is a word or an order it knows said in those seconds. Anything else is not answered, not shown, not kept, and does not make the conversation longer. Then it rests, and while it rests nothing is read | `test_not_addressed.py` (eleven, all failed on 0.3), `test_assistant.py` |
+| “Keep listening” | Still a spoken word, and strict: past the eight seconds only a sentence with the name counts, and two minutes of silence end it. The setting that kept every conversation open is gone, and an installation that had it saved loses it | `test_told_to_keep_listening_it_needs_its_name…`, `test_database.py` |
+| An order nobody gave it | No longer exists as a kind of order. The rule that such an order may open something but not change anything is removed with it | `test_an_order_that_nobody_gave_nexus…` |
+| Its own voice | Nothing takes it out of the microphone yet. Until then NEXUS is deaf for half a second plus the delay of the loudspeaker after it spoke, and a sentence that sounds like what it said in the last fifteen seconds is let go | `test_its_own_sentence_come_back_through_the_room…` |
+| What it says aloud | A few words when it did not understand (“I did not get that.”), and the first two sentences of an answer of a language model. The long refusal that was read out to Walid's room is one of the tests | `test_mind.py` |
+| The window | Asked for once per call. It was asked for twice | `test_a_call_and_an_order_leave_their_lines…` |
+| One phrase | “Hey Jarvis” alone by default. The three phrases that 0.3 saved with every setting count as never chosen | `test_database.py` |
+| One NEXUS | The data folder is held by one service. A second one says so and ends, and the window shows the sentence | `test_instance.py`, `service.rs` |
+| Closed means quiet | Closing the large window stops the voice and ends the conversation | `lib.rs`. **Not run on Windows by a person** |
+| Quit | The service ends when the pipe of its window closes, however the window ended. That was already so, and is still to be looked at in the Task Manager | [the trial](docs/TRIAL.md), step 8 |
+| The monitor | The computer is measured every second only while a window, a phone or a terminal watches. Otherwise every ten seconds | `test_nobody_watching_means_one_reading_every_ten_seconds` |
+
+Not done in this phase, and why: the two-stage wake word and the echo cancellation belong to phase 3 and need
+recordings of the real room. The service and its children are not in a Windows job object: the pipe already ends
+them, and step 8 of the trial says whether that holds.
+
 ### What Walid has to do now
 
-Install 0.3.1 and follow [the trial](docs/TRIAL.md): half an hour of ordinary use and five minutes of a script,
-then send the two files that **Diagnostics, Save a report** writes. Phase 1 starts from what they say.
+Install 0.4.0 and follow [the trial](docs/TRIAL.md): half an hour of ordinary use and five minutes of a script,
+then send the two files that **Diagnostics, Save a report** writes. They say whether NEXUS stays silent in a real
+room, how fast it answers, and what it costs at rest.
 
 ## Known limits
 
