@@ -45,6 +45,11 @@ jobs:
           "$service" do --dry-run "why is my computer slow?"
           # The detectors of the voice are files beside the code. This fails when one was left out of the build.
           "$service" selftest
+      # A computer need not have a Python of its own. The scripts NEXUS writes run with the one that comes along.
+      - name: The Python that comes along runs a script
+        run: |
+          cp backend/packaging/check.py "$RUNNER_TEMP/check.py"
+          backend/packaging/dist/nexus-service/nexus-python.exe "$RUNNER_TEMP/check.py"
 
       - run: npm ci
         working-directory: desktop

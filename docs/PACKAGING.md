@@ -2,6 +2,8 @@
 
 `NEXUS-Setup.exe` holds the window (Tauri) and the service (PyInstaller, one folder). It installs for the current user, without administrator rights, and brings WebView2 if Windows does not have it.
 
+Beside the service lies `nexus-python.exe`: a Python with the whole standard library and nothing of NEXUS (`backend/packaging/script.py`). The short scripts NEXUS writes run with it, so the computer needs no Python of its own.
+
 ## Build it
 
 On Windows, with Python, Node.js, Rust and the Visual Studio build tools:

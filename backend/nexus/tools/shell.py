@@ -9,6 +9,7 @@ when its time is up or when the task is cancelled.
 
 import ast
 import asyncio
+import contextlib
 import os
 import re
 import shutil
@@ -52,6 +53,13 @@ _QUIET = {
     "npm_config_update_notifier": "false",
     "CI": "1",
 }
+# What a program says about a file that is not where it looks. A model that reads only this gives up.
+_NOT_THERE = re.compile(
+    r"no such file|(?<!command )not found|cannot find the (?:file|path)|does not exist|introuvable|n'existe pas"
+    r"|pas (?:été )?trouvé",
+    re.I,
+)
+_FILE = re.compile(r"[\w()-]+(?:\.[\w()-]+)*\.\w{1,5}\b")
 _POWERSHELL = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
 
 
@@ -89,7 +97,13 @@ async def _wait(run: Run, box: Toolbox, seconds: float) -> bool:
 
 
 class ShellParams(Params):
-    model_config = ConfigDict(frozen=True, extra="forbid", str_max_length=8000)
+    # A model that may leave out the folder does, also when it was told one, and then says that it went there.
+    model_config = ConfigDict(
+        frozen=True,
+        extra="forbid",
+        str_max_length=8000,
+        json_schema_extra=lambda schema: schema["required"].append("folder"),
+    )
 
     command: str
     # The folder to run it in. Empty is the user's own folder.
@@ -112,8 +126,9 @@ class ShellRun(Tool[ShellParams]):
 
     def describe(self) -> str:
         return (
-            f"Run one {shell_name()} command on this computer and read its output and exit code. "
-            "`folder` is where it runs. It cannot answer questions, so pass the flags that make a program "
+            f"Run one {shell_name()} command on this computer and read its output: git, npm, pip, node --version, "
+            "python --version, a build, a script that was saved, and whatever no other tool does. "
+            "`folder` is where it runs, like Documents. It cannot answer questions, so pass the flags that make a program "
             "not ask (-y, --yes). Set `background` for a server or anything that keeps running."
         )
 
@@ -183,7 +198,7 @@ class ShellRun(Tool[ShellParams]):
         return Outcome(
             summary=f"Exit code {code} after {took:.1f} s",
             data={"code": code, "seconds": round(took, 1), "output": output[-1500:]},
-            told=f"exit code {code}\n{output or '(no output)'}",
+            told=f"exit code {code}\n{output or '(no output)'}{_what_helps(output, folder, box)}",
         )
 
     async def verify(self, params: ShellParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
@@ -200,6 +215,21 @@ class ShellRun(Tool[ShellParams]):
                 detail="" if code == 0 else last[0][:300],
             )
         ]
+
+
+def _what_helps(output: str, folder: Path, box: Toolbox) -> str:
+    """What a model cannot know when a program missed something: where it ran, and where that file really is.
+
+    A real model tried four times to find out why `open('notes.txt')` found nothing, and two others gave up.
+    """
+    if "ModuleNotFoundError" in output:
+        return "\n(That library is not here. Call code_run again now, and import only what Python has: csv, json, statistics.)"
+    if not _NOT_THERE.search(output):
+        return ""
+    names = list(dict.fromkeys(_FILE.findall(output)))[-3:]
+    near = [path for name in names for path in box.places.named(name, limit=2) if path.parent != folder]
+    found = f"There is {' and '.join(map(str, near[:3]))}." if near else "files.find says where a file is."
+    return f"\n(It ran in {folder}, and paths begin there. {found})"
 
 
 def _brief(command: str, length: int = 80) -> str:
@@ -232,14 +262,34 @@ def _shown_at_the_end(code: str) -> str:
     return f"{before}\n_ = ({held})\nif _ is not None:\n    print(_)\n".lstrip("\n")
 
 
-def _python() -> str | None:
-    """The user's own Python. The one inside the installed NEXUS only runs NEXUS."""
+def _beyond(code: str) -> set[str]:
+    """What a script imports that is not in the standard library."""
+    try:
+        parts = list(ast.walk(ast.parse(code)))
+    except SyntaxError:
+        return set()
+    names = {alias.name for part in parts if isinstance(part, ast.Import) for alias in part.names}
+    names |= {part.module for part in parts if isinstance(part, ast.ImportFrom) and part.module and not part.level}
+    return {name.partition(".")[0] for name in names} - sys.stdlib_module_names
+
+
+async def _python(code: str, box: Toolbox) -> str:
+    """Which Python runs this script.
+
+    The installed NEXUS brings one along (`packaging/script.py`), so that a script runs on a computer that has none.
+    It knows the standard library. A script that needs more is for the user's own, if there is one.
+    """
     if not getattr(sys, "frozen", False):
         return sys.executable
-    for name in ("python", "python3", "py"):
+    for name in ("python", "python3", "py") if _beyond(code) else ():
+        # On a Windows that has none, `python` is there all the same, and only says where to get it.
         if found := shutil.which(name):
-            return found
-    return None
+            with contextlib.suppress(HostError):
+                ended, said = await box.host.call([found, "--version"], limit=5)
+                if ended == 0 and said.startswith("Python 3"):
+                    return found
+    here = Path(sys.executable)
+    return str(here.with_name(f"nexus-python{here.suffix}"))
 
 
 class CodeParams(Params):
@@ -254,7 +304,8 @@ class CodeRun(Tool[CodeParams]):
     risk = Risk.SENSITIVE
     summary = (
         "Run a short Python script and read what it prints. For arithmetic, dates, counting, or working "
-        "through data. It runs in a scratch folder of its own."
+        "through data. It has the standard library (csv, json, statistics) and no pandas. Paths start in the "
+        "user's folder, like Documents/sales.csv. Other programs go through shell.run."
     )
     params = CodeParams
     offered = True
@@ -289,16 +340,16 @@ class CodeRun(Tool[CodeParams]):
         )
 
     async def run(self, params: CodeParams, box: Toolbox) -> Outcome:
-        python = _python()
-        if python is None:
-            raise ToolError("Python is not installed on this computer, so NEXUS cannot run a script.")
+        python = await _python(params.code, box)
         scratch = self._scratch(box)
         scratch.mkdir(parents=True, exist_ok=True)
         script = scratch / f"run-{now():%Y%m%d-%H%M%S}-{os.getpid() % 1000}.py"
         script.write_text(_shown_at_the_end(params.code), encoding="utf-8")
         began = time.perf_counter()
         try:
-            run = await box.supervisor.start("code", script.stem, script.name, (python, str(script)), scratch, _QUIET)
+            # In the user's folder, where every other tool begins as well: `Documents/sales.csv` is the same file here.
+            home = box.places.home
+            run = await box.supervisor.start("code", script.stem, script.name, (python, str(script)), home, _QUIET)
         except HostError as error:
             raise ToolError(str(error)) from error
         try:
@@ -308,16 +359,10 @@ class CodeRun(Tool[CodeParams]):
         finally:
             script.unlink(missing_ok=True)
         code, output = run.process.returncode or 0, _shown(list(run.log))
-        if code and "FileNotFoundError" in output:
-            # A real model tried four times to find out why `open('notes.txt')` found nothing.
-            output += (
-                "\nThe script runs in a folder of its own. Open the user's files by their full path, "
-                f"like {box.places.home / 'Documents' / 'notes.txt'}."
-            )
         return Outcome(
             summary=f"Exit code {code} after {time.perf_counter() - began:.1f} s",
             data={"code": code, "output": output[-1500:]},
-            told=f"exit code {code}\n{output or '(it printed nothing)'}",
+            told=f"exit code {code}\n{output or '(it printed nothing)'}{_what_helps(output, home, box)}",
         )
 
     async def verify(self, params: CodeParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:

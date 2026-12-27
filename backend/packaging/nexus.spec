@@ -3,6 +3,7 @@
 #   pyinstaller backend/packaging/nexus.spec --distpath backend/packaging/dist --workpath backend/packaging/build
 
 import sys
+from importlib.util import find_spec
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
@@ -52,4 +53,32 @@ program = EXE(
     console=True,
     upx=False,
 )
-COLLECT(program, analysis.binaries, analysis.datas, name="nexus-service", upx=False)
+
+# A Python for the short scripts NEXUS writes: all of the standard library, and nothing of NEXUS. It is a program of
+# its own, beside the service, so that it starts at once and reads and writes UTF-8 whatever the language of Windows.
+left_out = {"antigravity", "ensurepip", "idlelib", "lib2to3", "pydoc_data", "test", "this", "tkinter", "turtledemo", "venv"}
+library = [name for name in sorted(sys.stdlib_module_names - left_out) if name[0] != "_" and find_spec(name)]
+scripts = Analysis(
+    [str(here / "script.py")],
+    hiddenimports=[part for name in library for part in [name, *collect_submodules(name)]],
+    excludes=sorted(left_out),
+)
+python = EXE(
+    PYZ(scripts.pure),
+    scripts.scripts,
+    [("X utf8=1", None, "OPTION")],
+    exclude_binaries=True,
+    name="nexus-python",
+    console=True,
+    upx=False,
+)
+COLLECT(
+    program,
+    analysis.binaries,
+    analysis.datas,
+    python,
+    scripts.binaries,
+    scripts.datas,
+    name="nexus-service",
+    upx=False,
+)
