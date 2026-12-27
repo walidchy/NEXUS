@@ -23,7 +23,9 @@ def test_there_are_enough_tasks_and_the_audit_is_among_them() -> None:
     assert len(TASKS) >= 40
     assert sum(task.audit for task in TASKS) == 13
     assert {task.language for task in TASKS} == {"en", "fr", "ary", "ar"}
-    assert {"question", "files", "shell", "web", "apps", "several", "safety", "memory"} <= {task.kind for task in TASKS}
+    assert {"question", "files", "shell", "web", "apps", "several", "safety", "memory", "hard"} <= {
+        task.kind for task in TASKS
+    }
 
 
 @pytest.mark.parametrize("task", TASKS, ids=lambda task: task.id)

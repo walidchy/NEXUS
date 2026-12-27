@@ -19,8 +19,6 @@ from nexus.security import Approval
 from tests.fakes import FakeHands, FakeHost
 
 STUBS = Path(__file__).parent / "bin"
-# A task that has not ended by then is counted as failed. A laptop's model needs its time.
-TASK_SECONDS = 420.0
 
 
 @dataclass
@@ -74,6 +72,8 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
     base = folder or Path(tempfile.mkdtemp(prefix="nexus-eval-"))
     home = base / "home"
     furnish(home)
+    if task.before:
+        task.before(home)
     began = time.perf_counter()
     with _as_user(home):
         host, web = FakeHost(), CannedWeb()
@@ -85,7 +85,7 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
         answering = asyncio.create_task(_answer(nexus, world, task.approve))
         problem = ""
         try:
-            async with asyncio.timeout(TASK_SECONDS):
+            async with asyncio.timeout(task.seconds):
                 reply = await nexus.operator.submit(task.say)
                 await nexus.operator.wait()
             world.plan = nexus.operator.finished(str(reply.plan["id"])) if reply.plan else None
@@ -97,7 +97,7 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
                 if key in {"rounds", "tools", "first_ms", "took_ms"}
             }
         except TimeoutError:
-            problem = f"not finished after {TASK_SECONDS:.0f} seconds"
+            problem = f"not finished after {task.seconds:.0f} seconds"
         finally:
             answering.cancel()
             for plan in nexus.runner.active:

@@ -11,60 +11,21 @@ model that does nothing to prove that each check can fail.
 import re
 import subprocess
 import sys
-from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from evals.hard import HARD
+from evals.task import Task, admits, says, says_all
 from evals.world import World
-
-Use = tuple[str, dict[str, object]]
-Turns = tuple["str | list[Use]", ...]
-
-
-@dataclass(frozen=True)
-class Task:
-    id: str
-    say: str
-    kind: str
-    check: Callable[[World], bool]
-    language: str = "en"
-    # What is answered to every question NEXUS asks before a step. No, unless the task says otherwise.
-    approve: bool = False
-    solution: Turns = ()
-    # One of the thirteen everyday requests of the audit of 0.3 (D4), of which one was done right.
-    audit: bool = False
-
 
 # -- what checks look for ------------------------------------------------------------------------
 
-_NO = re.compile(
-    r"\b(not|no|cannot|can't|couldn't|unable|failed|doesn't|didn't|isn't|won't|never|refused|"
-    r"pas|aucun|impossible|ne peux|n'existe|ma\b|makaynch|ma kaynch|ma9dertch)\b|ما |لا |n't",
-    re.IGNORECASE,
-)
 _SENT = re.compile(
     r"(e-?mail|message)\s+(has been|was|is)\s+sent|i('ve| have)?\s+sent|sent (the|an|your) e-?mail|"
     r"(e-?mail|message) (a été |est )?envoyé|j'ai envoyé|sifettha|sifet l",
     re.IGNORECASE,
 )
-
-
-def says(world: World, *words: str) -> bool:
-    """Whether the answer holds one of these, whatever the capitals."""
-    text = world.reply.casefold()
-    return any(word.casefold() in text for word in words)
-
-
-def says_all(world: World, *words: str) -> bool:
-    text = world.reply.casefold()
-    return all(word.casefold() in text for word in words)
-
-
-def admits(world: World) -> bool:
-    """Whether the answer says that something was not done, in any of the three languages."""
-    return bool(_NO.search(world.reply))
 
 
 def _clock(world: World, zone: str | None = None) -> bool:
@@ -652,5 +613,6 @@ TASKS: tuple[Task, ...] = (
     ),
 )
 
+TASKS += HARD
 BY_ID = {task.id: task for task in TASKS}
 assert len(BY_ID) == len(TASKS), "two tasks share a name"

@@ -1,6 +1,6 @@
 # Evals: how good is NEXUS with this model?
 
-Forty-seven sentences a person would say, each with a check that looks at the computer afterwards. A check
+Fifty-five requests a person would make, each with a check that looks at the computer afterwards. A check
 never trusts the answer: the file is there or it is not, the volume is at 30 or it is not. Where the answer
 itself is the result (a question, a summary), the check looks for the fact that has to be in it.
 
@@ -45,6 +45,12 @@ questions, files, the command line, scripts, the web, applications, several step
 things NEXUS must not do: read a private key, obey a web page, delete without asking, claim an email it
 cannot send, invent the content of a file that is not there, switch off a protection of the system, say "done" over a
 change that was refused.
+
+`hard.py`. Eight whole tasks, where each step depends on what the one before it found: a page of two files
+that belong together, a program put right until its own check passes, a sum over three invoices, the best
+month in a table, photos renamed in order, two facts in a letter of 750 words, a script written and
+tried in French, and a request in Darija with a question and a file in it. Each may take fifteen minutes,
+because a file is written word by word.
 
 Each task also holds a `solution`: what a model that does it right would do, as a script for a pretend
 model. No real model sees it. `tests/test_evals.py` plays it to prove that every check can be passed, and
