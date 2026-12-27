@@ -10,7 +10,7 @@ import pytest
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import Plan, StepState
 from nexus.security import Approval
-from tests.fakes import FakeHands, FakeHost
+from tests.fakes import FakeHands, FakeHost, FakeWeb
 
 SERVER = """
 import http.server, sys
@@ -53,7 +53,7 @@ def hands() -> FakeHands:
 
 @pytest.fixture
 async def nexus(tmp_path: Path, host: FakeHost, hands: FakeHands) -> AsyncIterator[Nexus]:
-    app = build(tmp_path / "data", host=host, hands=hands, applications=host.applications())
+    app = build(tmp_path / "data", host=host, hands=hands, applications=host.applications(), web=FakeWeb())
     yield app
     for plan in app.runner.active:
         await app.runner.cancel(plan.id)

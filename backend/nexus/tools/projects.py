@@ -47,6 +47,9 @@ def find_task(box: Toolbox, params: TaskParams) -> tuple[Project, Task]:
 class _ProjectTool(Tool[ProjectParams]):
     params = ProjectParams
 
+    def available(self, box: Toolbox) -> bool:
+        return bool(box.projects.all())
+
     def scope(self, params: ProjectParams, box: Toolbox) -> Scope:
         project = find_project(box, params.project)
         return Scope(key=f"project:{project.id}", label=project.path)
@@ -54,6 +57,9 @@ class _ProjectTool(Tool[ProjectParams]):
 
 class _TaskTool(Tool[TaskParams]):
     params = TaskParams
+
+    def available(self, box: Toolbox) -> bool:
+        return bool(box.projects.all())
 
     def title(self, params: TaskParams, box: Toolbox, language: Language) -> str:
         project = find_project(box, params.project)
@@ -80,6 +86,7 @@ def _fact(project: Project, run: Run) -> Fact:
 
 
 class TaskStart(_TaskTool):
+    offered = True
     name = "task.start"
     risk = Risk.LOW
     summary = "Start a part of a project with the command from its own manifest."
@@ -205,6 +212,7 @@ class TaskCheck(_TaskTool):
 
 
 class TaskStop(_TaskTool):
+    offered = True
     name = "task.stop"
     risk = Risk.LOW
     summary = "Stop a part of a project that NEXUS started."
@@ -271,6 +279,7 @@ class TaskStopAll(Tool[NoParams]):
 
 
 class TaskTest(_TaskTool):
+    offered = True
     name = "task.test"
     risk = Risk.LOW
     summary = "Run a project's own test command and report the result."
@@ -332,6 +341,7 @@ class ProjectOpen(_ProjectTool):
 
 
 class ProjectStatus(_ProjectTool):
+    offered = True
     name = "project.status"
     risk = Risk.READ_ONLY
     summary = "Read a project's Git state, needs and running parts."

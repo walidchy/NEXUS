@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +12,10 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 from nexus.infrastructure.hands import Control, Hands, Window
 from nexus.infrastructure.hosts import Application, Host, HostError
+from nexus.infrastructure.web import Page, Result, Web, WebError
 from nexus.phone import messages
 from nexus.phone.network import Card, Network
-from nexus.providers.base import LanguageModel, Turn
+from nexus.providers.base import Call, LanguageModel, ModelError, Offer, Turn
 
 
 class FakeHost(Host):
@@ -134,6 +135,79 @@ class FakeModel(LanguageModel):
         for piece in (self.answers.pop(0) if self.answers else "").split(" "):
             await asyncio.sleep(0)
             yield piece + " "
+
+
+Use = tuple[str, dict[str, Any]]
+
+
+class ScriptedModel(LanguageModel):
+    """A model that uses tools, played from a script: each entry is one turn, either words or uses of tools.
+
+    An entry may also be a function of the turns so far, for a model that reacts to what it is told.
+    """
+
+    label = "Scripted model"
+    private = True
+
+    def __init__(self, *script: "str | list[Use] | Callable[[list[Turn]], str | list[Use]]") -> None:
+        self.script = list(script)
+        self.asked: list[list[Turn]] = []
+        self.offered: list[list[str]] = []
+        self.fail: str | None = None
+        # Set to make every turn wait, so that a test can cancel while the model thinks.
+        self.slow = 0.0
+
+    async def ready(self) -> bool:
+        return True
+
+    async def stream(
+        self, turns: list[Turn], schema: dict[str, Any] | None = None, limit: int = 600
+    ) -> AsyncIterator[str]:
+        yield ""
+
+    async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
+        self.asked.append([dict(turn) for turn in turns])  # type: ignore[misc]
+        self.offered.append([tool["name"] for tool in tools])
+        if self.fail:
+            raise ModelError(self.fail)
+        if self.slow:
+            await asyncio.sleep(self.slow)
+        act = self.script.pop(0) if self.script else "Nothing more to say."
+        if callable(act):
+            act = act(turns)
+        if isinstance(act, str):
+            for piece in act.split(" "):
+                await asyncio.sleep(0)
+                yield piece + " "
+            return
+        for number, (name, arguments) in enumerate(act):
+            yield Call(id=f"call_{len(self.asked)}_{number}", name=name, arguments=arguments)
+
+    def results(self) -> list[str]:
+        """What the tools answered, as the model read it the last time it was asked."""
+        return [turn["content"] for turn in self.asked[-1] if turn["role"] == "tool"]
+
+
+class FakeWeb(Web):
+    """A web of a few pages that the test wrote. Nothing leaves the computer."""
+
+    def __init__(self, pages: dict[str, str] | None = None, results: list[Result] | None = None) -> None:
+        self.pages, self.results = pages or {}, results or []
+        self.fetched: list[str] = []
+        self.searched: list[str] = []
+
+    async def close(self) -> None:
+        return None
+
+    async def fetch(self, url: str) -> Page:
+        self.fetched.append(url)
+        if url not in self.pages:
+            raise WebError("example.org answered with an error (404).")
+        return Page(url, "A page", self.pages[url])
+
+    async def search(self, query: str, limit: int = 6) -> list[Result]:
+        self.searched.append(query)
+        return self.results[:limit]
 
 
 # -- phone link ---------------------------------------------------------------------------------

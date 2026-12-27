@@ -27,6 +27,10 @@ for package in ("sherpa_onnx", "rapidocr"):
     hidden += found[2]
 if sys.platform == "win32":
     hidden += collect_submodules("comtypes")
+    # The time zones are files, read by name when a city is asked about.
+    found = collect_all("tzdata")
+    datas += found[0]
+    hidden += found[2]
 
 analysis = Analysis(
     [str(here / "entry.py")],

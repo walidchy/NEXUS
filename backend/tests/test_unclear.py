@@ -150,8 +150,8 @@ async def test_a_very_long_order_is_quoted_by_its_beginning(nexus: Nexus) -> Non
 
 
 async def test_a_refusal_is_said_with_one_full_stop(nexus: Nexus) -> None:
-    _, _, done = await tell(nexus, "open the folder /etc")
-    assert done == "I could not finish this. This folder is outside the places you gave NEXUS."
+    _, _, done = await tell(nexus, "open the folder ~/.ssh")
+    assert done == "I could not finish this. This place can hold keys or private data."
 
 
 async def test_an_order_is_kept_without_what_cannot_be_seen_in_it(nexus: Nexus) -> None:

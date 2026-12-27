@@ -24,6 +24,7 @@ def test_the_detectors_work_on_sound_made_here() -> None:
         "Sound system",
         "Microphone",
         "Phone Link",
+        "Tools and time zones",
     ]
     for name in ("Speech library", "Sound to numbers", "Two claps", "Wake phrases"):
         assert found[name].fine, found[name].detail

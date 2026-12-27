@@ -52,8 +52,12 @@ class ReportParams(Params):
 class MachineReport(Tool[ReportParams]):
     name = "machine.report"
     risk = Risk.READ_ONLY
-    summary = "Read CPU, memory, disk, network, battery and the busiest programs."
+    summary = (
+        "Read this computer's processor, memory, disk, battery, network and busiest programs. "
+        "`topic` is machine, cpu, memory, disk, battery, network, or slow to find why it is slow."
+    )
     params = ReportParams
+    offered = True
 
     def title(self, params: ReportParams, box: Toolbox, language: Language) -> str:
         return say(self.name, language)
@@ -145,9 +149,10 @@ class ProcessCheck(Tool[ProcessParams]):
 class ProcessStop(Tool[ProcessParams]):
     name = "process.stop"
     risk = Risk.DESTRUCTIVE
-    summary = "Close a running program. Unsaved work in it may be lost."
+    summary = "Close a running program by its name, like notepad or chrome. Unsaved work in it may be lost."
     params = ProcessParams
     limit = 20.0
+    offered = True
 
     def title(self, params: ProcessParams, box: Toolbox, language: Language) -> str:
         return say(self.name, language, name=params.name)

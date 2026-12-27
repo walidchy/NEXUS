@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nexus-core"
-version = "0.4.0"
+version = "0.5.0"
 description = "The local service behind NEXUS: it understands a request, plans it, asks, acts and verifies."
 requires-python = ">=3.12"
 license = "MIT"
@@ -25,6 +25,8 @@ dependencies = [
     "rich>=13.7",
     "send2trash>=1.8.3",
     "typer>=0.12",
+    # Windows has no list of time zones of its own. Without it the clock knows no city but this one.
+    "tzdata>=2025.1; sys_platform == 'win32'",
     "sqlalchemy>=2.0.36",
     # 0.47 lets a server be given a TLS context that was made in memory.
     "uvicorn[standard]>=0.47",

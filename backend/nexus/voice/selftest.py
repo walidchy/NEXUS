@@ -2,7 +2,8 @@
 
 It is for the built program: a detector whose file was left out of the installer passes every test of the
 source, and fails only on the computer of the user. `nexus selftest` runs this in the packaged service.
-The same goes for the page of Phone Link and for the library that makes its certificate, so they are tried too.
+The same goes for the page of Phone Link and for the library that makes its certificate, so they are tried too,
+and for the time zones a model asks the clock about, which Windows does not bring along.
 """
 
 import sys
@@ -118,6 +119,19 @@ def _phone() -> str:
     return f"{len(found)} files of the page, a certificate was made and loaded"
 
 
+def _brain() -> str:
+    """What a model works with is in this build: its tools, and the time zones, which Windows does not have."""
+    from zoneinfo import ZoneInfo
+
+    from nexus.tools import build_registry
+
+    offered = [tool.name for tool in build_registry() if tool.offered]
+    if "shell.run" not in offered or "web.fetch" not in offered:
+        raise ValueError("the tools of the assistant are not part of this build")
+    zone = ZoneInfo("Asia/Tokyo")
+    return f"{len(offered)} tools for a model, and the clock knows {zone.key}"
+
+
 def run() -> list[Check]:
     return [
         _tried("Speech library", True, _speech),
@@ -129,4 +143,5 @@ def run() -> list[Check]:
         _tried("Sound system", sys.platform == "win32", _system),
         _tried("Microphone", False, _devices),
         _tried("Phone Link", True, _phone),
+        _tried("Tools and time zones", True, _brain),
     ]

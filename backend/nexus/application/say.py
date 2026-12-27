@@ -4,6 +4,8 @@ Titles describe a step before it runs, so they are written as orders. Replies de
 verified, so they are written in the past or the present.
 """
 
+from datetime import datetime
+
 from nexus.domain.language.types import Language
 
 EN, FR, ARY = Language.ENGLISH, Language.FRENCH, Language.DARIJA
@@ -56,6 +58,24 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     ),
     "files.folder": ("Create the folder {name}", "Créer le dossier {name}", "Nsayeb dossier {name}"),
     "files.note": ("Write a note", "Écrire une note", "Nkteb note"),
+    "files.list": ("Look into {name}", "Regarder dans {name}", "Nchouf f {name}"),
+    "files.read": ("Read {name}", "Lire {name}", "N9ra {name}"),
+    "files.write": ("Write {name}", "Écrire {name}", "Nkteb {name}"),
+    "files.write.replace": ("Rewrite {name}", "Réécrire {name}", "N3awed nkteb {name}"),
+    "files.write.append": ("Add to {name}", "Ajouter à {name}", "Nzid f {name}"),
+    "files.copy": ("Copy {name} to {place}", "Copier {name} vers {place}", "Ghadi ncopi {name} l {place}"),
+    "shell.run": ("Run: {command}", "Exécuter : {command}", "Ghadi nkhdem: {command}"),
+    "code.run": (
+        "Run a Python script of {lines} lines",
+        "Exécuter un script Python de {lines} lignes",
+        "Ghadi nkhdem script Python fih {lines} stoura",
+    ),
+    "web.search": ("Search the web for “{query}”", "Chercher « {query} » sur le web", "N9elleb f l-web 3la “{query}”"),
+    "web.fetch": ("Read a page of {name}", "Lire une page de {name}", "N9ra page mn {name}"),
+    "time.now": ("Look at the clock", "Regarder l'heure", "Nchouf sa3a"),
+    "clipboard.read": ("Read the clipboard", "Lire le presse-papiers", "N9ra l-presse-papiers"),
+    "clipboard.write": ("Copy to the clipboard", "Copier dans le presse-papiers", "Ghadi ncopi l l-presse-papiers"),
+    "screen.read": ("Read the screen", "Lire l'écran", "N9ra l-écran"),
     "files.move": ("Move {name} to {place}", "Déplacer {name} vers {place}", "N7ewwel {name} l {place}"),
     "files.trash": ("Move {name} to the recycle bin", "Mettre {name} à la corbeille", "Nsifet {name} l corbeille"),
     "files.organise": (
@@ -136,6 +156,35 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "L-micro tsedd. T9der t3awed tch3lou mn l-icône 7da sa3a, wla f l-window.",
     ),
     "working": ("On it.", "Je m'en occupe.", "Khddam 3liha."),
+    # What NEXUS says itself at the end of a task a model carried out. A model's words never stand in for these.
+    "agent.model_failed": (
+        "The language model did not answer. {problem}",
+        "Le modèle de langage n'a pas répondu. {problem}",
+        "Ma jawbch l-modèle. {problem}",
+    ),
+    "agent.not_done_one": (
+        "One step did not work: {step}. {problem}",
+        "Une étape n'a pas marché : {step}. {problem}",
+        "Wa7ed l-étape ma khdmatch: {step}. {problem}",
+    ),
+    "agent.not_done": (
+        "{count} steps did not work, the first one: {step}. {problem}",
+        "{count} étapes n'ont pas marché, la première : {step}. {problem}",
+        "{count} dyal les étapes ma khdmouch, l-lowla: {step}. {problem}",
+    ),
+    "agent.was_done": ("What was done: {steps}.", "Ce qui a été fait : {steps}.", "Li tdar: {steps}."),
+    "agent.stopped_steps": (
+        "I stopped after {count} rounds of work, and it is not finished.",
+        "Je me suis arrêté après {count} tours de travail, et ce n'est pas terminé.",
+        "7best mn b3d {count} dyal l-marrat, w mazal ma salat.",
+    ),
+    "agent.stopped_time": (
+        "I stopped because it was taking too long, and it is not finished.",
+        "Je me suis arrêté car c'était trop long, et ce n'est pas terminé.",
+        "7best 7it tawlat bezzaf, w mazal ma salat.",
+    ),
+    "agent.silent_done": ("Done.", "C'est fait.", "Safi."),
+    "agent.silent": ("I have no answer for that.", "Je n'ai pas de réponse à cela.", "Ma 3ndich jwab 3la hadchi."),
     # What is said to NEXUS itself, in a conversation
     "voice.staying": (
         "I'll keep listening until you tell me to go to sleep.",
@@ -311,6 +360,8 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "{name} est sur {branch} avec {changes} fichiers non validés, et {running} parties tournent.",
         "{name} f {branch}, fih {changes} fichiers bla commit, w {running} parties khddamin.",
     ),
+    "fact.time": ("It is {time}.", "Il est {time}.", "Daba {time}."),
+    "fact.date": ("Today is {day}.", "Nous sommes le {day}.", "Had nhar {day}."),
     "fact.found": (
         "I found {count} passages in {names}.",
         "J'ai trouvé {count} passages dans {names}.",
@@ -553,7 +604,12 @@ _ROLES = {
 
 
 def say(key: str, language: Language, **values: object) -> str:
-    return PHRASES[key][_INDEX[language]].format(**values).strip()
+    """A value that is written differently in each language comes as one text per language."""
+    told = {
+        name: value[language.value] if isinstance(value, dict) and language.value in value else value
+        for name, value in values.items()
+    }
+    return PHRASES[key][_INDEX[language]].format(**told).strip()
 
 
 def role(name: str, language: Language) -> str:
@@ -573,6 +629,33 @@ def delay(minutes: float, language: Language) -> str:
     if seconds and not hours:
         parts.append(f"{seconds} s")
     return " ".join(parts)
+
+
+_DAYS = {
+    EN: ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
+    FR: ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"),
+    ARY: ("l-tnin", "t-tlat", "l-arb3", "l-khmis", "j-jem3a", "s-sebt", "l-7edd"),
+}
+_MONTHS = {
+    EN: (
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ),
+    FR: (
+        "janvier", "février", "mars", "avril", "mai", "juin",
+        "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+    ),
+}  # fmt: skip
+
+
+def dates(moment: datetime) -> dict[str, str]:
+    """One day, written in each language. In Darija the months keep their French names."""
+    day, month, year = moment.day, moment.month - 1, moment.year
+    return {
+        "en": f"{_DAYS[EN][moment.weekday()]} {day} {_MONTHS[EN][month]} {year}",
+        "fr": f"{_DAYS[FR][moment.weekday()]} {day} {_MONTHS[FR][month]} {year}",
+        "ary": f"{_DAYS[ARY][moment.weekday()]} {day} {_MONTHS[FR][month]} {year}",
+    }
 
 
 def join(facts: list[str]) -> str:
