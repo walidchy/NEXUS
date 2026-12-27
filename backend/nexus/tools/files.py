@@ -482,7 +482,9 @@ class FilesList(Tool[ListParams]):
         shown = "\n".join(lines) or "(nothing here)" if not params.pattern else "\n".join(lines) or "(no match)"
         return Outcome(
             summary=f"{len(found)} entries in {folder.name or folder}",
-            data={"path": str(folder), "count": len(found), "foreign": _downloaded(box, folder)},
+            # Names are not a text that was read: moving what is in Downloads must not turn into a question.
+            # They are still shown to a model as material, since anybody can name a file.
+            data={"path": str(folder), "count": len(found), "named_outside": _downloaded(box, folder)},
             told=f"{folder}\n{shown}{more}",
         )
 
