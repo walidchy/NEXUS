@@ -1,6 +1,7 @@
 """The strategy every provider follows. NEXUS never depends on a particular one."""
 
 import json
+import re
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from typing import Any, Literal, NotRequired, TypedDict
@@ -12,6 +13,10 @@ class ModelError(Exception):
     """The model could not answer. The message is written for the user."""
 
 
+class TooLong(ModelError):
+    """What was sent is more than the model can hold. Less of it may work."""
+
+
 class Call(TypedDict):
     """One use of a tool that a model asks for. Asking is all a model can do: the runner decides."""
 
@@ -20,6 +25,8 @@ class Call(TypedDict):
     arguments: dict[str, Any]
     # What the model wrote, when it was not a JSON object. The call is then answered with an error.
     unread: NotRequired[str]
+    # The model ran into the longest thing it may write in one go, in the middle of this call.
+    cut: NotRequired[bool]
 
 
 class Turn(TypedDict):
@@ -49,21 +56,28 @@ class LanguageModel(ABC):
     async def ready(self) -> bool: ...
 
     @abstractmethod
-    def stream(self, turns: list[Turn], schema: dict[str, Any] | None = None, limit: int = 600) -> AsyncIterator[str]:
-        """The answer in pieces. With a schema, the whole answer is one JSON object."""
-
-    async def complete(self, turns: list[Turn], schema: dict[str, Any] | None = None, limit: int = 600) -> str:
-        return "".join([piece async for piece in self.stream(turns, schema, limit)])
-
     def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
         """One turn of a model that may use tools: its words in pieces, and each call once it is whole."""
-        raise ModelError(f"{self.label} cannot use tools.")
 
     async def embed(self, texts: list[str]) -> list[list[float]] | None:
         return None
 
     async def close(self) -> None:
         return None
+
+
+async def refuse_errors(answer: httpx.Response, label: str) -> None:
+    """Raise for an answer that is an error. The body of a stream has to be asked for before it can be read."""
+    if answer.is_error:
+        await answer.aread()
+        if answer.status_code in {400, 413} and _TOO_LONG.search(answer.text[:2000]):
+            raise TooLong(f"{label} cannot hold a text this long.")
+        answer.raise_for_status()
+
+
+_TOO_LONG = re.compile(
+    r"exceed\w*[ _](the )?(available )?context|context[ _](length|size|window)|too (long|many tokens)", re.I
+)
 
 
 def readable(error: httpx.HTTPError, label: str) -> ModelError:

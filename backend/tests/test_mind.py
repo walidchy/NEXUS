@@ -8,7 +8,7 @@ import pytest
 
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import PlanState
-from nexus.providers.base import Call, ModelError, Offer, Turn, as_messages
+from nexus.providers.base import Call, ModelError, Offer, TooLong, Turn, as_messages
 from nexus.providers.ollama import Ollama
 from nexus.providers.openai import OpenAICompatible
 from nexus.tools.base import lean
@@ -184,7 +184,7 @@ def client(answer: httpx.Response | Exception, seen: list[dict[str, object]] | N
 async def test_ollama_streams() -> None:
     lines = "\n".join(json.dumps({"message": {"content": piece}}) for piece in ("Hel", "lo"))
     model = Ollama("", "x", client=client(httpx.Response(200, text=lines)))
-    assert await model.complete([{"role": "user", "content": "hi"}]) == "Hello"
+    assert [piece async for piece in model.converse([{"role": "user", "content": "hi"}], [])] == ["Hel", "lo"]
     assert model.private
 
 
@@ -194,7 +194,7 @@ async def test_openai_streams() -> None:
         + "data: [DONE]\n"
     )
     model = OpenAICompatible("https://api.example.com/v1", "x", "key", client=client(httpx.Response(200, text=lines)))
-    assert await model.complete([{"role": "user", "content": "hi"}]) == "Hello"
+    assert [piece async for piece in model.converse([{"role": "user", "content": "hi"}], [])] == ["Hel", "lo"]
     assert not model.private
 
 
@@ -207,8 +207,6 @@ async def test_openai_streams() -> None:
 )  # fmt: skip
 async def test_failures_are_explained(answer: httpx.Response | Exception, message: str) -> None:
     model = OpenAICompatible("https://api.example.com/v1", "x", "key", client=client(answer))
-    with pytest.raises(ModelError, match=message.replace("(", r"\(").replace(")", r"\)")):
-        await model.complete([{"role": "user", "content": "hi"}])
     with pytest.raises(ModelError, match=message.replace("(", r"\(").replace(")", r"\)")):
         [piece async for piece in model.converse([{"role": "user", "content": "hi"}], [])]
 
@@ -388,3 +386,52 @@ def test_a_model_on_this_computer_is_given_time_to_read_its_instructions() -> No
     here = OpenAICompatible("http://127.0.0.1:48112/v1", "local")
     away = OpenAICompatible("https://api.example.org/v1", "some-model", key="k")
     assert (here._client.timeout.read, away._client.timeout.read) == (patience(True), patience(False)) == (600.0, 120.0)
+
+
+async def test_ollama_is_told_how_much_to_hold_and_not_to_drop_what_does_not_fit() -> None:
+    """Left alone it holds 4096 tokens and forgets the oldest turns: in the middle of a task, the request itself."""
+    seen: list[dict[str, object]] = []
+    model = Ollama("", "x", client=client(httpx.Response(200, text="{}"), seen), context=16_384)
+    [piece async for piece in model.converse([{"role": "user", "content": "hi"}], [])]
+    assert seen[0]["options"]["num_ctx"] == model.context == 16_384  # type: ignore[index]
+    assert seen[0]["truncate"] is False
+
+
+async def test_a_text_the_model_cannot_hold_is_told_from_other_errors() -> None:
+    said = {"error": {"code": 400, "type": "exceed_context_size_error", "message": "request (38010 tokens) exceeds the available context size (12288 tokens)"}}  # fmt: skip
+    for answer, kind in ((httpx.Response(400, json=said), TooLong), (httpx.Response(400, text="bad"), ModelError)):
+        model = OpenAICompatible("http://127.0.0.1:1/v1", "x", client=client(answer))
+        with pytest.raises(ModelError) as caught:
+            [piece async for piece in model.converse([{"role": "user", "content": "hi"}], [])]
+        assert type(caught.value) is kind
+
+
+async def test_a_call_that_was_cut_off_is_told_from_one_that_is_wrong() -> None:
+    parts = [
+        {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "a", "function": {"name": "files_write", "arguments": '{"path": "a.txt", "text": "once'}}]}}]},
+        {"choices": [{"delta": {}, "finish_reason": "length"}]},
+    ]  # fmt: skip
+    lines = "".join(f"data: {json.dumps(part)}\n\n" for part in parts)
+    model = OpenAICompatible("http://127.0.0.1:1/v1", "x", client=client(httpx.Response(200, text=lines)))
+    offers: list[Offer] = [{"name": "files.write", "description": "", "parameters": {}}]
+    [call] = [piece async for piece in model.converse([{"role": "user", "content": "hi"}], offers)]
+    assert isinstance(call, dict) and call["name"] == "files.write" and call["cut"] is True
+
+
+async def test_a_task_that_became_too_long_goes_on_with_less(tmp_path: Path) -> None:
+    nexus, model, _ = with_model(tmp_path)
+    sizes: list[int] = []
+
+    async def picky(turns: list[Turn], tools: list[Offer], limit: int = 800):  # type: ignore[no-untyped-def]
+        sizes.append(len(turns))
+        if len(turns) > 2:
+            raise TooLong("x cannot hold a text this long.")
+        yield "Paris."
+
+    first = await nexus.operator.submit("tell me something nice about cities, whatever you like")
+    await nexus.operator.wait()
+    model.converse = picky  # type: ignore[method-assign]
+    await nexus.operator.submit("what is the capital of France?", first.conversation)
+    await nexus.operator.wait()
+    assert nexus.conversations.messages(first.conversation)[-1]["text"] == "Paris."
+    assert sizes == [4, 2], "the conversation before it was left out, the request was not"

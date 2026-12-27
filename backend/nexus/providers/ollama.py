@@ -19,13 +19,25 @@ from nexus.providers.base import (
     patience,
     read_arguments,
     readable,
+    refuse_errors,
 )
 
 DEFAULT_URL = "http://127.0.0.1:11434"
 
 
 class Ollama(LanguageModel):
-    def __init__(self, url: str, name: str, embedder: str = "", client: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self,
+        url: str,
+        name: str,
+        embedder: str = "",
+        client: httpx.AsyncClient | None = None,
+        context: int = 12_288,
+    ) -> None:
+        # Without a word about it, Ollama gives a model room for 4096 tokens on an ordinary computer and drops
+        # the oldest turns to fit. The instructions and the tools take most of that, so in the middle of a task
+        # the request itself was what went missing.
+        self.context = context
         self._url, self._name, self._embedder = (url or DEFAULT_URL).rstrip("/"), name, embedder
         self.label = f"Ollama · {name}"
         self.private = urlsplit(self._url).hostname in {"127.0.0.1", "localhost", "::1"}
@@ -47,30 +59,6 @@ class Ollama(LanguageModel):
             return False
         return self._name in names or f"{self._name}:latest" in names
 
-    async def stream(
-        self, turns: list[Turn], schema: dict[str, Any] | None = None, limit: int = 600
-    ) -> AsyncIterator[str]:
-        body: dict[str, Any] = {
-            "model": self._name,
-            "messages": turns,
-            "stream": True,
-            "think": False,
-            "options": {"num_predict": limit, "temperature": 0 if schema else 0.4},
-        }
-        if schema:
-            body["format"] = schema
-        try:
-            async with self._client.stream("POST", f"{self._url}/api/chat", json=body) as answer:
-                answer.raise_for_status()
-                async for line in answer.aiter_lines():
-                    if line.strip():
-                        piece = json.loads(line)
-                        if piece.get("error"):
-                            raise ModelError(f"Ollama: {piece['error']}")
-                        yield piece.get("message", {}).get("content", "")
-        except httpx.HTTPError as error:
-            raise readable(error, "Ollama") from error
-
     async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
         messages = as_messages(turns, spelled=False)
         for message in messages:
@@ -85,14 +73,15 @@ class Ollama(LanguageModel):
             "messages": messages,
             "stream": True,
             "think": False,
-            "options": {"num_predict": limit, "temperature": 0.2},
+            "truncate": False,
+            "options": {"num_predict": limit, "temperature": 0.2, "num_ctx": self.context},
         }
         if tools:
             body["tools"] = offered(tools)
         names, count = names_of(tools), 0
         try:
             async with self._client.stream("POST", f"{self._url}/api/chat", json=body) as answer:
-                answer.raise_for_status()
+                await refuse_errors(answer, "Ollama")
                 async for line in answer.aiter_lines():
                     if not line.strip():
                         continue

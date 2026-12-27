@@ -10,7 +10,6 @@ import sys
 import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
-from typing import Any
 
 import httpx
 import psutil
@@ -139,18 +138,6 @@ class LocalModel(LanguageModel):
             await asyncio.sleep(min(self._idle, 15))
             if not self._busy and self._clock() - self._used >= self._idle:
                 await self._stop()
-
-    async def stream(
-        self, turns: list[Turn], schema: dict[str, Any] | None = None, limit: int = 600
-    ) -> AsyncIterator[str]:
-        client = await self.wake()
-        self._busy += 1
-        try:
-            async for piece in client.stream(turns, schema, limit):
-                yield piece
-        finally:
-            self._busy -= 1
-            self._used = self._clock()
 
     async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
         client = await self.wake()

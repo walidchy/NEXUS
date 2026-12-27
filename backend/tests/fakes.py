@@ -115,28 +115,6 @@ class FakeHands(Hands):
         return self.mouse
 
 
-class FakeModel(LanguageModel):
-    """Answers with what the test says, and remembers what it was asked."""
-
-    label = "Test model"
-    private = True
-
-    def __init__(self, *answers: str) -> None:
-        self.answers = list(answers)
-        self.asked: list[list[Turn]] = []
-
-    async def ready(self) -> bool:
-        return True
-
-    async def stream(
-        self, turns: list[Turn], schema: dict[str, Any] | None = None, limit: int = 600
-    ) -> AsyncIterator[str]:
-        self.asked.append(turns)
-        for piece in (self.answers.pop(0) if self.answers else "").split(" "):
-            await asyncio.sleep(0)
-            yield piece + " "
-
-
 Use = tuple[str, dict[str, Any]]
 
 
@@ -159,11 +137,6 @@ class ScriptedModel(LanguageModel):
 
     async def ready(self) -> bool:
         return True
-
-    async def stream(
-        self, turns: list[Turn], schema: dict[str, Any] | None = None, limit: int = 600
-    ) -> AsyncIterator[str]:
-        yield ""
 
     async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
         self.asked.append([dict(turn) for turn in turns])  # type: ignore[misc]

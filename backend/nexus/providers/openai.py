@@ -19,6 +19,7 @@ from nexus.providers.base import (
     patience,
     read_arguments,
     readable,
+    refuse_errors,
 )
 
 DEFAULT_URL = "https://api.openai.com/v1"
@@ -56,34 +57,6 @@ class OpenAICompatible(LanguageModel):
             return False
         return True
 
-    async def stream(
-        self, turns: list[Turn], schema: dict[str, Any] | None = None, limit: int = 600
-    ) -> AsyncIterator[str]:
-        body: dict[str, Any] = {
-            "model": self._name,
-            "messages": turns,
-            "stream": True,
-            "max_tokens": limit,
-            "temperature": 0 if schema else 0.4,
-            **self._extra,
-        }
-        if schema:
-            body["response_format"] = {
-                "type": "json_schema",
-                "json_schema": {"name": "answer", "schema": schema},
-            }
-        try:
-            async with self._client.stream("POST", f"{self._url}/chat/completions", json=body) as answer:
-                answer.raise_for_status()
-                async for line in answer.aiter_lines():
-                    data = line.removeprefix("data:").strip()
-                    if not line.startswith("data:") or data == "[DONE]":
-                        continue
-                    choices = json.loads(data).get("choices") or [{}]
-                    yield (choices[0].get("delta") or {}).get("content") or ""
-        except httpx.HTTPError as error:
-            raise readable(error, self.label) from error
-
     async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
         body: dict[str, Any] = {
             "model": self._name,
@@ -98,9 +71,10 @@ class OpenAICompatible(LanguageModel):
         names = names_of(tools)
         # A call arrives in fragments, by its place in the list: the name first, then its arguments.
         calls: dict[int, dict[str, str]] = {}
+        ended = ""
         try:
             async with self._client.stream("POST", f"{self._url}/chat/completions", json=body) as answer:
-                answer.raise_for_status()
+                await refuse_errors(answer, self.label)
                 async for line in answer.aiter_lines():
                     data = line.removeprefix("data:").strip()
                     if not line.startswith("data:") or data == "[DONE]":
@@ -108,7 +82,8 @@ class OpenAICompatible(LanguageModel):
                     piece = json.loads(data)
                     if piece.get("error"):
                         raise ModelError(f"{self.label}: {_said(piece['error'])}")
-                    delta = ((piece.get("choices") or [{}])[0]).get("delta") or {}
+                    choice = (piece.get("choices") or [{}])[0]
+                    delta, ended = choice.get("delta") or {}, choice.get("finish_reason") or ended
                     if delta.get("content"):
                         yield delta["content"]
                     for part in delta.get("tool_calls") or []:
@@ -130,6 +105,8 @@ class OpenAICompatible(LanguageModel):
             )
             if unread is not None:
                 call["unread"] = unread
+                if ended == "length":
+                    call["cut"] = True
             yield call
 
     async def embed(self, texts: list[str]) -> list[list[float]] | None:

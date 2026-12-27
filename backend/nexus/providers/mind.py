@@ -61,7 +61,8 @@ class Mind:
                     else None
                 )
             case "ollama":
-                self.model = Ollama(chosen.url, chosen.name, chosen.embedder) if chosen.name else None
+                room = suited(psutil.virtual_memory().total / 1024**3).context
+                self.model = Ollama(chosen.url, chosen.name, chosen.embedder, context=room) if chosen.name else None
             case "openai":
                 self.model = OpenAICompatible(chosen.url, chosen.name, key, chosen.embedder) if chosen.name else None
             case _:
