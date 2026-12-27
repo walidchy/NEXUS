@@ -1,5 +1,17 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
+## New in 0.6: three questions, one screen
+
+0.5 had nine pages of settings and about thirty-five things to set, a first run of five steps, and a memory that filled by itself. This version takes most of it away.
+
+- **A first run of three questions.** Your name, how much NEXUS may do without asking, and who thinks. The folder with your code is added on the Projects screen, and the microphone is offered once, in so many words, above the line you write on. It is never opened by the first run.
+- **Settings on one screen.** Your name, starting with Windows, the access level, the language model, four switches for the voice, and what is kept. Keys, the choice of microphone, phrases, voices, other models and copies of the database are on a second page called Advanced. Phone, Diagnostics and Updates stay where they were.
+- **Fewer knobs.** The sensitivity of the wake word and of claps, the seconds between two calls, which window comes when it is called, the limits of the alerts, the days of readings, the quality of the core and its motion are no settings any more. NEXUS uses the values it was measured with, draws less on battery, and follows the motion setting of Windows. Choices you made are kept; those knobs are let go.
+- **Memory holds only what you asked for.** Until now every plan that changed something left a line in the memory. Those lines are removed by this update, unless you pinned one. What NEXUS did is in History, as before.
+- **Conversations end.** A conversation is kept for 30 days after its last word, with the plans that came from it. You can choose 90 days or “until I delete them”, and delete all of them at once. If you never chose, you get the 30 days. The sealed log of what NEXUS did is kept apart and keeps a line for it.
+
+**Not tried by a person on Windows yet.** The tests and the journeys through the window pass on Linux and in CI on Windows.
+
 ## New in 0.5: it carries out tasks by itself
 
 Until now NEXUS did what its rules could read, and guessed at the rest: “create a React project called shop and install tailwind” became a note, and the answer was “Done”. Of thirteen everyday requests, one was done right. This version gives it a brain.
