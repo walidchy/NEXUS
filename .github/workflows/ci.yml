@@ -1,10 +1,10 @@
 name: CI
 
-# Work that is not finished goes to a branch of its own, `work/<part>`. It is checked like `main`, installer included,
-# and nothing is published from there.
+# Work that is not finished goes to a branch of its own, `work/<part>`, and to `ready/<part>` once it is. Both are
+# checked like `main`, installer included, and nothing is published from there.
 on:
   push:
-    branches: [main, 'work/**']
+    branches: [main, 'work/**', 'ready/**']
   pull_request:
 
 permissions:
