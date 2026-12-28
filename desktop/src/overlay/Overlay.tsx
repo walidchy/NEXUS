@@ -12,6 +12,7 @@ import { Covers, TrustOffer } from '@/components/Trust'
 import { VoiceLine } from '@/components/Voice'
 import { corePhase, hush, isAwake, useVoice, voiceAnswer } from '@/lib/voice'
 import { answer, cancelPlan, start, stop, useStore } from '@/state/store'
+import { small } from './window'
 
 const OPEN = new Set(['planned', 'waiting', 'running'])
 const BUSY = new Set<Assistant['mode']>(['hearing', 'thinking', 'speaking'])
@@ -125,7 +126,7 @@ export function Overlay() {
   }, [quiet, said, last?.id, calls])
   useEffect(() => {
     if (stage !== 'leaving') return
-    const later = setTimeout(() => void shell.hide().finally(() => setStage((now) => (now === 'leaving' ? 'away' : now))), still ? 0 : FADE)
+    const later = setTimeout(() => void small.leave().finally(() => setStage((now) => (now === 'leaving' ? 'away' : now))), still ? 0 : FADE)
     return () => clearTimeout(later)
   }, [stage, still])
 

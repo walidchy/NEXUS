@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MotionGlobalConfig } from 'motion/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Assistant } from '@/lib/types'
-import { shell } from '@/lib/shell'
 import { Overlay, rest, shownText } from '@/overlay/Overlay'
+import { small } from '@/overlay/window'
 import { receive, useStore } from '@/state/store'
 import { message, plan, step } from './samples'
 
@@ -33,7 +33,7 @@ describe('the small window', () => {
     vi.useFakeTimers()
     // What leaves the screen is gone at once: no frame is drawn here that could finish a fade.
     MotionGlobalConfig.skipAnimations = true
-    hide = vi.spyOn(shell, 'hide').mockResolvedValue()
+    hide = vi.spyOn(small, 'leave').mockResolvedValue()
     useStore.setState({ link: 'live', phase: 'idle', voice: { available: true, ears: true, voice: true, native: true, people: [] } })
     render(<Overlay />)
   })

@@ -1,8 +1,10 @@
 import { ArrowLeft, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { Itself } from '@/components/Itself'
 import { Button, Card, cx, IconButton, INPUT, Loading, Meter, Screen, Trace } from '@/components/ui'
 import { api } from '@/lib/api'
 import { bytes, percent, rate, span } from '@/lib/format'
+import { useBeat } from '@/lib/seen'
 import type { Port, Process } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { open, order, useStore } from '@/state/store'
@@ -21,7 +23,7 @@ function Reading({ name, value, detail, values, top, tone }: { name: string; val
 export default function Machine() {
   const { machine, vitals } = useStore((state) => state)
   const last = vitals.at(-1)
-  const beat = Math.floor((last?.at ?? 0) / 3)
+  const beat = useBeat(3000)
   const [processes] = useLoad(() => api.get<Process[]>('/machine/processes'), 'processes', beat)
   const [ports] = useLoad(() => api.get<Port[]>('/machine/ports'), 'ports', Math.floor(beat / 2))
   const [wanted, setWanted] = useState('')
@@ -49,6 +51,7 @@ export default function Machine() {
         <Reading name="Network" value={rate(last.received)} values={lines.received} top={busiest} detail={`Sending ${rate(last.sent)}`} />
         <Reading name="Disk" value={percent(last.disk)} values={lines.disk} tone="var(--color-blue)" detail={`${bytes(last.disk_free)} free of ${bytes(last.disk_total)}`} />
       </div>
+      <Itself className="mt-4" />
       {last.cores && last.cores.length > 1 && (
         <Card className="mt-4" title="Cores">
           <div className="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-7 gap-y-4 pt-1">
@@ -76,11 +79,11 @@ export default function Machine() {
               <thead><tr className="text-left text-note text-soft"><th className="pb-2 font-normal">Name</th><th className="pb-2 text-right font-normal">Processor</th><th className="pb-2 text-right font-normal">Memory</th><th className="w-10"><span className="sr-only">Close</span></th></tr></thead>
               <tbody>
                 {rows.map((process) => (
-                  <tr key={process.name} className="group border-t border-line transition-colors hover:bg-raised/40">
+                  <tr key={process.own ? 'own' : process.name} className="group border-t border-line transition-colors hover:bg-raised/40">
                     <td className="max-w-0 truncate py-2 pr-3">{process.name}{process.count > 1 && <span className="ml-2.5 text-note text-soft">{process.count} processes</span>}</td>
                     <td className={cx('num w-24 py-2 text-right', process.cpu > 50 ? 'text-amber' : 'text-soft')}>{process.cpu.toFixed(1)}%</td>
                     <td className="num w-24 py-2 text-right text-soft">{bytes(process.memory_bytes)}</td>
-                    <td className="py-0.5 text-right"><IconButton icon={X} size={14} label={`Close ${process.name}`} className="ml-auto size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => close(process.name)} /></td>
+                    <td className="py-0.5 text-right">{!process.own && <IconButton icon={X} size={14} label={`Close ${process.name}`} className="ml-auto size-7 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => close(process.name)} />}</td>
                   </tr>
                 ))}
               </tbody>

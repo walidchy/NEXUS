@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from nexus.infrastructure.hardware import Cores
+from nexus.infrastructure.llama import threads
 from nexus.providers.base import Offer, Turn
 from nexus.providers.choice import idle_for
 from nexus.providers.local import LocalModel
@@ -30,7 +32,9 @@ class Engine(http.server.BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
         self.end_headers(); self.wfile.write(body)
     def do_GET(self):
-        self.answer(200, b"{{}}")
+        said = b"# TYPE llamacpp:tokens_predicted_total counter\\nllamacpp:tokens_predicted_total 400\\nllamacpp:tokens_predicted_seconds_total 25\\n" \\
+            b"llamacpp:prompt_tokens_total 3000\\nllamacpp:prompt_seconds_total 1.2e+1\\nllamacpp:requests_processing 0\\n"
+        self.answer(200, said if self.path == "/metrics" else b"{{}}")
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.headers.get("Authorization") != "Bearer " + os.environ["LLAMA_API_KEY"]:
@@ -164,3 +168,45 @@ async def test_the_engine_keeps_no_old_conversations_in_memory(bench: Bench) -> 
 @pytest.mark.parametrize(("memory", "minutes"), [(6, 10), (8, 10), (16, 60), (32, 240)])
 def test_a_small_computer_gets_its_memory_back_early(memory: float, minutes: float) -> None:
     assert idle_for(memory) == minutes * 60
+
+
+@pytest.mark.parametrize(
+    ("processor", "cores", "writing", "reading"),
+    [
+        ("i5-1235U, two fast cores and eight slow ones", Cores(2, 8, 12), 6, 9),
+        ("i3-1215U, two fast cores and four slow ones", Cores(2, 4, 8), 4, 5),
+        ("Pentium 8505, one fast core and four slow ones", Cores(1, 4, 6), 3, 4),
+        ("i5-1240P, four fast cores and eight slow ones", Cores(4, 8, 16), 4, 11),
+        ("i7-12700H, six fast cores and eight slow ones", Cores(6, 8, 20), 4, 13),
+        ("i5-8250U, four cores that do two things each", Cores(4, 0, 8), 3, 3),
+        ("Ryzen 5 5500U, six cores that do two things each", Cores(6, 0, 12), 4, 5),
+        ("Ryzen 7 5800X, eight cores that do two things each", Cores(8, 0, 16), 4, 7),
+        ("the machine of GitHub", Cores(2, 0, 4), 4, 4),
+        ("two cores of a server", Cores(2, 0, 2), 2, 2),
+        ("one core", Cores(1, 0, 1), 1, 1),
+    ],
+)
+def test_an_answer_is_written_by_a_few_fast_cores_and_read_by_all_but_one(
+    processor: str, cores: Cores, writing: int, reading: int
+) -> None:
+    assert threads(cores) == (writing, reading), processor
+    assert cores.threads <= 4 or writing <= cores.threads / 2, "half of the processor is left to the user"
+
+
+async def test_the_engine_is_told_how_many_threads_write_and_how_many_read(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("nexus.infrastructure.hardware.cores", lambda: Cores(2, 8, 12))
+    await ask(bench.model(), "Hello?")
+    started = json.loads(bench.log.read_text().splitlines()[0])["argv"]
+    assert started[started.index("--threads") + 1] == "6"
+    assert started[started.index("--threads-batch") + 1] == "9"
+
+
+async def test_the_engine_says_how_fast_it_was_also_after_it_was_let_go(bench: Bench) -> None:
+    model = bench.model()
+    assert await model.speed() is None, "it was never started"
+    await ask(model, "Hello?")
+    assert await model.speed() == (16.0, 250.0)
+    await model.close()
+    assert await model.speed() == (16.0, 250.0)

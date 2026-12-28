@@ -125,7 +125,12 @@ export interface Process {
   user: string | null
   started_at: number
   count: number
+  /** NEXUS itself: all of its processes are one line. */
+  own: boolean
 }
+
+/** One part of NEXUS and what it takes at this moment, as a share of the whole computer. */
+export interface Part { part: 'service' | 'model' | 'window'; cpu: number; memory_bytes: number; count: number }
 
 export interface Port { port: number; address: string; pid: number | null; process: string | null; started_by_nexus: string | null }
 
