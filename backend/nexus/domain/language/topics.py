@@ -37,6 +37,10 @@ _SOUNDING = _set("unmute unmuted on remets remettre reactive reactiver retablis 
 # These speak of the sound without naming it.
 _ALONE = {
     "louder": 10.0,
+    "turn it up": 10.0,
+    "turn that up": 10.0,
+    "turn it down": -10.0,
+    "turn that down": -10.0,
     "unmute": None,
     "quieter": -10.0,
     "softer": -10.0,
@@ -47,6 +51,8 @@ _ALONE = {
     "mute my computer": 0.0,
     "mute my pc": 0.0,
 }
+# Only when it is all that is said: "mute the microphone" is about something else.
+_MUTED = (["mute"], ["mute", "it"], ["mute", "that"])
 _STOPPED = _set("7bes hbes")
 _MUSIC = _set("music musique")
 _A_BIT = _set("bit little slightly peu legerement chwiya chwia chwya")
@@ -62,6 +68,8 @@ def volume(said: Sequence[str]) -> Volume | None:
     """`turn it up a bit`, `mets le son à 50`, `n9es sout`: how the loudness of the computer should change."""
     words = set(said)
     alone = next((phrase for phrase in _ALONE if find_phrase(said, keys(phrase)) >= 0), None)
+    if alone is None and [key for key in said if key not in lex.FILLER and key not in {",", ".", "!"}] in _MUTED:
+        alone = "mute"
     if not words & _SOUND and alone is None:
         return None
     number = next((float(match.group(1)) for key in said if (match := re.fullmatch(r"(\d{1,3})%?", key))), None)

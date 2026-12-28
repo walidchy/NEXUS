@@ -213,3 +213,40 @@ def test_a_long_first_sentence_is_said_from_its_first_clause_on() -> None:
     assert (
         complete("It is fine") == "" and complete("It is fine. ") == "" and complete("It is fine. The") == "It is fine."
     )
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        ("open spotify and turn the volume to 30", ["open app:spotify", "volume set 30"]),
+        ("open spotify, volume 30", ["open app:spotify", "volume set 30"]),
+        ("open chrome and mute", ["open app:google chrome", "volume mute 0"]),
+        ("open spotify then turn it down a bit", ["open app:spotify", "volume change -5"]),
+        ("close chrome and turn the sound up", ["stop process:chrome", "volume change 10"]),
+        ("next song and turn the volume up", ["media next", "volume change 10"]),
+        ("play rock and roll and turn it up", ["play rock and roll", "volume change 10"]),
+        ("open spotify and lock my computer", ["open app:spotify", "power lock"]),
+        ("turn the volume to 30 and lock the computer", ["volume set 30", "power lock"]),
+        ("sedd chrome w 9fel l-pc", ["stop process:chrome", "power lock"]),
+        ("play rock and roll", ["play rock and roll"]),
+        ("turn it up", ["volume change 10"]),
+        ("mute", ["volume mute 0"]),
+    ],
+)
+def test_two_orders_are_two_when_the_second_has_no_verb_of_its_own(said: str, expected: list[str]) -> None:
+    """The first one was lost: what NEXUS did was half of what it was told."""
+    found = grammar.read(said)
+    goals = [
+        " ".join(
+            [goal.verb.value]
+            + ([f"{goal.target.kind.value}:{goal.target.id}"] if goal.target else [])
+            + ([goal.text] if goal.text else [])
+            + ([f"{goal.minutes:g}"] if goal.minutes is not None else [])
+        )
+        for goal in found.goals
+    ]
+    assert (goals, found.unclear) == (expected, ())
+
+
+def test_the_microphone_is_not_the_sound() -> None:
+    assert [goal.verb for goal in grammar.read("mute the microphone").goals] == [Verb.ABOUT]

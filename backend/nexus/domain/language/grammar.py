@@ -178,9 +178,9 @@ class Grammar:
             if after is None:
                 continue
             _, following = self._opening(tokens, after)
-            if following is None and not tokens[index].is_break:
-                continue
-            if following is None and (index + 1 >= len(tokens) or tokens[index].key in {",", ":", "."}):
+            ends = tokens[index].is_break and index + 1 < len(tokens) and tokens[index].key not in {",", ":", "."}
+            both = _is_whole(tokens[after:]) and (opening is not None or _is_whole(tokens[start:index]))
+            if following is None and not ends and not both:
                 continue
             clauses.append(self._clause(tokens[start:index]))
             start = index = after
@@ -822,6 +822,12 @@ def _trim(tokens: Sequence[Word]) -> list[Word]:
     while trimmed and (trimmed[-1].key in {",", ";", ":"} or trimmed[-1].key in lex.JOINERS):
         trimmed.pop()
     return trimmed
+
+
+def _is_whole(tokens: Sequence[Word]) -> bool:
+    """`turn the volume to 30`, `mute`, `lock the computer`: an order by its subject, with no verb that opens one."""
+    part = [word.key for word in next(iter(_segments(tokens)), [])]
+    return bool(topics.volume(part) or topics.media(part) or topics.power(part))
 
 
 def _after_break(tokens: Sequence[Word], index: int) -> int | None:

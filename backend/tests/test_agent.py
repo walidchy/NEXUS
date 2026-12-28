@@ -20,7 +20,9 @@ from tests.fakes import ScriptedModel, ScriptedService, Use
 # -- the two roads ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("order", ["open Spotify", "volume 30", "pause", "hey nexus open spotify please"])
+@pytest.mark.parametrize(
+    "order", ["open Spotify", "volume 30", "pause", "volume 30 and pause", "hey nexus open spotify please"]
+)
 async def test_a_plain_order_never_waits_for_a_model(desk: Desk, order: str) -> None:
     await desk.ask(order)
     assert desk.model.asked == []
@@ -30,7 +32,7 @@ async def test_a_plain_order_never_waits_for_a_model(desk: Desk, order: str) -> 
     "said",
     [
         "open spotify and tell me the weather",  # a word the grammar has no use for
-        "volume 30 and pause",  # an "and" behind which the grammar loses the second order
+        "turn the sound off and the light off",  # an "and" behind which the grammar loses the second order
         "what time is it in tokyo",
         "create a new React project called shop and install tailwind",
         "search the web for the latest Tauri release and summarize what changed",
