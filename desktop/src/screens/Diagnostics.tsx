@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Itself } from '@/components/Itself'
 import { standing } from '@/components/PlanCard'
 import { Button, Card, cx, Failure, Loading, Meter, Switch } from '@/components/ui'
+import { drawnBy, renderer } from '@/core/renderer'
 import { api } from '@/lib/api'
 import { bytes, PLAN_STATE, percent, when } from '@/lib/format'
 import { useBeat } from '@/lib/seen'
@@ -71,6 +72,7 @@ export default function Diagnostics() {
           <div className="grid gap-4 pt-1 text-body">
             <div><div className="mb-2 flex justify-between"><span>Processor</span><span className="num text-soft">{percent(usage.cpu)}</span></div><Meter value={usage.cpu} label="Processor" /></div>
             <div><div className="mb-2 flex justify-between"><span>Memory</span><span className="num text-soft">{bytes(usage.memory_used)} of {bytes(usage.memory_total)}</span></div><Meter value={usage.memory} label="Memory" /></div>
+            <p className={cx('border-t border-line pt-3.5 text-note text-pretty', renderer().processor ? 'text-amber' : 'text-soft')}>{drawnBy()}</p>
           </div>
         </Card>
         <Card title="Last order">

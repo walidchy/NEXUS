@@ -33,6 +33,7 @@ const drawn = (): string | undefined => {
   return renderer === 'scene' ? scene?.preset : renderer
 }
 
+/** The names as WebView2 gives them. The second one is what the machine of GitHub draws with. */
 const IRIS = 'ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A8) Direct3D11 vs_5_0 ps_5_0, D3D11)'
 const BASIC = 'ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)'
 
@@ -85,5 +86,15 @@ describe('what draws the core', () => {
     vi.resetModules()
     card(IRIS)
     expect(await open()).toBe('balanced')
+  })
+})
+
+describe('who draws, in words', () => {
+  it('is the name of the graphics card, or that there is none', async () => {
+    const { drawnBy } = await import('@/core/renderer')
+    expect(drawnBy({ name: IRIS, processor: false, works: true })).toBe('The core is drawn by Intel(R) Iris(R) Xe Graphics.')
+    expect(drawnBy({ name: 'Apple M2', processor: false, works: true })).toBe('The core is drawn by Apple M2.')
+    expect(drawnBy({ name: BASIC, processor: true, works: false })).toContain('The processor draws this window')
+    expect(drawnBy({ name: '', processor: false, works: false })).toContain('no 3D')
   })
 })
