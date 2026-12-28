@@ -363,6 +363,10 @@ class Session:
         """From here on, `after` counts the seconds in which somebody speaks."""
         self.after = 0.0
 
+    def lately(self, seconds: float) -> np.ndarray:
+        """The last seconds as they were heard, whether they were taken for speech or not."""
+        return self._recent[-max(1, int(seconds * RATE)) :].copy()
+
     def flush(self) -> list[np.ndarray]:
         """The user let go of the button: what was said so far is the whole order."""
         self._detector.flush()

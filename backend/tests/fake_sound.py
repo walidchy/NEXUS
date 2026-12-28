@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
+from nexus.voice.echo import Left
 
 
 class FakeMicrophone:
@@ -88,5 +89,23 @@ class FakeLoudspeaker:
         self._quit()
 
     def sent(self) -> np.ndarray:
-        """Nothing of it goes through the air here."""
+        """Nothing of it goes through the air here. `FakeEcho` says who speaks."""
         return np.zeros(0, np.float32)
+
+
+class FakeEcho:
+    """Knows from the loudness of a block who speaks while NEXUS does: `own` is its own voice, and nothing is left of
+    it. Everything as loud as something else is somebody else, and silence is nobody."""
+
+    def __init__(self, loudspeaker: FakeLoudspeaker, own: int) -> None:
+        self._loudspeaker, self._own = loudspeaker, own
+        self.still = False  # a test says that the room has been quiet for a while, though NEXUS is not done yet
+        self.rings = False  # and that the room goes on ringing after it stopped
+
+    @property
+    def at_work(self) -> bool:
+        return (self._loudspeaker.playing or self.rings) and not self.still
+
+    def clean(self, block: np.ndarray, far: np.ndarray) -> Left:
+        loud = int(np.abs(block).max())
+        return Left(block, 0.0 if loud in {0, self._own} or not self.at_work else 1.0)

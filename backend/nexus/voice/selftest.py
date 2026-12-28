@@ -16,6 +16,7 @@ import numpy as np
 from nexus.infrastructure import sound
 from nexus.infrastructure.sound import BLOCK
 from nexus.voice.claps import Claps
+from nexus.voice.echo import Echo
 from nexus.voice.ending import Ending
 from nexus.voice.wake import DETECTORS, MODELS, RATE, Ears, Listener, heads
 
@@ -111,6 +112,26 @@ def _cost() -> str:
     return f"30 s of sound in {took:.2f} s, which is {took / 30 * 100:.1f}% of one processor core"
 
 
+def _own_voice() -> str:
+    """What NEXUS plays is taken out of what it hears: six seconds of syllables, back after a tenth of a second."""
+    if not (MODELS / "apart.npz").is_file():
+        raise FileNotFoundError("the network that tells its own voice from others is not part of this build")
+    chance, long = np.random.default_rng(13), RATE * 6 // BLOCK * BLOCK
+    played = (chance.normal(0, 0.1, long) * np.sin(np.arange(long) * np.pi * 4 / RATE) ** 2).astype(np.float32)
+    room = np.concatenate([np.zeros(RATE // 10), chance.normal(0, 1, 800) * np.exp(-np.arange(800) / 160)])
+    heard = np.convolve(played, room / np.sqrt((room**2).sum()) / 2)[:long] + chance.normal(0, 0.0005, long)
+    blocks = np.round(heard * 32768).astype(np.int16).reshape(-1, BLOCK)
+    echo, began = Echo(MODELS), time.perf_counter()
+    left = [echo.clean(block, far).sound for block, far in zip(blocks, played.reshape(-1, BLOCK), strict=True)]
+    took = time.perf_counter() - began
+    half = len(blocks) // 2
+    before, after = (np.mean(np.square(np.stack(rows[half:]), dtype=np.float64)) for rows in (list(blocks), left))
+    less = 10 * np.log10(before / max(after, 1e-3))
+    if not less > 15:
+        raise ValueError(f"its own voice is only {less:.0f} dB softer after it was taken away")
+    return f"{less:.0f} dB softer, for {took / 6 * 100:.1f}% of one processor core while it speaks"
+
+
 def _speech() -> str:
     import sherpa_onnx
 
@@ -166,6 +187,7 @@ def run() -> list[Check]:
         _tried("Somebody speaks", True, _somebody),
         _tried("End of a sentence", True, _ending),
         _tried("Cost of waiting for a call", False, _cost),
+        _tried("Its own voice taken away", True, _own_voice),
         # On Windows the sound system comes with NEXUS. Elsewhere it belongs to the computer.
         _tried("Sound system", sys.platform == "win32", _system),
         _tried("Microphone", False, _devices),
