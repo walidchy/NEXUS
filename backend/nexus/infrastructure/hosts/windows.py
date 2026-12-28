@@ -1,11 +1,13 @@
 """Windows: the Start menu is the list of applications, `sc` manages services."""
 
 import asyncio
+import contextlib
 import ctypes
 import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +26,10 @@ _START_APPS = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps 
 class WindowsHost(Host):
     name = "windows"
     files_label = "File Explorer"
+
+    def __init__(self) -> None:
+        # Program files that were found once.
+        self._found: dict[str, str] = {}
 
     async def open_path(self, path: Path) -> None:
         if sys.platform != "win32":
@@ -104,6 +110,32 @@ class WindowsHost(Host):
                 raise HostError(f"Windows could not open {application.name}: {error.strerror}.") from error
         else:
             await self.open_path(Path(where))
+
+    async def start_with(self, application: Application, what: str) -> None:
+        """A shortcut of the Start menu takes nothing to open along, so the program behind it is started."""
+        known = program_of(application.file, application.package, application.name)
+        files = known.files if known else tuple(filter(None, [application.file]))
+        program = await asyncio.to_thread(self._program, files) or behind(Path(application.path))
+        if program is None:
+            raise HostError(f"The program file of {application.name} was not found.")
+        await self.spawn([program, what])
+
+    def command(self, name: str) -> str | None:
+        """An editor is found where it is installed. Its command is in the path only if that was ticked when it was
+        installed, and a program that starts with Windows may see an older path. Behind `code` is a script, too, that
+        opens a black window for a moment."""
+        files = next((program.files for program in PROGRAMS if program.id == name), ())
+        return self._program(files) or shutil.which(name)
+
+    def _program(self, files: tuple[str, ...]) -> str | None:
+        """Where one of these program files lies: as Windows was told, or in the usual folders for programs."""
+        for file in files:
+            if file not in self._found or not Path(self._found[file]).is_file():
+                if (found := _told_to_windows(file) or _among_the_programs(file)) is None:
+                    continue
+                self._found[file] = found
+            return self._found[file]
+        return None
 
     # The step of a volume key is 2%, so fifty presses down reach zero for certain.
     _KEYS: ClassVar[dict[str, int]] = {
@@ -233,3 +265,50 @@ class WindowsHost(Host):
 
     async def stop_service(self, service: str) -> str:
         return await self._control("stop", service)
+
+
+def _told_to_windows(file: str) -> str | None:
+    """Browsers and many others write down where they are, so that their name alone starts them."""
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        with contextlib.suppress(OSError):
+            where = winreg.QueryValue(root, rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{file}").strip('" ')
+            if Path(where).is_file():
+                return where
+    return None
+
+
+def _among_the_programs(file: str) -> str | None:
+    """`Microsoft VS Code/Code.exe` in one of the folders for programs, at most three folders deep."""
+    own, shared = os.environ.get("LOCALAPPDATA"), ("ProgramFiles", "ProgramFiles(x86)")
+    roots = [Path(own) / "Programs"] if own else []
+    roots += [Path(folder) for name in shared if (folder := os.environ.get(name))]
+    for root in roots:
+        for depth in ("*", "*/*", "*/*/*"):
+            with contextlib.suppress(OSError):
+                if found := min(root.glob(f"{depth}/{file}"), default=None):
+                    return str(found)
+    return None
+
+
+def behind(shortcut: Path) -> str | None:
+    """The program file a shortcut leads to. The place is written in it twice, and the second one can hold any letter."""
+    try:
+        data = shortcut.read_bytes() if shortcut.suffix.casefold() == ".lnk" else b""
+        flags, at = int.from_bytes(data[20:24], "little"), 76
+        if not flags & 2:  # it says nothing about where the file is
+            return None
+        if flags & 1:
+            at += 2 + int.from_bytes(data[at : at + 2], "little")
+        info = data[at : at + int.from_bytes(data[at : at + 4], "little")]
+        head, where = int.from_bytes(info[4:8], "little"), int.from_bytes(info[16:20], "little")
+        if head >= 0x24 and (wide := int.from_bytes(info[28:32], "little")):
+            text = info[wide:].decode("utf-16-le", "replace").split("\0", 1)[0]
+        else:
+            text = info[where:].split(b"\0", 1)[0].decode("mbcs" if sys.platform == "win32" else "cp1252", "replace")
+    except (OSError, ValueError, LookupError):
+        return None
+    return text if text and Path(text).is_file() else None

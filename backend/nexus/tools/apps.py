@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from pydantic import Field
+
 from nexus.application.say import say
 from nexus.domain.language.known import OF_A_PROGRAM, program_of
 from nexus.domain.language.names import Named, Names
@@ -27,6 +29,26 @@ def installed(name: str, box: Toolbox) -> list[Application]:
     )
     found = {match.named.id for match in names.matches(list(keys(name)))}
     return [app for app in box.applications if app.id in found]
+
+
+# What a model reads about the parameter that names a browser.
+NAMED = "the browser the user named, like Chrome. Else empty: the one they use for everything"
+
+
+def browser_named(name: str, box: Toolbox) -> Application | None:
+    """The browser with this name. None for no name: then it is the one the user has chosen for everything."""
+    if not name.strip():
+        return None
+    browsers = [
+        app
+        for app in box.applications
+        if (known := program_of(app.file, app.package, app.name)) and known.role == "browser"
+    ]
+    found = next((app for app in installed(name, box) if app in browsers), None)
+    if found is None:
+        here = ", ".join(app.name for app in browsers) or "none that NEXUS knows"
+        raise ToolError(f"{name.strip()} is not a browser on this computer. Browsers here: {here}.")
+    return found
 
 
 class AppParams(Params):
@@ -72,6 +94,7 @@ class AppOpen(Tool[AppParams]):
 class WebParams(Params):
     address: str
     label: str = ""
+    browser: str = Field(default="", description=NAMED)
 
 
 class WebOpen(Tool[WebParams]):
@@ -84,7 +107,11 @@ class WebOpen(Tool[WebParams]):
     sends = True
 
     def title(self, params: WebParams, box: Toolbox, language: Language) -> str:
-        return say(self.name, language, name=params.label or _short(params.address))
+        name = params.label or _short(params.address)
+        if params.browser:
+            found = installed(params.browser, box)
+            return say("project.open", language, name=name, app=found[0].name if found else params.browser)
+        return say(self.name, language, name=name)
 
     def scope(self, params: WebParams, box: Toolbox) -> Scope:
         host = _short(params.address).split("/")[0]
@@ -97,7 +124,7 @@ class WebOpen(Tool[WebParams]):
 
     async def run(self, params: WebParams, box: Toolbox) -> Outcome:
         try:
-            await box.host.open_address(params.address)
+            await box.host.open_address(params.address, browser_named(params.browser, box))
         except HostError as error:
             raise ToolError(str(error)) from error
         name = params.label or _short(params.address)

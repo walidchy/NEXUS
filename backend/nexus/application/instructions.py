@@ -9,6 +9,7 @@ works, what it never does, and what the words mean that come back from a tool.
 
 import platform
 import re
+from pathlib import Path
 
 from nexus.domain.clock import now
 from nexus.domain.language.glossary import meanings
@@ -149,13 +150,13 @@ def note(box: Toolbox) -> str:
         lines.append(f"New code projects go in {settings.project_roots[0]}.")
     if projects:
         # The name of a project is written in its files, by whoever made it. Here it would be read as an
-        # instruction, so nothing but a name gets through.
+        # instruction, so nothing but a name gets through, and nothing but a path that looks like one.
         listed = "; ".join(
             f"{project.id} ({_only_a_name(project.name)}: "
-            f"{', '.join(task.role for task in project.tasks) or 'no parts'})"
+            f"{', '.join(task.role for task in project.tasks) or 'no parts'}{_there(project.path, box.places.home)})"
             for project in projects[:12]
         )
-        lines.append(f"My projects, by id: {listed}.")
+        lines.append(f"My projects by id, and first the one I used last: {listed}.")
     known = [
         row["content"] for row in box.memory.recall("", limit=8, touch=False) if row["type"] in {"fact", "preference"}
     ]
@@ -201,6 +202,14 @@ def in_darija(asked: str) -> str:
 
 def _system() -> str:
     return {"Windows": "Windows", "Darwin": "macOS"}.get(platform.system(), platform.system())
+
+
+def _there(path: str, home: Path) -> str:
+    """Where a project is, the way a path is written here. Nothing, for a folder that is called like a sentence."""
+    place = Path(path)
+    shown = place.relative_to(home) if home in place.parents else place
+    plain = all(re.fullmatch(r"[\w.+#@()&\\:/ -]{1,60}", part) and len(part.split()) <= 5 for part in shown.parts)
+    return f", in {shown.as_posix()}" if plain else ""
 
 
 def _only_a_name(said: str) -> str:

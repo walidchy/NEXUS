@@ -28,6 +28,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "project.status": ("Read the state of {name}", "Lire l'état de {name}", "Nchouf l-7ala dyal {name}"),
     "app.open": ("Open {name}", "Ouvrir {name}", "N7ell {name}"),
     "web.open": ("Open {name} in the browser", "Ouvrir {name} dans le navigateur", "N7ell {name} f navigateur"),
+    "media.play": ("Play “{name}” on {where}", "Mettre « {name} » sur {where}", "Ntle9 “{name}” f {where}"),
     "folder.open": ("Open the folder {name}", "Ouvrir le dossier {name}", "N7ell dossier {name}"),
     "process.check": ("Check whether {name} is running", "Vérifier si {name} tourne", "Nchouf wach {name} khddam"),
     "app.close": ("Close {name}", "Fermer {name}", "Nsedd {name}"),
@@ -436,6 +437,13 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "L-{role} dyal {name} khddam.",
     ),
     "fact.opened": ("{name} is open.", "{name} est ouvert.", "{name} me7loul."),
+    "fact.opened_in": ("{name} is open in {app}.", "{name} est ouvert dans {app}.", "{name} me7loul f {app}."),
+    "fact.plays": ("Here is “{name}”, on {where}.", "Voici « {name} », sur {where}.", "Ha “{name}”, f {where}."),
+    "fact.found_there": (
+        "{where} shows what it has for “{name}”. Press play there.",
+        "{where} montre ce qu'il a pour « {name} ». Appuie sur lecture.",
+        "{where} kayban fih dakchi li 3endou 3la “{name}”. Daba khassek twerrek 3la play.",
+    ),
     "fact.searched": (
         "I opened a search for “{text}”.",
         "J'ai lancé une recherche pour « {text} ».",

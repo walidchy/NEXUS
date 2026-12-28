@@ -20,6 +20,7 @@ from nexus.application.briefing import Briefing
 from nexus.application.bus import Bus
 from nexus.application.memory import own_name
 from nexus.application.planner import Planner
+from nexus.application.projects import discover
 from nexus.application.runner import Runner, public
 from nexus.application.say import closed, join, say
 from nexus.application.starters import told
@@ -81,6 +82,8 @@ _QUESTION_SECONDS = 180.0
 # A program installed a minute ago is not in the list yet. It is read again before NEXUS says it is missing,
 # and not more often than this.
 _LOOK_AGAIN_SECONDS = 20.0
+# What the rules say when a sentence is about a project they do not know.
+_NO_PROJECT = frozenset({"unknown_target", "no_project"})
 _ENDS_ONE = re.compile(r"(?i)^\W*(?:please\s+)?(?:stop\s+\w+ing\b|arr[êe]te\s+(?:de|d')\s*)")
 _IT_IS = re.compile(r"(?i)^(?:it is|it's|its|that is|that's|c'est|hiya|hia|huwa|howa|rah|ra)?\s*(\S+?)[.!]?$")
 
@@ -270,9 +273,11 @@ class Operator:
         self._context[chat] = Context(recent=tuple(seen.values())[:8], last=tuple(goals) or before.last)
 
     def expect(self) -> None:
-        """NEXUS was called. A model on this computer loads while the request is still being said."""
+        """NEXUS was called. While the request is still being said, a model on this computer loads, and the project
+        that was opened a moment ago becomes “this project”."""
         if (model := self._mind.thinks) and not model.awake:
             self._start(self._agent.warm(), "warm the model")
+        self._start(self.look_for_projects(), "look for projects")
 
     async def submit(
         self,
@@ -343,8 +348,11 @@ class Operator:
             return self._answer(chat, reply, language, data)
         if reading.trigger:
             return await self._offer_automation(chat, reading, language)
-        if any(item.reason == "missing" for item in unclear) and await self._look_again():
-            # It was installed since the list was read, or NEXUS has only just started.
+        reasons = {item.reason for item in unclear}
+        if ("missing" in reasons and await self._look_again()) or (
+            reasons & _NO_PROJECT and await self.look_for_projects()
+        ):
+            # It came to this computer since the list was read, or NEXUS has only just started.
             reading = Grammar(self.catalogue(chat)).read(text)
             goals, unclear = list(reading.goals), list(reading.unclear)
         if (definition := self._defines(chat, text)) and all(item.reason == "no_action" for item in unclear):
@@ -813,6 +821,17 @@ class Operator:
                 # An answer made from a web page may repeat what the page said, orders included.
                 turns.append({"role": "assistant", "content": quoted(said) if row["data"].get("outside") else said})
         return turns or [{"role": "user", "content": question}]
+
+    async def look_for_projects(self) -> bool:
+        """What was opened in a code editor lately. True when there is a project that NEXUS did not know."""
+        try:
+            found = await asyncio.to_thread(discover, self._box.projects)
+        except Exception:
+            log.exception("The projects of the code editor could not be read")
+            return False
+        if found:
+            self._audit.write("projects.found", {"projects": found})
+        return bool(found)
 
     async def _look_again(self) -> bool:
         """Read the list of applications once more. True when it is not the list NEXUS had."""

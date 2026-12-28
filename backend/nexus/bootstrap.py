@@ -118,6 +118,7 @@ class Nexus:
         while True:
             await asyncio.sleep(3600)
             self.tidy()
+            await self.operator.look_for_projects()
 
     async def _get_ready(self) -> None:
         """A model on this computer reads instructions that are new to it: after an update, and once it was chosen."""
@@ -156,7 +157,7 @@ class Nexus:
             task = asyncio.create_task(work, name=name)
             task.add_done_callback(_report)
             self._background.append(task)
-        asyncio.get_running_loop().run_in_executor(None, self.refresh_applications)
+        self.keep(self._look_around(), "what is on this computer")
         self.configure_shell()
 
     def keep(self, work: Coroutine[Any, Any, Any], name: str) -> None:
@@ -173,6 +174,11 @@ class Nexus:
     def configure_shell(self) -> None:
         chosen = self.settings.current
         self.shell.configure(chosen.shortcut, chosen.stop_shortcut, chosen.start_with_system)
+
+    async def _look_around(self) -> None:
+        """What is on this computer: its programs, and the projects somebody works on."""
+        await asyncio.to_thread(self.refresh_applications)
+        await self.operator.look_for_projects()
 
     def refresh_applications(self) -> None:
         try:

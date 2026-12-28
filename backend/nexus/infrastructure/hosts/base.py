@@ -32,6 +32,7 @@ class Application:
 EDITORS: tuple[tuple[str, str], ...] = (
     ("code", "VS Code"),
     ("cursor", "Cursor"),
+    ("windsurf", "Windsurf"),
     ("codium", "VSCodium"),
     ("zed", "Zed"),
     ("subl", "Sublime Text"),
@@ -51,13 +52,15 @@ class Host(ABC):
     def editor(self, chosen: str = "auto") -> tuple[str, str] | None:
         """The editor's executable and the name to show."""
         for command, label in EDITORS:
-            if chosen in {"auto", command, label}:
-                found = shutil.which(command)
-                if found:
-                    return found, label
+            if chosen in {"auto", command, label} and (found := self.command(command)):
+                return found, label
         if chosen != "auto" and (found := shutil.which(chosen)):
             return found, Path(chosen).stem
         return None
+
+    def command(self, name: str) -> str | None:
+        """What starts the program that developers start by this word."""
+        return shutil.which(name)
 
     async def open_in_editor(self, folder: Path, chosen: str = "auto") -> str:
         editor = self.editor(chosen)
@@ -106,10 +109,13 @@ class Host(ABC):
             raise HostError(f"{Path(argv[0]).name} did not answer in {limit:.0f} seconds.") from error
         return process.returncode or 0, output.decode(errors="replace").strip()
 
-    async def open_address(self, address: str) -> None:
+    async def open_address(self, address: str, browser: Application | None = None) -> None:
+        """A page, in the browser the user has chosen for everything, or in this one."""
         if not address.startswith(("http://", "https://", *OF_A_PROGRAM)):
             raise HostError("Only web addresses can be opened in the browser.")
-        if not await asyncio.to_thread(webbrowser.open, address):
+        if browser is not None:
+            await self.start_with(browser, address)
+        elif not await asyncio.to_thread(webbrowser.open, address):
             raise HostError("No browser is available on this computer.")
 
     async def open_mail(self, address: str) -> None:
@@ -139,6 +145,10 @@ class Host(ABC):
 
     @abstractmethod
     async def launch(self, application: Application) -> None: ...
+
+    @abstractmethod
+    async def start_with(self, application: Application, what: str) -> None:
+        """Start a program and give it one thing to open: a page, a folder or a file."""
 
     @abstractmethod
     async def start_service(self, service: str) -> str:

@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 from nexus.infrastructure.hands import Control, Hands, Window
 from nexus.infrastructure.hosts import Application, Host, HostError
-from nexus.infrastructure.web import Page, Result, Web, WebError
+from nexus.infrastructure.web import Page, Result, Video, Web, WebError
 from nexus.phone import messages
 from nexus.phone.network import Card, Network
 from nexus.providers.base import Call, LanguageModel, ModelError, Offer, Turn
@@ -28,6 +28,8 @@ class FakeHost(Host):
         self.volume = 50
         self.media: list[str] = []
         self.controlled: list[tuple[str, str]] = []
+        # The browser that was named for each address, or nothing.
+        self.browsers: list[str] = []
 
     def editor(self, chosen: str = "auto") -> tuple[str, str] | None:
         return "/usr/bin/code", "VS Code"
@@ -36,8 +38,12 @@ class FakeHost(Host):
         self.opened.append(argv[-1])
         return 4242
 
-    async def open_address(self, address: str) -> None:
+    async def open_address(self, address: str, browser: Application | None = None) -> None:
         self.opened.append(address)
+        self.browsers.append(browser.name if browser else "")
+
+    async def start_with(self, application: Application, what: str) -> None:
+        self.opened.append(f"{application.id} {what}")
 
     async def open_path(self, path: Path) -> None:
         self.opened.append(str(path))
@@ -205,6 +211,8 @@ class FakeWeb(Web):
         self.pages, self.results = pages or {}, results or []
         self.fetched: list[str] = []
         self.searched: list[str] = []
+        self.watched: list[str] = []
+        self.found: list[Video] | None = None
 
     async def close(self) -> None:
         return None
@@ -218,6 +226,12 @@ class FakeWeb(Web):
     async def search(self, query: str, limit: int = 6) -> list[Result]:
         self.searched.append(query)
         return self.results[:limit]
+
+    async def videos(self, wanted: str) -> list[Video]:
+        """One for every wish, or what the test put there."""
+        self.watched.append(wanted)
+        found = [Video("dQw4w9WgXcQ", f"{wanted} (Official Video)", "Somebody")]
+        return found if self.found is None else self.found
 
 
 # -- phone link ---------------------------------------------------------------------------------
