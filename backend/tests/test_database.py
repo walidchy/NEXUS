@@ -98,7 +98,7 @@ def test_the_knobs_of_an_older_version_are_let_go_and_the_choices_are_kept(datab
     assert (found.voice.greeting, found.interface.name, found.interface.reply_in) == (False, "Walid", "fr")
     assert (found.alerts.enabled, found.retention.conversations_days, found.trust) == (False, 90, "full")
     assert set(found.voice.model_dump()) == {
-        "microphone", "speak", "wake_word", "phrases", "claps", "greeting", "chime", "device", "speed", "volume",
+        "microphone", "speak", "wake_word", "phrases", "claps", "greeting", "chime", "device", "speed", "volume", "hears",
         "speaker",
     }  # fmt: skip
 
@@ -155,14 +155,14 @@ def test_what_nexus_noted_by_itself_leaves_the_memory_with_the_update(tmp_path: 
 def test_the_three_phrases_of_an_older_version_were_not_a_choice(database: Database) -> None:
     """0.3 listened for three phrases and saved them with every other setting, as it saved “keep listening”.
 
-    Two phrases are listened for now, and a conversation ends by itself. Who chose their own phrases keeps them.
+    Three others are listened for now, and a conversation ends by itself. Who chose their own phrases keeps them.
     """
     table = SettingsTable(database)
     saved = {"microphone": True, "phrases": ["hey_jarvis", "wake_up_jarvis", "hey_nexus"], "keep_listening": True}
     table.set("settings", {"voice": {**saved, "follow_up_seconds": 60}, "trust": "trusted", "trust_chosen": True})
     found = SettingsStore(table).current
     assert (found.voice.phrases, found.voice.microphone, found.trust) == (
-        ("hey_jarvis", "wake_up_jarvis"),
+        ("hey_jarvis", "wake_up_jarvis", "fi9_jarvis"),
         True,
         "full",
     )
@@ -179,7 +179,8 @@ def test_who_said_yes_to_hands_free_can_clap_and_say_wake_up_after_the_update(da
     table = SettingsTable(database)
     table.set("settings", {"voice": {"microphone": True, "wake_word": True, "phrases": ["hey_jarvis"], "claps": False}})
     store = SettingsStore(table)
-    assert (store.current.voice.phrases, store.current.voice.claps) == (("hey_jarvis", "wake_up_jarvis"), True)
+    usual = ("hey_jarvis", "wake_up_jarvis", "fi9_jarvis")
+    assert (store.current.voice.phrases, store.current.voice.claps) == (usual, True)
     store.update({"voice": {"claps": False, "phrases": ["hey_jarvis"]}})
     again = SettingsStore(table).current.voice
     assert (again.phrases, again.claps) == (("hey_jarvis",), False)

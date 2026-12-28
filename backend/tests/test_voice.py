@@ -15,9 +15,9 @@ from nexus.application.say import PHRASES
 from nexus.bootstrap import Nexus
 from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.types import Verb
-from nexus.voice import engine
 from nexus.voice.darija import _LOANS, in_arabic_script
 from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, spoken, to_wav, trimmed
+from nexus.voice.hearing import _NOISE
 
 
 @pytest.mark.parametrize(
@@ -43,7 +43,7 @@ def test_the_wake_word_is_found_and_removed(heard: str, order: str, called: str)
     "noise", ["Thank you.", "[Music]", "(wind)", "...", "Merci d'avoir regardé cette vidéo !", "♪♪"]
 )
 def test_what_is_invented_from_silence_is_dropped(noise: str) -> None:
-    assert engine._clean(noise) == ""
+    assert _NOISE.match(noise) or not re.search(r"\w", noise)
 
 
 def test_signs_are_written_as_words_before_they_are_said() -> None:
@@ -323,8 +323,9 @@ def test_every_voice_has_its_own_name() -> None:
 def test_a_build_without_the_wake_detector_still_starts(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Claps, the shortcut and the button must still wake NEXUS when the phrase model is not there."""
     from nexus.voice import engine as module
+    from nexus.voice import wake
 
-    monkeypatch.setattr(module, "MODELS", tmp_path)
+    monkeypatch.setattr(wake, "MODELS", tmp_path)
     voice = module.VoiceEngine.__new__(module.VoiceEngine)
     voice._heads = None
     assert voice.wake_heads() == []

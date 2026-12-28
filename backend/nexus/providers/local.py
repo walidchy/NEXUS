@@ -10,20 +10,15 @@ import contextlib
 import hashlib
 import json
 import logging
-import os
-import secrets
 import shutil
-import socket
-import subprocess
-import sys
 import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import httpx
-import psutil
 
-from nexus.infrastructure.leash import Leash, before_start
+from nexus.infrastructure.leash import Leash
+from nexus.infrastructure.llama import Engine, EngineError, binary_in, launch
 from nexus.providers.base import Call, LanguageModel, ModelError, Offer, Turn
 from nexus.providers.openai import OpenAICompatible
 
@@ -58,7 +53,7 @@ class LocalModel(LanguageModel):
         self._last: list[str] = []
         self._reading = asyncio.Lock()
         self._idle, self._clock = idle, clock
-        self._process: subprocess.Popen[bytes] | None = None
+        self._running: Engine | None = None
         self._leash = Leash()
         self._client: OpenAICompatible | None = None
         self._slot: httpx.AsyncClient | None = None
@@ -69,13 +64,10 @@ class LocalModel(LanguageModel):
 
     @property
     def awake(self) -> bool:
-        return self._process is not None and self._process.poll() is None
+        return self._running is not None and self._running.alive
 
     async def ready(self) -> bool:
-        return self._binary().is_file() and self._weights.is_file()
-
-    def _binary(self) -> Path:
-        return self._engine / ("llama-server.exe" if sys.platform == "win32" else "llama-server")
+        return binary_in(self._engine).is_file() and self._weights.is_file()
 
     async def wake(self) -> OpenAICompatible:
         """Start the engine if it sleeps. The first answer waits for the model to load."""
@@ -84,69 +76,24 @@ class LocalModel(LanguageModel):
                 return self._client
             if not await self.ready():
                 raise ModelError("The built-in model is not installed. Get it in Settings.")
-            key, port = secrets.token_urlsafe(24), _free_port()
-            threads = (
-                max(2, (psutil.cpu_count(logical=False) or 2) - 1) if (os.cpu_count() or 2) > 4 else os.cpu_count() or 2
-            )
-            argv = [
-                str(self._binary()),
-                "--model",
-                str(self._weights),
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(port),
-                "--ctx-size",
-                str(self.context),
-                "--threads",
-                str(threads),
-                "--parallel",
-                "1",
-                "--jinja",
-                "--no-webui",
-                "--log-disable",
-                "--no-warmup",
-                # Whole conversations that are over, up to eight gigabytes of them, unless it is told not to.
-                "--cache-ram",
-                "0",
-            ]
+            more: tuple[str, ...] = ()
             if self._kept:
                 self._kept.mkdir(parents=True, exist_ok=True)
-                argv += ["--slot-save-path", str(self._kept)]
-            # It works while the user waits for it, so it gets its ordinary share of the processor.
-            flags = 0
-            if sys.platform == "win32":
-                flags = subprocess.CREATE_NO_WINDOW
-            # The key goes through the environment. A command line can be read by other programs.
-            environment = {**os.environ, "LLAMA_API_KEY": key, "LD_LIBRARY_PATH": str(self._engine)}
-            environment.pop("NEXUS_TOKEN", None)
+                more = ("--slot-save-path", str(self._kept))
             try:
-                self._process = await asyncio.to_thread(
-                    subprocess.Popen,
-                    argv,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    env=environment,
-                    cwd=self._engine,
-                    creationflags=flags,
-                    preexec_fn=before_start(),
+                self._running = await asyncio.to_thread(
+                    launch, self._engine, self._leash, self._weights, self.context, *more
                 )
-                self._leash.hold(self._process)
-            except OSError as error:
-                raise ModelError(f"The built-in model did not start: {error.strerror or error}.") from error
-            await self._loaded(port)
+            except EngineError as error:
+                raise ModelError(f"The built-in model did not start: {error}.") from error
+            engine = self._running
+            await self._loaded(engine)
             self._holds, self._asked, self._last = "", 0, []
-            self._slot = httpx.AsyncClient(
-                base_url=f"http://127.0.0.1:{port}",
-                headers={"Authorization": f"Bearer {key}"},
-                timeout=60,
-                trust_env=False,
-            )
+            self._slot = httpx.AsyncClient(base_url=engine.address, headers=engine.headers, timeout=60, trust_env=False)
             self._client = OpenAICompatible(
-                f"http://127.0.0.1:{port}/v1",
+                f"{engine.address}/v1",
                 "local",
-                key,
+                engine.key,
                 label=self.label,
                 extra={"chat_template_kwargs": {"enable_thinking": False}},
             )
@@ -155,14 +102,14 @@ class LocalModel(LanguageModel):
                 self._sleeper = asyncio.create_task(self._sleep_when_idle(), name="local model idle")
             return self._client
 
-    async def _loaded(self, port: int) -> None:
+    async def _loaded(self, engine: Engine) -> None:
         deadline = time.monotonic() + 120
         async with httpx.AsyncClient(timeout=2, trust_env=False) as client:
             while time.monotonic() < deadline:
                 if not self.awake:
                     raise ModelError("The built-in model stopped while loading. There may not be enough free memory.")
                 with contextlib.suppress(httpx.HTTPError):
-                    if (await client.get(f"http://127.0.0.1:{port}/health")).status_code == 200:
+                    if (await client.get(f"{engine.address}/health")).status_code == 200:
                         return
                 await asyncio.sleep(0.2)
         await self.close()
@@ -266,27 +213,17 @@ class LocalModel(LanguageModel):
             await self._stop()
 
     async def _stop(self) -> None:
-        process, self._process = self._process, None
+        engine, self._running = self._running, None
         client, self._client = self._client, None
         slot, self._slot = self._slot, None
         if slot:
             await slot.aclose()
         if client:
             await client.close()
-        if process and process.poll() is None:
-            process.terminate()
-            try:
-                await asyncio.to_thread(process.wait, 5)
-            except subprocess.TimeoutExpired:
-                process.kill()
+        if engine:
+            await asyncio.to_thread(engine.stop)
 
     async def close(self) -> None:
         if self._sleeper and self._sleeper is not asyncio.current_task():
             self._sleeper.cancel()
         await self._stop()
-
-
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])

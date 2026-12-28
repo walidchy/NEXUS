@@ -16,6 +16,8 @@ from typing import Any
 import numpy as np
 
 MODELS = Path(__file__).parent / "models"
+# “Hey Jarvis”, “Wake up Jarvis” and “Hey NEXUS” in one file, and “Fi9 Jarvis”, which was trained later, in another.
+DETECTORS = ("wake.npz", "fi9.npz")
 RATE = 16_000
 STEP = 1_280
 """Samples between two looks."""
@@ -129,6 +131,11 @@ class Head:
                 store["scale"].astype(np.float32),
                 tuple((store[f"w{n}"].astype(np.float32), store[f"b{n}"].astype(np.float32)) for n in range(count)),
             )
+
+
+def heads() -> list[Head]:
+    """Every detector that is part of this build."""
+    return [Head.load(MODELS / name) for name in DETECTORS if (MODELS / name).is_file()]
 
 
 @dataclass(frozen=True, slots=True)

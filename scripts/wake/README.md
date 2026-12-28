@@ -1,9 +1,9 @@
 # The detectors of the wake phrases and of two claps
 
-`backend/nexus/voice/models/wake.npz` (567 kB) knows “Hey Jarvis”, “Wake up Jarvis” and “Hey NEXUS”. It is a
-small network on top of the embedding that is already part of NEXUS. Everything it was made from is fetched and
-made by the scripts in this folder, so it can be made again from nothing. The data is not part of the
-repository: only the detector is.
+`backend/nexus/voice/models/wake.npz` (567 kB) knows “Hey Jarvis”, “Wake up Jarvis” and “Hey NEXUS”, and `fi9.npz`
+beside it (567 kB) knows “Fi9 Jarvis”, which is Darija for “wake up, Jarvis”. Each is a small network on top of the
+embedding that is already part of NEXUS. Everything they were made from is fetched and made by the scripts in this
+folder, so they can be made again from nothing. The data is not part of the repository: only the detectors are.
 
 ## Making it again
 
@@ -28,11 +28,25 @@ python rooms.py DATA/out/head.npz music DATA/packed/gtzan/data/genres.tar.gz DAT
 python rooms.py DATA/out/head.npz own <the models folder of an installed NEXUS>
 ```
 
+The second detector hears the same rooms, noise, music and people, and voices of its own: every one that speaks Arabic
+says the phrase five times as often, and one of them is Moroccan. What nearly sounds like it (“fi9t bekri”, “fin
+Jarvis”, “rfi9i”) is said as well, and has to leave it asleep. It learned beside the first one's calls, which must not
+wake it either. About 45 minutes:
+
+```
+python speak.py DATA/voices DATA/said-fi9 0/2 fi9
+python speak.py DATA/voices DATA/said-fi9 1/2 fi9
+python hear.py calls DATA/said-fi9/voices-0 DATA/noise DATA/people DATA/feat/fi9-0.npz
+python hear.py calls DATA/said-fi9/voices-1 DATA/noise DATA/people DATA/feat/fi9-1.npz
+python join.py DATA/feat/calls-0.npz DATA/feat/calls-1.npz DATA/feat/fi9-0.npz DATA/feat/fi9-1.npz DATA/feat/fi9.npz
+python train.py DATA/feat/fi9.npz <the same four files as above> DATA/feat/people-test.npy DATA/feat/noise-test.npy DATA/out-fi9 fi9
+```
+
 `speak.py` needs the voices of Piper, Coqui and Kokoro, which sherpa-onnx 2 no longer speaks. NEXUS ships
 sherpa-onnx 2, so the voices are made in an environment of their own: `pip install "sherpa-onnx<2" numpy scipy`.
 `train.py` needs `jax` and `optax`. NEXUS needs neither: it multiplies three small matrices.
 
-Then copy `DATA/out/head.npz` to `backend/nexus/voice/models/wake.npz`, and let the whole conversation run on it:
+Then copy `DATA/out/head.npz` to `backend/nexus/voice/models/wake.npz` and `DATA/out-fi9/head.npz` to `fi9.npz`, and let the whole conversation run on it:
 `NEXUS_TEST_MODELS=<models folder> pytest backend/tests/test_room.py`.
 
 ## What it was measured on
@@ -46,20 +60,26 @@ Nothing below was trained with: other people, other recordings, other pieces of 
 | Hey Jarvis | 97% / 79% | 88% / 70% | 76% / 38% | 80% / 51% |
 | Wake up Jarvis | 99% / 86% | 91% / 71% | 81% / 55% | 93% / 69% |
 | Hey NEXUS | 98% / 72% | 92% / 67% | 90% / 53% | 72% / 42% |
+| Fi9 Jarvis | 92% / 60% | 74% / 56% | 86% / 45% | 80% / 51% |
 
 **How often it wakes by mistake**, with the ear set to *balanced*:
 
-| What was played | For how long | Hey Jarvis | Wake up Jarvis | Hey NEXUS |
-| :-- | :-- | :-- | :-- | :-- |
-| People reading aloud (LibriSpeech test-clean) | 1.8 h | 0 | 0 | 0 |
-| Sounds of a home and a street (ESC-50, fold 5) | 0.5 h | 0 | 0 | 0 |
-| Music, ten kinds (GTZAN, every eighth recording) | 65 min | 0 | 0 | 0 |
-| A television: people talking as loud as music | 30 min | 0 | 0 | 0 |
-| A television: people talking twice as loud as music | 30 min | 1 | 0 | 0 |
-| NEXUS itself, saying every sentence it knows, in two voices | 38 min | 0 | 0 | 0 |
-| Sentences made to be mistaken for the phrase | 64 min | 11 | 2 | 24 |
+| What was played | For how long | Hey Jarvis | Wake up Jarvis | Hey NEXUS | Fi9 Jarvis |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| People reading aloud (LibriSpeech test-clean) | 5.4 h | 0 | 0 | 0 | 0 |
+| Moroccans talking, with French and English words (two sets of recordings) | 1.8 h | 1 | 0 | 7 | 0 |
+| Sounds of a home and a street (ESC-50, fold 5) | 0.5 h | 0 | 0 | 0 | 0 |
+| Music, ten kinds (GTZAN, every eighth recording) | 65 min | 0 | 0 | 0 | 0 |
+| A television: people talking as loud as music | 30 min | 0 | 0 | 0 | 0 |
+| A television: people talking twice as loud as music | 30 min | 1 | 0 | 0 | 0 |
+| NEXUS itself, saying every sentence it knows, in two or three voices | 38 to 62 min | 0 | 0 | 0 | 0 |
+| Sentences made to be mistaken for the phrase | 64 and 86 min | 11 | 2 | 24 | 25 |
 
-Set to *keen*, the same two hours of music and television wake it four times. Set to *careful*, once.
+Set to *keen*, the same two hours of music and television wake the first detector four times and the second one never.
+Set to *careful*, once and never.
+
+The Moroccan recordings are the two parts of `Morocco-MITNRA-Labs/DarijaCS-asr-eval` (CC BY 4.0). “Hey NEXUS” is the phrase that ordinary Darija comes closest to, which is one more reason why it is not
+listened for unless somebody turns it on.
 
 When NEXUS says its own name aloud, “Hey NEXUS” answers to it once or twice in half a minute of such
 sentences. While it runs, NEXUS knows where in its own words that happens and does not take it for a call:

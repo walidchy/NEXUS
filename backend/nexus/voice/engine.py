@@ -1,4 +1,4 @@
-"""Speech in and out with sherpa-onnx: Silero finds the voice, Parakeet reads it, Supertonic answers.
+"""Speech in and out: Silero finds the voice, one of two hearings reads it, Supertonic answers.
 
 The two large models stay in memory only while a conversation goes on.
 
@@ -7,11 +7,9 @@ Sound is handled in memory and dropped. Nothing is written to disk and nothing l
 
 import asyncio
 import gc
-import io
 import logging
 import re
 import threading
-import wave
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
@@ -20,17 +18,20 @@ from typing import Any, Literal
 import numpy as np
 from rapidfuzz import fuzz
 
+from nexus.domain.language.arabic import is_arabic
 from nexus.domain.language.grammar import language_of
 from nexus.domain.language.lexicon import WAKE_WORDS
 from nexus.domain.language.text import fold
+from nexus.domain.language.types import Language
 from nexus.infrastructure.downloads import Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice.darija import in_arabic_script
-from nexus.voice.wake import MODELS, Head
+from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
+from nexus.voice.wake import Head, heads
 
 log = logging.getLogger(__name__)
 
-RATE = 16_000
+__all__ = ["RATE", "Heard", "Session", "VoiceEngine", "VoiceError", "after_wake_word", "is_call", "to_wav"]
 _WINDOW = 512
 _FOLLOW_UP_SECONDS = 8.0
 # The detector needs a moment to notice a voice. Without this margin "Nexus" loses its first letter.
@@ -71,10 +72,6 @@ PEOPLE: tuple[Person, ...] = (
 )
 
 
-class VoiceError(Exception):
-    """Why NEXUS cannot hear or speak right now."""
-
-
 @dataclass(frozen=True, slots=True)
 class Heard:
     text: str
@@ -87,7 +84,8 @@ class VoiceEngine:
 
     def __init__(self, downloads: Downloads, settings: SettingsStore) -> None:
         self._downloads, self._settings = downloads, settings
-        self._recogniser: Any = None
+        # What the user speaks decides which of the two reads it.
+        self._hearings: dict[str, Hearing] = {"european": Parakeet(downloads), "darija": Fihria(downloads)}
         self._voice: Any = None
         self._heads: list[Head] | None = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
@@ -103,21 +101,23 @@ class VoiceEngine:
             return {"available": False, "ears": False, "voice": False, "people": []}
         return {
             "available": True,
-            "ears": self._downloads.ready("ears"),
+            "ears": self._downloads.ready(self.hearing.pack),
             "voice": self._downloads.ready("voice"),
-            "hears": ["en", "fr"],
             "people": [asdict(person) for person in PEOPLE],
         }
 
     def wake_heads(self) -> list[Head]:
-        """What may wake NEXUS. The three phrases it knows are part of the program, nothing is downloaded."""
+        """What may wake NEXUS. The phrases it knows are part of the program, nothing is downloaded."""
         if self._heads is None:
-            model = MODELS / "wake.npz"
-            # A build without the detector still wakes with claps, the shortcut and the button.
-            self._heads = [Head.load(model)] if model.is_file() else []
+            # A build without the detectors still wakes with claps, the shortcut and the button.
+            self._heads = heads()
             if not self._heads:
                 log.warning("The wake phrase detector is not part of this build")
         return self._heads
+
+    @property
+    def hearing(self) -> Hearing:
+        return self._hearings[self._settings.current.voice.hears]
 
     def warm(self) -> None:
         """Reads both large models, the hearing first: it is needed first."""
@@ -133,49 +133,43 @@ class VoiceEngine:
         The short sentences that were already made stay: they are what answers a call before anything is read.
         """
         with self._hearing:
-            self._recogniser = None
+            for hearing in self._hearings.values():
+                hearing.close()
         with self._speaking:
             self._voice = None
         gc.collect()
 
     @property
     def loaded(self) -> bool:
-        return self._recogniser is not None or self._voice is not None
+        return self._voice is not None or any(hearing.loaded for hearing in self._hearings.values())
 
     # -- hearing ------------------------------------------------------------------------------
 
-    def _load_ears(self) -> Any:
-        if self._recogniser is None:
-            if not self._downloads.ready("ears"):
-                raise VoiceError("Hearing is not installed. Get it in Settings, under Voice.")
-            import sherpa_onnx
+    def _load_ears(self) -> Hearing:
+        """The hearing that is chosen now, in memory, and the other one out of it."""
+        chosen = self.hearing
+        if not self._downloads.ready(chosen.pack):
+            raise VoiceError("Hearing is not installed. Get it in Settings, under Voice.")
+        for hearing in self._hearings.values():
+            if hearing is not chosen:
+                hearing.close()
+        chosen.load()
+        return chosen
 
-            folder = self._downloads.path("parakeet")
-            self._recogniser = sherpa_onnx.OfflineRecognizer.from_transducer(
-                encoder=str(folder / "encoder.int8.onnx"),
-                decoder=str(folder / "decoder.int8.onnx"),
-                joiner=str(folder / "joiner.int8.onnx"),
-                tokens=str(folder / "tokens.txt"),
-                num_threads=2,
-                model_type="nemo_transducer",
-            )
-        return self._recogniser
-
-    def _transcribe(self, samples: np.ndarray) -> Heard:
-        padded = np.concatenate([samples, np.zeros(RATE // 2, np.float32)])  # the last word needs room
+    def _transcribe(self, samples: np.ndarray, name: str) -> Heard:
         with self._hearing:
-            recogniser = self._load_ears()
-            stream = recogniser.create_stream()
-            stream.accept_waveform(RATE, padded)
-            recogniser.decode_stream(stream)
-            text = _clean(stream.result.text)
-        return Heard(text, language_of(text).value, round(len(samples) / RATE, 2))
+            text = self._load_ears().read(samples, name)
+        text = text if re.search(r"\w", text) else ""
+        # One word in Arabic letters is enough: nobody mixes them into a sentence that is French or English.
+        language = Language.DARIJA if is_arabic(text) else language_of(text)
+        return Heard(text, language.value, round(len(samples) / RATE, 2))
 
-    async def transcribe(self, samples: np.ndarray) -> Heard:
-        return await asyncio.to_thread(self._transcribe, samples)
+    async def transcribe(self, samples: np.ndarray, name: str = "") -> Heard:
+        """What was said. `name` is what NEXUS was just called, when the call is part of the sound."""
+        return await asyncio.to_thread(self._transcribe, samples, name)
 
     def session(self, mode: Literal["push", "wake"]) -> "Session":
-        if not self._downloads.ready("ears"):
+        if not self._downloads.ready(self.hearing.pack):
             raise VoiceError("Hearing is not installed. Get it in Settings, under Voice.")
         import sherpa_onnx
 
@@ -353,16 +347,27 @@ _CALLING = frozenset(
     re.findall(
         r"\w+",
         """hey hi hello ok okay oh a ah ay eh he hei hay ey ya yo wake up week weak make walk woke now
-        bonjour salut dis reveille reveil toi fi9 fik fiq fick fique feek feq fic""",
+        bonjour salut dis reveille reveil toi fi9 fik fiq fick fique feek feq fic
+        هاي هي ها آ أ ا اه آه يا أيا فيق فيك فايق سلام اوكي أوكي ويك اب نوض""",
     )
 )
+
+
+# The name as the hearing for Darija writes it: in Arabic letters, or as a word that it resembles.
+_WRITTEN = ("jarfis", "gerfis", "jarface", "jarubis", "charvis")
+_IN_ARABIC = ("جارفيس", "جرفيس", "جافيس", "نيكسوس", "نكسس")
 
 
 def _name_at(words: list[str]) -> tuple[int, int] | None:
     """Where the name is among the first words, and in how many words it was written: “Jarvis”, or “jar vis”."""
     for index, word in enumerate(words[:3]):
+        if is_arabic(word):
+            # `جاري` is a neighbour, and only one letter further away than this.
+            if max(fuzz.ratio(word, name) for name in _IN_ARABIC) >= 83:
+                return index, 1
+            continue
         pair = "".join(words[index : index + 2])
-        if max(fuzz.ratio(word, name) for name in WAKE_WORDS) >= 80:
+        if max(fuzz.ratio(word, name) for name in (*WAKE_WORDS, *_WRITTEN)) >= 80:
             return index, 1
         if max(fuzz.ratio(pair, name) for name in WAKE_WORDS) >= 83:
             return index, 2
@@ -414,20 +419,7 @@ def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:
     return np.concatenate([kept, np.zeros(last + pause - begin - len(kept), np.float32)])
 
 
-_EDGES = " ,.!?;:-–"
-# What a recogniser writes when it hears breathing or music.
-_NOISE = re.compile(
-    r"(?i)^\W*(?:thank you(?: for watching)?|thanks for watching|you|bye|okay|oh|hm+|merci d'avoir regardé.*|\[.*\]|\(.*\)|♪.*)\W*$"
-)
-
-
-# English words of the trade, as they are written when they are said with a French accent.
-_ACCENT = re.compile(r"(?i)\bfront(?:ant|an|on|and)s?\b")
-
-
-def _clean(text: str) -> str:
-    text = _ACCENT.sub("frontend", " ".join(text.split()))
-    return "" if not re.search(r"\w", text) or _NOISE.match(text) else text
+_EDGES = " ,.!?;:-–،؛؟"
 
 
 def spoken(text: str, language: str) -> str:
@@ -444,13 +436,3 @@ def spoken(text: str, language: str) -> str:
     text = re.sub(r"(\d)[.,](\d)", r"\1 virgule \2" if french else r"\1 point \2", text)
     text = re.sub(r"[“”«»*_`#]", "", text).strip()
     return in_arabic_script(text) if language == "ary" else text
-
-
-def to_wav(samples: np.ndarray, rate: int) -> bytes:
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as file:
-        file.setnchannels(1)
-        file.setsampwidth(2)
-        file.setframerate(rate)
-        file.writeframes((np.clip(samples, -1, 1) * 32767).astype(np.int16).tobytes())
-    return buffer.getvalue()

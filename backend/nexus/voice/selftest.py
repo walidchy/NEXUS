@@ -16,7 +16,7 @@ import numpy as np
 from nexus.infrastructure import sound
 from nexus.infrastructure.sound import BLOCK
 from nexus.voice.claps import Claps
-from nexus.voice.wake import MODELS, RATE, Ears, Head, Listener
+from nexus.voice.wake import DETECTORS, MODELS, RATE, Ears, Listener, heads
 
 _QUIET = np.random.default_rng(7).normal(0, 40, RATE * 3).astype(np.int16)
 
@@ -58,24 +58,24 @@ def _claps() -> str:
     return f"loaded ({', '.join(names)}), silent in a quiet room"
 
 
+def _listener() -> tuple[Listener, list[str]]:
+    missing = [name for name in DETECTORS if not (MODELS / name).is_file()]
+    if missing:
+        raise FileNotFoundError(f"a wake phrase detector is not part of this build: {', '.join(missing)}")
+    names = [name for head in heads() for name in head.names]
+    return Listener(Ears(), heads(), dict.fromkeys(names, 0.8)), names
+
+
 def _phrases() -> str:
-    model = MODELS / "wake.npz"
-    if not model.is_file():
-        raise FileNotFoundError("the wake phrase detector is not part of this build")
-    head = Head.load(model)
-    listener = Listener(Ears(), [head], dict.fromkeys(head.names, 0.8))
+    listener, names = _listener()
     if listener.hear(_QUIET) is not None:
         raise ValueError("heard its name in a quiet room")
-    return f"loaded ({', '.join(head.names)}), silent in a quiet room"
+    return f"loaded ({', '.join(names)}), silent in a quiet room"
 
 
 def _cost() -> str:
     """What waiting for a call costs: both detectors on half a minute of sound, block by block, as a microphone gives it."""
-    model = MODELS / "wake.npz"
-    if not model.is_file():
-        raise FileNotFoundError("the wake phrase detector is not part of this build")
-    head = Head.load(model)
-    listener, claps = Listener(Ears(), [head], dict.fromkeys(head.names, 0.8)), Claps()
+    (listener, _), claps = _listener(), Claps()
     noise = np.random.default_rng(11).normal(0, 300, RATE * 30).astype(np.int16)
     listener.hear(noise[:BLOCK])  # the first look reads the network from the disk
     began = time.perf_counter()

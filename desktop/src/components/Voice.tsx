@@ -8,7 +8,7 @@ import { callNexus, handsFreeAsked, isAwake, mute, rememberAsked } from '@/lib/v
 import { change, open, useStore } from '@/state/store'
 import { cx } from './ui'
 
-export const PHRASES: Record<WakePhrase, string> = { hey_jarvis: 'Hey Jarvis', wake_up_jarvis: 'Wake up Jarvis', hey_nexus: 'Hey Nexus' }
+export const PHRASES: Record<WakePhrase, string> = { hey_jarvis: 'Hey Jarvis', wake_up_jarvis: 'Wake up Jarvis', fi9_jarvis: 'Fi9 Jarvis', hey_nexus: 'Hey Nexus' }
 
 const MODES: Record<VoiceMode, { label: string; icon: typeof Mic; tone: string }> = {
   off: { label: 'Microphone off', icon: MicOff, tone: 'text-faint' },

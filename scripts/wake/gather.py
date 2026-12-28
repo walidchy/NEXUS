@@ -17,7 +17,7 @@ It leaves ten folders there:
     hands/eval    the same, from other recordings, to test with              (both from FSD50K)
 
 About 9 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
-It needs `huggingface_hub`, `soundfile` and `scipy`. Nothing of this is part of NEXUS: only the small
+It needs `huggingface_hub`, `soundfile`, `scipy` and `onnx`. Nothing of this is part of NEXUS: only the small
 detector that comes out of train.py is.
 """
 
@@ -62,6 +62,8 @@ VOICES = [
     "kokoro-int8-multi-lang-v1_0",
 ]
 SUPERTONIC = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+# A Moroccan voice, for the phrase in Darija. CC BY 4.0: DODa by AtlasIA, Jip7e and maromoya.
+MOROCCAN, SPOKEN_BY = "vits-piper-ary_MA-darija-medium", ("maromoya/piper-darija", "ary_MA-darija_m1-medium-v2.onnx")
 SPEECH = "https://www.openslr.org/resources/12/{}.tar.gz"
 SOUNDS = "https://github.com/karolpiczak/ESC-50/archive/master.zip"
 MUSIC = ("marsyas/gtzan", "data/genres.tar.gz")
@@ -123,6 +125,32 @@ def voices(root: Path) -> None:
         with tarfile.open(packed) as archive:
             archive.extractall(target, filter="data")
         print("voice supertonic", flush=True)
+    if not (root / "voices" / MOROCCAN / "tokens.txt").exists():
+        moroccan(root / "voices" / MOROCCAN, root / "voices" / "vits-piper-ar_JO-kareem-medium" / "espeak-ng-data")
+
+
+def moroccan(target: Path, sounds: Path) -> None:
+    """The one voice that nobody has packed for sherpa-onnx yet: its signs in a file, and what it is in the model."""
+    import onnx
+
+    repository, name = SPOKEN_BY
+    try:
+        for file in (name, f"{name}.json"):
+            hf_hub_download(repository, file, local_dir=target)
+    except (OSError, ValueError, RuntimeError) as error:
+        print("MISSING", MOROCCAN, type(error).__name__, str(error)[:120], flush=True)
+        return
+    config, model = json.loads((target / f"{name}.json").read_text()), onnx.load(target / name)
+    about = {
+        "model_type": "vits", "comment": "piper", "language": "Arabic", "voice": config["espeak"]["voice"],
+        "has_espeak": 1, "n_speakers": config["num_speakers"], "sample_rate": config["audio"]["sample_rate"],
+    }
+    onnx.helper.set_model_props(model, {key: str(value) for key, value in about.items()})
+    onnx.save(model, target / name)
+    signs = [f"{sign} {ids[0]}\n" for sign, ids in config["phoneme_id_map"].items() if len(sign) == 1]
+    (target / "tokens.txt").write_text("".join(signs), encoding="utf-8")
+    (target / "espeak-ng-data").symlink_to(sounds.resolve(), target_is_directory=True)
+    print("voice", MOROCCAN, flush=True)
 
 
 def speech(root: Path) -> None:

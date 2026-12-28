@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -11,6 +12,7 @@ import numpy as np
 import pytest
 
 from nexus.bootstrap import Nexus
+from nexus.domain.language.arabic import is_arabic
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
 from nexus.voice.assistant import Assistant, Mode, envelope, pieces
 from nexus.voice.engine import Heard as Understood
@@ -89,6 +91,8 @@ class FakeEngine:
         self.spoken: list[str] = []
         self.prepared: list[str] = []
         self.released = self.warmed = 0
+        # What each reading was told of the name that had just been called.
+        self.named: list[str] = []
         # How many silent blocks end an utterance. A real detector waits more than half a second.
         self.patience = 1
         # How long a sentence takes to make, and the hearing to read, in real seconds.
@@ -106,9 +110,11 @@ class FakeEngine:
     def release(self) -> None:
         self.released += 1
 
-    async def transcribe(self, samples: np.ndarray) -> Understood:
+    async def transcribe(self, samples: np.ndarray, name: str = "") -> Understood:
+        self.named.append(name)
         await asyncio.sleep(self.reading)
-        return Understood(self.next.pop(0) if self.next else "", "en", len(samples) / RATE)
+        said = self.next.pop(0) if self.next else ""
+        return Understood(said, "ary" if is_arabic(said) else "en", len(samples) / RATE)
 
     async def sound(self, text: str, language: str) -> tuple[np.ndarray, int]:
         await asyncio.sleep(self.making)
@@ -315,6 +321,60 @@ async def test_an_order_right_after_the_call_is_not_answered_with_a_greeting(roo
     said = [row["text"] for row in room.nexus.conversations.messages(room.assistant.view.conversation or "")]
     assert said[0] == "why is my computer slow"
     assert not any("need" in text for text in room.engine.spoken[:1]), "no “What do you need?”"
+
+
+async def test_who_speaks_darija_is_answered_in_darija_when_calling(room: Room) -> None:
+    """It answered “Yes?”, because nothing had been heard yet that would tell it the language."""
+    await room.set(hears="darija")
+    await awake(room)
+    said = " ".join(room.engine.spoken)
+    assert re.search(r"Chno khassek|N3am|Salam|lkhir", said), said
+    room.nexus.settings.update({"interface": {"reply_in": "fr"}})
+    await room.assistant.sleep()
+    room.clock.now += 5
+    await room.hear(CALL)
+    await room.quiet(1)
+    await room.until(Mode.LISTENING)
+    assert re.search(r"Oui|écoute|besoin|Bonjour|Bonsoir", room.engine.spoken[-1]), "a language that was chosen wins"
+
+
+async def test_the_hearing_is_told_the_name_that_was_just_called_and_only_then(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.engine.next.append("Jarvis, open Chrome")
+    await room.hear(CALL, SPEECH, SPEECH, 0)
+    await room.quiet(1)
+    await room.until(Mode.LISTENING)
+    await room.ask("how much RAM is free?")
+    assert room.engine.named[0] == "Jarvis" and room.engine.named[-1] == ""
+
+
+@pytest.mark.parametrize(
+    ("said", "mode"),
+    [
+        ("سير تنعس", Mode.SLEEPING),
+        ("سير نعس", Mode.SLEEPING),
+        ("جارفيس، سير تنعس", Mode.SLEEPING),
+        ("طفي", Mode.SLEEPING),
+        ("سكت", Mode.LISTENING),
+        ("حبس", Mode.LISTENING),
+    ],
+)
+async def test_the_words_for_nexus_itself_are_obeyed_in_arabic_letters(room: Room, said: str, mode: Mode) -> None:
+    await room.set(hears="darija")
+    await awake(room)
+    spoken = len(room.engine.spoken)
+    await room.ask(said)
+    assert room.mode is mode and room.nexus.plans.recent() == []
+    if mode is Mode.LISTENING:
+        assert len(room.engine.spoken) == spoken, "told to be quiet, it says nothing more"
+
+
+async def test_an_order_in_darija_is_carried_out_and_answered_in_darija(room: Room) -> None:
+    await room.set(hears="darija")
+    await awake(room)
+    await room.ask("حل ليا Chrome")
+    assert room.nexus.box.host.opened == ["google chrome"]
+    assert "me7loul" in room.engine.spoken[-1]
 
 
 async def test_the_conversation_goes_on_without_the_wake_phrase(room: Room) -> None:

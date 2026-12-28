@@ -16,7 +16,7 @@ import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 import numpy as np
 from pydantic import BaseModel
@@ -32,7 +32,7 @@ from nexus.domain.plan import Plan, Risk, StepState
 from nexus.infrastructure.shell import Shell
 from nexus.infrastructure.sound import BLOCK, RATE, Loudspeaker, Microphone, Pcm, SoundError, Wave
 from nexus.security.policy import Approval, Mismatch
-from nexus.settings import SettingsStore, Voice
+from nexus.settings import SettingsStore, Voice, WakePhrase
 from nexus.voice import chimes
 from nexus.voice.claps import Claps
 from nexus.voice.commands import LANGUAGES, Word, command_of
@@ -569,7 +569,7 @@ class Assistant:
 
     def _make_ready(self) -> None:
         """Have the answers to a call ready as sound, so the first one does not wait for the voice to be read."""
-        voice, language = self._settings.current.voice, self._language
+        voice, language = self._settings.current.voice, self._calls_in
         if not self._greets_aloud:
             return
         wanted = (language, self._settings.current.interface.name, voice.speaker, voice.speed, self._part_of_day())
@@ -682,7 +682,7 @@ class Assistant:
             turn.cancel()
 
     async def _explain_ears(self) -> None:
-        await self._speak(say("wake.no_ears", self._language), self._language)
+        await self._speak(say("wake.no_ears", self._calls_in), self._calls_in)
         await self.sleep()
 
     def _set(self, changes: dict[str, Any]) -> None:
@@ -690,9 +690,24 @@ class Assistant:
         self._bus.publish("settings.changed", self._settings.update(changes))
 
     @property
+    def _name(self) -> str:
+        """What NEXUS was just called, for the hearing that reads the call. Two claps say no name."""
+        if self.view.by != "phrase":
+            return ""
+        return "Nexus" if "nexus" in self.view.phrase else "Jarvis"
+
+    @property
     def _language(self) -> Language:
         chosen = self._settings.current.interface.reply_in
         return Language(self.view.language) if chosen == "auto" else Language(chosen)
+
+    @property
+    def _calls_in(self) -> Language:
+        """The language a call is answered in: the one that was chosen, or the one the user says they speak."""
+        settings = self._settings.current
+        if settings.interface.reply_in == "auto" and settings.voice.hears == "darija":
+            return Language.DARIJA
+        return self._language
 
     def _greeting(self, language: Language, part: str = "") -> str:
         """What a call is answered with. With a part of the day, the longer one of the first call in hours."""
@@ -709,7 +724,7 @@ class Assistant:
 
     async def _greet(self, with_it: Wave | None = None) -> None:
         """Answer a call. `with_it` is the name and what was said in the same breath, still to be read."""
-        now, language = self._clock(), self._language
+        now, language = self._clock(), self._calls_in
         text = self._greeting(language, self._part_of_day() if now - self._last_wake > _LONG_AGO else "")
         self._last_wake = now
         if with_it is not None:
@@ -728,7 +743,7 @@ class Assistant:
         """A word said in one breath with the name, such as “Jarvis, stop”, while the call is being answered."""
         mine = asyncio.current_task()
         try:
-            heard = await self._engine.transcribe(samples)
+            heard = await self._engine.transcribe(samples, self._name)
         except VoiceError:
             return
         order, called = after_wake_word(heard.text)
@@ -754,8 +769,9 @@ class Assistant:
         self._change(Mode.THINKING)
         self._settling = True
         reading = self._clock()
+        due, self._greeting_due = self._greeting_due, False
         try:
-            heard = await self._engine.transcribe(samples)
+            heard = await self._engine.transcribe(samples, self._name if due else "")
         finally:
             self._settling = False
         self._recorder.note(
@@ -769,7 +785,6 @@ class Assistant:
         if called != "yes":
             order = heard.text
         word = command_of(order)
-        due, self._greeting_due = self._greeting_due, False
         if due and called != "yes" and word is None and len(order.split()) <= 2 and not self._engine.reads(order):
             # Right after the call, a word or two that mean nothing are the end of the name: “…vis”.
             order = ""
@@ -1136,7 +1151,7 @@ class Assistant:
             self._session = None
             self.trial = Trial()
             voice = self._settings.current.voice
-            self._try_tools = self._detectors(voice, ("hey_jarvis", "wake_up_jarvis", "hey_nexus"), True)
+            self._try_tools = self._detectors(voice, get_args(WakePhrase), True)
             await self._open_microphone(Mode.SLEEPING)
             if not self.view.microphone:
                 self.trial = None

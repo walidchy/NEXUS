@@ -297,6 +297,8 @@ export interface Settings {
     speed: number
     volume: number
     speaker: string
+    /** What the user speaks. Darija has a hearing of its own, which reads the French and English words in it too. */
+    hears: Hears
   }
   alerts: { enabled: boolean }
   /** Days a conversation is kept after its last word. 0 keeps it until it is deleted. */
@@ -417,7 +419,8 @@ export interface Diagnosis {
   usage: { cpu: number; memory: number; memory_used: number; memory_total: number; nexus_cpu: number; nexus_memory: number }
 }
 
-export type WakePhrase = 'hey_jarvis' | 'wake_up_jarvis' | 'hey_nexus'
+export type Hears = 'european' | 'darija'
+export type WakePhrase = 'hey_jarvis' | 'wake_up_jarvis' | 'fi9_jarvis' | 'hey_nexus'
 export type VoiceMode = 'off' | 'sleeping' | 'listening' | 'hearing' | 'thinking' | 'speaking' | 'error'
 
 /** NEXUS when nobody touches it: what the service hears, says and waits for. */

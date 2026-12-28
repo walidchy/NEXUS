@@ -1,0 +1,240 @@
+"""The two hearings, and above all the one for Darija: what its engine is asked, and what is made of the answer.
+
+A pretend engine writes down every request. With `NEXUS_TEST_MODELS`, the real one reads a sentence as well.
+"""
+
+import base64
+import io
+import json
+import os
+import sys
+import time
+import wave
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from nexus.application.bus import Bus
+from nexus.bootstrap import Nexus
+from nexus.infrastructure.downloads import PACKS, PARTS, Downloads
+from nexus.voice.engine import RATE, VoiceEngine, VoiceError, after_wake_word, is_call
+
+ENGINE = """#!{python}
+import http.server, json, os, sys
+port = int(sys.argv[sys.argv.index("--port") + 1])
+log = open({log!r}, "a", buffering=1)
+print(json.dumps({{"argv": sys.argv[1:], "pid": os.getpid()}}), file=log)
+
+class Engine(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *said): ...
+    def answer(self, code, body=b"{{}}"):
+        self.send_response(code); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    def do_GET(self):
+        self.answer(200)
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.headers.get("Authorization") != "Bearer " + os.environ["LLAMA_API_KEY"]:
+            return self.answer(401)
+        print(json.dumps({{"path": self.path, "body": body}}), file=log)
+        text = open({says!r}, encoding="utf-8").read()
+        if text == "BROKEN":
+            return self.answer(500)
+        self.answer(200, json.dumps({{"choices": [{{"message": {{"content": text}}}}]}}).encode())
+
+http.server.ThreadingHTTPServer(("127.0.0.1", port), Engine).serve_forever()
+"""
+
+
+class Bench:
+    def __init__(self, nexus: Nexus, folder: Path) -> None:
+        self.nexus, self.log, self.says = nexus, folder / "log.jsonl", folder / "says.txt"
+        self.voice, downloads = nexus.voice, nexus.downloads
+        for part in ("engine", "fihria"):
+            downloads.path(part).mkdir(parents=True)
+            (downloads.path(part) / ".complete").touch()
+        downloads.path("silero-vad").parent.mkdir(parents=True, exist_ok=True)
+        downloads.path("silero-vad").write_text("vad")
+        binary = downloads.path("engine") / "llama-server"
+        binary.write_text(ENGINE.format(python=sys.executable, log=str(self.log), says=str(self.says)))
+        binary.chmod(0o755)
+        nexus.settings.update({"voice": {"hears": "darija"}})
+
+    async def hears(self, answer: str, name: str = "", seconds: float = 1.0) -> Any:
+        self.says.write_text(answer, encoding="utf-8")
+        return await self.voice.transcribe(np.full(int(RATE * seconds), 0.5, np.float32), name)
+
+    @property
+    def did(self) -> list[Any]:
+        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.is_file() else []
+
+
+@pytest.fixture
+def bench(nexus: Nexus, tmp_path: Path) -> Iterator[Bench]:
+    if sys.platform == "win32":
+        pytest.skip("the pretend engine is a script with a first line")
+    made = Bench(nexus, tmp_path)
+    yield made
+    made.voice.release()
+
+
+async def test_the_engine_is_given_the_sound_and_nothing_else(bench: Bench) -> None:
+    await bench.hears("language Darijaسلام")
+    started, asked = bench.did
+    given = started["argv"]
+    assert given[given.index("--mmproj") + 1].endswith("mmproj-fihria-asr-0.6b-BF16.gguf")
+    assert given[given.index("--ctx-size") + 1] == "2048" and given[given.index("--parallel") + 1] == "1"
+    assert {"--jinja", "--no-mmproj-offload"} <= set(given) and given[given.index("--host") + 1] == "127.0.0.1"
+    assert asked["path"] == "/v1/chat/completions" and asked["body"]["temperature"] == 0
+    system, user = asked["body"]["messages"]
+    assert system == {"role": "system", "content": ""}
+    assert user["role"] == "user" and [part["type"] for part in user["content"]] == ["input_audio"]
+    sound = user["content"][0]["input_audio"]
+    assert sound["format"] == "wav"
+    with wave.open(io.BytesIO(base64.b64decode(sound["data"]))) as file:
+        assert (file.getnchannels(), file.getsampwidth(), file.getframerate()) == (1, 2, 16_000)
+        assert file.getnframes() == RATE
+
+
+@pytest.mark.parametrize(
+    ("answer", "text", "language"),
+    [
+        ("language Darijaالتلفون ديالي طاح وتهرس ليه l'écran", "التلفون ديالي طاح وتهرس ليه l'écran", "ary"),
+        ("language DarijaOpen Spotify", "Open Spotify", "en"),  # the usual pattern takes “Open” for the language
+        ("language DarijaOuvre mes téléchargements", "Ouvre mes téléchargements", "fr"),
+        ("language Darija\nحل Chrome", "حل Chrome", "ary"),
+        ("حل ليا يوتوب", "حل ليا يوتوب", "ary"),  # without the marker
+        ("Open Spotify", "Open Spotify", "en"),
+        ("language DarijaDarija is a language", "Darija is a language", "en"),
+        ("language Darija", "", "en"),  # silence, a cough, a fan
+        ("", "", "en"),
+        ("language Darija ... ", "", "en"),
+    ],
+)
+async def test_only_the_marker_is_taken_off(bench: Bench, answer: str, text: str, language: str) -> None:
+    heard = await bench.hears(answer)
+    assert (heard.text, heard.language, heard.seconds) == (text, language, 1.0)
+
+
+async def test_the_name_is_given_to_it_only_when_it_was_just_called(bench: Bench) -> None:
+    await bench.hears("language DarijaJarvis حل YouTube", "Jarvis")
+    await bench.hears("language Darijaحل YouTube")
+    assert [did["body"]["messages"][0]["content"] for did in bench.did[1:]] == ["Jarvis", ""]
+
+
+async def test_a_model_that_repeats_itself_is_stopped(bench: Bench) -> None:
+    await bench.hears("language Darijaحل", seconds=2)
+    assert bench.did[-1]["body"]["max_tokens"] == 40 + 14 * 2
+
+
+async def test_the_engine_runs_only_while_it_is_needed(bench: Bench) -> None:
+    await bench.hears("language Darijaحل")
+    await bench.hears("language Darijaسد")
+    started = [did["pid"] for did in bench.did if "pid" in did]
+    assert len(started) == 1 and bench.voice.loaded
+    bench.voice.release()
+    assert not bench.voice.loaded and _gone(started[0]), "its memory is given back with that of the other models"
+    await bench.hears("language Darijaحل")
+    assert len([did for did in bench.did if "pid" in did]) == 2
+
+
+async def test_the_other_choice_ends_it(bench: Bench) -> None:
+    await bench.hears("language Darijaحل")
+    pid = bench.did[0]["pid"]
+    bench.nexus.settings.update({"voice": {"hears": "european"}})
+    assert not bench.voice.status()["ears"], "the other hearing was not downloaded here"
+    with pytest.raises(VoiceError, match="not installed"):
+        await bench.hears("")
+    bench.voice.release()
+    assert _gone(pid)
+
+
+async def test_a_failure_is_said_and_the_next_sentence_starts_anew(bench: Bench) -> None:
+    with pytest.raises(VoiceError, match="did not answer"):
+        await bench.hears("BROKEN")
+    assert (await bench.hears("language Darijaحل")).text == "حل"
+    os.kill(bench.did[-2]["pid"], 9)
+    time.sleep(0.2)
+    assert (await bench.hears("language Darijaسد")).text == "سد"
+
+
+async def test_an_engine_that_ends_at_once_is_not_waited_for(bench: Bench) -> None:
+    (bench.nexus.downloads.path("engine") / "llama-server").write_text(f"#!{sys.executable}\nraise SystemExit(1)\n")
+    began = time.monotonic()
+    with pytest.raises(VoiceError, match="stopped while it was read"):
+        await bench.hears("")
+    assert time.monotonic() - began < 5
+
+
+def _gone(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
+def test_the_pack_holds_all_it_takes_to_hear_darija(tmp_path: Path) -> None:
+    pack = PACKS["ears-darija"]
+    assert pack.kind == "ears" and pack.parts == ("engine", "fihria", "silero-vad") and pack.licence == "Apache-2.0"
+    part = PARTS["fihria"]
+    assert part.bytes == sum(file.bytes for file in part.files) and all(len(file.sha256) == 64 for file in part.files)
+    assert "/resolve/9214202587e33a5d26772567df96ab529b5e5343/" in part.url, "one commit, which never changes"
+    assert not Downloads(tmp_path, Bus()).ready("ears-darija")
+
+
+@pytest.mark.parametrize(
+    ("heard", "order", "called"),
+    [
+        ("جارفيس، حل ليا يوتوب", "حل ليا يوتوب", "yes"),
+        ("جافيس حل Chrome", "حل Chrome", "yes"),
+        ("هاي جارفيس", "", "yes"),
+        ("نيكسوس، شحال فالساعة؟", "شحال فالساعة", "yes"),
+        ("Jarvis حل ليا YouTube", "حل ليا YouTube", "yes"),
+        ("Gerfis، سد كلشي", "سد كلشي", "yes"),
+        ("Jarface حل YouTube", "حل YouTube", "yes"),
+        ("جاري شرا طوموبيل جديدة", "", "no"),  # a neighbour
+        ("رفيقي جا البارح", "", "no"),
+        ("واش كتعرف شي حاجة على surface area", "", "no"),
+    ],
+)
+def test_the_name_is_known_the_way_this_hearing_writes_it(heard: str, order: str, called: str) -> None:
+    assert after_wake_word(heard) == (order, called)
+
+
+@pytest.mark.parametrize(
+    ("heard", "calls"),
+    [
+        ("هاي جارفيس", True),
+        ("فيق جارفيس", True),
+        ("آ جافيس", True),
+        ("جارفيس", True),
+        ("عجبني جارفيس فالفيلم", False),
+        ("جاري", False),
+    ],
+)
+def test_a_doubtful_call_is_checked_in_arabic_letters_too(heard: str, calls: bool) -> None:
+    assert is_call(heard) is calls
+
+
+MODELS = os.environ.get("NEXUS_TEST_MODELS", "")
+
+
+@pytest.mark.skipif(
+    not (Path(MODELS) / "ears" / "fihria" / ".complete").is_file(), reason="needs the models of an installed NEXUS"
+)
+async def test_the_real_one_reads_an_order(nexus: Nexus) -> None:
+    nexus.downloads.folder = Path(MODELS)
+    nexus.settings.update({"voice": {"hears": "darija", "speaker": "rigel"}})
+    sound, rate = await nexus.voice.sound("حل ليا يوتوب", "ary")
+    places = np.arange(0, len(sound) - 1, rate / RATE)
+    spoken = np.interp(places, np.arange(len(sound)), sound).astype(np.float32)
+    still = np.zeros(RATE // 2, np.float32)
+    assert isinstance(nexus.voice, VoiceEngine)
+    heard = await nexus.voice.transcribe(np.concatenate([still, spoken, still]))
+    plan = nexus.operator.preview(heard.text)
+    assert heard.language == "ary" and [step.params["label"] for step in plan.steps] == ["YouTube"], heard.text
+    assert (await nexus.voice.transcribe(np.zeros(RATE, np.float32))).text == ""
+    nexus.voice.release()

@@ -29,7 +29,7 @@ def test_the_detectors_work_on_sound_made_here() -> None:
     for name in ("Speech library", "Sound to numbers", "Two claps", "Wake phrases"):
         assert found[name].fine, found[name].detail
         assert found[name].needed
-    assert "hey_jarvis, wake_up_jarvis, hey_nexus" in found["Wake phrases"].detail
+    assert "hey_jarvis, wake_up_jarvis, hey_nexus, fi9_jarvis" in found["Wake phrases"].detail
     # Measured here and now, on whatever runs this. Waiting for a call must cost far less than one core.
     cost = found["Cost of waiting for a call"]
     assert cost.fine and not cost.needed, cost.detail

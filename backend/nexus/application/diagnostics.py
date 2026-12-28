@@ -158,7 +158,7 @@ async def report(app: "Nexus") -> dict[str, Any]:
     else:
         loaded = "in memory" if app.voice.loaded else "on disk, loaded when needed"
         parts.append(
-            _part("hearing", "Speech recognition", "ok", f"Parakeet, {loaded}")
+            _part("hearing", "Speech recognition", "ok", f"{app.voice.hearing.called}, {loaded}")
             if voice["ears"]
             else _part("hearing", "Speech recognition", "warn", "Not downloaded yet. Get it in Settings, under Voice.")
         )

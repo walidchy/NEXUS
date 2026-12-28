@@ -51,10 +51,12 @@ class ModelChoice(_Section):
 Speaker = Literal["vega", "nova", "mira", "lyra", "electra", "castor", "atlas", "orion", "altair", "rigel"]
 
 
-WakePhrase = Literal["hey_jarvis", "wake_up_jarvis", "hey_nexus"]
+Hears = Literal["european", "darija"]
+WakePhrase = Literal["hey_jarvis", "wake_up_jarvis", "fi9_jarvis", "hey_nexus"]
 
 
-_ALL_PHRASES = ("hey_jarvis", "wake_up_jarvis", "hey_nexus")
+# What a new installation of 0.3 listened for.
+_THREE_PHRASES = ["hey_jarvis", "wake_up_jarvis", "hey_nexus"]
 # Which generation of defaults this version writes its settings with. See `readable`.
 _WRITTEN = 8
 
@@ -64,9 +66,9 @@ class Voice(_Section):
     microphone: bool = False
     speak: bool = True
     wake_word: bool = False
-    # The two ways people call it by its first name. Neither was heard by mistake in three hours of music,
-    # television and rooms (`scripts/wake`).
-    phrases: tuple[WakePhrase, ...] = Field(default=("hey_jarvis", "wake_up_jarvis"), max_length=8)
+    # The ways people call it by its first name, in English and in Darija. None was heard by mistake in three hours of
+    # music, television and rooms (`scripts/wake`).
+    phrases: tuple[WakePhrase, ...] = Field(default=("hey_jarvis", "wake_up_jarvis", "fi9_jarvis"), max_length=8)
     # Turned on together with the name, when the user says yes to hands-free.
     claps: bool = False
     greeting: bool = True
@@ -75,6 +77,8 @@ class Voice(_Section):
     speed: float = Field(default=1.0, ge=0.6, le=1.8)
     volume: float = Field(default=0.9, ge=0, le=1)
     speaker: Speaker = "atlas"
+    # What the user speaks: English or French, or Darija with both of them in it. Each has a hearing of its own.
+    hears: Hears = "european"
 
 
 class Alerts(_Section):
@@ -144,14 +148,14 @@ def readable(saved: dict[str, Any]) -> Settings:
             model["url"] = ""
     if isinstance(voice, dict) and before < 7:
         if voice.get("phrases") == ["hey_jarvis"]:
-            # What 0.4 to 0.6 listened for by themselves. “Wake up Jarvis” is one of the usual two from 0.7 on.
+            # What 0.4 to 0.6 listened for by themselves. “Wake up Jarvis” and “Fi9 Jarvis” came with 0.7.
             del voice["phrases"]
         if voice.get("wake_word") is True and voice.get("claps") is False:
             # Whoever said yes to hands-free was never offered the claps, and wondered why nothing happened.
             voice["claps"] = True
     if kept:
         kept["written"] = _WRITTEN
-    if isinstance(voice, dict) and voice.get("phrases") == list(_ALL_PHRASES):
+    if isinstance(voice, dict) and voice.get("phrases") == _THREE_PHRASES:
         # Every setting is saved with the others, so these hold the three phrases of 0.3 although nobody chose
         # them: they were only what a new installation listened for at the time.
         del voice["phrases"]

@@ -26,6 +26,7 @@ _PARAKEET = (
     "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/"
     "1b9656b62082e659d631466eedad15e7fa75b2e0/"
 )
+_FIHRIA = "https://huggingface.co/fihriaLab/fihrIA-ASR-0.6B-GGUF/resolve/9214202587e33a5d26772567df96ab529b5e5343/"
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +163,25 @@ _PARTS = [
         ),
     ),
     Part(
+        "fihria",
+        _FIHRIA,
+        "",
+        720682240,
+        "ears",
+        files=(
+            File(
+                "fihria-asr-0.6b-Q4_K_M.gguf",
+                "1d73087f5eb6089dd232dcd4e5678871ea1344529b462e76b9d206c1f38b2e8d",
+                342106720,
+            ),
+            File(
+                "mmproj-fihria-asr-0.6b-BF16.gguf",
+                "2391de296c0ae41d578a3eb9f946e81c245ea52043d9edbb0cb1075e5095ef35",
+                378575520,
+            ),
+        ),
+    ),
+    Part(
         "silero-vad",
         _SPEECH + "asr-models/silero_vad.onnx",
         "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
@@ -242,6 +262,14 @@ PACKS = {
             "Parakeet 0.6B by NVIDIA. Understands English, French and 23 other European languages.",
             "CC BY 4.0",
             ("parakeet", "silero-vad"),
+        ),
+        Pack(
+            "ears-darija",
+            "ears",
+            "Hearing for Darija",
+            "fihrIA-ASR 0.6B. Understands Moroccan Darija, with French and English words in it.",
+            "Apache-2.0",
+            ("engine", "fihria", "silero-vad"),
         ),
         Pack(
             "voice",

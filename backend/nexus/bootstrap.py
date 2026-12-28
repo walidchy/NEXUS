@@ -195,6 +195,7 @@ class Nexus:
         await self.supervisor.stop_all()
         await self.box.web.close()
         await self.mind.close()
+        await asyncio.to_thread(self.voice.release)
         self.database.close()
 
 
