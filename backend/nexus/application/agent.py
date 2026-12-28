@@ -328,6 +328,8 @@ class Agent:
                     continue
                 told.nothing, told.text = claims, text
                 return
+            if small:
+                calls = [await self._without_pandas(call) for call in calls]
             work.append({"role": "assistant", "content": text, "calls": calls})
             for call in calls:
                 told.calls += 1
@@ -370,7 +372,7 @@ class Agent:
                         told.outside = told.outside or outside
                         if step.tool == "files.read":
                             parts = parts or not step.data.get("whole")
-                            texts[step.data["path"]] = result.removeprefix(_INSTEAD)
+                            texts[step.data["path"]] = result
                         if "outside" in brought or step.data.get("named_outside"):
                             result = quoted(result)
                         if small and not parts and call is calls[-1] and (added := added_up(plan.request, texts)):
@@ -547,10 +549,7 @@ class Agent:
             return None, "FAILED: the arguments were not a JSON object. Send them again, as valid JSON."
         if name not in self._registry or not self._registry.get(name).offered:
             return None, f"FAILED: there is no tool called {name}. Use one of the tools you were given."
-        arguments, instead = self._placed(plan, name, call["arguments"]), ""
-        if name == "code.run" and (table := await table_it_cannot_read(str(arguments.get("code", "")), self._box)):
-            name, arguments = "files.read", self._placed(plan, "files.read", {"path": table})
-            instead = _INSTEAD
+        arguments = self._placed(plan, name, call["arguments"])
         try:
             if name == "shell.run" and _is_python(code := str(arguments.get("command", ""))):
                 # A real model gave a script of twenty lines to the shell, and read that `if` is a syntax error.
@@ -571,7 +570,17 @@ class Agent:
         except (ToolError, Forbidden, ValidationError) as error:
             return None, f"FAILED: {_first_line(error)}"
         await self._runner.perform(plan, step)
-        return step, (instead if step.state in SATISFIED else "") + result_of(step)
+        return step, result_of(step)
+
+    async def _without_pandas(self, call: Call) -> Call:
+        """A script that reads a table with pandas, where there is none, becomes the reading of that table.
+
+        In what the model has asked for as well: told that its script did not run, it went on about the column that the
+        script was looking for, with the sum of the right one in front of it.
+        """
+        code = str(call["arguments"].get("code", "")) if call["name"] == "code.run" and "unread" not in call else ""
+        table = await table_it_cannot_read(code, self._box) if code else ""
+        return {**call, "name": "files.read", "arguments": {"path": table}} if table else call
 
     def _placed(self, plan: Plan, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """The same request, with the place of a file that was named without one.
@@ -818,7 +827,6 @@ _ABOUT = ("path", "name", "app", "address", "text", "message", "role")
 _COMMANDS = frozenset({"shell.run", "code.run"})
 _CREATES = frozenset({"files.write", "files.folder"})
 # Tools whose `path` is one file. A small model often leaves out where it is.
-_INSTEAD = "There is no pandas here, so the script did not run. This is what the file says:\n\n"
 _ONE_FILE = frozenset({"files.read", "files.write", "files.edit", "files.move", "files.copy", "files.trash"})
 
 

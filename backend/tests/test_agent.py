@@ -437,7 +437,12 @@ async def test_a_script_that_wants_pandas_gets_the_table_itself(desk: Desk) -> N
     plan, answer = await desk.ask("lis spent.csv dans mes documents et dis-moi combien j'ai dépensé en tout")
     assert states(plan) == [("files.read", "done")] and answer == "Vous avez dépensé 365 dirhams."
     told = desk.model.asked[1][-1]["content"]
-    assert told.startswith("There is no pandas here, so the script did not run.") and "bread,48" in told
+    assert told.startswith("what,dirhams\nbread,48")
+    # What it had asked for is told the same way, or it goes on about its script.
+    asked = [call for turn in desk.model.asked[1] for call in turn.get("calls", [])]
+    assert [(call["name"], call["arguments"]) for call in asked] == [
+        ("files.read", {"path": "Documents/lis spent.csv"})
+    ]
     assert told.endswith("(NEXUS has added this up: dirhams adds up to 365, on average 182.5.)")
     # One that only writes a table is run, and fails with the reason.
     desk.plays([("code.run", {"code": "import pandas as pd\npd.DataFrame().to_excel('new.xlsx')"})], "It did not work.")
