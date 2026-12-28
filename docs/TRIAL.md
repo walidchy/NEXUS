@@ -13,7 +13,9 @@ heard, decided or did, with the time:
 
 | Line | What it says |
 | :-- | :-- |
+| `microphone` | The microphone was opened, and whether it can also be heard without the cleaning of the computer (`plain`) |
 | `call` | A wake phrase or two claps were detected: which, how sure the detector was, whether the call was taken |
+| `claps` | Two sounds that were nearly two claps, and what spoke against them |
 | `summon` | The small window was asked to come up |
 | `audio` | A sound began: a chime, or a sentence of NEXUS |
 | `heard` | A sentence was read: how long it was, how long reading took, how many words |

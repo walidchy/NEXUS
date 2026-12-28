@@ -17,18 +17,28 @@ class FakeMicrophone:
         self.lost: Callable[[], None] | None = None
         self.opened = 0
         self.missing = False
+        # Whether it can be heard without the cleaning of the computer, and who listens to that.
+        self.plain = False
+        self.uncleaned: Callable[[Any], None] | None = None
 
     def devices(self) -> list[str]:
         return ["Desk microphone"]
 
-    def open(self, device: str, hear: Callable[[Any], None], lost: Callable[[], None]) -> None:
+    def open(
+        self,
+        device: str,
+        hear: Callable[[Any], None],
+        lost: Callable[[], None],
+        plain: Callable[[Any], None] | None = None,
+    ) -> bool:
         if self.missing:
             raise SoundError("No microphone is connected.")
-        self.hear, self.lost = hear, lost
+        self.hear, self.lost, self.uncleaned = hear, lost, plain if self.plain else None
         self.opened += 1
+        return self.uncleaned is not None
 
     def close(self) -> None:
-        self.hear = None
+        self.hear = self.uncleaned = None
 
     async def say(self, sound: np.ndarray, pace: float = 0.0) -> None:
         """Block by block, as a sound card delivers it. `pace` is the real time between two blocks."""
@@ -72,6 +82,10 @@ class FakeLoudspeaker:
 
     def stop(self) -> None:
         self.stopped += 1
+        self._quit()
+
+    def skip(self) -> None:
+        """What plays now has been said."""
         self._quit()
 
     def sent(self) -> np.ndarray:

@@ -23,6 +23,7 @@ from nexus.providers.local import LocalModel
 from nexus.security.redaction import redact
 from nexus.voice import recorder
 from nexus.voice import report as voice_report
+from nexus.voice.engine import PEOPLE
 
 if TYPE_CHECKING:
     from nexus.bootstrap import Nexus
@@ -101,6 +102,12 @@ def sanitize(text: str) -> str:
     return _ADDRESS.sub("<address>", _EMAIL.sub("<email>", text))
 
 
+def _who_speaks(app: "Nexus") -> str:
+    english, others = app.voice.who("en"), app.voice.who("fr")
+    named = {person.id: person.name for person in PEOPLE}
+    return named[english] if english == others else f"{named[english]} for English, {named[others]} for the rest"
+
+
 def _part(id: str, name: str, state: State, detail: str) -> dict[str, str]:
     return {"id": id, "name": name, "state": state, "detail": detail}
 
@@ -163,7 +170,7 @@ async def report(app: "Nexus") -> dict[str, Any]:
             else _part("hearing", "Speech recognition", "warn", "Not downloaded yet. Get it in Settings, under Voice.")
         )
         parts.append(
-            _part("speech", "Text to speech", "ok", f"Supertonic, voice {settings.voice.speaker}")
+            _part("speech", "Text to speech", "ok", _who_speaks(app))
             if voice["voice"]
             else _part("speech", "Text to speech", "warn", "Not downloaded yet. Get it in Settings, under Voice.")
         )

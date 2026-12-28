@@ -1,4 +1,4 @@
-"""Speech in and out: Silero finds the voice, one of two hearings reads it, Supertonic answers.
+"""Speech in and out: Silero finds the voice, one of two hearings reads it, and Supertonic answers, or George.
 
 The two large models stay in memory only while a conversation goes on.
 
@@ -25,8 +25,10 @@ from nexus.domain.language.text import fold
 from nexus.domain.language.types import Language
 from nexus.infrastructure.downloads import Downloads
 from nexus.settings import SettingsStore, Speaker
+from nexus.voice import george
 from nexus.voice.darija import in_arabic_script
 from nexus.voice.ending import Ending
+from nexus.voice.george import George
 from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
 from nexus.voice.wake import Head, heads
 
@@ -54,15 +56,18 @@ _LEAD, _PAUSE_AFTER, _BREATH = 0.03, 0.25, 0.1
 
 @dataclass(frozen=True, slots=True)
 class Person:
-    """One of the voices in the model. `pitch` was measured on the same sentence, in hertz."""
+    """One of the voices. `pitch` was measured on the same sentences, in hertz. `pack` is the part that he comes with."""
 
     id: Speaker
     name: str
     kind: Literal["woman", "man"]
     pitch: int
+    pack: str = "voice"
+    # Where he comes from, when that is what one hears first.
+    accent: str = ""
 
 
-# In the order of the model's own table.
+# The ten of Supertonic, in the order of its own table, and then George.
 PEOPLE: tuple[Person, ...] = (
     Person("vega", "Vega", "woman", 190),
     Person("nova", "Nova", "woman", 176),
@@ -74,7 +79,10 @@ PEOPLE: tuple[Person, ...] = (
     Person("orion", "Orion", "man", 97),
     Person("altair", "Altair", "man", 124),
     Person("rigel", "Rigel", "man", 91),
+    Person("george", "George", "man", 143, George.pack, "British"),
 )
+# Who says what George does not: French, Darija, and everything until his part is here.
+_OTHERWISE: Speaker = "atlas"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +100,7 @@ class VoiceEngine:
         # What the user speaks decides which of the two reads it.
         self._hearings: dict[str, Hearing] = {"european": Parakeet(downloads), "darija": Fihria(downloads)}
         self._voice: Any = None
+        self._george = George(downloads)
         self._ending = Ending()
         self._heads: list[Head] | None = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
@@ -130,8 +139,10 @@ class VoiceEngine:
         with self._hearing:
             self._load_ears()
         self._ending.load()
-        if self._downloads.ready("voice"):
-            with self._speaking:
+        with self._speaking:
+            if self.who(self._answers_in) == "george":
+                self._george.load()
+            elif self._downloads.ready("voice"):
                 self._load_voice()
 
     def release(self) -> None:
@@ -145,11 +156,13 @@ class VoiceEngine:
         self._ending.close()
         with self._speaking:
             self._voice = None
+            self._george.close()
         gc.collect()
 
     @property
     def loaded(self) -> bool:
-        return self._voice is not None or any(hearing.loaded for hearing in self._hearings.values())
+        speaks = self._voice is not None or self._george.loaded
+        return speaks or any(hearing.loaded for hearing in self._hearings.values())
 
     # -- hearing ------------------------------------------------------------------------------
 
@@ -207,6 +220,18 @@ class VoiceEngine:
 
     # -- speaking -----------------------------------------------------------------------------
 
+    def who(self, language: str) -> Speaker:
+        """Who says something in this language: the voice that was chosen, unless that is George and he cannot."""
+        chosen = self._settings.current.voice.speaker
+        return chosen if chosen != "george" or (language == "en" and self._george.ready) else _OTHERWISE
+
+    @property
+    def _answers_in(self) -> str:
+        """The language that the next answer will most likely be in."""
+        chosen = self._settings.current
+        said = "ary" if chosen.voice.hears == "darija" else "en"
+        return said if chosen.interface.reply_in == "auto" else chosen.interface.reply_in
+
     def _load_voice(self) -> Any:
         if self._voice is None:
             if not self._downloads.ready("voice"):
@@ -233,24 +258,20 @@ class VoiceEngine:
         return self._voice
 
     def _say(self, text: str, language: str) -> tuple[np.ndarray, int]:
-        import sherpa_onnx
-
-        chosen = self._settings.current.voice
-        key = (text, language, chosen.speaker, chosen.speed)
+        speaker, speed = self.who(language), self._settings.current.voice.speed
+        key = (text, language, speaker, speed)
         with self._kept:
             if key in self._sounds:
                 self._sounds.move_to_end(key)
                 return self._sounds[key]
-        config = sherpa_onnx.GenerationConfig()
-        config.sid = next(index for index, person in enumerate(PEOPLE) if person.id == chosen.speaker)
-        config.speed, config.num_steps = chosen.speed, _STEPS
-        config.extra = {"lang": "ar" if language == "ary" else language}
         with self._speaking:
-            audio = self._load_voice().generate(spoken(text, language), config)
-        if not audio.samples:
+            if speaker == "george":
+                said, rate = self._george.say(spoken(text, language), speed), george.RATE
+            else:
+                said, rate = self._by_supertonic(spoken(text, language), language, speaker, speed)
+        if not len(said):
             raise VoiceError("There is nothing to say.")
-        rate = int(audio.sample_rate)
-        made = trimmed(np.asarray(audio.samples, dtype=np.float32), rate, text), rate
+        made = trimmed(said, rate, text), rate
         if len(text) <= _SHORT:
             made[0].setflags(write=False)  # it is played more than once
             with self._kept:
@@ -258,6 +279,16 @@ class VoiceEngine:
                 while len(self._sounds) > _SOUNDS:
                     self._sounds.popitem(last=False)
         return made
+
+    def _by_supertonic(self, text: str, language: str, speaker: Speaker, speed: float) -> tuple[np.ndarray, int]:
+        import sherpa_onnx
+
+        config = sherpa_onnx.GenerationConfig()
+        config.sid = next(index for index, person in enumerate(PEOPLE) if person.id == speaker)
+        config.speed, config.num_steps = speed, _STEPS
+        config.extra = {"lang": "ar" if language == "ary" else language}
+        audio = self._load_voice().generate(text, config)
+        return np.asarray(audio.samples, dtype=np.float32), int(audio.sample_rate)
 
     async def sound(self, text: str, language: str) -> tuple[np.ndarray, int]:
         """The samples of a sentence and their rate."""
@@ -269,9 +300,8 @@ class VoiceEngine:
 
     def ready(self, text: str, language: str) -> bool:
         """Whether this sentence can be said at once, in the voice and at the speed that are chosen now."""
-        chosen = self._settings.current.voice
         with self._kept:
-            return (text[:1200], language, chosen.speaker, chosen.speed) in self._sounds
+            return (text[:1200], language, self.who(language), self._settings.current.voice.speed) in self._sounds
 
     async def speak(self, text: str, language: str) -> bytes:
         return to_wav(*await self.sound(text, language))
@@ -482,6 +512,8 @@ def spoken(text: str, language: str) -> str:
     french = language != "en"
     text = re.sub(r"https?://\S+", "un lien" if french else "a link", text)
     text = re.sub(r"\[\d+\]", "", text)
+    if not french:
+        text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)  # 1,250 is no fraction
     text = re.sub(r"\s?%", " pour cent" if french else " percent", text)
     text = re.sub(r"(\d)\s?(?:GB|Go)\b", r"\1 gigas" if french else r"\1 gigabytes", text)
     text = re.sub(r"(\d)\s?(?:MB|Mo)\b", r"\1 mégas" if french else r"\1 megabytes", text)

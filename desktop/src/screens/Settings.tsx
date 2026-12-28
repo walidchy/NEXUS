@@ -1,4 +1,4 @@
-import { Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
+import { Download, Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Automations } from '@/components/Automations'
 import { Memories } from '@/components/Memories'
@@ -11,7 +11,7 @@ import { api } from '@/lib/api'
 import { bytes, percent, place, when } from '@/lib/format'
 import { levels } from '@/lib/levels'
 import { shell, type Taken } from '@/lib/shell'
-import type { Backup, Hears, WakePhrase } from '@/lib/types'
+import type { Backup, Hears, Missed, Person, WakePhrase } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { speak } from '@/lib/voice'
 import { attempt, change, open, toast, useStore } from '@/state/store'
@@ -61,6 +61,15 @@ function useTaken(): Taken | null {
 }
 
 const TAKEN = 'Another program already uses this key, so it does nothing here. Choose another one.'
+/** Why two sounds were not taken for two claps, for whoever claps and is not heard. */
+const MISSED: Record<Exclude<Missed, ''>, string> = {
+  unlike: 'Two sudden sounds, but they did not sound like claps. Clap with flat hands, a little closer.',
+  apart: 'Two claps, but one was much louder than the other.',
+  before: 'Two claps, but something as loud came just before them. Two claps and nothing else.',
+  between: 'Two claps, but something as loud came between them. Two claps and nothing else.',
+  after: 'Two claps, but something as loud came right after them. Two claps, then stay still for a second.',
+  room: 'Two claps, but hardly louder than the room.',
+}
 /** Counts what the detectors hear, instead of waking: how well this room, this voice and these hands work. */
 function Trial() {
   const trial = useStore((state) => state.trial)
@@ -92,6 +101,7 @@ function Trial() {
             ))}
             <li className="rounded-row border border-line px-3.5 py-3"><span className="flex items-center gap-1.5 text-note text-soft"><Hand size={14} aria-hidden />Two claps</span><span className="figure mt-2 block text-ink">{trial?.claps ?? 0}</span></li>
           </ul>
+          {trial?.missed && <p className="text-note text-amber">{MISSED[trial.missed]}</p>}
           <p className="text-note text-soft">Counted less often than you called? Come closer, or try the other phrases. Counted when you did not call? Keep one phrase only.</p>
         </div>
       )}
@@ -109,9 +119,11 @@ function Hearing() {
   const status = useStore((state) => state.voice)
   const assistant = useStore((state) => state.assistant)
   const packs = usePacks(['ears', 'voice'])
-  const { microphone, wake_word, phrases, claps, speak: speaks, hears } = settings.voice
+  const { microphone, wake_word, phrases, claps, speak: speaks, speaker, hears, shows } = settings.voice
   const native = Boolean(status?.native)
-  const missing = packs?.filter((pack) => pack.state !== 'ready' && (pack.kind === 'voice' || pack.id === EARS[hears])) ?? []
+  // The part of the chosen voice comes after the one that every language needs.
+  const needed = [EARS[hears], 'voice', status?.people.find((person) => person.id === speaker)?.pack]
+  const missing = packs?.filter((pack) => pack.state !== 'ready' && needed.includes(pack.id)) ?? []
   // The engine that reads Darija is not built for every computer.
   const spoken = SPOKEN.filter(({ value }) => value === hears || !packs || packs.some((pack) => pack.id === EARS[value]))
   return (
@@ -122,6 +134,7 @@ function Hearing() {
         <Row label="I speak" detail={hears === 'darija' ? 'Darija as it is spoken, with French and English words in it. A whole sentence in French is read less well.' : 'Darija has a hearing of its own. Choose it if that is what you speak.'}><Choices label="I speak" value={hears} onChange={(chosen) => void change({ voice: { hears: chosen } })} options={spoken} /></Row>
         <Switch on={wake_word} disabled={!microphone || (!native && !status?.ears)} label={phrases.length ? `Wake when I say ${phrases.map((phrase) => `“${PHRASES[phrase]}”`).join(' or ')}` : 'Wake when I say its name'} detail="A small detector waits for the phrase. Everything else is dropped at once. After a call it listens on for as long as you talk with it, without its name, and rests after 45 seconds of silence." onChange={(on) => void change({ voice: { wake_word: on } })} />
         <Switch on={claps} disabled={!microphone || !native} label="Wake when I clap twice" detail={native ? 'Two claps in a row, a quarter to half a second apart, then silence.' : 'This needs the desktop application.'} onChange={(on) => void change({ voice: { claps: on } })} />
+        {native && <Row label="When I call it" detail={shows === 'full' ? 'The whole window comes in front of what you are doing. Later answers show in the small one, so that what NEXUS opened for you stays in sight.' : 'The small window comes over what you are doing, and leaves again by itself.'}><Choices label="When I call it" value={shows} onChange={(chosen) => void change({ voice: { shows: chosen } })} options={[{ value: 'small', label: 'Small window' }, { value: 'full', label: 'Whole window' }]} /></Row>}
         <Switch on={speaks} label="Answer aloud" detail="When you spoke to it, in one or two sentences." onChange={(on) => void change({ voice: { speak: on } })} />
       </div>
       {missing.length > 0 && (
@@ -216,6 +229,13 @@ function Voices() {
     if (native) void api.get<string[]>('/voice/devices').then((names) => setDevices(names.map((name) => ({ id: name, label: name })))).catch(() => setDevices([]))
     else void navigator.mediaDevices.enumerateDevices().then((all) => setDevices(all.filter((item) => item.kind === 'audioinput' && item.label).map((item) => ({ id: item.deviceId, label: item.label }))))
   }, [microphone, native])
+  const absent = (person: Person): number => packs?.find((pack) => pack.id === person.pack && pack.state !== 'ready')?.missing ?? 0
+  const choose = async (person: Person): Promise<void> => {
+    if (!(await change({ voice: { speaker: person.id } }))) return
+    // The size of his part is written on him. Until it is here, another voice speaks, so nothing is said in his name.
+    if (absent(person)) await attempt(api.post(`/downloads/${person.pack}`))
+    else if (status?.voice) void speak(`I am ${person.name}. This is how I sound.`, 'en')
+  }
   const pick = (phrase: WakePhrase): void => {
     const next = phrases.includes(phrase) ? phrases.filter((other) => other !== phrase) : [...phrases, phrase]
     if (next.length) void change({ voice: { phrases: next } })
@@ -252,11 +272,11 @@ function Voices() {
               type="button"
               role="radio"
               aria-checked={speaker === person.id}
-              onClick={() => void change({ voice: { speaker: person.id } }).then((saved) => { if (saved && status.voice) void speak(`I am ${person.name}. This is how I sound.`, 'en') })}
+              onClick={() => void choose(person)}
               className={cx('press group flex items-center justify-between rounded-row border px-3.5 py-2.5 text-left', speaker === person.id ? 'chosen' : 'border-line-strong hover:border-faint')}
             >
-              <span><span className="block text-body font-medium">{person.name}</span><span className="text-note text-soft">{person.kind === 'man' ? 'Man' : 'Woman'}, <span className="num">{person.pitch} Hz</span></span></span>
-              <Play size={14} className="text-faint group-hover:text-ink" aria-hidden />
+              <span><span className="block text-body font-medium">{person.name}</span><span className="text-note text-soft">{person.accent && `${person.accent} `}{person.kind === 'man' ? (person.accent ? 'man' : 'Man') : 'Woman'}, <span className="num">{absent(person) ? `${bytes(absent(person))} to get` : `${person.pitch} Hz`}</span></span></span>
+              {absent(person) ? <Download size={14} className="text-faint group-hover:text-ink" aria-hidden /> : <Play size={14} className="text-faint group-hover:text-ink" aria-hidden />}
             </button>
           ))}
         </div>

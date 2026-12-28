@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="desktop/public/nexus.svg" width="72" alt="">
+<img src="desktop/src-tauri/icons/icon.svg" width="96" alt="">
 
 # NEXUS
 

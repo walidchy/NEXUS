@@ -1,19 +1,10 @@
-/** Twelve filings around a point, two of them drawn towards something. The sign of NEXUS. */
+/** The core in its ring, as it stands near the clock and on the desktop. The sign of NEXUS. */
 export function Glyph({ size = 22 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-hidden>
-      {Array.from({ length: 12 }, (_, index) => (
-        <path
-          key={index}
-          d="M32 7v11"
-          transform={`rotate(${index * 30} 32 32)`}
-          stroke={index === 1 || index === 2 ? 'var(--color-cyan)' : 'currentColor'}
-          strokeWidth={4}
-          strokeLinecap="round"
-          opacity={index === 1 || index === 2 ? 1 : 0.55}
-        />
-      ))}
-      <circle cx="32" cy="32" r="7.5" fill="var(--color-cyan)" />
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" strokeWidth={7} aria-hidden>
+      <path d="M43.8 7.8A27 27 0 0 1 43.8 56.200M20.200 56.200A27 27 0 0 1 20.200 7.800" stroke="var(--color-cyan)" />
+      <path d="M27.800 5.300A27 27 0 0 1 36.200 5.300M36.200 58.700A27 27 0 0 1 27.800 58.700" stroke="var(--color-amber)" />
+      <circle cx="32" cy="32" r="11" fill="var(--color-cyan)" />
     </svg>
   )
 }

@@ -264,6 +264,8 @@ export interface Settings {
     speaker: string
     /** What the user speaks. Darija has a hearing of its own, which reads the French and English words in it too. */
     hears: Hears
+    /** The window that comes when NEXUS is called by its name or with claps. */
+    shows: 'small' | 'full'
   }
   alerts: { enabled: boolean }
   /** Days a conversation is kept after its last word. 0 keeps it until it is deleted. */
@@ -406,7 +408,9 @@ export interface Assistant {
 }
 
 /** What a trial of the wake phrases and the claps has counted so far. */
-export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; seconds: number; loudest: number; quietest: number }
+export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; missed: Missed; seconds: number; loudest: number; quietest: number }
+/** What spoke against the last two sounds that were nearly two claps. */
+export type Missed = 'unlike' | 'apart' | 'before' | 'between' | 'after' | 'room' | ''
 
 export type Why = 'credit' | 'key' | 'busy' | 'offline' | 'request' | 'other'
 
@@ -438,8 +442,11 @@ export interface VoiceStatus {
   voice: boolean
   /** The service has a microphone and a loudspeaker of its own, so it works with the window closed. */
   native?: boolean
-  people: { id: string; name: string; kind: 'woman' | 'man'; pitch: number }[]
+  people: Person[]
 }
+
+/** One of the voices. `pack` is the part of the program that he comes with. */
+export interface Person { id: string; name: string; kind: 'woman' | 'man'; pitch: number; pack: string; accent: string }
 
 export interface MachineFacts { host: string; system: string; processor: string; cores: number; threads: number; memory: number }
 

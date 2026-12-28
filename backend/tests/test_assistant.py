@@ -16,6 +16,7 @@ from nexus.domain.language.arabic import is_arabic
 from nexus.domain.language.types import Language
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
 from nexus.voice.assistant import Assistant, Mode, back_to, envelope, pieces
+from nexus.voice.claps import Pair
 from nexus.voice.engine import Heard as Understood
 from nexus.voice.engine import VoiceError
 from nexus.voice.recorder import Recorder, read
@@ -44,11 +45,12 @@ class Detector:
 
     def __init__(self, kind: int) -> None:
         self.kind = kind
+        self.missed: Any = None
 
     def forget(self) -> None: ...
 
     def hear(self, sound: np.ndarray) -> Any:
-        loud = int(np.abs(sound).max())
+        loud = int(np.abs(sound).max(initial=0))
         if self.kind == CALL and loud == PERHAPS:
             return Heard("hey_jarvis", 0.4, sure=False)
         if self.kind == CALL and loud in {CALL, OWN}:
@@ -147,6 +149,9 @@ class FakeEngine:
 
     def ready(self, text: str, language: str) -> bool:
         return text in self.prepared
+
+    def who(self, language: str) -> str:
+        return "atlas"
 
 
 class Lines:
@@ -869,13 +874,21 @@ async def test_a_yes_out_of_its_own_mouth_allows_nothing(room: Room, shop: str) 
     assert not any(step.allowed for step in plan.steps)
 
 
+async def the_question(room: Room) -> None:
+    """NEXUS has said what it needs a permission for, and is in the words that ask for it."""
+    room.loudspeaker.skip()
+    async with asyncio.timeout(5):
+        while not room.assistant.view.said.endswith("Shall I?"):
+            await asyncio.sleep(0.005)
+
+
 async def test_a_yes_over_its_question_is_an_answer(room: Room, shop: str) -> None:
     await awake(room)
     room.loudspeaker.takes = 30
     room.engine.next.append("start the backend of shop")
     await room.hear(SPEECH, SPEECH, 0)
     await room.until(Mode.SPEAKING)
-    await room.settle()
+    await the_question(room)
     room.loudspeaker.takes = 0.0
     await over_it(room, "Yes.")
     await room.until(Mode.LISTENING)
@@ -895,6 +908,7 @@ async def test_a_yes_before_it_has_said_what_for_allows_nothing(room: Room, shop
     await over_it(room, "Yes.")
     assert (room.mode, room.assistant.view.asking) == (Mode.SPEAKING, plan.id)
     assert not any(step.allowed for step in plan.steps)
+    await the_question(room)
     room.clock.now += 5.0
     room.engine.next.append("Yes.")
     await room.hear(SPEECH, SPEECH, 0)
@@ -1163,6 +1177,63 @@ async def test_two_claps_call_it_again_in_an_open_conversation_but_not_over_some
     assert summons(room) == shown + 1
 
 
+async def test_claps_are_heard_in_the_sound_before_the_computer_cleans_it(room: Room) -> None:
+    """The noise cleaner of a laptop lets a voice through and takes two claps for noise."""
+    room.microphone.plain = True
+    await room.set(microphone=True, claps=True)
+    assert room.microphone.uncleaned
+    room.microphone.uncleaned(block(CLAPS))
+    await room.hear(0)
+    await room.quiet(1)
+    assert summons(room) == 1
+    # What was clapped more than a second ago, while NEXUS spoke, is gone. And its own ear is never asked.
+    assert room.assistant._plain.maxlen == 12
+
+
+async def test_a_line_that_gives_nothing_does_not_make_it_deaf_to_claps(room: Room) -> None:
+    room.microphone.plain = True
+    await room.set(microphone=True, claps=True)
+    await room.hear(CLAPS)
+    assert summons(room) == 0, "for a moment, what comes on the other line counts"
+    await room.quiet(4.2)
+    await room.hear(CLAPS)
+    assert summons(room) == 1
+
+
+async def test_the_second_line_is_there_only_for_claps(room: Room) -> None:
+    room.microphone.plain = True
+    await room.set(microphone=True, wake_word=True, claps=False)
+    assert room.microphone.hear and room.microphone.uncleaned is None
+    await room.set(claps=True)
+    assert room.microphone.uncleaned
+    await room.set(claps=False)
+    assert room.microphone.hear and room.microphone.uncleaned is None
+    await room.assistant.begin_trial()
+    assert room.microphone.uncleaned, "a trial counts them whatever is chosen"
+    await room.assistant.end_trial()
+    assert room.microphone.uncleaned is None
+
+
+async def test_what_was_nearly_two_claps_is_written_down_and_shown_in_a_trial(room: Room, tmp_path: Path) -> None:
+    room.assistant._recorder = Recorder(tmp_path, clock=room.clock)
+    await room.set(microphone=True, claps=True)
+    nearly = Pair(sure=1.2, weaker=0.4, apart=3.0, before=-40.0, between=-40.0, after=-2.0, room=-31.0)
+    room.claps.missed = nearly, nearly.against(0.4)
+    await room.hear(0)
+    room.claps.missed = None
+    await room.hear(0)
+    [line] = [line for line in recorded(tmp_path) if line["kind"] == "claps"]
+    assert (line["against"], line["sure"], line["room"], line["plain"]) == ("after", 1.2, -31.0, False)
+
+    trial = await room.assistant.begin_trial()
+    room.claps.missed = nearly, "after"
+    await room.hear(0)
+    assert (trial.claps, trial.missed) == (0, "after")
+    room.claps.missed = None
+    await room.hear(CLAPS)
+    assert (trial.claps, trial.missed) == (1, "")
+
+
 @pytest.mark.parametrize("words", ["Jarvis?", "Hey Jarvis.", "Hey, wake up.", "Wake up!", "Are you there?"])
 async def test_its_name_alone_or_wake_up_is_a_call_when_it_is_read_as_words(room: Room, words: str) -> None:
     """The detector missed it, or the user said “wake up” without the name. The hearing read it: NEXUS answers."""
@@ -1192,6 +1263,33 @@ async def test_the_window_comes_back_for_every_order_and_leaves_with_every_go_to
     await room.until(Mode.LISTENING)
     await room.ask("Go to sleep.")
     assert room.shell.did("dismiss") == [(False,), (False,)], "the second time too"
+
+
+async def test_the_whole_window_comes_with_the_call_for_whoever_chose_it(room: Room) -> None:
+    """It takes the place of what is there. So an answer does not bring it back over what NEXUS has just opened, and it
+    leaves when it is told to sleep, but not by itself: somebody may still be reading in it."""
+    await room.set(shows="full")
+    await awake(room)
+    assert room.shell.did("summon") == [("full",)], "once, also with a greeting right after it"
+    room.clock.now += 3
+    await room.ask("how much RAM is free?")
+    assert {view for (view,) in room.shell.did("summon")[1:]} == {"aside"}
+    room.clock.now += 3
+    await room.hear(CALL)
+    assert room.shell.did("summon")[-1] == ("full",), "called again, it comes again"
+    await room.quiet(1)
+    await room.until(Mode.SPEAKING, Mode.LISTENING)
+    await room.until(Mode.LISTENING)
+    room.clock.now += 60
+    await room.quiet(1)
+    await room.until(Mode.SLEEPING)
+    assert room.shell.did("dismiss") == [(False,)]
+    await room.hear(CALL)
+    await room.quiet(1)
+    await room.until(Mode.SPEAKING, Mode.LISTENING)
+    await room.until(Mode.LISTENING)
+    await room.ask("Go to sleep.")
+    assert room.shell.did("dismiss")[1:] == [(True,)]
 
 
 @pytest.mark.parametrize("said", ["Turn off.", "Jarvis, turn off please", "Éteins-toi.", "tfi", "Close the window."])
@@ -1566,11 +1664,29 @@ def test_an_answer_is_spoken_in_short_pieces() -> None:
             "The processor is at 12 percent, the memory at 61 percent and the disk at 70 percent. Nothing is wrong.",
             "The processor is at 12 percent,",
         ),
+        (
+            "The newest file in your downloads is called invoice.",
+            "The newest file in your downloads is called invoice.",
+        ),
+        ("Le projet est ouvert, et le serveur tourne sur le port 3000.", "Le projet est ouvert,"),
+        # No comma, so it breathes where a speaker does, and does not sound as if that were the end.
+        ("Your project is open in VS Code and the server is running on port 3000.", "Your project is open in VS Code,"),
+        (
+            "Le projet est ouvert dans VS Code et le serveur tourne sur le port 3000.",
+            "Le projet est ouvert dans VS Code,",
+        ),
+        # Too little before or after a breath is no clause.
+        ("Chrome and Edge are open on the screen on your left hand side.", None),
+        ("The newest file in your downloads folder is called Black and White.", None),
     ],
 )
-def test_the_first_piece_is_the_one_the_user_waits_for(text: str, first: str) -> None:
+def test_the_first_piece_is_the_one_the_user_waits_for(text: str, first: str | None) -> None:
     """A short answer is one piece. A longer one begins with one sentence, and a long sentence with one clause."""
-    assert pieces(text)[0][0] == first
+    cut = pieces(text)
+    assert cut[0][0] == (first or text)
+    # Whatever is said, what is shown is the text as it was written, up to there.
+    assert text[: cut[0][1]] == (first or text).rstrip("," if first and first not in text else "")
+    assert cut[-1][1] == len(text)
 
 
 def test_nothing_to_say_is_no_piece() -> None:
@@ -1598,7 +1714,7 @@ async def test_a_call_and_an_order_leave_their_lines_and_no_words(room: Room, tm
     await room.ask("how much RAM is free?")
     lines = recorded(tmp_path)
     kinds = [line["kind"] for line in lines if line["kind"] != "mode"]
-    assert kinds[:3] == ["call", "summon", "audio"], "called, shown once, and answered aloud"
+    assert kinds[:4] == ["microphone", "call", "summon", "audio"], "called, shown once, and answered aloud"
     turn = kinds[kinds.index("heard") :]
     assert turn[:4] == ["heard", "decision", "summon", "reply"]
     assert set(turn[4:]) == {"audio"}, "and then the answer, sentence by sentence"

@@ -1,6 +1,7 @@
 """The microphone and the loudspeaker of this computer: which microphone, what happens when the chosen one is not there,
 and a line to the loudspeaker that stays open and knows what went through it."""
 
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -18,7 +19,10 @@ DEVICES = [
     {"name": "Speakers (Realtek(R) Audio)", "hostapi": MME, "max_input_channels": 0},
     {"name": "Microphone (Realtek(R) Audio)", "hostapi": DIRECT, "max_input_channels": 2},
     {"name": "Headset (Buds)", "hostapi": DIRECT, "max_input_channels": 1},
+    {"name": "Speakers (Realtek(R) Audio)", "hostapi": WASAPI, "max_input_channels": 0},
     {"name": "Microphone (Realtek(R) Audio)", "hostapi": WASAPI, "max_input_channels": 2},
+    {"name": "Microphone Array (Intel® Smart Sound Technology)", "hostapi": WASAPI, "max_input_channels": 4},
+    {"name": "Microphone Array (Intel® Smart ", "hostapi": MME, "max_input_channels": 4},
 ]
 
 
@@ -82,16 +86,24 @@ class Library:
     class default:
         hostapi = MME
 
+    systems = ("MME", "Windows DirectSound", "Windows WASAPI")
+    usual = 7
+
     def __init__(self) -> None:
         self.streams: list[Stream] = []
         self.lines: list[Line] = []
         self.closed = 0
 
-    def query_devices(self) -> list[dict[str, Any]]:
-        return DEVICES
+    def query_devices(self, number: int | None = None) -> Any:
+        return DEVICES if number is None else DEVICES[number]
 
-    def query_hostapis(self, number: int) -> dict[str, str]:
-        return {"name": ["MME", "Windows DirectSound", "Windows WASAPI"][number]}
+    def query_hostapis(self, number: int | None = None) -> Any:
+        systems = [{"name": name, "default_input_device": self.usual} for name in self.systems]
+        return systems if number is None else systems[number]
+
+    def WasapiSettings(self, auto_convert: bool) -> SimpleNamespace:
+        assert auto_convert, "the device has a rate of its own"
+        return SimpleNamespace(_streaminfo=SimpleNamespace(streamOption=0))
 
     def RawInputStream(self, **wanted: Any) -> Stream:
         self.streams.append(Stream(self, **wanted))
@@ -146,6 +158,7 @@ def test_the_list_holds_each_microphone_once(library: Library) -> None:
         "Microsoft Sound Mapper - Input",
         "Microphone (Realtek(R) Audio)",
         "Headset (Buds)",
+        "Microphone Array (Intel® Smart ",
     ]
 
 
@@ -264,3 +277,55 @@ def test_a_sound_at_another_rate_is_neither_early_nor_late() -> None:
     wanted = tone(0.5, RATE, 1000.0)
     assert len(slower) == len(wanted)
     assert float(np.abs(slower - wanted)[200:-200].max()) < 0.01
+
+
+# -- the same microphone, before the computer cleans its sound ----------------------------------------------------
+
+
+def opened_twice(device: str = "") -> tuple[SystemMicrophone, bool, list[Any]]:
+    heard: list[Any] = []
+    microphone = SystemMicrophone()
+    return microphone, microphone.open(device, lambda block: None, lambda: None, heard.append), heard
+
+
+@pytest.mark.parametrize(
+    ("chosen", "number"),
+    [("", 7), ("Microphone (Realtek(R) Audio)", 7), ("Microphone Array (Intel® Smart ", 8), ("Headset (gone)", 7)],
+)
+def test_the_microphone_is_opened_a_second_time_without_its_cleaning(
+    library: Library, chosen: str, number: int
+) -> None:
+    """In the newer sound system of Windows, where the names are whole, and at the rate the detectors need."""
+    microphone, there, heard = opened_twice(chosen)
+    assert there
+    _, plain = library.streams
+    assert (plain.wanted["device"], plain.wanted["samplerate"], plain.running) == (number, 16_000, True)
+    assert plain.wanted["extra_settings"]._streaminfo.streamOption == 1, "without the effects of the driver"
+    plain.wanted["callback"](np.arange(4, dtype=np.int16).tobytes(), 4, None, None)
+    assert heard[0].tolist() == [0, 1, 2, 3]
+    microphone.close()
+    assert not any(stream.running for stream in library.streams) and library.closed == 2
+
+
+def test_without_such_a_line_the_microphone_is_open_all_the_same(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A headset that the newer system does not know: another microphone is not listened to instead.
+    assert not opened_twice("Headset (Buds)")[1]
+    # A driver that refuses.
+    begin = Stream.start
+
+    def refuse(self: Stream) -> None:
+        if "extra_settings" in self.wanted:
+            raise Library.PortAudioError("Unanticipated host error [PaErrorCode -9999]")
+        begin(self)
+
+    monkeypatch.setattr(Stream, "start", refuse)
+    microphone, there, _ = opened_twice()
+    assert not there and library.streams[-2].running
+    microphone.close()
+    # Linux and macOS have no such system, and a computer may have it and no microphone in it.
+    monkeypatch.setattr(Library, "usual", -1)
+    assert not opened_twice()[1]
+    monkeypatch.setattr(Library, "systems", ("ALSA", "JACK", "PulseAudio"))
+    assert not opened_twice()[1]

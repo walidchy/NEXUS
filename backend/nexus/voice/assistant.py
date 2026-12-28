@@ -37,7 +37,7 @@ from nexus.infrastructure.sound import BLOCK, RATE, Loudspeaker, Microphone, Pcm
 from nexus.security.policy import Approval, Choice, Mismatch
 from nexus.settings import SettingsStore, Voice, WakePhrase
 from nexus.voice import chimes
-from nexus.voice.claps import Claps
+from nexus.voice.claps import Against, Claps
 from nexus.voice.commands import LANGUAGES, Word, command_of
 from nexus.voice.echo import Echo
 from nexus.voice.ending import AT_ONCE, patience, without_done
@@ -182,6 +182,8 @@ class Trial(BaseModel):
 
     phrases: dict[str, int] = {}
     claps: int = 0
+    # What spoke against the last two sounds that were nearly two claps.
+    missed: Against = ""
     seconds: float = 0.0
     loudest: float = -90.0
     quietest: float = 0.0
@@ -263,7 +265,11 @@ class Assistant:
         self._openings = itertools.cycle(_OPENINGS)
         # One change at a time: a block of sound, a setting, or a request from the window.
         self._gate = asyncio.Lock()
-        self._device: str | None = None
+        self._opened: tuple[str, bool] | None = None
+        # The microphone a second time, before the computer cleans its sound, for the claps. Nothing waits here for longer
+        # than a second: what was clapped while NEXUS spoke is no call.
+        self._plain: deque[Pcm] = deque(maxlen=round(1 / _BLOCK_SECONDS))
+        self._has_plain, self._plain_waits = False, 0
         self._block_at, self._silent = time.monotonic(), _SILENT
         self._meant_until = self._spoke_at = self._held_until = 0.0
         # A call is the address: what is said first after it is for NEXUS, whatever it is.
@@ -393,7 +399,7 @@ class Assistant:
             self._shut()
             self._change(Mode.OFF, problem="", heard="", said="", asking=None, microphone=False)
             return
-        if self.view.microphone and voice.device != self._device:
+        if self.view.microphone and self._wanted != self._opened:
             # Another microphone was chosen: the one that is open is not the one that was asked for.
             await self._open_microphone(self.view.mode)
         if self._awake or self.trial:
@@ -421,21 +427,29 @@ class Assistant:
         listener = Listener(self._ears, heads, sure, dict.fromkeys(sure, _PERHAPS)) if heads else None
         return listener, Claps(CLAP_SENSITIVITY) if claps else None
 
+    @property
+    def _wanted(self) -> tuple[str, bool]:
+        """Which microphone, and whether somebody may clap."""
+        return self._settings.current.voice.device, self._claps is not None or self.trial is not None
+
     async def _open_microphone(self, mode: Mode) -> None:
-        wanted = self._settings.current.voice.device
-        if self.view.microphone and wanted == self._device:
+        wanted = self._wanted
+        if self.view.microphone and wanted == self._opened:
             self._change(mode, problem="")
             return
         self._shut()
         for detector in (self._listener, self._claps):
             if detector:
                 detector.forget()
+        device, claps = wanted
+        plain = self._plain.append if claps else None
         try:
-            await asyncio.to_thread(self._microphone.open, wanted, self._arrived, self._lost)
+            self._has_plain = await asyncio.to_thread(self._microphone.open, device, self._arrived, self._lost, plain)
         except SoundError as error:
             self._fail(str(error))
             return
-        self._device, self._block_at = wanted, time.monotonic()
+        self._opened, self._block_at, self._plain_waits = wanted, time.monotonic(), 0
+        self._recorder.note("microphone", plain=self._has_plain)
         self._change(mode, problem="", microphone=True)
 
     def _shut(self) -> None:
@@ -444,6 +458,7 @@ class Assistant:
         while not self._blocks.empty():
             self._blocks.get_nowait()
         self._recent.clear()
+        self._plain.clear()
 
     def _arrived(self, block: Pcm) -> None:
         """On the thread of the audio system."""
@@ -549,7 +564,7 @@ class Assistant:
 
     def _called(self, block: Pcm, now: float, claps: bool = True) -> tuple[By, str] | None:
         heard: Heard | None = self._listener.hear(block) if self._listener else None
-        clapped = bool(self._claps and self._claps.hear(block))
+        clapped = bool(self._claps and self._hears_claps(self._claps, block))
         if self._alone(now):
             return None
         self._perhaps = None if heard is None or heard.sure else heard
@@ -557,6 +572,21 @@ class Assistant:
             self._score = round(float(heard.score), 3)
             return "phrase", heard.phrase
         return ("claps", "") if clapped and claps else None
+
+    def _hears_claps(self, claps: Claps, block: Pcm) -> bool:
+        """Whether two claps have just been heard, in the sound as it was before the computer cleaned it, if there is that."""
+        if self._has_plain:
+            came = [self._plain.popleft() for _ in range(len(self._plain))]
+            self._plain_waits = 0 if came else self._plain_waits + 1
+            # A driver that gives nothing on that line does not make NEXUS deaf to claps.
+            self._has_plain = self._plain_waits * _BLOCK_SECONDS < _SILENT
+            block = np.concatenate(came) if came else block[:0]
+        heard = claps.hear(block)
+        if claps.missed and not heard:
+            pair, against = claps.missed
+            facts = {name: round(getattr(pair, name), 1) for name in ("sure", "weaker", "apart", "room")}
+            self._recorder.note("claps", against=against, plain=self._has_plain, **facts)
+        return heard
 
     def _look_again(self, block: Pcm, now: float) -> None:
         """The detector heard something like a call. The hearing reads the last moments, and NEXUS wakes if it was
@@ -969,7 +999,8 @@ class Assistant:
         voice, language = self._settings.current.voice, self._calls_in
         if not self._greets_aloud:
             return
-        wanted = (language, self._settings.current.interface.name, voice.speaker, voice.speed, self._part_of_day())
+        who, name = self._engine.who(language.value), self._settings.current.interface.name
+        wanted = (language, name, who, voice.speed, self._part_of_day())
         if wanted == self._made or (self._making and not self._making.done()):
             return
         self._made = wanted
@@ -991,15 +1022,21 @@ class Assistant:
             log.exception("The answers to a call could not be made ahead")
 
     def _show(self, called: bool = False) -> None:
-        """The small window, over whatever the user is doing: NEXUS was called, has taken an order, or speaks.
+        """A window over whatever the user is doing: NEXUS was called, has taken an order, or speaks.
 
-        The full window takes the keyboard, so it comes only when NEXUS is called.
+        Who chose the whole window gets it with the call. It takes the place of what is there, so an order or an answer
+        alone does not bring it back over the program that was just opened: the small one comes `aside`.
         """
         if self._clock() - self._shown_at >= 1:
             # Asked for once: the greeting that follows a call would otherwise ask for it a second time.
             self._shown_at = self._clock()
-            self._shell.summon("overlay")
-            self._recorder.note("summon", view="overlay")
+            view = "overlay" if not self._whole else "full" if called else "aside"
+            self._shell.summon(view)
+            self._recorder.note("summon", view=view)
+
+    @property
+    def _whole(self) -> bool:
+        return self._settings.current.voice.shows == "full"
 
     async def sleep(self, away: bool = False) -> None:
         """The conversation is over, by a word or by hand. NEXUS waits for its name again. Told to turn off or to go
@@ -1257,7 +1294,8 @@ class Assistant:
                 await self._runner.cancel(plan.id)
             await self._see_through(plan.id, allowed=word == "yes")
         elif word in {"sleep", "away"}:
-            await self.sleep(away=word == "away")
+            # The whole window came with the call, so it goes with the word.
+            await self.sleep(away=word == "away" or self._whole)
             return
         elif word == "wake":
             await self._greet()
@@ -1607,20 +1645,22 @@ class Assistant:
     async def _try(self, block: Pcm) -> None:
         trial = self.trial
         assert trial is not None
-        listener, claps = self._try_tools
+        (listener, claps), missed = self._try_tools, trial.missed
         heard = await asyncio.to_thread(listener.hear, block) if listener else None
         if heard and not heard.sure:
             heard = None  # counted here is what wakes it at once
-        clapped = await asyncio.to_thread(claps.hear, block) if claps else False
+        clapped = await asyncio.to_thread(self._hears_claps, claps, block) if claps else False
         level = float(20 * np.log10(np.sqrt((block.astype(np.float64) ** 2).mean()) / 32768 + 1e-6))
         trial.seconds = round(trial.seconds + _BLOCK_SECONDS, 2)
         trial.loudest, trial.quietest = round(max(trial.loudest, level), 1), round(min(trial.quietest, level), 1)
         if heard:
             trial.phrases[heard.phrase] = trial.phrases.get(heard.phrase, 0) + 1
         if clapped:
-            trial.claps += 1
+            trial.claps, trial.missed = trial.claps + 1, ""
+        elif claps and claps.missed:
+            trial.missed = claps.missed[1]
         self._show_level(block)
-        if heard or clapped or round(trial.seconds / _BLOCK_SECONDS) % 6 == 0:
+        if heard or clapped or trial.missed != missed or round(trial.seconds / _BLOCK_SECONDS) % 6 == 0:
             self._bus.publish("voice.trial", trial)
 
 
@@ -1675,14 +1715,16 @@ def question(steps: list[Any], language: Language, aloud: bool = False) -> str:
     return say("wake.ask", language, steps=listed)
 
 
-_STOP, _COMMA = re.compile(r"(?<=[.!?…؟])\s+|\n+"), re.compile(r"(?<=[,;:])\s+")
+_STOP = re.compile(r"(?<=[.!?…؟])\s+|\n+")
+# Where a clause ends: at a comma, and where somebody who says a long sentence takes a breath without one.
+_CLAUSE = re.compile(r"(?<=[,;:])\s+|\s+(?=(?:and|but|so|because|while|et|mais|donc|car|parce)\s)")
 # The first piece is what the user waits for. Making a sentence takes a moment however short it is, so a short
 # answer is one piece. A longer one begins with its first sentence, and a long first sentence with its first clause.
-_FIRST, _LONG, _ENOUGH, _JOINED = 40, 80, 16, 60
+_FIRST, _LONG, _ENOUGH, _JOINED = 40, 50, 16, 60
 
 
 def pieces(text: str) -> list[tuple[str, int]]:
-    """Short pieces and where each one ends in the text, so the first is heard while the next is prepared."""
+    """What is said at a time, and where it ends in the text, so that the first is heard while the next is made."""
     spans: list[list[int]] = []
     begin = 0
     for cut in [*(found.end() for found in _STOP.finditer(text)), len(text)]:
@@ -1692,11 +1734,11 @@ def pieces(text: str) -> list[tuple[str, int]]:
     if not spans:
         return []
     head, rest = spans[0], spans[1:]
-    comma = None
+    clause = None
     if head[1] - head[0] > _LONG:
-        comma = next((found.end() for found in _COMMA.finditer(text, head[0] + _ENOUGH, head[1] - _ENOUGH)), None)
-    if comma:
-        head, rest = [head[0], comma], [[comma, head[1]], *rest]
+        clause = _CLAUSE.search(text, head[0] + _ENOUGH, head[1] - _ENOUGH)
+    if clause:
+        head, rest = [head[0], clause.end()], [[clause.end(), head[1]], *rest]
     else:
         while rest and len(text[head[0] : rest[0][1]].strip()) <= _FIRST:
             head = [head[0], rest.pop(0)[1]]
@@ -1708,7 +1750,10 @@ def pieces(text: str) -> list[tuple[str, int]]:
             joined.append([begin, end])
     ends = [begin + len(text[begin:end].rstrip()) for begin, end in joined]
     ends[-1] = len(text)
-    return [(" ".join(text[begin:end].split()), end) for (begin, _), end in zip(joined, ends, strict=True)]
+    said = [" ".join(text[begin:end].split()) for (begin, _), end in zip(joined, ends, strict=True)]
+    if clause and said[0][-1] not in ",;:":
+        said[0] += ","  # so that it does not sound like the end of the sentence
+    return list(zip(said, ends, strict=True))
 
 
 def unsaid(said: str, answer: str) -> str:
@@ -1726,10 +1771,6 @@ def loudness(sound: Wave) -> float:
         return -90.0
     power = np.sort((frames**2).mean(axis=1))[len(frames) // 2 :]
     return float(10 * np.log10(power.mean() + 1e-9))
-
-
-def sentences(text: str) -> list[str]:
-    return [piece for piece, _ in pieces(text)]
 
 
 def envelope(sound: np.ndarray[Any, Any], rate: int) -> list[list[int]]:
