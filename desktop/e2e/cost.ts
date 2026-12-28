@@ -43,18 +43,20 @@ Add-Type -Namespace Native -Name Screen -MemberDefinition '
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int left, int top);
   [DllImport("user32.dll")] public static extern bool IsHungAppWindow(System.IntPtr window);
   [DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint what, uint size, System.IntPtr value, uint how);
+  [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr window);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(System.IntPtr window);
   [DllImport("user32.dll")] static extern int GetWindowTextLengthW(System.IntPtr window);
+  [DllImport("user32.dll")] static extern int GetWindowLongW(System.IntPtr window, int which);
   delegate bool Each(System.IntPtr window, System.IntPtr extra);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each each, System.IntPtr extra);
-  // Every program of this kind also keeps a window without a title and a size that Windows calls visible, and takes
-  // for its main one. The one that is meant is the one a person sees, or could call back from the taskbar.
+  // NEXUS also keeps windows for its keys, its icon and a second start. Nobody sees them, but Windows calls them
+  // visible, and one has a title. The one that is meant is in the taskbar, where such tool windows (0x80) never are.
   public static System.IntPtr Of(uint wanted) {
     System.IntPtr found = System.IntPtr.Zero;
     EnumWindows(delegate(System.IntPtr window, System.IntPtr extra) {
       uint process;
       GetWindowThreadProcessId(window, out process);
-      if (process != wanted || !IsWindowVisible(window) || GetWindowTextLengthW(window) == 0) return true;
+      if (process != wanted || !IsWindowVisible(window) || GetWindowTextLengthW(window) == 0 || (GetWindowLongW(window, -20) & 0x80) != 0) return true;
       found = window;
       return false;
     }, System.IntPtr.Zero);
@@ -100,7 +102,7 @@ const press = (...keys: number[]): Promise<string> =>
 const [ALT, CONTROL, SPACE] = [0x12, 0x11, 0x20]
 /** Brings the window of a process to the front. Windows lets only a program do that from which the last input came. */
 const front = (id: number | undefined, how = 9): Promise<string> =>
-  shell(`$window = [Native.Screen]::Of(${id ?? 0}); [Native.Screen]::ShowWindow($window, ${how}) | Out-Null; [Native.Screen]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); [Native.Screen]::SetForegroundWindow($window) | Out-Null`)
+  shell(`$window = [Native.Screen]::Of(${id ?? 0}); [Native.Screen]::ShowWindow($window, ${how}) | Out-Null; [Native.Screen]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); [Native.Screen]::SetForegroundWindow($window) | Out-Null; if ([Native.Screen]::IsIconic($window)) { throw 'The window is still minimised' }`)
 const inFront = (): Promise<string> =>
   shell(`$owner = [uint32]0; [Native.Screen]::GetWindowThreadProcessId([Native.Screen]::GetForegroundWindow(), [ref]$owner) | Out-Null; (Get-Process -Id $owner).ProcessName`).catch(() => 'nothing')
 
