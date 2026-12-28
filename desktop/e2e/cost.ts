@@ -36,7 +36,8 @@ async function until<T>(what: string, look: () => Promise<T | undefined | null |
 const LOOP = `
 Add-Type -Namespace Native -Name Screen -MemberDefinition '
   [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how);
-  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(System.IntPtr window, bool switched);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint what, int left, int top, uint data, System.UIntPtr extra);
   [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int left, int top);
@@ -65,7 +66,6 @@ Add-Type -AssemblyName System.Windows.Forms
 $form = [Windows.Forms.Form]::new()
 $form.Text = 'Another program'
 $form.WindowState = 'Maximized'
-$form.Add_Shown({ $form.Activate() })
 [Windows.Forms.Application]::Run($form)`
 
 // Asked for in the registry: a program that runs with the rights of an administrator, as on GitHub, does not listen to
@@ -81,9 +81,9 @@ const child = spawn(program, [], { stdio: 'ignore' })
 const press = (...keys: number[]): Promise<string> =>
   shell(`foreach ($key in ${keys.join(', ')}) { [Native.Screen]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 120; foreach ($key in ${keys.toReversed().join(', ')}) { [Native.Screen]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }`)
 const [ALT, CONTROL, SPACE] = [0x12, 0x11, 0x20]
-/** Brings the window of a process to the front, as Alt and Tab do. */
+/** Brings the window of a process to the front. Windows lets only a program do that from which the last input came. */
 const front = (id: string, how = 9): Promise<string> =>
-  shell(`$window = (Get-Process -Id ${id}).MainWindowHandle; [Native.Screen]::ShowWindow($window, ${how}) | Out-Null; [Native.Screen]::SwitchToThisWindow($window, $true)`)
+  shell(`$window = (Get-Process -Id ${id}).MainWindowHandle; [Native.Screen]::ShowWindow($window, ${how}) | Out-Null; [Native.Screen]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); [Native.Screen]::SetForegroundWindow($window) | Out-Null`)
 const inFront = (): Promise<string> =>
   shell(`$owner = [uint32]0; [Native.Screen]::GetWindowThreadProcessId([Native.Screen]::GetForegroundWindow(), [ref]$owner) | Out-Null; (Get-Process -Id $owner).ProcessName`).catch(() => 'nothing')
 
@@ -269,7 +269,7 @@ try {
   await front(String(child.pid))
   await measure('in front, on the Center')
 
-  const other = spawn('pwsh', encoded(OTHER), { stdio: 'ignore' })
+  const other = spawn('pwsh', encoded(OTHER), { stdio: 'ignore', windowsHide: true })
   await until('another program', async () => (await shell(`(Get-Process -Id ${other.pid}).MainWindowHandle`)) !== '0')
   await front(String(other.pid), 3)
   await measure('behind another program that covers it')
