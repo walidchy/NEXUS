@@ -150,7 +150,6 @@ main[data-orders] .line[data-state="sending"] p { opacity: .6; }
 .empty .core { width: min(78vw, 19rem); height: min(78vw, 19rem); margin: -1.4rem auto -.2rem; }
 .empty h2 { margin: 0 0 .4rem; font-size: 1.35rem; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
 .empty p { max-width: 19rem; margin: 0 auto 1.3rem; text-wrap: pretty; }
-.empty .chips { justify-content: center; margin: 0; }
 main[data-keyboard] .empty .core { display: none; }
 
 /* What NEXUS asks stands beside the thumb, over the line to write on, and is not scrolled away. */

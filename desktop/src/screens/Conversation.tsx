@@ -112,7 +112,6 @@ export default function Conversation() {
               <div className="flex flex-1 flex-col justify-end pb-4">
                 <p className="wide text-display font-medium text-balance">Say what you need</p>
                 <p className="mt-3 max-w-brief text-body text-pretty text-soft">In English, French or Darija. NEXUS shows its plan, does it, and checks that it worked. What it may do without asking is yours to choose, under Settings.</p>
-                <div className="mt-6 flex flex-wrap gap-2">{['Prepare my project', 'Which process is using port 3000?', 'Find my invoices'].map((text) => <Button key={text} onClick={() => void order(text)}>{text}</Button>)}</div>
               </div>
             )}
             {messages.map((message) => (

@@ -641,11 +641,8 @@ function fit() {
   settle()
 }
 
-const STARTERS = ['Why is my computer slow?', 'What is using my memory?', 'Lock the computer']
-
 function furnish() {
   cores = [...document.querySelectorAll('.core')].map((canvas) => core(canvas))
-  $('starters').append(...STARTERS.map((text) => button('chip', text, () => give(text))))
   $('order').addEventListener('submit', write)
   $('text').addEventListener('input', grow)
   $('text').addEventListener('keydown', (event) => {
