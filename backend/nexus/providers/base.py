@@ -3,18 +3,32 @@
 import json
 import re
 from abc import ABC, abstractmethod
+from collections import OrderedDict
 from collections.abc import AsyncIterator
 from typing import Any, Literal, NotRequired, TypedDict
 
 import httpx
 
+from nexus.security.redaction import redact
+
+# What kind of thing went wrong. It decides what is said about it, and how long NEXUS waits before it asks again.
+Why = Literal["credit", "key", "busy", "offline", "request", "other"]
+
 
 class ModelError(Exception):
     """The model could not answer. The message is written for the user."""
 
+    def __init__(self, message: str, why: Why = "other") -> None:
+        super().__init__(message)
+        self.why: Why = why
+
 
 class TooLong(ModelError):
     """What was sent is more than the model can hold. Less of it may work."""
+
+
+class Declined(ModelError):
+    """The service would not answer this. That is an answer, and nothing to try with another model."""
 
 
 class Call(TypedDict):
@@ -47,8 +61,14 @@ class Offer(TypedDict):
 
 class LanguageModel(ABC):
     label: str
+    # Its name in a sentence: "Haiku has no credit left".
+    called: str = "The language model"
     # Whether requests stay on this computer. The interface always shows it.
     private: bool
+    # Whether it needs what was measured on a model of two billion numbers: long instructions, a nudge before each
+    # request, a second look at what it answers, and French in place of Darija. A model that needs none of it is only
+    # held back by it: it was told to call a tool where somebody had asked for a text.
+    needs_help: bool = True
     # Tokens it can hold at once. A model on a laptop holds far fewer than a service does.
     context: int = 64_000
 
@@ -61,8 +81,14 @@ class LanguageModel(ABC):
     async def ready(self) -> bool: ...
 
     @abstractmethod
-    def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
-        """One turn of a model that may use tools: its words in pieces, and each call once it is whole."""
+    def converse(
+        self, turns: list[Turn], tools: list[Offer], limit: int = 800, *, spoken: bool = False, last: bool = False
+    ) -> AsyncIterator[str | Call]:
+        """One turn of a model that may use tools: its words in pieces, and each call once it is whole.
+
+        `spoken` says that somebody waits for a voice, so a service that can think longer or shorter thinks shorter.
+        `last` says that nothing is left to do but talk: the tools are still told, and none is to be used.
+        """
 
     async def prepare(self, opening: list[Turn], tools: list[Offer]) -> None:
         """Somebody is about to ask something: read what every conversation begins with, so that the request
@@ -78,37 +104,108 @@ class LanguageModel(ABC):
         return None
 
 
+class Kept[Value]:
+    """What a provider holds on to between two rounds of a task, by a name. The oldest is let go first."""
+
+    def __init__(self, most: int = 400) -> None:
+        self._held: OrderedDict[str, Value] = OrderedDict()
+        self._most = most
+
+    def __setitem__(self, name: str, value: Value) -> None:
+        self._held[name] = value
+        self._held.move_to_end(name)
+        while len(self._held) > self._most:
+            self._held.popitem(last=False)
+
+    def get(self, name: str) -> Value | None:
+        return self._held.get(name)
+
+
+# -- what went wrong ----------------------------------------------------------------------------
+
+
 async def refuse_errors(answer: httpx.Response, label: str) -> None:
     """Raise for an answer that is an error. The body of a stream has to be asked for before it can be read."""
     if answer.is_error:
         await answer.aread()
-        if answer.status_code in {400, 413} and _TOO_LONG.search(answer.text[:2000]):
-            raise TooLong(f"{label} cannot hold a text this long.")
-        answer.raise_for_status()
+        raise refusal(answer, label)
 
 
 _TOO_LONG = re.compile(
-    r"exceed\w*[ _](the )?(available )?context|context[ _](length|size|window)|too (long|many tokens)", re.I
+    r"exceed\w*[ _](the )?(available )?context|context[ _](length|size|window)|(?:prompt|input|text) is too long"
+    r"|too (long|many (?:input )?tokens)",
+    re.I,
 )
+_NO_CREDIT = re.compile(
+    r"credit balance|insufficient[ _](?:quota|credits?|balance|funds)|(?:no|out of|run out of) credits?\b|\bbilling\b"
+    r"|(?:usage|spend(?:ing)?)[ _]limit",
+    re.I,
+)
+# "You exceeded your quota, see your billing details. Please retry in 32s" is a minute of waiting, and no empty purse.
+_LATER = re.compile(r"\b(?:retry|try again) in \d|per[ _]?(?:second|minute)", re.I)
+_THE_KEY = re.compile(r"\bapi[ _-]?key\b", re.I)
+_MEANS = {
+    401: "did not accept the key",
+    402: "asks for payment",
+    403: "refused the request",
+    404: "does not know this model",
+    429: "is limiting requests right now",
+}
+
+
+def refusal(answer: httpx.Response, label: str) -> ModelError:
+    """What an answer that is an error means, with the reason the service gave: a number alone helps nobody."""
+    code, said = answer.status_code, said_in(answer.text)
+    if code in {400, 413} and _TOO_LONG.search(answer.text[:2000]):
+        return TooLong(f"{label} cannot hold a text this long.")
+    meaning = _MEANS.get(code, f"answered with an error ({code})")
+    return ModelError(f"{label} {meaning}{f': {said}' if said else '.'}", why_of(code, said))
+
+
+def why_of(code: int, said: str) -> Why:
+    if code in {400, 402, 403, 429} and _NO_CREDIT.search(said) and not _LATER.search(said):
+        return "credit"
+    if code in {401, 403} or (code == 400 and _THE_KEY.search(said)):
+        return "key"
+    if code == 402:
+        return "credit"
+    if code in {408, 409, 425, 429} or code >= 500:
+        return "busy"
+    return "request" if code in {400, 413, 422} else "other"
+
+
+def said_in(body: str) -> str:
+    """The sentence of the service inside the body of an error. Each has its own way to wrap it, and none is a page."""
+    try:
+        found = json.loads(body)
+    except ValueError:
+        return ""
+    said = " ".join(str(redact(_sentence(found))).split())
+    return said if len(said) <= 300 else f"{said[:300].rstrip()}…"
+
+
+def _sentence(found: object) -> str:
+    if isinstance(found, dict):
+        found = [found[name] for name in ("error", "message", "detail", "msg") if name in found]
+    if isinstance(found, list):
+        return next((said for part in found if (said := _sentence(part))), "")
+    return found if isinstance(found, str) else ""
 
 
 def readable(error: httpx.HTTPError, label: str) -> ModelError:
     if isinstance(error, httpx.HTTPStatusError):
-        code = error.response.status_code
-        meaning = {
-            401: "did not accept the key",
-            402: "asks for payment",
-            403: "refused the request",
-            404: "does not know this model",
-            429: "is limiting requests right now",
-        }.get(code, f"answered with an error ({code})")
-        return ModelError(f"{label} {meaning}.")
+        return refusal(error.response, label)
     if isinstance(error, httpx.TimeoutException):
-        return ModelError(f"{label} took too long to answer.")
-    return ModelError(f"{label} cannot be reached.")
+        return ModelError(f"{label} took too long to answer.", "offline")
+    return ModelError(f"{label} cannot be reached.", "offline")
 
 
 # -- tools, as the OpenAI chat format writes them -----------------------------------------------
+
+
+# A model that thinks before it answers counts that in the longest answer it may give. A service is given this much on
+# top: it is a ceiling, and costs nothing while it is not used.
+THINKS = 4_000
 
 
 def patience(private: bool) -> float:

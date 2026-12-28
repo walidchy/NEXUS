@@ -49,6 +49,7 @@ class LocalModel(LanguageModel):
         kept: Path | None = None,
     ) -> None:
         self._engine, self._weights, self.label = engine, weights, label
+        self.called = label
         self.context = context
         # The folder for what it has made of its instructions. They hold the user's name and folder, and no request.
         self._kept = kept
@@ -174,7 +175,9 @@ class LocalModel(LanguageModel):
             if not self._busy and self._clock() - self._used >= self._idle:
                 await self._stop()
 
-    async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
+    async def converse(
+        self, turns: list[Turn], tools: list[Offer], limit: int = 800, *, spoken: bool = False, last: bool = False
+    ) -> AsyncIterator[str | Call]:
         client = await self.wake()
         self._busy += 1
         try:

@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -131,17 +131,20 @@ Use = tuple[str, dict[str, Any]]
 class ScriptedModel(LanguageModel):
     """A model that uses tools, played from a script: each entry is one turn, either words or uses of tools.
 
-    An entry may also be a function of the turns so far, for a model that reacts to what it is told.
+    An entry may also be a function of the turns so far, for a model that reacts to what it is told, or an error, alone
+    or after some words.
     """
 
-    label = "Scripted model"
+    label = called = "Scripted model"
     private = True
 
-    def __init__(self, *script: "str | list[Use] | Callable[[list[Turn]], str | list[Use]]") -> None:
+    def __init__(self, *script: Any) -> None:
         self.script = list(script)
         self.asked: list[list[Turn]] = []
         self.offered: list[list[str]] = []
-        self.fail: str | None = None
+        # Whether each turn was for a voice, and whether nothing was left to do in it but talk.
+        self.manner: list[tuple[bool, bool]] = []
+        self.fail: str | ModelError | None = None
         # Set to make every turn wait, so that a test can cancel while the model thinks.
         self.slow = 0.0
         # Seconds between two words, for a model that writes slowly, and how many words it has written.
@@ -150,16 +153,21 @@ class ScriptedModel(LanguageModel):
     async def ready(self) -> bool:
         return True
 
-    async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
+    async def converse(
+        self, turns: list[Turn], tools: list[Offer], limit: int = 800, *, spoken: bool = False, last: bool = False
+    ) -> AsyncIterator[str | Call]:
         self.asked.append([dict(turn) for turn in turns])  # type: ignore[misc]
         self.offered.append([tool["name"] for tool in tools])
+        self.manner.append((spoken, last))
         if self.fail:
-            raise ModelError(self.fail)
+            raise self.fail if isinstance(self.fail, ModelError) else ModelError(self.fail)
         if self.slow:
             await asyncio.sleep(self.slow)
         act = self.script.pop(0) if self.script else "Nothing more to say."
         if callable(act):
             act = act(turns)
+        if isinstance(act, ModelError):
+            raise act
         if isinstance(act, str):
             for piece in act.split(" "):
                 await asyncio.sleep(self.pace)
@@ -169,12 +177,21 @@ class ScriptedModel(LanguageModel):
         if act and isinstance(act[0], str):  # a thought, and then the tools
             yield act[0]
             act = act[1:]
+        if act and isinstance(act[0], ModelError):
+            raise act[0]
         for number, (name, arguments) in enumerate(act):
             yield Call(id=f"call_{len(self.asked)}_{number}", name=name, arguments=arguments)
 
     def results(self) -> list[str]:
         """What the tools answered, as the model read it the last time it was asked."""
         return [turn["content"] for turn in self.asked[-1] if turn["role"] == "tool"]
+
+
+class ScriptedService(ScriptedModel):
+    """The same, somewhere else: a service that needs no help."""
+
+    label, called = "Claude Haiku 5.5", "Claude"
+    private = needs_help = False
 
 
 class FakeWeb(Web):

@@ -15,12 +15,14 @@ From `backend/`, with the model you want to measure:
 ```
 python -m evals --builtin mind-quick                     the Gemma 4 E2B that NEXUS downloaded
 python -m evals --ollama qwen3:4b                        a model of a local Ollama
+python -m evals --claude                                 Claude, the way NEXUS uses it
 python -m evals --url http://127.0.0.1:8080/v1 --name x  any server that speaks the OpenAI chat format
 python -m evals --none                                   the grammar alone, with no model
 python -m evals --builtin mind-quick --only weather time --out result.json
 ```
 
-For a service that needs a key, put it in the environment variable `NEXUS_EVAL_KEY`. It is not stored.
+For a service that needs a key, put it in the environment variable `NEXUS_EVAL_KEY`. It is not stored. Every
+request of the run is paid for with that key.
 
 The report gives the pass rate as a whole, for the thirteen everyday requests of the audit of 0.3, by kind
 of task and by language, and how long the model took to begin an answer. `--out` writes every answer, every

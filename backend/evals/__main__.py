@@ -3,6 +3,8 @@
 python -m evals --url http://127.0.0.1:8080/v1 --name local --label "Gemma 4 E2B"
 python -m evals --builtin mind-quick           the model NEXUS downloaded for itself
 python -m evals --ollama qwen3:4b
+python -m evals --claude                       Claude, with the key in NEXUS_EVAL_KEY
+python -m evals --claude claude-sonnet-5-6     another model of the same key
 python -m evals --none                         the grammar alone, with no model
 """
 
@@ -15,6 +17,7 @@ from evals.run import every, summary, write
 from nexus.application.bus import Bus
 from nexus.infrastructure.downloads import PACKS, Downloads
 from nexus.providers.base import LanguageModel
+from nexus.providers.claude import MODEL, Claude, in_words
 from nexus.providers.local import LocalModel
 from nexus.providers.ollama import Ollama
 from nexus.providers.openai import OpenAICompatible
@@ -30,12 +33,16 @@ def chosen(args: argparse.Namespace) -> tuple[LanguageModel | None, str]:
         return LocalModel(downloads.path("engine"), downloads.path(pack.parts[1]), f"Built-in · {pack.name}"), pack.name
     if args.ollama:
         return Ollama(args.ollama_url, args.ollama), f"Ollama · {args.ollama}"
+    key = os.environ.get("NEXUS_EVAL_KEY") or None
+    if args.claude:
+        if key is None:
+            raise SystemExit("Put the key in NEXUS_EVAL_KEY. It is read from there and written nowhere.")
+        return Claude(key, args.claude), args.label or in_words(args.claude)
     extra = (
         {"chat_template_kwargs": {"enable_thinking": False}}
         if "127.0.0.1" in args.url or "localhost" in args.url
         else {}
     )
-    key = os.environ.get("NEXUS_EVAL_KEY") or None
     return OpenAICompatible(
         args.url, args.name, key, label=args.label or args.name, extra=extra
     ), args.label or args.name
@@ -49,6 +56,7 @@ async def main() -> None:
     parser.add_argument("--builtin", choices=[id for id, pack in PACKS.items() if pack.kind == "mind"])
     parser.add_argument("--ollama", default="", help="a model of a local Ollama")
     parser.add_argument("--ollama-url", default="")
+    parser.add_argument("--claude", nargs="?", const=MODEL, default="", help="Claude, with the key in NEXUS_EVAL_KEY")
     parser.add_argument("--none", action="store_true", help="no model: what the grammar does alone")
     parser.add_argument("--only", nargs="*", help="run these tasks only")
     parser.add_argument("--out", type=Path, help="write every answer and number to this JSON file")

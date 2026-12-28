@@ -39,8 +39,12 @@ class Ollama(LanguageModel):
         # the request itself was what went missing.
         self.context = context
         self._url, self._name, self._embedder = (url or DEFAULT_URL).rstrip("/"), name, embedder
-        self.label = f"Ollama · {name}"
-        self.private = urlsplit(self._url).hostname in {"127.0.0.1", "localhost", "::1"}
+        self.label, self.called = f"Ollama · {name}", "Ollama"
+        # Ollama passes some models on to its own servers, and says so at the end of their names. What is asked then
+        # leaves this computer, and what answers is no small model.
+        passed_on = name.endswith(("-cloud", ":cloud"))
+        self.private = urlsplit(self._url).hostname in {"127.0.0.1", "localhost", "::1"} and not passed_on
+        self.needs_help = not passed_on
         self._client = client or httpx.AsyncClient(
             timeout=httpx.Timeout(patience(self.private), connect=3), trust_env=False
         )
@@ -59,7 +63,9 @@ class Ollama(LanguageModel):
             return False
         return self._name in names or f"{self._name}:latest" in names
 
-    async def converse(self, turns: list[Turn], tools: list[Offer], limit: int = 800) -> AsyncIterator[str | Call]:
+    async def converse(
+        self, turns: list[Turn], tools: list[Offer], limit: int = 800, *, spoken: bool = False, last: bool = False
+    ) -> AsyncIterator[str | Call]:
         messages = as_messages(turns, spelled=False)
         for message in messages:
             if message["role"] == "tool":
