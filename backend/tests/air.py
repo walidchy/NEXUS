@@ -95,6 +95,10 @@ class Air:
     def add(self, into: Wave, sound: Wave, at: int) -> None:
         into[at : at + len(sound)] += sound[: max(0, len(into) - at)]
 
+    def heard(self, sound: Wave) -> Wave:
+        """Something the person says, as it reaches the microphone when nothing else is to be heard."""
+        return through(sound, self._person)
+
     def block(self) -> Pcm:
         mixed = self._answered(self.person, self._person) + self._answered(self.played, self._laptop)
         self.at += BLOCK
