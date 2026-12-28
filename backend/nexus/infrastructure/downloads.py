@@ -31,6 +31,7 @@ _ENGLISH_WORDS = (
     "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/d384ef19c482b7ada4a247f3441a652c9c3a7c87/"
 )
 _FIHRIA = "https://huggingface.co/fihriaLab/fihrIA-ASR-0.6B-GGUF/resolve/9214202587e33a5d26772567df96ab529b5e5343/"
+_VOICES = "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/7829dca2f727a909e19d85983779c16db91a8f98/"
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +194,13 @@ _PARTS = [
         "ears",
     ),
     Part(
+        "voice-print",
+        _VOICES + "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+        "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+        28281165,
+        "ears",
+    ),
+    Part(
         "supertonic",
         _SPEECH + "tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
         "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
@@ -300,6 +308,14 @@ PACKS = {
             ("engine", "fihria", "silero-vad"),
         ),
         Pack(
+            "print",
+            "ears",
+            "Your voice",
+            "CAM++ by 3D-Speaker. Tells your voice from others, once you let NEXUS learn it. Not needed for anything else.",
+            "Apache-2.0",
+            ("voice-print",),
+        ),
+        Pack(
             "voice",
             "voice",
             "Speech",
@@ -384,6 +400,14 @@ class Downloads:
             self._states[pack] = DownloadState(pack=pack, state="downloading")
             self._running[pack] = asyncio.create_task(self._install(pack), name=f"download {pack}")
         return self._states[pack]
+
+    async def fetch(self, pack: str) -> str | None:
+        """Get a pack and wait for it. Returns what went wrong, or nothing."""
+        if self.ready(pack):
+            return None
+        state = self.start(pack)
+        await asyncio.wait({self._running[pack]})
+        return None if self.ready(pack) else state.error or "The download was stopped."
 
     async def cancel(self, pack: str) -> None:
         task = self._running.pop(pack, None)

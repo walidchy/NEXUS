@@ -43,6 +43,7 @@ from nexus.voice.echo import Echo
 from nexus.voice.ending import AT_ONCE, patience, without_done
 from nexus.voice.engine import Heard as Understood
 from nexus.voice.engine import Session, VoiceEngine, VoiceError, addressed, after_wake_word, is_call
+from nexus.voice.owner import Numbers
 from nexus.voice.recorder import Recorder
 from nexus.voice.wake import Ears, Head, Heard, Listener
 
@@ -79,6 +80,11 @@ _FOOLED = 2  # how often it may stop for its own voice, until it no longer stops
 # Seconds it goes back when it goes on, because nobody remembers half a word: to a pause that is not far, or this much.
 _PAUSE_WITHIN, _BACK = 1.5, 0.6
 _CALLED_WITHIN = 1.5  # seconds in which somebody must have spoken for a call over its voice to be theirs
+THE_CALL = (
+    1.3  # seconds of the room that are compared with the voice of the owner, when something like a call was heard
+)
+# “Learn my voice”: how often a sentence may be read aloud again, and how long NEXUS waits for it.
+_TRIES, _SAY_WITHIN = 4, 40.0
 # The last seconds of a question for permission, “shall I?”: what it is for has been said, and a yes may follow. What is
 # not made into sound yet is counted by its letters.
 _SHALL_I, _A_LETTER = 1.5, 0.07
@@ -116,6 +122,17 @@ Detectors = Callable[[Voice, Sequence[str], bool], tuple[Any, Any]]
 By = Literal["phrase", "claps", "shortcut", "button", ""]
 
 
+class Lesson(BaseModel):
+    """“Learn my voice”: the sentence that is to be read aloud now."""
+
+    state: Literal["getting", "listening", "reading"] = "getting"
+    sentence: str = ""
+    step: int = 1
+    of: int = 3
+    # Why the last one has to be said again.
+    problem: str = ""
+
+
 class View(BaseModel):
     """Everything the interface shows about the voice."""
 
@@ -132,6 +149,9 @@ class View(BaseModel):
     microphone: bool = False
     # The conversation does not end by itself: only “go to sleep” ends it.
     staying: bool = False
+    # Whether it knows the voice it belongs to, and the lesson in which it learns it.
+    knows_you: bool = False
+    lesson: Lesson | None = None
 
 
 @dataclass(slots=True)
@@ -293,6 +313,9 @@ class Assistant:
         # Called while it was at work: it says that it still is.
         self._nudged = False
         self._leaving: asyncio.Task[None] | None = None
+        # “Learn my voice”: the lesson, and each sentence that was read aloud in it.
+        self._lesson: asyncio.Task[None] | None = None
+        self._read_aloud: asyncio.Queue[Wave] = asyncio.Queue()
 
     # -- life ---------------------------------------------------------------------------------
 
@@ -332,7 +355,8 @@ class Assistant:
 
     async def _beat(self) -> None:
         """One block of sound, or half a second without any."""
-        if self._to_tell and not self._awake and not self.trial and (self._turn is None or self._turn.done()):
+        free = not (self._awake or self.trial or self.view.lesson)
+        if self._to_tell and free and (self._turn is None or self._turn.done()):
             self._begin(self._remind(self._to_tell.popleft()))
         try:
             block, far = await asyncio.wait_for(self._blocks.get(), 0.5)
@@ -414,7 +438,7 @@ class Assistant:
 
     def _tune(self) -> None:
         voice = self._settings.current.voice
-        wanted = (voice.wake_word, voice.phrases, voice.claps)
+        wanted = (voice.wake_word, voice.phrases, voice.claps, self._engine.owner.known)
         if wanted != self._tuned:
             self._tuned = wanted
             self._listener, self._claps = self._detectors(voice, voice.phrases if voice.wake_word else (), voice.claps)
@@ -424,7 +448,8 @@ class Assistant:
     ) -> tuple[Listener | None, Claps | None]:
         heads = self._engine.wake_heads() if phrases else []
         sure = thresholds(heads, phrases, WAKE_SENSITIVITY)
-        listener = Listener(self._ears, heads, sure, dict.fromkeys(sure, _PERHAPS)) if heads else None
+        perhaps = dict.fromkeys(sure, _PERHAPS_MINE if self._engine.owner.known else _PERHAPS)
+        listener = Listener(self._ears, heads, sure, perhaps) if heads else None
         return listener, Claps(CLAP_SENSITIVITY) if claps else None
 
     @property
@@ -450,7 +475,7 @@ class Assistant:
             return
         self._opened, self._block_at, self._plain_waits = wanted, time.monotonic(), 0
         self._recorder.note("microphone", plain=self._has_plain)
-        self._change(mode, problem="", microphone=True)
+        self._change(mode, problem="", microphone=True, knows_you=self._engine.owner.known)
 
     def _shut(self) -> None:
         """Close the microphone, and forget the sound that was on its way: the last second, and what waited."""
@@ -513,6 +538,9 @@ class Assistant:
         if self.trial:
             await self._try(block)
             return
+        if self.view.lesson:
+            await self._study(block)
+            return
         # A call looks back at the last moments for what followed the name.
         self._recent.append(block)
         # Working is no reason not to listen: the user may go on, add something, or say stop.
@@ -567,6 +595,7 @@ class Assistant:
         clapped = bool(self._claps and self._hears_claps(self._claps, block))
         if self._alone(now):
             return None
+        heard = heard and self._whose(heard)
         self._perhaps = None if heard is None or heard.sure else heard
         if heard and heard.sure:
             self._score = round(float(heard.score), 3)
@@ -588,6 +617,14 @@ class Assistant:
             self._recorder.note("claps", against=against, plain=self._has_plain, **facts)
         return heard
 
+    def _whose(self, heard: Heard) -> Heard | None:
+        """Something like a call, weighed by the voice it was said in, if NEXUS knows the one it belongs to."""
+        blocks = list(self._recent)[-round(THE_CALL / _BLOCK_SECONDS) :]
+        like = self._engine.owner.alike(np.concatenate(blocks).astype(np.float32) / np.float32(32768))
+        if like is not None:
+            self._recorder.note("voice", like=round(like, 2), score=heard.score)
+        return weighed(heard, like)
+
     def _look_again(self, block: Pcm, now: float) -> None:
         """The detector heard something like a call. The hearing reads the last moments, and NEXUS wakes if it was
         one. This is what an accent, a distance or a loud room needs, and what a detector alone cannot give."""
@@ -596,7 +633,12 @@ class Assistant:
             return
         heard, self._perhaps = self._perhaps, None
         often = len(self._read_at) == _LOOKS and now - self._read_at[0] < _LOOKS_IN
-        if heard is None or often or now - self._called_at < WAKE_COOLDOWN or not self._engine.status()["ears"]:
+        if (
+            heard is None
+            or (often and not heard.known)
+            or now - self._called_at < WAKE_COOLDOWN
+            or not self._engine.status()["ears"]
+        ):
             return
         self._read_at.append(now)
         self._last_word = now  # the hearing leaves the memory again after a while
@@ -1111,6 +1153,7 @@ class Assistant:
                 task.cancel()
         self._stopped_at, self._beside, self._between, self._went_on = None, None, None, 0
         self._goes_on.set()
+        self._quit_lesson()
 
     async def _remind(self, note: dict[str, Any]) -> None:
         """NEXUS comes up by itself, because the user asked to be told at this moment.
@@ -1618,6 +1661,89 @@ class Assistant:
     def _show_level(self, block: Pcm) -> None:
         self._bus.publish("voice.heard", {"levels": envelope(block.astype(np.float32) / 32768, RATE)})
 
+    # -- the voice of its owner ---------------------------------------------------------------
+
+    async def learn(self) -> None:
+        """Begin a lesson: three sentences read aloud, and NEXUS knows whose voice it is."""
+        if not self._settings.current.voice.microphone:
+            raise VoiceError("The microphone is off. Turn it on in Settings.")
+        if not self._engine.status()["ears"]:
+            raise VoiceError("Hearing is not installed. Get it in Settings, under Voice.")
+        async with self._gate:
+            if self.view.lesson or self.trial:
+                return
+            self._quit_turn()
+            self._stop_reading()
+            self._drop()
+            self._session = None
+            await self._open_microphone(Mode.SLEEPING)
+            if not self.view.microphone:
+                raise VoiceError(self.view.problem)
+            self._change(Mode.SLEEPING, lesson=Lesson())
+            self._lesson = asyncio.create_task(self._teach(), name="learning a voice")
+
+    async def unlearn(self) -> None:
+        """End a lesson that goes on. Without one, forget the voice: nothing of it stays."""
+        async with self._gate:
+            if self.view.lesson:
+                self._quit_lesson()
+                await self._apply()
+                return
+            self._engine.owner.forget()
+            self._change(self.view.mode, knows_you=False)
+            await self._apply()
+
+    def _quit_lesson(self) -> None:
+        lesson, self._lesson = self._lesson, None
+        if lesson and lesson is not asyncio.current_task():
+            lesson.cancel()
+        if self.view.lesson:
+            self._session = None
+            self._change(self.view.mode, lesson=None)
+
+    async def _teach(self) -> None:
+        owner, problem = self._engine.owner, await self._engine.owner.get()
+        prints: list[Numbers] = []
+        sentences = owner.sentences(self._calls_in)
+        while not problem and len(prints) < len(sentences):
+            lesson = Lesson(state="listening", sentence=sentences[len(prints)], step=len(prints) + 1)
+            wrong = ""
+            for _ in range(_TRIES):
+                self._change(self.view.mode, lesson=lesson.model_copy(update={"problem": wrong}))
+                self._session = await asyncio.to_thread(self._engine.session, "push")
+                try:
+                    said = await asyncio.wait_for(self._read_aloud.get(), _SAY_WITHIN)
+                except TimeoutError:
+                    problem = "Nothing was said for a while, so NEXUS stopped listening for your voice."
+                    break
+                self._change(self.view.mode, lesson=lesson.model_copy(update={"state": "reading"}))
+                heard = await self._engine.transcribe(said)
+                found, wrong = await asyncio.to_thread(owner.study, said, addressed(heard.text).name == "yes", prints)
+                if found is not None:
+                    prints.append(found)
+                    break
+            else:
+                problem = "That did not work. Try again in a quieter moment."
+        if not problem:
+            owner.keep(prints)
+        async with self._gate:
+            if self._lesson is not asyncio.current_task():
+                return
+            self._quit_lesson()
+            await self._apply()
+            self._change(self.view.mode, knows_you=owner.known, problem=problem)
+            self._chime(chimes.SLEEP if problem else chimes.WAKE)
+
+    async def _study(self, block: Pcm) -> None:
+        self._show_level(block)
+        session = self._session
+        if session is None:
+            return  # what was said is being compared, or the network for it is on its way
+        _, finished = await asyncio.to_thread(session.feed, block.tobytes())
+        if finished:
+            self._session = None
+            self._read_aloud.put_nowait(np.concatenate(finished))
+
     # -- trying it out ------------------------------------------------------------------------
 
     async def begin_trial(self) -> Trial:
@@ -1692,14 +1818,30 @@ _TO_COME = (StepState.PENDING, StepState.WAITING)
 
 # How sure the detector must be, from a careful to a keen ear. Chosen from the false alarms in scripts/wake.
 _STRICT, _MIDDLE, _KEEN = 0.93, 0.8, 0.5
-# From here on it may have been a call, and the hearing reads what was said.
-_PERHAPS = 0.2
+# From here on it may have been a call, and the hearing reads what was said. The second is for the voice it belongs to.
+_PERHAPS, _PERHAPS_MINE = 0.2, 0.1
 
 
 def thresholds(heads: list[Head], phrases: Sequence[str], sensitivity: float) -> dict[str, float]:
     level = float(np.interp(sensitivity, (0, 0.5, 1), (_STRICT, _MIDDLE, _KEEN)))
     names = [name for head in heads for name in head.names]
     return {name: level for name in names if name in phrases}
+
+
+# How much a voice has to be like the owner's to be taken for it, and below what it is somebody else's.
+_MINE, _ANOTHER = 0.35, 0.25
+
+
+def weighed(heard: Heard, like: float | None) -> Heard | None:
+    """What the voice says about something like a call. `like` is how much it is that of the owner, None if nobody knows.
+
+    In the owner's voice less of a likeness to the name is enough to be read, however often there was something to read. In
+    another voice, a guest's or a television's, nothing wakes NEXUS before the hearing has read the name."""
+    if like is not None and like >= _MINE:
+        return replace(heard, known=True)
+    if heard.sure:
+        return heard if like is None or like >= _ANOTHER else replace(heard, sure=False, known=True)
+    return heard if heard.score >= _PERHAPS else None
 
 
 def question(steps: list[Any], language: Language, aloud: bool = False) -> str:
