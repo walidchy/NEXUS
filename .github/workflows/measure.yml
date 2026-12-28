@@ -24,15 +24,21 @@ defaults:
 
 jobs:
   calls:
-    name: Calls (${{ matrix.what }})
+    name: Calls (${{ matrix.what }}, ${{ matrix.when }})
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        what: [calls, hours, quiet, owner, more]
+        what: [calls, hours, quiet, owner, more, near]
+        when: [now, before]
+        exclude:
+          - what: owner
+            when: before
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -43,8 +49,19 @@ jobs:
           if [ ${{ matrix.what }} = more ]; then
             sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg
             python gather.py DATA more && rm -rf DATA/packed && du -sh DATA/more-test/*
+          elif [ ${{ matrix.what }} = near ]; then
+            python -m venv speak && speak/bin/pip install -q "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
+            speak/bin/python gather.py DATA voices && rm -rf DATA/packed
+            speak/bin/python -c "import speak, pathlib; speak.mixed(pathlib.Path('DATA/voices'))"
+            for part in 0 1 2 3; do speak/bin/python speak.py DATA/voices DATA/said-near $part/4 near & done
+            wait
+            rm -rf DATA/voices speak
           else
             gh run download $TESTS -R ${{ github.repository }} -n tests -D t && tar xf t/tests.tar && rm -r t
           fi
       - name: Measure
-        run: python called.py ${{ matrix.what }} DATA models
+        run: |
+          if [ ${{ matrix.when }} = now ]; then python called.py ${{ matrix.what }} DATA models; exit; fi
+          # The detectors of 0.8, and what was made of them.
+          mkdir old && for one in wake fi9; do git show 3473a6a:backend/nexus/voice/models/$one.npz > old/$one.npz; done
+          cd ../.. && python .github/bench/before.py ${{ matrix.what }} scripts/wake/DATA scripts/wake/models scripts/wake/old

@@ -83,9 +83,8 @@ _FOOLED = 2  # how often it may stop for its own voice, until it no longer stops
 # Seconds it goes back when it goes on, because nobody remembers half a word: to a pause that is not far, or this much.
 _PAUSE_WITHIN, _BACK = 1.5, 0.6
 _CALLED_WITHIN = 1.5  # seconds in which somebody must have spoken for a call over its voice to be theirs
-THE_CALL = (
-    1.3  # seconds of the room that are compared with the voice of the owner, when something like a call was heard
-)
+# Seconds of the room that are compared with the voice of the owner, when something like a call was heard.
+THE_CALL = 1.3
 # “Learn my voice”: how often a sentence may be read aloud again, and how long NEXUS waits for it.
 _TRIES, _SAY_WITHIN = 4, 40.0
 # The last seconds of a question for permission, “shall I?”: what it is for has been said, and a yes may follow. What is
@@ -1806,7 +1805,7 @@ class Assistant:
         assert trial is not None
         (listener, claps), missed = self._try_tools, trial.missed
         heard = await asyncio.to_thread(listener.hear, block) if listener else None
-        heard = heard and self._whose(heard)
+        heard = heard and await asyncio.to_thread(self._whose, heard)
         sure = heard is not None and heard.sure
         # What may have been a call is read here too, and counted when it was one.
         self._perhaps = None if sure else heard

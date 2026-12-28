@@ -1,6 +1,6 @@
 """Lets several hundred synthetic voices say the wake phrases and the sentences that must not wake NEXUS.
 
-    python speak.py <folder with the voices> <folder for the sounds> [part/parts] [wake, fi9, over or read]
+    python speak.py <folder with the voices> <folder for the sounds> [part/parts] [wake, fi9, over, read or near]
 
 Voices come from https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models. Some are kept apart: the
 detector never learns from them, so they show how it does with people it has not met.
@@ -135,6 +135,13 @@ def readers(folder: Path) -> Iterator[Speaker]:
             yield replace(speaker, takes=1, others=0)
 
 
+def mistaken(folder: Path) -> Iterator[Speaker]:
+    """Who says what nearly sounds like a call: the voices that are kept apart, of the many English ones every eighth."""
+    for index, speaker in enumerate(one for one in speakers(folder) if one.test and one.language in OTHERS):
+        if speaker.language != "en" or index % 8 == 0:
+            yield replace(speaker, takes=0, others=0.3)
+
+
 class Voices:
     def __init__(self, folder: Path) -> None:
         self._folder, self._name, self._engine = folder, ("", ""), None
@@ -231,9 +238,12 @@ def _trimmed(sound: np.ndarray) -> np.ndarray:
 def main(voices: Path, target: Path, part: int, parts: int, detector: str) -> None:
     mixed(voices)
     chance, engine = random.Random(part), Voices(voices)
-    talking = {"wake": speakers, "fi9": for_darija, "over": over_nexus, "read": readers}[detector](voices)
-    names = OVER if detector == "over" else tuple(READ) if detector == "read" else DETECTORS[detector]
-    near = NEAR.get(detector, OTHERS)
+    who = {"wake": speakers, "fi9": for_darija, "over": over_nexus, "read": readers, "near": mistaken}
+    talking = who[detector](voices)
+    names = {"over": OVER, "read": tuple(READ), "near": ()}.get(detector) or DETECTORS.get(detector, ())
+    # What is nearly a call for one detector is that for all of them together.
+    every = {language: [*said, *NEAR["fi9"].get(language, [])] for language, said in OTHERS.items()}
+    near = every if detector == "near" else NEAR.get(detector, OTHERS)
     rows, sounds = [], []
     # A voice that was not downloaded is left out, and the rest still speak.
     everyone = sorted(
@@ -250,7 +260,7 @@ def main(voices: Path, target: Path, part: int, parts: int, detector: str) -> No
         for name, text in said:
             sound = engine.say(speaker, text, speed := chance.uniform(0.8, 1.3))
             # A voice that stumbles over two or three words goes on for seconds, and says nothing that is worth learning.
-            if 0 < len(sound) and (not name or name in READ or len(sound) < LONGEST * RATE / speed):
+            if len(sound) and (not name or name in READ or len(sound) < LONGEST * RATE / speed):
                 rows.append({**speaker.__dict__, "phrase": name, "text": text})
                 sounds.append((sound * 32767).astype(np.int16))
         if index % 100 < parts:

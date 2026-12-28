@@ -13,7 +13,7 @@ from nexus.voice.wake import Ears, Head, Listener
 PHRASES=("hey_jarvis","wake_up_jarvis","fi9_jarvis"); LOW=0.1; F=Path("models/ears/parakeet"); HOT="▁J ar vis"
 def make(method,score): return sherpa_onnx.OfflineRecognizer.from_transducer(encoder=str(F/"encoder.int8.onnx"),decoder=str(F/"decoder.int8.onnx"),joiner=str(F/"joiner.int8.onnx"),tokens=str(F/"tokens.txt"),num_threads=1,model_type="nemo_transducer",decoding_method=method,hotwords_file="",hotwords_score=score,modeling_unit="",max_active_paths=4)
 def begin(heads,data,said):
-    global L,S,N,D; D=Path(data); known=[Head.load(Path(heads)/n) for n in ("wake.npz","fi9.npz")]; sure=assistant.thresholds(known,PHRASES,0.5)
+    global L,S,N,D; D=Path(data); known=[Head.load(Path(heads)/n) for n in ("wake.npz","fi9.npz")]; sure=assistant.levels(known,PHRASES)
     L=Listener(Ears(),known,sure,dict.fromkeys(sure,LOW)); S=Said(*map(Path,said)) if said else None; N=None
 def follow(sound,rested=True):
     global P
@@ -56,5 +56,5 @@ if __name__=="__main__":
     for name,method,score,hot in [w for w in ways if not only or w[0] in only]:
         with Pool(n,reader,(method,score)) as p: texts[name]=p.map(read,[(x,hot) for x in sounds],8)
         print(name,len(sounds),"read; names",sum("arvis" in t for t in texts[name]),flush=True)
-    for j,(h,k) in enumerate(every): at,phrase,score,sure,_=h[k]; h[k]=dict(at=round(at,2),phrase=phrase,score=round(score,3),sure=sure,**{name:texts[name][j] for name in texts})
+    for j,(h,k) in enumerate(every): at,phrase,score,sure,_=h[k]; p=h[k][4]; h[k]=dict(at=round(at,2),phrase=phrase,score=round(score,3),sure=sure,loud=[round(float(20*np.log10(np.sqrt((p[b:b+BLOCK].astype(float)**2).mean())+1))) for b in range(0,len(p),BLOCK)],**{name:texts[name][j] for name in texts})
     json.dump(res,open(out,"w"),ensure_ascii=False); print("done")

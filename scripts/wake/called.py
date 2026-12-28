@@ -4,6 +4,7 @@
     python called.py quiet DATA <models> [folder of the detectors]      the same, softer and softer, as from far away
     python called.py hours DATA <models> [folder of the detectors]      people, television and music, and nobody who calls
     python called.py more DATA <models> [folder of the detectors]       the same with another day of recordings, at the end
+    python called.py near DATA <models> [folder of the detectors]       sentences made to be mistaken for a call
     python called.py owner DATA <models> [folder of the detectors]      calls and hours, by a NEXUS that has learned a voice
 
 `<models>` is the models folder of an installed NEXUS, for the hearing. DATA is what `gather.py` and `speak.py` made. The
@@ -15,8 +16,9 @@ television that goes on for hours is followed with that rule too.
 """
 
 import os
+import re
 import sys
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from multiprocessing import Pool
@@ -156,16 +158,9 @@ def chosen(data: Path, phrases: tuple[str, ...] = PHRASES) -> dict[tuple[str, st
     by: dict[tuple[str, str], list[int]] = {}
     for index in np.random.default_rng(29).permutation(len(said.rows)):
         row = said.rows[index]
-        if (row["voice"], row["id"]) == TAUGHT_TOO:
-            continue
-        if (
-            row["test"]
-            and row["phrase"] in phrases
-            and (kept := by.setdefault((str(row["phrase"]), who(row)), [])) is not None
-        ):
-            if len(kept) < MOST:
-                kept.append(int(index))
-    return by
+        if row["test"] and row["phrase"] in phrases and (row["voice"], row["id"]) != TAUGHT_TOO:
+            by.setdefault((str(row["phrase"]), who(row)), []).append(int(index))
+    return {kind: rows[:MOST] for kind, rows in by.items()}
 
 
 def calls(
@@ -173,9 +168,7 @@ def calls(
 ) -> None:
     by = chosen(data, phrases)
     with Pool(os.cpu_count(), _begin, (data, models, detectors, phrases)) as pool:
-        for less, one_level in (
-            (less, one_level) for less in softer for one_level in ((False, True) if less else (False,))
-        ):
+        for less, one_level in [(less, one) for less in softer for one in ((False, True) if less else (False,))]:
             how = f", {less:.0f} dB softer{', brought to one level' if one_level else ''}" if less else ""
             print(f"heard at once and in all, of a hundred calls{how}")
             for phrase in phrases:
@@ -256,6 +249,39 @@ def hours(
     )
 
 
+def _nearly(job: tuple[Path, int]) -> list[Wakes]:
+    data, index = job
+    global _said
+    assert _hearing
+    if len(_room) != 1:
+        _said, _room[:] = Said(*sorted((data / "said-near").glob("voices-*.npz"))), [np.zeros(0)]
+    assert _said
+    sound = np.concatenate([np.zeros(RATE, np.int16), _said.raw(index), np.zeros(RATE * 6 // 5, np.int16)])
+    hum = np.random.default_rng(index).normal(0, 8, len(sound))
+    return list(_hearing.follow(np.clip(np.round(sound + hum), -32768, 32767).astype(np.int16)))
+
+
+def near(data: Path, models: Path, detectors: Path) -> None:
+    said = Said(*sorted((data / "said-near").glob("voices-*.npz")))
+    # “Hey Jarvis” and its like are among what the detector of another phrase must not answer to. Here they are calls.
+    call = re.compile(r"(?i)^(hey|hé|wake up)\W+jarvis|^هاي جارفيس")
+    rows = [index for index, row in enumerate(said.rows) if not call.search(str(row["text"]))]
+    with Pool(os.cpu_count(), _begin, (data, models, detectors)) as pool:
+        found = pool.map(_nearly, [(data, index) for index in rows], 8)
+    named = [bool(re.search(r"(?i)jarvis|جارفيس", str(said.rows[index]["text"]))) for index in rows]
+    for what, wanted in (("with its name in them", True), ("without its name", False)):
+        some = [(index, wakes) for index, wakes, has in zip(rows, found, named, strict=True) if has is wanted]
+        long = sum(len(said.raw(index)) for index, _ in some) / RATE / 60
+        at_once, read = (sum(any(one.at_once is sure for one in wakes) for _, wakes in some) for sure in (True, False))
+        print(f"{len(some)} sentences {what}, {long:.0f} min: woke at once {at_once}, after it was read {read}")
+        texts = Counter(
+            f"{said.rows[index]['text']} ({'at once' if one.at_once else one.said})"
+            for index, wakes in some
+            for one in wakes
+        )
+        print("   ", ", ".join(f"{text} {count}" for text, count in texts.most_common(25)))
+
+
 # -- a voice that it has learned --------------------------------------------------------------
 
 
@@ -325,6 +351,8 @@ if __name__ == "__main__":
         calls(first, second, own, (-10.0, -20.0, -30.0))
     elif what == "owner":
         owner(first, second, own)
+    elif what == "near":
+        near(first, second, own)
     elif what == "more":
         hours(first, second, own, sets=ANOTHER_DAY)
     else:
