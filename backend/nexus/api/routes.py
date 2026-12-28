@@ -226,6 +226,13 @@ async def processes(
     return [row.model_dump() for row in rows]
 
 
+@router.get("/machine/nexus", tags=["machine"])
+async def own(request: Request) -> list[dict[str, Any]]:
+    """What NEXUS itself takes at this moment: its service, the models that run here, and its window."""
+    parts = await asyncio.to_thread(nexus(request).monitor.machine.own)
+    return [part.model_dump() for part in parts]
+
+
 @router.get("/machine/ports", tags=["machine"])
 async def ports(request: Request) -> list[dict[str, Any]]:
     """Who listens on which port."""

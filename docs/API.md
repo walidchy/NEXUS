@@ -38,6 +38,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `PUT /api/machine/windows` | How many windows of NEXUS are open and not on the screen. For them alone nothing is measured every second | `hidden` integer |
 | `GET /api/machine/applications` | The programs NEXUS can open, and which well-known program each one is, if any |  |
 | `GET /api/machine/processes` | Programs, grouped by name | `by` `cpu`, `memory`<br>`limit` integer |
+| `GET /api/machine/nexus` | What NEXUS itself takes at this moment: its service, the models that run here, and its window |  |
 | `GET /api/machine/ports` | Who listens on which port |  |
 | `GET /api/machine/history` | Stored readings since a moment | `since` string |
 

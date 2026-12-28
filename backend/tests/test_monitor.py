@@ -224,3 +224,8 @@ async def test_the_diagnosis_counts_all_of_nexus_and_names_who_keeps_the_compute
     assert "NEXUS itself: processor 40.5%" in text and "model: processor 40.0%" in text and "busiest now: " in text
     nexus.monitor.history.append(vitals.model_copy(update={"cpu": 4.0}))
     assert (await diagnostics.report(nexus))["usage"]["busiest"] == [], "a computer at rest has nobody to name"
+
+
+async def test_what_nexus_takes_can_be_asked_for(client: httpx.AsyncClient) -> None:
+    found = (await client.get("/api/machine/nexus")).json()
+    assert found[0]["part"] == "service" and found[0]["memory_bytes"] > 0
