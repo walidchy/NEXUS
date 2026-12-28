@@ -120,6 +120,13 @@ def _word(word: str) -> str:
 _OPENERS = frozenset(
     [
         "ana",
+        "bach",
+        "dakchi",
+        "goulha",
+        "kandirha",
+        "kanjaweb",
+        "khtar",
+        "lla",
         "kansme3",
         "mazal",
         "n3am",

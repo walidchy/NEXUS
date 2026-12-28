@@ -63,6 +63,9 @@ _TALK = {
 _ASIDE = _TALK | {Verb.ABOUT, Verb.REST}
 # Tasks that have ended, kept for whoever asks what became of them. A conversation leaves no stored plan.
 _REMEMBERED = 24
+# How much of a conversation goes to the model with a request: this many messages, and letters of each. The agent makes
+# it shorter for a model that can hold little.
+_THREAD = (21, 6000)
 _SUGGESTION_SECONDS = 60.0
 # How long "what is your portfolio?" stays open, so that "walidchyboub.com" alone is the answer.
 _QUESTION_SECONDS = 180.0
@@ -230,7 +233,7 @@ class Operator:
 
     def expect(self) -> None:
         """NEXUS was called. A model on this computer loads while the request is still being said."""
-        if (model := self._mind.model) and not model.awake:
+        if (model := self._mind.thinks) and not model.awake:
             self._start(self._agent.warm(), "warm the model")
 
     async def submit(
@@ -323,8 +326,9 @@ class Operator:
         voice = self._box.settings.current.voice
         if topic == "model":
             installed = self._mind.installed()
-            if status["provider"] != "none" and status["ready"]:
-                return say("about.model_on", language, name=status["label"]), {"mind": status}
+            if (thinks := self._mind.thinks) and status["ready"]:
+                key = "about.model_on" if thinks.private else "about.model_online"
+                return say(key, language, name=thinks.label), {"mind": status}
             if installed:
                 return say("about.model_off", language, name=installed[0]), {"mind": status, "packs": installed}
             return say("about.model_none", language), {"mind": status}
@@ -336,6 +340,8 @@ class Operator:
             return say("about.version", language, version=__version__), {}
         if topic == "doing":
             return self.doing(language), {}
+        if topic == "privacy" and self._mind.model and not self._mind.model.private:
+            return say("about.privacy_online", language, name=self._mind.model.called), {}
         return say(f"about.{topic}", language), {}
 
     def doing(self, language: Language) -> str:
@@ -417,10 +423,14 @@ class Operator:
             "first_ms": round(told.first_ms) if told.first_ms is not None else None,
             "took_ms": round(told.took_ms),
         }
-        self._audit.write("task.finished", {"state": plan.state.value, **numbers}, plan.id)
-        data: dict[str, Any] = {"by": self._mind.model.label if self._mind.model else "", **numbers}
+        self._audit.write("task.finished", {"state": plan.state.value, "by": told.by, **numbers}, plan.id)
+        data: dict[str, Any] = {"by": told.by, **numbers}
         if told.outside:
             data["outside"] = True
+        if told.notice:
+            data["notice"] = told.notice
+        if told.why and (pack := self._mind.to_get):
+            data["offer"] = pack
         if plan.steps:
             data |= {"plan": plan.id, "result": plan.state.value}
         self._say("nexus", plan.conversation, plan.reply, plan.language, data=data)
@@ -549,7 +559,9 @@ class Operator:
                     fact=say("greet.ready", language),
                 )
             case Verb.HELP:
-                reply = say("help", language)
+                trust = self._box.settings.current.trust
+                more = "help.model" if self._mind.model else "help.no_model"
+                reply = join([say(key, language) for key in ("help.orders", more, f"help.{trust}")])
             case Verb.BRIEF:
                 data["briefing"] = await self._briefing.collect()
                 reply = self._briefing.tell(data["briefing"], language)
@@ -585,7 +597,8 @@ class Operator:
                 stopped = [await self._runner.cancel(plan.id) for plan in self._runner.active]
                 reply = say("cancelled", language, done="") if stopped else say("refused", language)
             case _:
-                return await self._ask(chat, goal.text or text, language)
+                # Files are no answer to a question. It takes a model, and the user is told where to get one.
+                reply = say("chat.no_model", language)
         return self._answer(chat, reply, language, data)
 
     def _list(self, topic: str, language: Language) -> str:
@@ -612,35 +625,12 @@ class Operator:
                 return self._answer(chat, say("undone", language, facts=outcome.summary + "."), language)
         return self._answer(chat, say("nothing_to_undo", language), language)
 
-    async def _ask(self, chat: str, question: str, language: Language) -> Reply:
-        """Without a model, a question is answered by the passage of the user's files that fits it best."""
-        passages = [] if self._box.knowledge.empty() else await self._box.knowledge.search(question, limit=5)
-        if not passages:
-            key = "no_files" if self._box.knowledge.empty() else "no_answer"
-            return self._answer(chat, say(key, language), language)
-        shown = [
-            {
-                key: row[key]
-                for key in (
-                    "path",
-                    "title",
-                    "heading",
-                    "page",
-                    "first_line",
-                    "last_line",
-                    "excerpt",
-                )
-            }
-            for row in passages
-        ]
-        return self._answer(chat, passages[0]["excerpt"]["text"], language, {"sources": shown, "by": "your files"})
-
     def _history(self, chat: str, question: str) -> list[Turn]:
-        rows = self._conversations.messages(chat, limit=9)
+        rows = self._conversations.messages(chat, limit=_THREAD[0])
         turns: list[Turn] = []
         for row in rows:
             # The request itself is given whole. What came before it is there for the thread of the talk.
-            said = row["text"] if row is rows[-1] else row["text"][:1500]
+            said = row["text"] if row is rows[-1] else row["text"][: _THREAD[1]]
             if row["role"] == "user":
                 turns.append({"role": "user", "content": said})
             else:

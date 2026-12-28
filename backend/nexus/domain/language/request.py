@@ -47,3 +47,22 @@ def said_to_an_assistant(sentence: str) -> bool:
     # The hearing writes a question mark where the voice went up. “Où” without its accent is another word.
     asked = text.endswith("?") or sentence.strip().casefold().startswith("où ")
     return asked or bool(_ASKS.match(text) or _WANTS.match(text))
+
+
+# A question about what is or was, and nothing to do. “Can you make a folder?” asks for a folder.
+_ONLY_ASKS = re.compile(
+    r"(?:what|who|whom|whose|which|when|where|why|how|is|are|was|were|do|does|did|has|have)\b"
+    r"|(?:que|quoi|qui|quel|quelle|quels|quelles|quand|pourquoi|comment|combien|est-ce|as-tu|avez-vous|ou est|ou sont"
+    r"|c'est (?:quoi|qui|ou|combien))\b|qu'"
+    r"|(?:wach|chno|chnou|achno|ach|fin|3lach|kifach|chkoun|chkon|ch7al|imta|fo9ach)\b"
+    r"|(?:واش|شنو|اشنو|اش|فين|علاش|كيفاش|شكون|شحال|امتى|فوقاش)(?!\w)"
+)
+_POLITE_ORDER = re.compile(
+    r"\b(?:can|could|would|will) you\b|\b(?:tu peux|peux-tu|tu pourrais|vous pouvez|pouvez-vous|t9der|te9der)\b|تقدر"
+)
+
+
+def only_asks(sentence: str) -> bool:
+    """Whether somebody wants to know something, and wants nothing done. This one is for what is typed as well."""
+    text = _BEGINS.sub("", fold(sentence).strip())
+    return bool(_ONLY_ASKS.match(text)) and not _POLITE_ORDER.search(text)

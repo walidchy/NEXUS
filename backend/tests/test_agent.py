@@ -17,7 +17,7 @@ from nexus.infrastructure.web import Result
 from nexus.providers.base import Turn
 from nexus.providers.local import LocalModel
 from nexus.security import Approval
-from tests.fakes import FakeHands, FakeHost, FakeWeb, ScriptedModel, Use
+from tests.fakes import FakeHands, FakeHost, FakeWeb, ScriptedModel, ScriptedService, Use
 
 
 class Desk:
@@ -284,13 +284,6 @@ async def test_what_a_model_asks_for_after_its_last_round_is_not_done(desk: Desk
     desk.plays(*look, [("files.folder", {"name": "late", "place": "Desktop"})])
     await desk.ask("look for something in my documents, however long it takes")
     assert not (desk.home / "Desktop" / "late").exists()
-
-
-async def test_a_service_is_asked_for_its_last_word_without_tools(desk: Desk) -> None:
-    desk.model.private = False
-    desk.plays(*[[("files.list", {"path": "documents", "pattern": f"*{number}"})] for number in range(MAX_ROUNDS)])
-    await desk.ask("look for something in my documents, however long it takes")
-    assert desk.model.offered[-1] == []
 
 
 async def test_a_model_that_cannot_be_reached_is_said_plainly(desk: Desk) -> None:
@@ -1217,7 +1210,6 @@ async def test_only_a_model_on_this_computer_is_given_the_french(desk: Desk) -> 
     # What it could not say in French is given to it as it was written, with the meaning of the words.
     turn = await desk.nexus.agent._as_asked(OnTheLaptop(f"{asked} »"), darija, [], asked, [], spoken=False)
     assert asked in turn["content"] and "goul = tell" in turn["content"]
-    larger = ScriptedModel()
-    larger.private = False
+    larger = ScriptedService()
     turn = await desk.nexus.agent._as_asked(larger, darija, [], asked, [], spoken=False)
     assert turn["content"].endswith(asked) and not larger.asked

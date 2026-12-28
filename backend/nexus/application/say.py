@@ -196,6 +196,38 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Le modèle de langage n'a pas répondu. {problem}",
         "Ma jawbch l-modèle. {problem}",
     ),
+    # The chosen service could not answer: why, and who answers in its place, or that nobody does.
+    "service.credit": ("{name} has no credit left.", "{name} n'a plus de crédit.", "L-credit dyal {name} sala."),
+    "service.key": ("{name} does not accept the key.", "{name} n'accepte pas la clé.", "{name} ma 9belch l-key."),
+    "service.busy": (
+        "{name} is too busy right now.",
+        "{name} est surchargé en ce moment.",
+        "{name} 3amer bzaf daba.",
+    ),
+    "service.offline": (
+        "I cannot reach {name} right now.",
+        "Je n'arrive pas à joindre {name} pour le moment.",
+        "Ma 9dertch nwsel l {name} daba.",
+    ),
+    "service.request": ("{name} did not answer.", "{name} n'a pas répondu.", "{name} ma jawebch."),
+    "service.other": ("{name} did not answer.", "{name} n'a pas répondu.", "{name} ma jawebch."),
+    "service.spare": (
+        "The model on this computer answers now, and it will be a little slower.",
+        "C'est le modèle de cet ordinateur qui répond maintenant, un peu plus lentement.",
+        "Daba kanjawbek b l-model li f l-PC, w ghadi ykoun t9il chwiya.",
+    ),
+    "service.nobody": (
+        "Plain orders still work. For the rest, get the model that runs on this computer in Settings, under Who thinks.",
+        "Les ordres simples marchent toujours. Pour le reste, installe le modèle qui tourne sur cet ordinateur dans "
+        "Settings, sous Who thinks.",
+        "L-orders sahlin ba9in khddamin. Bach njawbek 3la lba9i, telecharger l-model li kaykhdem f l-PC: Settings, "
+        "Who thinks.",
+    ),
+    "agent.declined": (
+        "{name} would not answer this one. Say it another way if you meant something else.",
+        "{name} n'a pas voulu répondre à cette demande. Dis-le autrement si tu voulais autre chose.",
+        "{name} ma bghach yjaweb 3la hadi. Goulha b tari9a okhra ila kenti baghi chi 7aja okhra.",
+    ),
     "agent.not_done_one": (
         "One step did not work: {step}. {problem}",
         "Une étape n'a pas marché : {step}. {problem}",
@@ -570,9 +602,10 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Ma dert walo men lbar7.",
     ),
     "chat.no_model": (
-        "I can act without a language model, but not hold a conversation. You can add one in Settings, it stays on this computer.",
-        "Je peux agir sans modèle de langue, mais pas discuter. Tu peux en ajouter un dans Settings, il reste sur cet ordinateur.",
-        "N9der nkhdem bla modèle, walakin ma n9derch ndardech. Zid wa7d f Settings, kayb9a f l-PC dyalek.",
+        "I need a language model for that. Choose one in Settings, under Who thinks. Plain orders work without one.",
+        "Il me faut un modèle de langue pour ça. Choisis-en un dans Settings, sous Who thinks. Les ordres simples "
+        "marchent sans.",
+        "Khassni modèle bach njawbek 3la hadi. Khtar wa7ed f Settings, f Who thinks. L-orders sahlin khddamin blah.",
     ),
     "rest": ("All right, going quiet.", "D'accord, je me mets en veille.", "Wakha, ghadi nn3ess."),
     "about.model_on": (
@@ -580,15 +613,20 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Oui — {name} tourne sur cet ordinateur, je peux donc lire les phrases inhabituelles et répondre aux questions.",
         "Ah — {name} khddam f had l PC, dakchi 3lach n9der nfhem jomal s3iba w njaweb 3la les questions.",
     ),
+    "about.model_online": (
+        "Yes, {name} thinks for me, over the internet.",
+        "Oui, c'est {name} qui réfléchit pour moi, par internet.",
+        "Ah, {name} howa li kayfekker liya, mn l-internet.",
+    ),
     "about.model_off": (
-        "{name} is downloaded but switched off. Turn it on under Model in Settings and I'll use it.",
-        "{name} est téléchargé mais désactivé. Active-le dans Réglages, sous Modèle, et je m'en servirai.",
-        "{name} metnezzel walakin matfiych. Ch3lo f Settings, f Model, w ghadi nst3mlo.",
+        "{name} is downloaded but not in use. Choose This computer in Settings, under Who thinks.",
+        "{name} est téléchargé mais pas utilisé. Choisis This computer dans Settings, sous Who thinks.",
+        "{name} metnezzel walakin ma khddamch. Khtar This computer f Settings, f Who thinks.",
     ),
     "about.model_none": (
-        "I work without a language model, but none is installed yet. You can add one under Model in Settings; it stays on this computer.",
-        "Je fonctionne sans modèle de langue, mais aucun n'est installé. Tu peux en ajouter un dans Réglages, sous Modèle ; il reste sur cet ordinateur.",
-        "Kankhdem bla modèle, walakin mazal ma kayn 7ta wa7d. T9der tzid wa7d f Settings, f Model; kayb9a f had l PC.",
+        "No, I follow plain orders without one. To ask me anything else, choose a model in Settings, under Who thinks.",
+        "Non, je suis les ordres simples sans modèle. Pour tout le reste, choisis-en un dans Settings, sous Who thinks.",
+        "Lla, kandir l-orders sahlin bla modèle. Bach tsewwelni 3la lba9i, khtar wa7ed f Settings, f Who thinks.",
     ),
     "about.mic_on": (
         "The microphone is on, so I'm listening.",
@@ -615,14 +653,47 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Tout se passe sur cet ordinateur. Rien de ce que tu dis ou fais n'en sort, sauf si tu choisis toi-même un modèle en ligne.",
         "Kolchi kaywe9e3 f had l PC. 7ta haja ma katkhrej, illa ila khtariti nta chi modèle online.",
     ),
-    "help": (
-        "Ask me to prepare a project, start or check a service, open something, search your files, "
-        "watch the machine or do any of it on a schedule. Every step is shown before it runs.",
-        "Demande-moi de préparer un projet, de démarrer ou vérifier un service, d'ouvrir quelque chose, "
-        "de chercher dans tes fichiers, de surveiller la machine ou de le faire à heure fixe. "
-        "Chaque étape est affichée avant d'être exécutée.",
-        "Gol liya nwejjed projet, ndemarri wla nchouf service, n7ell chi 7aja, n9elleb f les fichiers, "
-        "n3ess 3la l-PC, wla ndir hadchi f we9t m7edded. Kol étape katban 9bel ma tkhdem.",
+    "about.privacy_online": (
+        "What you ask, what you had me remember and what I read to carry it out go to {name}. The sound of your voice "
+        "stays on this computer.",
+        "Ce que tu demandes, ce que tu m'as fait retenir et ce que je lis pour le faire vont à {name}. Le son de ta voix "
+        "reste sur cet ordinateur.",
+        "Dakchi li katgoul, dakchi li gelti liya n3e9el 3lih, w dakchi li kan9ra bach ndirou, kaymchiw l {name}. Sout "
+        "dyalek kayb9a f l-PC.",
+    ),
+    # What it can do, from its real state: what it always does, what a model adds, and what it may do by itself.
+    "help.orders": (
+        "I open and close programs, sites and folders, play music, set the volume, keep reminders and start your projects.",
+        "J'ouvre et je ferme les programmes, les sites et les dossiers, je mets de la musique, je règle le volume, je garde "
+        "tes rappels et je lance tes projets.",
+        "Kan7ell w kansedd les programmes, les sites w les dossiers, kandir l-mousi9a, kanbeddel sout, kanfekkrek, w "
+        "kandemarri les projets dyalek.",
+    ),
+    "help.model": (
+        "I also answer questions, write, work with your files, run commands and look things up on the web.",
+        "Je réponds aussi aux questions, j'écris, je travaille avec tes fichiers, je lance des commandes et je cherche sur "
+        "le web.",
+        "Kanjaweb 7ta 3la les questions, kankteb, kankhdem f les fichiers dyalek, kanlanci les commandes w kan9elleb f l-web.",
+    ),
+    "help.no_model": (
+        "To ask me anything else, choose a model in Settings, under Who thinks.",
+        "Pour me demander autre chose, choisis un modèle dans Settings, sous Who thinks.",
+        "Bach tsewwelni 3la 7aja okhra, khtar modèle f Settings, f Who thinks.",
+    ),
+    "help.full": (
+        "I do it at once, and ask only before what cannot be undone.",
+        "Je le fais tout de suite, et je ne demande qu'avant ce qui ne peut pas être annulé.",
+        "Kandirha f l-blassa, w kansewwel ghir 9bel chi 7aja li ma katrje3ch.",
+    ),
+    "help.ask": (
+        "Before each change I show you the step and wait for your yes.",
+        "Avant chaque changement, je te montre l'étape et j'attends ton oui.",
+        "9bel ay tbdil kanwerrik l-étape w kantsenna l-ah dyalek.",
+    ),
+    "help.read": (
+        "For now I may only look: you have not allowed me to change anything.",
+        "Pour l'instant je peux seulement regarder : tu ne m'as pas permis de changer quoi que ce soit.",
+        "Daba n9der ghir nchouf: ma khellitinich nbeddel 7ta 7aja.",
     ),
     "nothing_to_repeat": (
         "There is nothing to repeat yet.",
@@ -635,16 +706,6 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Ma kayn walo li n9der nrejje3.",
     ),
     "undone": ("Undone. {facts}", "Annulé. {facts}", "Rejje3tha. {facts}"),
-    "no_files": (
-        "I have no files to search. Add a folder under Files first.",
-        "Je n'ai aucun fichier à consulter. Ajoute d'abord un dossier dans Files.",
-        "Ma 3ndi 7ta fichier. Zid dossier f Files lowel.",
-    ),
-    "no_answer": (
-        "I found nothing about that in your files.",
-        "Je n'ai rien trouvé à ce sujet dans tes fichiers.",
-        "Ma l9it walo 3la hadchi f les fichiers dyalek.",
-    ),
     "automation.saved": ("Saved. {when}", "Enregistré. {when}", "Tsejjel. {when}"),
 }
 

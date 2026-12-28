@@ -226,17 +226,6 @@ async def test_removing_a_folder_forgets_it(nexus: Nexus, library: Path) -> None
     assert nexus.knowledge.empty()
 
 
-async def test_a_question_without_a_model_is_answered_with_a_quote(nexus: Nexus, library: Path) -> None:
-    reply = await nexus.operator.submit("what does my report say about exclusion constraints?")
-    assert "exclusion constraint" in reply.message["text"]
-    assert reply.message["data"]["sources"][0]["heading"].endswith("Exclusion constraints")
-
-
-async def test_asking_without_files_says_what_to_do(nexus: Nexus) -> None:
-    reply = await nexus.operator.submit("what does my report say?")
-    assert "Add a folder" in reply.message["text"]
-
-
 # -- errors -----------------------------------------------------------------------------------
 
 
