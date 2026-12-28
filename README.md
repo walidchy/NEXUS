@@ -6,7 +6,7 @@
 
 **Say what you want. See the plan. Allow it. It does it, then checks that it worked.**
 
-An assistant that lives on your Windows computer. It opens, starts and checks things at a word, and with a language model it carries out whole tasks by itself: files, a command line, the web. It understands English, French and Moroccan Darija, and needs no account.
+An assistant that lives on your Windows computer. It opens, starts and checks things at a word, and with a language model it carries out whole tasks by itself: files, a command line, the web. It understands English, French and Moroccan Darija, typed and spoken, and needs no account.
 
 [**Download for Windows**](https://github.com/walidchy/NEXUS/releases/latest) · [What works today](PROGRESS.md) · [How it is built](docs/ARCHITECTURE.md)
 
@@ -14,11 +14,11 @@ An assistant that lives on your Windows computer. It opens, starts and checks th
 [![Release](https://img.shields.io/github/v/release/walidchy/NEXUS?color=3fe0f0&label=release)](https://github.com/walidchy/NEXUS/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-8496a1)](LICENSE)
 
-<img src="docs/images/center.webp" alt="One sentence carried out by a model on the computer: a folder made and two photos moved into it, in four steps, each one checked">
+<img src="docs/images/center.webp" alt="One sentence carried out by a model on the computer: a look into Downloads, a folder made, and two photos moved into it, each change checked">
 
 </div>
 
-The picture is a real run. The order was “start Sentinel AI and check PostgreSQL”. NEXUS found the project, saw that PostgreSQL was already answering, started the backend and the frontend, waited until both answered, and opened the page. Each numbered light is one step of the plan, and it pulls on the core while it works.
+The picture is a real run with the model that NEXUS brings along, on a computer with two processor cores and no graphics card. The order was “create a folder Photos on my desktop and move the two jpg files from my downloads into it”. The model looked into Downloads, made the folder and moved the photos, and NEXUS checked each change on the disk before it said that it was done. Each numbered light is one step of the plan. The small gold ones are what it was asked to remember.
 
 ## What you can say
 
@@ -29,6 +29,9 @@ The picture is a real run. The order was “start Sentinel AI and check PostgreS
 | why is my computer slow? | pourquoi mon PC est lent ? | 3lach l-pc t9il |
 | organise my downloads | range mes téléchargements | retteb liya downloads |
 | remind me in 20 minutes to check the build | rappelle-moi dans une heure de pousser le code | fekkerni mn b3d 10 d9ay9 bach nakol |
+| open Spotify and turn the volume to 30 | ouvre Spotify et mets le volume à 30 | 7ell Spotify w dir sout f 30 |
+| which of my files talks about rent? | quel fichier parle du loyer ? | 9elleb f les fichiers dyali 3la lkra |
+| every weekday at 9, give me my briefing | tous les jours à 9h, donne-moi mon briefing | kol nhar f 9 3tini briefing |
 | what did you do yesterday | fais le point | chno derti lbar7? |
 | stop everything you started | arrête tout | 7bes kolchi |
 
@@ -38,22 +41,26 @@ and works through it step by step:
 | | |
 | :-- | :-- |
 | create a new React project called shop and install tailwind | search the web for the latest Tauri release and summarize what changed |
-| write a python script that backs up my documents folder | read my notes file and tell me when rent is due |
-| quel temps fait-il à Marrakech ? | make a folder Invoices in my documents and move the March invoice into it |
+| make a Word document with a letter to my landlord about the heating | read my notes file and tell me when rent is due |
+| quel temps fait-il à Marrakech ? | nta9el ga3 tsawer mn downloads l pictures |
+| zip my documents folder and put it on my desktop | rename all the photos in my downloads so they start with holiday- |
+| turn on dark mode | shut down the computer at 23:00 |
 
 ### Without touching anything
 
-NEXUS waits near the clock for **“Hey Jarvis”** or two claps, greets you by name and answers aloud. For eight
-seconds after each answer it listens for what you say next, with no name needed. Then it rests and waits for
-its name again: what people say in the room is not for it, and it does not answer them. A small window comes
-over whatever you are doing, shows what it heard and what it says, and makes room again by itself. Closing the
-window makes it quiet. Said to NEXUS itself: stop talking, cancel that, keep listening, go to sleep, repeat
-that, speak louder, speak more slowly, switch to French, what are you doing.
+NEXUS waits near the clock for **“Hey Jarvis”**, **“Wake up Jarvis”**, **“Fi9 Jarvis”** or two claps, greets you by name and
+answers aloud. For eight seconds after each answer it listens for what you say next, with no name needed. Then it
+rests and waits for its name again: what people say in the room is not for it, and it does not answer them. A small
+window comes over whatever you are doing, shows what it heard and what it says, and makes room again by itself.
+Say “turn off”, and it rests and takes its windows away. Said to NEXUS itself: stop talking, cancel that, keep
+listening, go to sleep, repeat that, speak louder, speak more slowly, switch to French, what are you doing.
 
 The microphone opens only after you said yes to it. While NEXUS rests, a small detector on your computer waits
-for the phrase and drops everything else at once: nothing is read. No sound is kept and nothing is sent anywhere.
+for the phrase and drops everything else at once. Where it is not sure that it was called, the last two and a half
+seconds are read, here on the computer, for its name alone, and dropped as well. No sound is kept and nothing is sent
+anywhere.
 
-It also opens applications, finds things inside your files, explains the error on your screen, moves and renames files, runs the tests of a project, remembers what you tell it, clicks and types in other programs, and repeats a job every morning.
+It also opens and closes applications, finds a file by its name or by what is written in it, reads PDF, Word, Excel and PowerPoint, explains the error on your screen, moves and renames files, runs the tests of a project, remembers what you tell it, clicks and types in other programs, writes an e-mail for you to send, reminds you aloud, and repeats a job every morning.
 
 ### From your phone
 
@@ -106,7 +113,9 @@ Windows 10 or newer, 64-bit. No administrator rights.
 
 **To update,** open the new installer over the version you have. Your settings, memory, automations and models stay.
 
-**Voice** and the **language model** are separate downloads, inside **Settings**. Hearing uses NVIDIA Parakeet and speech uses Supertonic, both on your computer. Spoken English and French are understood. Darija is understood when you type it, in Latin or in Arabic letters, and NEXUS can answer in it aloud.
+**Who thinks** is chosen in **Settings** with one form: a model on your computer (Gemma 4, 2.6 GB, once), or Claude, OpenAI, Gemini or another service with your own key. When a service cannot answer, the model on your computer goes on.
+
+**Voice** is a separate download, also inside **Settings**, and it runs on your computer. Spoken English and French are understood by NVIDIA Parakeet. Whoever speaks Darija chooses **I speak: Darija** and gets fihrIA-ASR, which takes French and English words in the same sentence. Typed Darija is understood in Latin and in Arabic letters, and NEXUS can answer in it aloud.
 
 ## Your computer stays yours
 
@@ -114,7 +123,8 @@ Windows 10 or newer, 64-bit. No administrator rights.
 - A phone reaches a second, much smaller door, which is closed until you open it and stays closed away from your home network.
 - The microphone, the screen, automations and control of other programs are off until you turn them on.
 - Sound and screenshots are read in memory and not saved. One exception is yours to start: a trial of the voice, under Diagnostics, keeps the words NEXUS hears and three seconds of sound around every call, for one day, on this computer. Keys go to Windows Credential Manager.
-- There is no telemetry. NEXUS goes online only to download a model you choose, to reach an online model you set up, and to search or read the web when a task asks for it.
+- There is no telemetry. NEXUS goes online only to download a model you choose, to look for a newer NEXUS when you ask, to reach an online model you set up, and to search or read the web when a task asks for it.
+- With an online model, the conversation and what a task has read go to that service, and the window says so all the time. With the model on your computer, nothing does.
 - It never reads keys or saved passwords, never writes into the folders of Windows, and never runs a command that switches off a protection of the computer, whoever asks.
 
 The details, and what NEXUS does not protect against, are in [Security](docs/SECURITY.md) and the [threat model](docs/THREAT_MODEL.md).
@@ -140,9 +150,9 @@ $ nexus report
 | Service: understands, plans, asks, acts, checks | Python, FastAPI, SQLAlchemy, SQLite |
 | Window and core | React, TypeScript, Three.js, Tailwind CSS |
 | Windows shell: tray, shortcut, installer | Tauri, Rust |
-| Hearing and speech | sherpa-onnx, Parakeet, Supertonic, Silero |
-| Language model | llama.cpp with Qwen 3.5 on the computer, Ollama, or any OpenAI-compatible server |
-| How good it is with a model | 47 tasks with a check each, in [`backend/evals`](backend/evals/README.md) |
+| Hearing and speech | sherpa-onnx, Parakeet, fihrIA-ASR, Supertonic, Silero |
+| Language model | llama.cpp with Gemma 4 on the computer, or Claude, OpenAI, Gemini, Ollama and any server in the format of OpenAI |
+| How good it is with a model | 55 tasks with a check each, in [`backend/evals`](backend/evals/README.md) |
 
 Every push runs the tests on Windows and Linux, uses the window as a person would, operates a real Windows program, then builds the installer, installs it and starts it.
 
@@ -150,7 +160,9 @@ Every push runs the tests on Windows and Linux, uses the window as a person woul
 
 ## Where it stands
 
-Tried in a real room with a real microphone, 0.3 went on listening after a call and answered people who had not spoken to it. 0.3.1 gave the voice a flight recorder, and 0.4 ends that behaviour: NEXUS acts only on what is said to it. Eleven tests that failed on 0.3 say so, in a pretend room. The proof on a real laptop, the model that carries out tasks by itself, and fewer settings are the next phases. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
+It is used on a real laptop, and what goes wrong there decides what is built next. That brought 0.7: a service or a faster model that thinks, spoken Darija, “Fi9 Jarvis”, a call that is looked at twice, the switches of the computer, and a window with five places where there were ten.
+
+Not shown yet: eight hours in a room without a false call, how fast the model is on an ordinary laptop, the switches of Windows turned for real, and a real key of a service. Not built yet: its own voice taken out of the microphone, and orders from the phone. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
 
 ## License
 

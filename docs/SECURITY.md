@@ -9,8 +9,8 @@ and a way to check that the action took. A sentence reaches a tool by one of two
 
 - **The grammar.** Plain orders (open this, louder, start the backend, remind me) are read by rules and planned
   at once. With a language model at hand, the grammar keeps a sentence only when it reads it whole
-  (`domain/language/instant.py`): every goal is of a plain kind, no word is left that the rules have no use
-  for, and no "and" hides a second order. Otherwise it does not guess.
+  (`domain/language/instant.py`): every goal is of a plain kind, everything it names is there, no word is left
+  that the rules have no use for, and no "and" hides a second order. Otherwise it does not guess.
 - **The agent** (`application/agent.py`). A language model asks for one tool after another until the task is
   done. Asking is all it does. Each request becomes a step and takes the road every step takes: the arguments
   are validated, the policy allows it, asks or refuses, the runner acts and looks again, and the sealed log
@@ -23,7 +23,7 @@ The line is read before it runs (`security/commands.py`), and what it may cost d
 | :-- | :-- | :-- |
 | Only looks | `git status`, `dir`, `pip list` | runs, in every access level |
 | An ordinary change | `npm install`, `mkdir shop`, `python build.py` | runs with full access, is asked otherwise |
-| Deletes, sends, reconfigures, ends a program, switches off | `rm -rf build`, `git push`, `reg add`, `taskkill`, `shutdown` | asked first, in every access level |
+| Deletes, sends, reconfigures, ends a program, switches off | `rm -rf build`, `robocopy … /MIR`, `git push`, `reg add`, `taskkill`, `shutdown` | asked first, in every access level |
 | Goes for keys, saved passwords or the defences of the system; runs hidden or downloaded code; rewrites a disk | `cat ~/.ssh/id_rsa`, `curl … \| sh`, `powershell -enc …`, `Set-MpPreference`, `format D:` | never runs |
 
 This reading is what a careful person would make of the line. A script whose text hides what it does
@@ -36,11 +36,22 @@ A script runs with the Python that comes with NEXUS (`nexus-python.exe`, the sta
 or with the user's own when it needs a library that is installed there. Neither is a cage: it is read first like a
 command line, and it runs as the user.
 
+On Windows a line runs in the PowerShell that every Windows brings along, 5.1. It knows neither `&&` nor `||`, so
+after the line was judged these signs, and nothing else of it, are put in its own words (`tools/powershell.py`). Where
+no script is allowed to run, `npm` is `npm.cmd` and not `npm.ps1`. That one hands on what it is given through the old
+command line, which would take the `&` in `"a&b"` for a second command that nobody judged, so a line with such a sign
+in quotes, a variable or an expression is left as it is. The user's own rule about scripts is not touched.
+
 **The switches of the computer are a closed list.** Dark mode, wallpaper, brightness, Wi-Fi, Bluetooth, lock,
 sleep, shut down, restart, the recycle bin and a screenshot are words a model chooses from (`tools/computer.py`),
 each with one way to do it, and none of its own text reaches Windows. Sleep, shut down, restart and emptying the
 recycle bin wait for a yes in every access level. A screenshot is a file in the user's Pictures and goes nowhere
 by itself. An e-mail is opened in the user's own mail program, written and not sent: sending is theirs.
+
+**A program is closed the way its own button does it.** NEXUS asks every window of the program to close. That is an
+everyday action, like opening one, because the program itself asks about work that is not saved, and NEXUS then says
+that it is still open. Ending a program by force loses that work, so it is asked every time. The programs Windows
+itself needs, and NEXUS, are never ended.
 
 **What was read gives no orders.** Text from a web page, a search, a file in Downloads or the clipboard was
 written by strangers. It is handed to the model marked as material, and the agent does not rely on the model
@@ -77,7 +88,7 @@ One switch, chosen on the first day and found on the first screen of Settings. I
 
 | Choice | Runs without a question | Asked |
 | :-- | :-- | :-- |
-| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, closing a program, sending something out, switching the computer off, and any change outside the user's own folders. A spoken yes is enough |
+| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending something out, switching the computer off, and any change outside the user's own folders. A spoken yes is enough |
 | Ask before changes | looking, reading, searching, and everyday actions the user asked for, such as opening a program | every change, with a permission that can be given once, for an hour or for good. A model's change is asked every time |
 | Look only | looking, reading, searching | nothing: every change is refused |
 
@@ -93,7 +104,9 @@ No choice reaches further than this:
   listens for what follows. A sentence counts only if it carries its name, is the first thing after the call, or
   is an order it knows said in those seconds. Anything else is not answered, not shown and not kept. Past those
   seconds nothing is read at all: a voice in a room is not proof of who spoke, or to whom.
-- An automation runs the steps that were reviewed with it, and nothing else. It has no model.
+- An automation is made by an order with a time in it, and turned on by a yes to what NEXUS then shows or says. It
+  runs exactly those steps and nothing else: a step that has changed stops it. It has no model, and what cannot be
+  undone cannot be put into one.
 - Every step is written in the sealed log with the reason it was allowed. A change of this choice is written there too.
 
 ## What it may touch
@@ -113,22 +126,28 @@ No choice reaches further than this:
 
 - With the built-in model or a local Ollama, nothing. The window says which model answers and whether it is
   on this computer.
-- With a model that is a service, the conversation and what the tools found are sent to it: that is how it
-  works. Passwords, keys and tokens are removed first (`security/redaction.py`), from sentences and from the
-  files that are read, and a copied password is not read from the clipboard at all.
+- With a model that is a service, such as Claude, OpenAI, Gemini or one at an address the user typed, the
+  conversation and what the tools found are sent to it: that is how it works. The window says so all the time.
+  Passwords, keys and tokens are removed first (`security/redaction.py`), from sentences and from the files that are
+  read, and a copied password is not read from the clipboard at all.
+- Trying a new key asks that service one tiny question, which holds nothing of the user's.
+- When a service has no credit, refuses its key, is too busy or out of reach, the task goes on with the model on this
+  computer, if there is one. It never goes on with another service.
 - `web.search` and `web.fetch` request public pages, as a browser would, when a task asks for them.
 
 ## What it keeps
 
 - Passwords, keys and tokens are removed from history, logs, memories and search results (`security/redaction.py`). A memory that holds one is refused.
-- A key for an outside model goes to the password store of the system (Windows Credential Manager), never to the database.
+- A key for an outside model goes to the password store of the system (Windows Credential Manager), never to the database. Each service has its own key, and the key of one is never sent to another: that of an address somebody typed belongs to that address (`domain/services.py`). An address that begins with `http` is taken only on this computer or in the same house, so a key cannot be read on the way.
+- What is written in the user's files is read when somebody looks for something in them, and none of it is kept. A file that lies only in a cloud is not fetched for it. Folders that were added to the Library before 0.7 have an index in the database; Settings, Advanced lists them, and Forget removes a folder with all that was read from it.
 - The memory holds what the user asked NEXUS to remember, and nothing it noted by itself. A conversation is deleted 30 days after its last word, with its plans, unless the user chose otherwise. The sealed log is kept.
+- Both hearings, the one for European languages and the one for Darija, run on this computer. The second runs in a process of its own that listens on `127.0.0.1`, on a free port with a key of its own, and ends three minutes after the last word.
 - Sound and screen pictures stay in memory and are dropped after use. The microphone, the screen and control of other applications are off until the user turns them on, and a mark shows when the screen is read.
 - The voice keeps a flight recorder, `logs/voice.jsonl`: that it was called, that a sentence was read and how long it was, what it took for itself, and how long each stage took. No sound and no words. For a [trial](TRIAL.md) the user can add the words, and three seconds of sound around every call, for one day at a time. The switch is in Diagnostics, the sealed log notes when it was turned on and off, and everything older than a week is removed.
 
 ## The log
 
-Every intention is written before the action, every result after it. Each entry holds the SHA-256 of the one before, and the database refuses to change or delete one. `nexus audit verify`, or “Check the seal” in Guardian, walks the whole chain.
+Every intention is written before the action, every result after it. Each entry holds the SHA-256 of the one before, and the database refuses to change or delete one. `nexus audit verify`, or “Check the seal” under **History, Audit log**, walks the whole chain.
 
 The seal shows a change. It cannot stop someone with full access to the computer from replacing the whole file, so keep an export elsewhere if you need that.
 
@@ -165,7 +184,7 @@ The design, and what was and was not tried, is in [PHONE_LINK.md](PHONE_LINK.md)
 
 ## Stopping it
 
-Press `Esc` twice, use “Stop everything” in the tray or in Guardian, or run `Stop-NEXUS.bat`. While NEXUS uses another application, moving the mouse or pressing `Esc` makes it let go at once.
+Press `Esc` twice in the window or `Ctrl+Alt+Backspace` anywhere, say “stop everything”, use “Stop everything” in the tray, or run `Stop-NEXUS.bat`. While NEXUS uses another application, moving the mouse or pressing `Esc` makes it let go at once.
 
 ## Reporting a problem
 

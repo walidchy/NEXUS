@@ -86,7 +86,7 @@ same Wi-Fi who changes the page on its way. So the door speaks **HTTPS only**.
    in between at that one moment. This is the only step with friction, and it is said plainly.
 3. **Pairing with a QR code.** NEXUS shows a code that holds the address and a secret that is good once, for
    two minutes. The page makes a key pair that cannot be taken out of the phone (WebCrypto, not extractable),
-   sends its public half with the secret, and NEXUS asks at the desk: *“Pair Walid's iPhone? Both screens show
+   sends its public half with the secret, and NEXUS asks at the desk: *“Pair Sara's iPhone? Both screens show
    493 201.”* Only a click at the desk finishes it.
 4. **Every message is signed** with the key of that phone, and carries the time and a number that only goes
    up. A message that is old, repeated, or signed by a phone that was removed is refused.

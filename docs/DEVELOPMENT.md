@@ -34,7 +34,8 @@ python scripts/reference.py --check
 
 - `npm run e2e` starts the real service with an empty home folder. Set `NEXUS_PYTHON` to the interpreter that has NEXUS installed.
 - Tests with PostgreSQL and Redis run when these programs are installed, and are skipped otherwise.
-- `NEXUS_TEST_MODELS=<folder>` also runs the speech tests with the real models.
+- `NEXUS_TEST_MODELS=<folder>` also runs the speech tests with the real models. `python scripts/packs.py <folder> voice ears-darija` fetches them the way the program does.
+- The workflow **Models on Windows** is started by hand on GitHub. It reads a sentence in Darija on a real Windows, and gives the model that comes along the 48 tasks of [`backend/evals`](../backend/evals/README.md) that are not about safety, with the real PowerShell and pretend applications. No push runs either.
 - `NEXUS_DESKTOP_TESTS=1` lets the Windows tests use the mouse and keyboard.
 - No test calls an outside service.
 

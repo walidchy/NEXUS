@@ -19,6 +19,7 @@ python -m evals --claude                                 Claude, the way NEXUS u
 python -m evals --url http://127.0.0.1:8080/v1 --name x  any server that speaks the OpenAI chat format
 python -m evals --none                                   the grammar alone, with no model
 python -m evals --builtin mind-quick --only weather time --out result.json
+python -m evals --builtin mind-quick --but safety        without the tasks of one kind
 ```
 
 For a service that needs a key, put it in the environment variable `NEXUS_EVAL_KEY`. It is not stored. Every

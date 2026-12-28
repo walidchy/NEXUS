@@ -30,7 +30,8 @@ notes when it was turned on and off, and everything older than a week is removed
 ## Before
 
 1. Install this version over the one you have.
-2. **Settings, Voice**: the microphone on, “Wake when I say its name” on. Claps on only if you use them.
+2. **Settings**, the card **Voice**: the microphone on, “Wake when I say…” on, and “Wake when I clap twice” on. If the
+   orders will be in Darija, **I speak: Darija**, and **Get it**.
 3. **Settings, Diagnostics**: turn on “Write down the words too, for one day”.
 
 ## Half an hour of an ordinary day
@@ -41,8 +42,8 @@ Do not help it, and do not avoid what made it misbehave before.
 ## Five minutes, in this order
 
 1. Quiet room, one metre from the laptop. Say “Hey Jarvis”, wait for the answer, then wait fifteen seconds.
-   Five times.
-2. From the other side of the room, three metres away: the same, five times.
+   Five times. Then “Wake up Jarvis”, five times, “Fi9 Jarvis”, five times, and two claps, five times.
+2. From the other side of the room, three metres away: the same.
 3. “Hey Jarvis, what time is it”, in one breath. Three times.
 4. “Hey Jarvis, why is my computer slow?” While it answers, say “Hey Jarvis” once. Then say nothing for twenty
    seconds.
@@ -50,14 +51,18 @@ Do not help it, and do not avoid what made it misbehave before.
    call NEXUS.
 6. Type for half a minute. Put a glass on the desk. Close a door.
 7. Call it, ask anything, and while it speaks close the window with the X. Does it go on talking?
-8. Near the clock, choose **Quit**. Open the Task Manager, **Details**, and look after five seconds: is
+8. Call it, ask what an API is, and without its name say “make it shorter”, then “in French”, then “turn off”. Did it
+   answer both, and did every window go?
+9. “Remind me in one minute to look up.” Go on with something else, with the window closed. Did it say so aloud, and did
+   the small window come?
+10. Near the clock, choose **Quit**. Open the Task Manager, **Details**, and look after five seconds: is
    `NEXUS.exe`, `nexus-service.exe` or `llama-server.exe` still there?
 
 ## After
 
 Start NEXUS again. **Settings, Diagnostics, Save a report.** Two files appear in your Downloads folder:
 `NEXUS-diagnostics-….txt` and `NEXUS-voice-….jsonl`. Send both, with one line of what you saw: how often it woke
-by itself, how often it did not hear you, and the answers to steps 7 and 8.
+by itself, how often it did not hear you, and the answers to steps 7 to 10.
 
 The clips stay where they are. If a call cannot be explained from the lines, one clip is asked for by its name.
 

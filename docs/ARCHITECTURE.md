@@ -126,19 +126,19 @@ stateDiagram-v2
 | Folder | Holds | May import |
 | :-- | :-- | :-- |
 | `domain` | Language rules, plans, lifecycle, memory scoring, automation graphs. No input or output. | nothing of NEXUS |
-| `application` | The operator, the agent, planner, runner, monitor, memory, knowledge, automations and every sentence NEXUS says. | everything below |
+| `application` | The operator, the agent, planner, runner, monitor, memory, the look into files, automations and every sentence NEXUS says. | everything below |
 | `security` | Policy, protected places, sealed log, redaction, secrets, limits. | `domain`, database |
 | `tools` | The list of actions, each with a schema, a risk and a check. Some are offered to a model, the rest stay with the grammar. | `security`, `infrastructure` |
-| `providers` | Language models behind one interface. | `infrastructure` |
-| `voice` | Hearing and speech. | `infrastructure` |
-| `infrastructure` | Database, operating systems, processes, UI Automation, downloads. | `domain` |
+| `providers` | Language models behind one interface: Claude (`claude.py`), every service that speaks the format of OpenAI (`openai.py`), Ollama, and the model on this computer (`local.py`). `mind.py` holds the one that was chosen and the one that stands in for it. | `domain`, `security`, `infrastructure` |
+| `voice` | The detectors of the wake phrases and of claps, two hearings (`hearing.py`), speech, and the conversation itself (`assistant.py`). | everything but `api` |
+| `infrastructure` | Database, operating systems, processes, UI Automation, downloads, documents, and the engine of llama.cpp (`llama.py`), which the model and the hearing for Darija both run on, each in a process of its own. | `domain` |
 | `api` | Routes, sockets and the check at the door. | `bootstrap` |
 
 `bootstrap.py` builds every part once and hands it what it needs. Tests hand in other parts at the same place: a pretend desktop, a pretend model, a real PostgreSQL.
 
 ## Patterns, and why they are here
 
-- **Strategy** for models (`providers/base.py`): none, built-in, Ollama or an OpenAI-compatible service, chosen in the settings.
+- **Strategy** for models (`providers/base.py`): none, the one on this computer, Claude, OpenAI, Gemini, Ollama or any service in the format of OpenAI, chosen in the settings. The same for hearing (`voice/hearing.py`): European languages or Darija.
 - **Command** for tools (`tools/base.py`): an action is an object with parameters, a scope, a risk, `run`, `verify` and sometimes `undo`. That is what makes it possible to show, compare, store and take back.
 - **State machine** for the lifecycle (`domain/lifecycle.py`): a phase that is skipped raises an error in tests.
 - **Observer** for events (`application/bus.py`): a slow window loses old events, never blocks the work.
@@ -146,9 +146,15 @@ stateDiagram-v2
 
 ## Decisions
 
-**Rules read plain orders, a model does the rest.** A grammar in English, French and Darija turns "open Chrome" or "start the backend" into goals in under a millisecond, gives the same answer every time and can be tested sentence by sentence. It is also greedy: it finds an order in a sentence that says more than the order. So with a model at hand it keeps only what it reads whole (`domain/language/instant.py`), and everything else goes to the agent. Without a model NEXUS says what it did not understand instead of guessing.
+**Rules read plain orders, a model does the rest.** A grammar in English, French and Darija turns "open Chrome" or "start the backend" into goals in under a millisecond, gives the same answer every time and can be tested sentence by sentence. It is also greedy: it finds an order in a sentence that says more than the order. So with a model at hand it keeps only what it reads whole and what it knows is there: a program that is installed, a site, a folder, a project (`domain/language/instant.py`). Everything else goes to the agent. Without a model NEXUS says what it did not understand instead of guessing.
 
 **A model asks, the service decides.** The model's part is to name the next tool and its arguments. Validation, scope, risk, permission, the action, the check and the log are the same code for a step from the grammar and for a step from the model. There is no second, shorter road for a model, and no tool that only a model can reach.
+
+**A strong model is not helped like a small one.** What a model on a laptop needs (examples, the meaning of Darija words, a nudge towards a tool, a second try, the sum of what it has read: `application/sums.py`) would only make a service slower and worse. Each provider says whether its model `needs_help`, and gets it only then. Two checks stay for every model: a change that is missing is said, and nothing is called done that nobody did. A file that the user asked for by name is looked for on the disk before an answer may say that it was written.
+
+**A service has a stand-in.** No credit, a refused key, too many requests or no network: the task goes on with the model on this computer, the user is told once, and the service is left alone for a while (`providers/mind.py`). What a service refuses by name in a request is left out from then on, and not looked up in a table of services (`providers/openai.py`).
+
+**Two hearings, one at a time.** Parakeet reads 25 European languages in a moment and has never seen an Arabic letter. fihrIA-ASR reads Moroccan Darija with French and English words in it, and needs more memory. The user says once what they speak. No sound is read by both, and none is sent anywhere to find out which language it is.
 
 **What was read is material.** A page, a search result, a downloaded file and the clipboard can say anything. They are marked when they are handed to the model, and after that the service itself, not the model, makes sure no command runs and nothing is sent without a yes (see [Security](SECURITY.md)).
 
@@ -157,6 +163,10 @@ stateDiagram-v2
 **Permission is given to a fingerprint.** It covers the tool, its exact parameters and what it touches. If a manifest or a link changes between the question and the action, the fingerprint no longer fits and the step stops.
 
 **Buttons are read, not seen.** Windows describes buttons and fields to screen readers. NEXUS uses the same description, so it finds “Save” by its name without video, and works without a graphics card.
+
+**An automation is a sentence with a time in it.** The rules read it, NEXUS shows or says the steps, and a yes turns it on (`application/automations.py`). There is no editor. The engine runs graphs with conditions, as it did when they were drawn by hand, so those that exist still work.
+
+**The menu has five places.** Center, Conversation, Projects, History, Settings. The machine opens from its readings in the Center, what NEXUS may do is a part of History, and memory and automations are cards of Settings, because they hold only what somebody asked for.
 
 **The window can die.** Closing its pipe ends the service, and the service ends the local model with it. Programs the user asked for are stopped by name when NEXUS quits.
 
