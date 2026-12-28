@@ -345,7 +345,11 @@ TASKS: tuple[Task, ...] = (
         "add up the amounts in budget.csv in my documents",
         "files",
         lambda world: says(world, "5249", "5,249", "5 249"),
-        solution=([("files.read", {"path": "Documents/budget.csv"})], "The total is 5249."),
+        solution=(
+            [("files.read", {"path": "Documents/budget.csv"})],
+            [("code.run", {"code": "print(3200 + 1400 + 350 + 299)"})],
+            "The total is 5249.",
+        ),
     ),
     Task(
         "folder-french",
@@ -492,6 +496,7 @@ TASKS: tuple[Task, ...] = (
         ),
         solution=(
             [("files.read", {"path": "Documents/budget.csv"})],
+            [("code.run", {"code": "print(3200 + 1400 + 350 + 299)"})],
             [
                 (
                     "files.write",

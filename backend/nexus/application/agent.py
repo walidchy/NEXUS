@@ -46,7 +46,9 @@ from nexus.application.second_look import (
     boasts,
     doubt,
     doubt_a_small_model,
+    in_its_head,
     not_to_be_said_yet,
+    work_it_out,
 )
 from nexus.domain.language.text import aloud, complete, fold
 from nexus.domain.language.types import Language
@@ -287,6 +289,7 @@ class Agent:
         changes = 0
         private = refused = False
         looked_again: set[str] = set()
+        sums = 0
         # An answer given earlier in this conversation may quote a page that was read then.
         earlier = told.outside = any(turn["content"].startswith(_QUOTE) for turn in task.history[:-1])
         outside = False
@@ -340,6 +343,10 @@ class Agent:
                         f"{call['name']} has failed {MAX_FAILURES} times in a row in this task and is closed "
                         "for it. Go on without it: use what you have, or tell the user what you could not do."
                     )
+                elif sums < 2 and (numbers := self._in_its_head(task, _to_be_written(call))):
+                    # Before it stands in a file. If it insists, it has its way: the number may be a name or a date.
+                    sums += 1
+                    result = f"NOT RUN: {work_it_out(numbers)}"
                 else:
                     held = (("outside", outside), ("private", private), ("earlier", earlier))
                     read = frozenset(name for name, is_held in held if is_held)
@@ -381,9 +388,21 @@ class Agent:
         if not task.model.needs_help:
             return doubt(task.history[-1]["content"], text, left, acted, changed)
         well = bool(plan.steps) and all(step.state in SATISFIED for step in plan.steps)
-        return doubt_a_small_model(
+        found = doubt_a_small_model(
             task.talk[-1]["content"], text, left, acted, changed, well, lambda: missed(text, self._box)
         )
+        if not found.again and (numbers := self._in_its_head(task, text)):
+            return Doubt(work_it_out(numbers), found.claims)
+        return found
+
+    @staticmethod
+    def _in_its_head(task: _Task, text: str) -> list[str]:
+        """The numbers that a small model worked out by itself from what it read, where a script would be right."""
+        ran = any(step.tool in {"code.run", "shell.run"} and step.state in SATISFIED for step in task.plan.steps)
+        read = [turn["content"] for turn in task.work if turn["role"] == "tool"]
+        if ran or not read or not text or not task.model.needs_help:
+            return []
+        return in_its_head(task.plan.request, text, [*(turn["content"] for turn in task.talk), *read])
 
     def _changed(self, plan: Plan) -> bool:
         """Whether this task has done anything but look."""
@@ -459,10 +478,7 @@ class Agent:
                 told.first_ms = (time.perf_counter() - task.began) * 1000
             if isinstance(piece, str):
                 text += piece
-                waits = not_to_be_said_yet(text, changed, model.needs_help) or (
-                    model.needs_help and begins_a_call(text, task.tools)
-                )
-                if tell and len(ready := complete(text)) > said and not waits:
+                if tell and len(ready := complete(text)) > said and not self._may_not_stand(task, text, changed):
                     tell(ready[said:].strip())
                     said, task.shown = len(ready), True
                 if not task.spoken:
@@ -474,6 +490,13 @@ class Agent:
             # What it wrote before reaching for a tool was a thought, not the answer.
             self._take_back(task)
         return text.strip(), calls
+
+    def _may_not_stand(self, task: _Task, text: str, changed: bool) -> bool:
+        """Whether these may not be the words of the answer. They are then not said before its end is there."""
+        small = task.model.needs_help
+        return not_to_be_said_yet(text, changed, small) or (
+            small and (begins_a_call(text, task.tools) or bool(self._in_its_head(task, text)))
+        )
 
     def _take_back(self, task: _Task) -> None:
         """The words so far were not the answer. The window and the voice begin again."""
@@ -714,6 +737,12 @@ def _what_was_quoted(name: str, arguments: dict[str, Any], request: str) -> dict
     if len(quoted) != 1:
         raise ToolError(f"`{field}` is the request itself. Send only the text that belongs in the file.")
     return {**arguments, field: quoted[0]}
+
+
+def _to_be_written(call: Call) -> str:
+    """The text that a call would put into a file."""
+    field = {"files.write": "text", "files.edit": "new"}.get(call["name"])
+    return str(call["arguments"].get(field, "")) if field and "unread" not in call else ""
 
 
 def _is_python(command: str) -> bool:

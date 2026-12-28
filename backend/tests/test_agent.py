@@ -7,6 +7,7 @@ import pytest
 
 from evals.task import PYTHON
 from nexus.application.agent import MAX_ROUNDS, Agent, _is_python
+from nexus.application.second_look import in_its_head
 from nexus.bootstrap import Nexus
 from nexus.domain.clock import now
 from nexus.domain.language.types import Language
@@ -280,6 +281,90 @@ async def test_what_is_said_aloud_is_short(desk: Desk) -> None:
     assert answer == "The capital is Tokyo. It has about fourteen million people."
     asked = desk.model.asked[0][-1]["content"]
     assert asked.startswith("Answer in English, in one or two short sentences that will be read aloud.")
+
+
+# -- a sum is worked out and not guessed --------------------------------------------------------------
+
+
+def _invoices(desk: Desk) -> list[Use]:
+    """Three invoices, and the look at them that comes first."""
+    folder = desk.home / "Documents" / "invoices"
+    folder.mkdir()
+    for month, total in (("january", "450 MAD"), ("february", "1 120,50 MAD"), ("march", "615 MAD")):
+        (folder / f"{month}.txt").write_text(f"Invoice of {month}\nTotal: {total}\n", encoding="utf-8")
+    return [("files.read", {"path": f"Documents/invoices/{month}.txt"}) for month in ("january", "february", "march")]
+
+
+async def test_a_sum_that_was_done_in_its_head_does_not_get_into_a_file(desk: Desk) -> None:
+    """A real model wrote 1485 for three invoices that come to 1385, on the first Windows it worked on."""
+    path, script = "Documents/invoices/total.txt", "print(450 + 1120.50 + 615)"
+    desk.plays(
+        _invoices(desk),
+        [("files.write", {"path": path, "text": "2285.50 MAD"})],
+        [("code.run", {"code": script})],
+        [("files.write", {"path": path, "text": "2,185.50 MAD"})],
+        "The three invoices come to 2185.5 MAD.",
+    )
+    plan, answer = await desk.ask("add up the totals of my three invoices and write the sum in total.txt beside them")
+    assert states(plan)[3:] == [("code.run", "done"), ("files.write", "done")]
+    assert (desk.home / path).read_text() == "2,185.50 MAD" and answer == "The three invoices come to 2185.5 MAD."
+    assert desk.model.asked[2][-1]["content"].startswith("NOT RUN: You did a sum in your head.\n2285.50 is in nothing")
+
+
+async def test_a_sum_that_was_done_in_its_head_is_not_the_answer_either(desk: Desk) -> None:
+    desk.plays(
+        _invoices(desk),
+        "The total is 2285.50 MAD. That is a lot.",
+        [("code.run", {"code": "print(450 + 1120.50 + 615)"})],
+        "The total is 2185.50 MAD.",
+    )
+    plan, answer = await desk.ask("read my three invoices and tell me what I owe", channel="voice")
+    assert answer == "The total is 2185.50 MAD." and plan is not None
+    # And nothing of the first one was said aloud while it was being written.
+    assert not any("2285" in (said or "") for said in desk.nexus.operator.telling(plan.id))
+
+
+async def test_a_number_that_was_read_or_rounded_is_no_sum(desk: Desk) -> None:
+    look = _invoices(desk)
+    for answer in (
+        "January's total is 450 MAD and February's is 1120.50 MAD.",
+        "The total of February is about 1121 MAD, and it has 2 lines.",
+        "None of the 3 invoices is a total.",
+    ):
+        desk.plays(look, answer)
+        _, said = await desk.ask("what is the total of each of my invoices, one by one?")
+        assert said == answer and desk.model.script == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "read", "own"),
+    [
+        ("5175 more: 9155 against 3980", "month,sold,back\nJuly,9155,3980", ["5175"]),
+        ("The total is 5 249 dh.", "3200\n1400\n350\n299", ["5 249"]),
+        ("The total is 5,249.00.", "in all: 5249", []),
+        ("Le total est de 1 120,5 dh.", "1120.50", []),
+        ("The average is 7.5.", "5 and 10", ["7.5"]),
+        ("In all, 3 files.", "a.txt b.txt c.txt", []),
+        ("It has 12 lines.", "one two", []),
+    ],
+)
+def test_which_numbers_are_its_own(answer: str, read: str, own: list[str]) -> None:
+    assert in_its_head("tell me about it", answer, [read]) == (own if "more" not in answer else [])
+    assert in_its_head("how much more is that?", answer, [read]) == (own or (["12"] if "12 lines" in answer else []))
+
+
+async def test_a_model_that_insists_on_its_number_is_asked_no_more_than_twice(desk: Desk) -> None:
+    write: list[Use] = [("files.write", {"path": "Documents/total.txt", "text": "2285.50 MAD"})]
+    desk.plays(_invoices(desk), write, write, write, "Written.")
+    plan, _ = await desk.ask("add up my three invoices and write the sum in total.txt in my documents")
+    assert states(plan)[3:] == [("files.write", "done")]
+
+
+async def test_a_strong_model_is_not_sent_back_over_its_sum(desk: Desk) -> None:
+    desk.model.needs_help = False  # type: ignore[misc]
+    desk.plays(_invoices(desk), "The total is 2185.50 MAD.")
+    _, answer = await desk.ask("read my three invoices and tell me what I owe")
+    assert answer == "The total is 2185.50 MAD."
 
 
 # -- who decides ---------------------------------------------------------------------------------

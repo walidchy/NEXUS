@@ -8,7 +8,8 @@ function that deletes a file”, answered with the function, looks like the seco
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from math import ceil, floor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -70,6 +71,32 @@ def doubt_a_small_model(
     return Doubt(_YOU_CAN if well and _HELPLESS.search(text) else "")
 
 
+def in_its_head(asked: str, text: str, known: Iterable[str]) -> list[str]:
+    """The numbers of a sum or an average that stand in nothing the model was given: it worked them out by itself."""
+    if not (_TO_WORK_OUT.search(asked) or _WORKED_OUT.search(text)):
+        return []
+    given = {value for one in known for value in _every_number(one)}
+    given |= {about for value in given for about in (floor(value), ceil(value), round(value, 1))}
+    return [said for said, value in _numbers(text).items() if value not in given and (value >= 10 or value % 1)]
+
+
+def _numbers(text: str) -> dict[str, float]:
+    """`5249`, `5,249.0` and `5 249` are one number. The last sign is a decimal one unless three digits follow it."""
+    found = {}
+    for said in _NUMBER.findall(text):
+        head, sign, tail = said.rpartition("." if said.rfind(".") > said.rfind(",") else ",")
+        decimal = sign and (len(tail) != 3 or not head.strip("0"))
+        digits = re.sub(r"\D", "", head if decimal else said)
+        found[said] = float(f"{digits or 0}.{tail if decimal else 0}")
+    return found
+
+
+def _every_number(text: str) -> set[float]:
+    """All that the digits of a text may stand for: `9155,3980` in a table is two numbers, and one in a letter."""
+    parts = re.findall(r"\d+", text) + re.findall(r"\d+\.\d+", text)
+    return {*_numbers(text).values(), *map(float, parts), *(float(f"{a}.{b}") for a, b in _WITH_A_COMMA.findall(text))}
+
+
 def not_to_be_said_yet(text: str, changed: bool, small: bool) -> bool:
     """Whether the beginning of a spoken answer waits for its end, because it may not be the answer."""
     return bool((not changed and _CLAIMS.search(text)) or (small and _GIVES_UP.search(text)))
@@ -89,6 +116,18 @@ def says_where(text: str, path: Path) -> bool:
     return bool(re.search(at, text, re.I))
 
 
+# What has to be worked out, and what an answer calls a number that was.
+_WORKED_OUT = re.compile(
+    r"\b(?:totals?|sum|altogether|in all|average|somme|totale?s?|totaux|en tout|moyenne|lmejmou3|mejmou3|majmou3)\b",
+    re.I,
+)
+_TO_WORK_OUT = re.compile(
+    rf"{_WORKED_OUT.pattern}|\badd (?:up|together)\b|\bhow much (?:more|less)\b|\bpercent|%|\bdifference\b"
+    r"|\badditionne|\bcombien de (?:plus|moins)\b|\bpourcent|\bdifférence\b|\bjme3\b",
+    re.I,
+)
+_WITH_A_COMMA = re.compile(r"(\d+),(\d{1,2})(?!\d)")
+_NUMBER = re.compile(r"(?<![\w.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?(?!\w)|\d+(?:[.,]\d+)*")
 # What small models say to a question they could answer: "I cannot answer questions about cooking".
 _GIVES_UP = re.compile(
     r"\b(?:i (?:cannot|can'?t|can not|can only|am (?:not able|unable)"
@@ -188,6 +227,17 @@ _NOT_DONE = (
     "No tool has changed anything in this task. If a change was asked for, make it now with the right tool, and answer "
     "after its result. If none was, answer again without saying that something was done. Do not mention this message."
 )
+# A real model wrote 1485 for three invoices that come to 1385, as surely as it writes everything else.
+_IN_ITS_HEAD = (
+    "You did a sum in your head.\n{} is in nothing that you have read. Work it out now with code_run, with a script that "
+    "prints the result, and go on from there. Do not mention this message."
+)
+
+
+def work_it_out(numbers: list[str]) -> str:
+    return _IN_ITS_HEAD.format(" and ".join(numbers[:3]))
+
+
 AFTER_NO = (
     "The user said no to that step. Do not ask for any tool. "
     "Say in one or two sentences what was done and what was not, and stop."

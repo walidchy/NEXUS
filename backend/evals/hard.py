@@ -166,6 +166,7 @@ HARD: tuple[Task, ...] = (
         solution=(
             [("files.list", {"path": "Documents/invoices"})],
             [("files.read", {"path": f"Documents/invoices/{month}.txt"}) for month in ("january", "february", "march")],
+            [("code.run", {"code": "print(320 + 475 + 590)"})],
             [("files.write", {"path": "Documents/invoices/total.txt", "text": "1385 MAD"})],
             "The three invoices come to 1385 MAD.",
         ),
@@ -179,6 +180,7 @@ HARD: tuple[Task, ...] = (
         before=lambda home: (home / "Documents" / "sales.csv").write_text(SALES, encoding="utf-8") and None,
         solution=(
             [("files.read", {"path": "Documents/sales.csv"})],
+            [("code.run", {"code": "print(9155 - 3980)"})],
             "July sold best with 9155, which is 5175 more than February.",
         ),
     ),
