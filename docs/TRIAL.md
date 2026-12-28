@@ -1,80 +1,28 @@
-# A trial of the voice, on your own computer
+# A trial of the voice, in ten minutes
 
-A pretend room with made-up voices shows whether the rules are right. It cannot show how NEXUS behaves with your
-microphone, your loudspeaker, your television and your accent. This trial does. It takes half an hour of ordinary use
-and five minutes of a script, and it ends with two files to send.
+This shows how NEXUS hears you with your own microphone, in your own room. You need to know nothing about computers. Sit
+where you usually sit, with the sound as loud as usual, and have a pen beside you.
 
-Nothing in it leaves your computer by itself. You send the two files yourself.
+**Before.** Open **Settings**. In the card **Voice**, turn on **Microphone** and “Wake when I say …”, choose what you
+speak under **I speak**, and press **Get it** at everything that is offered there. Then open **Diagnostics**, further down on
+the left, and turn on “Write down the words too, for one day”.
 
-## What is written down
+| | Say or do this | This must happen | If it does not |
+| :-- | :-- | :-- | :-- |
+| 1 | “Hey Jarvis”, five times. Wait for the answer each time. The same with “Wake up Jarvis”, and with “Fi9 Jarvis” | A small window comes and a voice answers, at least four times in five | In the card **Voice**, press **Microphone, phrases, voices**, and there **Start a trial**. If it says “Very quiet”, choose another microphone above it |
+| 2 | “Hey Jarvis”, five times, from three metres away | The same, at least three times in five | Write down how often it came |
+| 3 | “Hey Jarvis, what can you do?” While it answers, say “Stop”. Ask again and say “7bess”, then “Safi”, then “Hey Jarvis” | It is silent before you have counted to one | Press **Escape**. Turn the sound down a little and try again |
+| 4 | Ask the same. While it answers, say a sentence to somebody else | It is silent for a moment and then goes on | Press **Escape**. Write down what you said |
+| 5 | Ask the same, and say nothing | It speaks to the end and does not stop by itself | Turn the sound down a little. Write down how often it stopped |
+| 6 | “Hey Jarvis, what time is it?” Right after its last word: “What day is it?” | It answers that too | Ask again after a breath, and write it down |
+| 7 | In the card **Voice**, press **Learn my voice** and read the three sentences aloud. Then do line 2 again | It comes at least as often as before | Press **Forget my voice**: everything is as it was |
+| 8 | Play a film or the news for three minutes, as loud as usual, and do not call | No window comes | Write down how often it came |
+| 9 | Turn **Microphone** off, and say “Hey Jarvis” | Nothing happens | Choose **Quit** near the clock, and say so |
+| 10 | Near the clock, choose **Quit**. Open the Task Manager and look under **Details** after five seconds | No `NEXUS.exe`, `nexus-service.exe` or `llama-server.exe` is there | Write down which one is |
 
-NEXUS keeps a flight recorder of its voice in `logs/voice.jsonl`, in its data folder. Every line is one thing it
-heard, decided or did, with the time:
+**After.** Start NEXUS again. Open **Settings**, **Diagnostics**, and press **Save a report**. Two files are now in your
+Downloads folder: `NEXUS-diagnostics-….txt` and `NEXUS-voice-….jsonl`. Send both, with what you wrote down and what kind
+of computer it is.
 
-| Line | What it says |
-| :-- | :-- |
-| `microphone` | The microphone was opened, and whether it can also be heard without the cleaning of the computer (`plain`) |
-| `call` | A wake phrase or two claps were detected: which, how sure the detector was, whether the call was taken |
-| `claps` | Two sounds that were nearly two claps, and what spoke against them |
-| `summon` | The small window was asked to come up |
-| `audio` | A sound began: a chime, or a sentence of NEXUS |
-| `heard` | A sentence was read: how long it was, how long reading took, how many words |
-| `decision` | Whether NEXUS took the sentence for itself, why, and what it did with it |
-| `reply` | An answer was ready |
-| `mode` | NEXUS went from resting to listening, to speaking, and back |
-| `rest` | Once a minute at rest: the processor time and memory of NEXUS and what it started |
-
-No sound is written, and no words. For a trial that is not enough: to judge whether NEXUS was right to answer, the
-words have to be there. **Settings, Diagnostics, “Write down the words too, for one day”** adds them, and keeps
-three seconds of sound around every call in `logs/clips`. The switch turns itself off after a day, the sealed log
-notes when it was turned on and off, and everything older than a week is removed.
-
-## Before
-
-1. Install this version over the one you have.
-2. **Settings**, the card **Voice**: the microphone on, “Wake when I say…” on, and “Wake when I clap twice” on. If the
-   orders will be in Darija, **I speak: Darija**, and **Get it**.
-3. **Settings, Diagnostics**: turn on “Write down the words too, for one day”.
-
-## Half an hour of an ordinary day
-
-Use the computer as you always do: television or music on, people talking, typing. Call NEXUS when you need it.
-Do not help it, and do not avoid what made it misbehave before.
-
-## Five minutes, in this order
-
-1. Quiet room, one metre from the laptop. Say “Hey Jarvis”, wait for the answer, then wait fifteen seconds.
-   Five times. Then “Wake up Jarvis”, five times, “Fi9 Jarvis”, five times, and two claps, five times.
-2. From the other side of the room, three metres away: the same.
-3. “Hey Jarvis, what time is it”, in one breath. Three times.
-4. “Hey Jarvis, why is my computer slow?” While it answers, say “Hey Jarvis” once. Then say nothing for twenty
-   seconds.
-5. Play a video with people speaking, French or Arabic, at the volume you usually have, for one minute. Do not
-   call NEXUS.
-6. Type for half a minute. Put a glass on the desk. Close a door.
-7. Call it, ask anything, and while it speaks close the window with the X. Does it go on talking?
-8. Call it, ask what an API is, and without its name say “make it shorter”, then “in French”, then “turn off”. Did it
-   answer both, and did every window go?
-9. “Remind me in one minute to look up.” Go on with something else, with the window closed. Did it say so aloud, and did
-   the small window come?
-10. Near the clock, choose **Quit**. Open the Task Manager, **Details**, and look after five seconds: is
-   `NEXUS.exe`, `nexus-service.exe` or `llama-server.exe` still there?
-
-## After
-
-Start NEXUS again. **Settings, Diagnostics, Save a report.** Two files appear in your Downloads folder:
-`NEXUS-diagnostics-….txt` and `NEXUS-voice-….jsonl`. Send both, with one line of what you saw: how often it woke
-by itself, how often it did not hear you, and the answers to steps 7 to 10.
-
-The clips stay where they are. If a call cannot be explained from the lines, one clip is asked for by its name.
-
-In a terminal, `nexus report` prints the same numbers at any time.
-
-## What is counted from it
-
-- **Calls with no request after them, per hour of open microphone.** A false activation is one of these. A call
-  you made and then did not use is one too, which is why the half hour should be ordinary.
-- **Time**: from a call to the window and to the first sound, and from the end of your sentence to its words, to
-  the answer, and to the first word aloud. The middle value and the slow end of each.
-- **Rest**: what NEXUS costs while nobody speaks to it.
-- **How many programs of NEXUS run.** More than one service means two ears and two voices.
+Nothing leaves your computer by itself. The two files hold the words you said during the trial, and no sound. The switch
+from the beginning turns itself off after a day, and what it kept is removed after a week.
