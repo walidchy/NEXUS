@@ -1841,7 +1841,7 @@ _TO_COME = (StepState.PENDING, StepState.WAITING)
 
 # How sure the detector has to be to wake NEXUS by itself. “Wake up Jarvis” is long, and little else sounds like it. Chosen
 # from the calls by mistake in `scripts/wake`, where the hearing reads what is below.
-_SURE, _SURE_OF = 0.95, {"wake_up_jarvis": 0.85}
+_SURE, _SURE_OF = 0.95, {"wake_up_jarvis": 0.85, "fi9_jarvis": 0.9}
 _ALONE = 0.8  # the same for all, where no hearing is installed that could read the rest
 # From here on it may have been a call, and the hearing reads what was said. The second is for the voice it belongs to.
 _PERHAPS, _PERHAPS_MINE = 0.2, 0.1

@@ -91,7 +91,7 @@ def speakers(folder: Path) -> Iterator[Speaker]:
     for id in range(20):  # the American and British voices of Kokoro
         yield Speaker("kokoro-int8-multi-lang-v1_0", "en", id, id % 5 == 0, 3, 0.05)
     for id in (28, 29, 30, 31, 32):  # one French, two Hindi and two Italian ones, reading English
-        yield Speaker("kokoro-int8-multi-lang-v1_0", "en", id, False, 3, 0.05)
+        yield Speaker("kokoro-int8-multi-lang-v1_0", "en", id, id % 5 == 0, 3, 0.05)
     # All of them, with the sounds of French and of Arabic: people from everywhere who learned the one or the other.
     for id in range(54):
         for language in ("fr", "ar"):

@@ -38,6 +38,7 @@ from nexus.voice.wake import MODELS, Ears, Head, Listener
 PHRASES = ("hey_jarvis", "wake_up_jarvis", "fi9_jarvis")
 ASKED_FOR = ("hey_nexus",)  # it is not listened for until somebody turns it on, so it is measured by itself
 MOST = 160  # calls of each phrase in each language
+TAUGHT_TOO = ("kokoro-int8-multi-lang-v1_0", 30)  # kept apart in French and Arabic, but it taught in English
 ORDINARY = 2000.0  # how loud the loudest block of a voice is that is heard well
 
 
@@ -155,6 +156,8 @@ def chosen(data: Path, phrases: tuple[str, ...] = PHRASES) -> dict[tuple[str, st
     by: dict[tuple[str, str], list[int]] = {}
     for index in np.random.default_rng(29).permutation(len(said.rows)):
         row = said.rows[index]
+        if (row["voice"], row["id"]) == TAUGHT_TOO:
+            continue
         if (
             row["test"]
             and row["phrase"] in phrases
