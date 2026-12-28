@@ -74,7 +74,7 @@ _OWN_WORDS = 15.0  # seconds in which a sentence that sounds like its own is tak
 _OVER = 1.0  # seconds after its last sound in which what begins may still be its own voice
 # Somebody speaks while NEXUS does. How sure it has to be to stop for them, how long it waits for a first word when it
 # stopped, and how many words may be a “stop” that the hearing did not understand.
-_SOMEBODY, _NOBODY, _A_FEW = 0.9, 1.2, 2
+_SOMEBODY, _NOBODY, _A_FEW = 0.93, 1.2, 2
 _FOOLED = 2  # how often it may stop for its own voice, until it no longer stops before it knows what was said
 # Seconds it goes back when it goes on, because nobody remembers half a word: to a pause that is not far, or this much.
 _PAUSE_WITHIN, _BACK = 1.5, 0.6

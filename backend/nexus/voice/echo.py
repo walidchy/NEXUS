@@ -27,7 +27,7 @@ from nexus.voice.wake import MODELS
 HOP, _FFT = 256, 512  # 16 ms steps, 32 ms long
 _SLOW = 4  # how many samples become one where only the time matters
 _AFTER = 1.2  # seconds after the last sound that was played, in which the room may still hold it
-_LATELY = 6  # steps, a tenth of a second, over which it is weighed whether somebody speaks
+_LATELY = 12  # steps, a fifth of a second, over which it is weighed whether somebody speaks
 
 _Spectrum = np.ndarray[Any, np.dtype[np.complex64]]
 
@@ -279,8 +279,11 @@ class Echo:
     # How far a time has to stand out before it is believed. A short piece of any two sounds looks alike somewhere, so
     # it is more in the first moments. Without an echo, with headphones, it stays below that.
     _SURE, _AT_FIRST, _FIRST, _FEWEST = 22.0, 60.0, 10, 4
+    _OFTEN = 24  # looks, one after the other: before all of an echo has come back, a wrong time can stand out too
     _FOLLOWS, _MOST_APART = 0.01, 5e-4  # how fast it follows the other clock, and how far two clocks run apart at most
     _GUESS = 2400  # samples: how late an echo is, before anything is known
+    # Until it is known how late an echo comes back, nobody can say whose voice it is. With headphones none ever comes.
+    _NOBODY_KNOWS = RATE
 
     def __init__(self, folder: Path = MODELS) -> None:
         self._folder = folder
@@ -294,6 +297,7 @@ class Echo:
         self._looked = 0
         self._heard = self._left = 1e-9
         self._open, self._silent = False, RATE * 60
+        self._new = 0  # samples of the microphone since the loudspeaker was opened anew
         self._before = np.zeros((3, HOP), np.float32)
         self._half = np.zeros(HOP, np.float32)
         self._chances = np.zeros(_LATELY - 1)
@@ -318,11 +322,12 @@ class Echo:
         sound = halves[:, :HOP] + np.concatenate([self._half[None], halves[:-1, HOP:]])
         self._half = halves[-1, HOP:]
         whole = np.clip(np.round(sound.reshape(-1) * 32768), -32768, 32767).astype(np.int16)
-        # One moment is no voice. What counts is the last tenth of a second, wherever a block happens to end.
+        # One moment is no voice. What counts is the last fifth of a second, wherever a block happens to end.
         self._chances = np.concatenate([self._chances, chances])
         lately = np.convolve(self._chances, np.ones(_LATELY) / _LATELY, "valid")
         self._chances = self._chances[len(chances) :]
-        return Left(whole, float(lately.max()))
+        known = self._late_by is not None or self._new > self._NOBODY_KNOWS
+        return Left(whole, float(lately.max()) if known else 0.0)
 
     # -- the time -----------------------------------------------------------------------------
 
@@ -335,9 +340,10 @@ class Echo:
             far = np.zeros(count, np.float32)
         elif not self._open:
             # The loudspeaker was opened anew. How late it is now is not known, only how late it was the last time.
-            self._open, self._late_by, self._seen, self._looked = True, None, [], 0
+            self._open, self._late_by, self._seen, self._looked, self._new = True, None, [], 0, 0
             self._late.forget()
         working = self.at_work
+        self._new += count
         self._played.add(far)
         self._silent = 0 if float(np.abs(far).max()) > 1e-4 else self._silent + count
         off = self._played.end - (self._now + count)
@@ -354,8 +360,9 @@ class Echo:
         return self.at_work
 
     def _find(self, count: int) -> None:
-        """Look for how late the echo is: at every block until it is known, and twice a second or less after that."""
-        if self._late_by is not None and self._looked % 8:
+        """Look for how late the echo is: at every block in the first two seconds and until it is known, and twice a second
+        or less after that."""
+        if self._late_by is not None and self._looked > self._OFTEN and self._looked % 8:
             self._looked += 1
             return
         found = self._late.look(self._played, self._now + count)
@@ -373,6 +380,7 @@ class Echo:
             self._late_by = self._guess = late
             self._at = self._now - late + self._MARGIN
             self._filter.doubt()
+            self._chances[:] = 0  # whose voice it was could not be told before
 
     # -- the sound ----------------------------------------------------------------------------
 
