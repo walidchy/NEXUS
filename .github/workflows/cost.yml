@@ -1,0 +1,66 @@
+name: What NEXUS costs
+
+# Started by hand. It installs a build and counts the processor time of the program, its web view, its service and its
+# model, in the states a day is made of: the window in front, behind, minimised and closed.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The CI run whose installer is measured. Empty for the latest release.
+        default: ''
+      seconds:
+        description: How long each state is measured
+        default: '20'
+      think:
+        description: Fetch the model that comes along, and measure it at work too
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    name: On a real Windows, without a graphics card
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+        working-directory: desktop
+      - name: Fetch the installer
+        env:
+          RUN: ${{ inputs.run }}
+        run: |
+          if [ -n "$RUN" ]; then
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name NEXUS-installer --dir "$RUNNER_TEMP/build"
+          else
+            gh release download --repo "$GITHUB_REPOSITORY" --pattern 'NEXUS-Setup.exe' --dir "$RUNNER_TEMP/build"
+          fi
+          find "$RUNNER_TEMP/build" -name '*.exe' -exec mv {} "$RUNNER_TEMP/setup.exe" ';'
+      - name: Install it
+        shell: pwsh
+        run: Start-Process (Join-Path $env:RUNNER_TEMP 'setup.exe') -ArgumentList '/S' -Wait
+      - name: Measure it
+        working-directory: desktop
+        env:
+          SECONDS_EACH: ${{ inputs.seconds }}
+          THINK: ${{ inputs.think && '--think' || '' }}
+        run: node e2e/cost.ts "$(cygpath -w "$LOCALAPPDATA/NEXUS/NEXUS.exe")" "$SECONDS_EACH" $THINK
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: cost
+          path: desktop/cost.json
