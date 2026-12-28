@@ -27,6 +27,7 @@ from tests.fake_sound import FakeEcho, FakeLoudspeaker, FakeMicrophone
 # The loudness of a block says what it is. FAR is somebody at the other end of the room, 12 dB below SPEECH, and OWN is
 # the voice of NEXUS, come back, saying something like its name.
 CALL, OWN, PERHAPS, CLAPS, SPEECH, FAR = 900, 800, 700, 500, 300, 75
+RINGS = 20  # what a room still answers when nobody speaks any more
 
 
 def block(kind: int, count: int = 1) -> np.ndarray:
@@ -65,7 +66,7 @@ class FakeSession:
 
     def __init__(self, patience: int = 1, counts: bool = False) -> None:
         self.speech, self.said = False, []
-        self.talking, self.after, self.quiet = False, 0.0, 0.0
+        self.talking, self.after, self.quiet, self.rings = False, 0.0, 0.0, False
         self._patience, self._still, self._counts = patience, 0, counts
 
     def mark(self) -> None:
@@ -74,12 +75,15 @@ class FakeSession:
     def feed(self, data: bytes) -> tuple[bool | None, list[np.ndarray]]:
         sound = np.frombuffer(data, np.int16)
         voice = int(np.abs(sound).max()) in {SPEECH, FAR}
+        # The room answers for a while, and the detector of speech goes on taking that for speech.
+        self.rings = int(np.abs(sound).max()) == RINGS
+        voice = voice or self.rings
         if voice:
             self.said.append(sound.astype(np.float32))
         self._still = 0 if voice else self._still + 1
         # The impatient detector lets go a quarter of a second after the last word, the patient one later.
         self.talking = voice or (self.talking and self._still <= 3)
-        self.after += BLOCK / RATE if self.talking else 0.0
+        self.after += BLOCK / RATE if self.talking and not self.rings else 0.0
         self.talking = self.talking and (voice or self._still < self._patience)
         self.quiet = self._still * BLOCK / RATE if self._counts or self._still < self._patience else 60.0
         speech = voice or (self.speech and self._still < self._patience)
@@ -1541,6 +1545,17 @@ async def test_a_name_that_ends_a_moment_late_is_still_answered_without_reading_
         while not room.engine.spoken:
             await asyncio.sleep(0.005)
     assert first_greeting(room.engine.spoken), "though the hearing has not read a word yet"
+
+
+async def test_a_room_that_rings_after_the_name_does_not_keep_its_answer_waiting(room: Room) -> None:
+    """The detector of speech takes what a room answers for speech, for up to half a second after the last word."""
+    room.engine.patience, room.engine.reading = 8, 30.0
+    await room.set(microphone=True, wake_word=True)
+    await room.hear(CALL, SPEECH, SPEECH, *[RINGS] * 9)
+    async with asyncio.timeout(2):
+        while not room.engine.spoken:
+            await asyncio.sleep(0.005)
+    assert first_greeting(room.engine.spoken), "and nothing had to be read for it"
 
 
 async def test_an_order_in_one_breath_with_the_name_is_not_met_with_a_greeting(room: Room) -> None:

@@ -751,7 +751,7 @@ class Assistant:
             brief = session.after <= _A_WORD
             if self._sentence and self._sentence.heard:
                 self._greet_at = 0.0  # it has been read already, and is finished in a moment
-            elif brief and not session.talking:
+            elif brief and (session.rings or not session.talking):
                 answer = True
             elif not brief or now >= self._greet_at + _GRACE:
                 # Somebody says an order in the same breath as the name. What it is shows when it has been read.

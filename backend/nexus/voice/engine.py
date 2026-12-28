@@ -51,6 +51,9 @@ _PAUSE = 0.25
 # The silence after which what was said so far is read. In a conversation that ends nothing yet: whether the sentence
 # is over is told by `ending`. A window with a button has nobody who tells it, so there the silence is a longer one.
 _STILL = {"talk": 0.5, "push": 1.2, "wake": 0.8}
+# A room answers for a moment after the last word, and the detector of speech takes that for speech. It is over when the
+# last quarter of a second is this much softer than the loudest moment of the words before it.
+_WORDS, _SOFTER = 2.0, 1 / 16
 Mode = Literal["talk", "push", "wake"]
 # Short sentences are said again and again: “Yes?”, “One moment.”, “Done.” Once made, they are kept as sound.
 _SHORT, _SOUNDS = 64, 24
@@ -324,6 +327,8 @@ class Session:
         self.quiet = 0.0
         # Seconds in which somebody spoke since `mark`.
         self.after = 0.0
+        # Nobody speaks any more, whatever the detector says: only the room still sounds.
+        self.rings = False
         self._left = np.zeros(0, dtype=np.float32)
         # The last seconds, so an utterance can be taken from just before the detector noticed it.
         self._recent = np.zeros(0, dtype=np.float32)
@@ -340,6 +345,8 @@ class Session:
         self._awake_for = max(0.0, self._awake_for - len(samples) / RATE)
         samples = np.concatenate([self._left, samples])
         whole = len(samples) - len(samples) % _WINDOW
+        self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
+        self.rings = self._fades()
         for start in range(0, whole, _WINDOW):
             window = np.clip(samples[start : start + _WINDOW] * self._louder, -1, 1)
             self._detector.accept_waveform(window)
@@ -349,15 +356,20 @@ class Session:
             while not self._pause.empty():
                 self._pause.pop()
             talked, self.talking = self.talking, bool(self._pause.is_speech_detected())
-            self.after += whole / RATE if self.talking else 0.0
+            self.after += whole / RATE if self.talking and not self.rings else 0.0
             self.quiet = 0.0 if self.talking else max(self.quiet, _PAUSE if talked else 0.0) + whole / RATE
         self._left = samples[whole:]
-        self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
         self._heard += whole
         speech = bool(self._detector.is_speech_detected())
         change = speech if speech != self._speech else None
         self._speech = speech
         return change, list(self._finished())
+
+    def _fades(self) -> bool:
+        rows = self._recent[-int(_WORDS * RATE) :]
+        rows = rows[len(rows) % _WINDOW :].reshape(-1, _WINDOW)
+        loud = np.sqrt((rows**2).mean(axis=1))
+        return len(loud) > 0 and bool(loud[-round(_PAUSE * RATE / _WINDOW) :].max() < loud.max() * _SOFTER)
 
     def mark(self) -> None:
         """From here on, `after` counts the seconds in which somebody speaks."""
