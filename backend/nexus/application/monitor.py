@@ -23,7 +23,7 @@ LIMITS = {"cpu": 92.0, "memory": 92.0, "disk": 95.0, "battery": 15.0}
 HOLD_SECONDS = 60
 # How long the readings of every minute are kept, for the charts of the Machine screen.
 READINGS_KEPT = timedelta(days=7)
-# A window is open: once a second. Nobody is looking: every ten seconds is enough for alerts.
+# Somebody sees the readings: once a second. Nobody is looking: every ten seconds is enough for alerts.
 WATCHED, UNWATCHED = 1.0, 10.0
 CLEAR_MARGIN = 5.0
 
@@ -83,6 +83,8 @@ class Monitor:
         self._minute: list[Vitals] = []
         self._minute_key = ""
         self.observers: list[Callable[[Vitals], None]] = []
+        self._hidden = 0
+        self._back = asyncio.Event()
 
     @property
     def latest(self) -> Vitals:
@@ -92,6 +94,17 @@ class Monitor:
         vitals = self.machine.vitals()
         self.history.append(vitals)
         return vitals
+
+    @property
+    def watched(self) -> bool:
+        """Whether somebody can see the readings. A hidden window listens to the news like one on the screen."""
+        return self._bus.watchers > self._hidden
+
+    def windows_hidden(self, count: int) -> None:
+        """So many windows of NEXUS are open and not on the screen. The shell, which hides them, says so."""
+        self._hidden = count
+        if self.watched:
+            self._back.set()
 
     async def watch(self) -> None:
         while True:
@@ -104,8 +117,11 @@ class Monitor:
                     observer(vitals)
             except Exception:
                 log.exception("A reading of the machine failed")
-            # NEXUS listens to its own events all day. Only somebody who looks at the readings needs them every second.
-            await asyncio.sleep(WATCHED if self._bus.watchers else UNWATCHED)
+            # NEXUS listens to its own events all day. Only somebody who looks at the readings needs them every second,
+            # and whoever comes back to them does not wait until the pause is over.
+            self._back.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._back.wait(), WATCHED if self.watched else UNWATCHED)
 
     def _store(self, vitals: Vitals) -> None:
         """One averaged row per minute, so a week of history stays small."""
