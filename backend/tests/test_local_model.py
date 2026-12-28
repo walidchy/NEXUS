@@ -11,6 +11,8 @@ from typing import Any
 
 import pytest
 
+from nexus.infrastructure.hardware import Cores
+from nexus.infrastructure.llama import threads
 from nexus.providers.base import Offer, Turn
 from nexus.providers.choice import idle_for
 from nexus.providers.local import LocalModel
@@ -164,3 +166,36 @@ async def test_the_engine_keeps_no_old_conversations_in_memory(bench: Bench) -> 
 @pytest.mark.parametrize(("memory", "minutes"), [(6, 10), (8, 10), (16, 60), (32, 240)])
 def test_a_small_computer_gets_its_memory_back_early(memory: float, minutes: float) -> None:
     assert idle_for(memory) == minutes * 60
+
+
+@pytest.mark.parametrize(
+    ("processor", "cores", "writing", "reading"),
+    [
+        ("i5-1235U, two fast cores and eight slow ones", Cores(2, 8, 12), 6, 9),
+        ("i3-1215U, two fast cores and four slow ones", Cores(2, 4, 8), 4, 5),
+        ("Pentium 8505, one fast core and four slow ones", Cores(1, 4, 6), 3, 4),
+        ("i5-1240P, four fast cores and eight slow ones", Cores(4, 8, 16), 4, 11),
+        ("i7-12700H, six fast cores and eight slow ones", Cores(6, 8, 20), 4, 13),
+        ("i5-8250U, four cores that do two things each", Cores(4, 0, 8), 3, 3),
+        ("Ryzen 5 5500U, six cores that do two things each", Cores(6, 0, 12), 4, 5),
+        ("Ryzen 7 5800X, eight cores that do two things each", Cores(8, 0, 16), 4, 7),
+        ("the machine of GitHub", Cores(2, 0, 4), 4, 4),
+        ("two cores of a server", Cores(2, 0, 2), 2, 2),
+        ("one core", Cores(1, 0, 1), 1, 1),
+    ],
+)
+def test_an_answer_is_written_by_a_few_fast_cores_and_read_by_all_but_one(
+    processor: str, cores: Cores, writing: int, reading: int
+) -> None:
+    assert threads(cores) == (writing, reading), processor
+    assert cores.threads <= 4 or writing <= cores.threads / 2, "half of the processor is left to the user"
+
+
+async def test_the_engine_is_told_how_many_threads_write_and_how_many_read(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("nexus.infrastructure.hardware.cores", lambda: Cores(2, 8, 12))
+    await ask(bench.model(), "Hello?")
+    started = json.loads(bench.log.read_text().splitlines()[0])["argv"]
+    assert started[started.index("--threads") + 1] == "6"
+    assert started[started.index("--threads-batch") + 1] == "9"
