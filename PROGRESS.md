@@ -357,8 +357,8 @@ three minutes from installing to the first spoken task were not timed.
 | Reads, tokens a second | 101 | 257 | 39 | 74 |
 | Writes, tokens a second | 8.0 | 14.0 | 4.3 | 8.2 |
 | Memory: all, and the part that cannot be given back | 2.7 and 1.5 GB | 4.0 and 1.5 GB | 5.8 GB | 5.8 and 2.9 GB |
-| Tasks done right | 34 of 47 | **55 of 55** in 8 minutes, twice in a row; 53 and 54 in the runs before | 47 of 47 in hours | 50 of 55 in 20 minutes |
-| First word, median and slowest twentieth | not timed | 2.5 and 11 s | not timed | 4.9 and 44 s |
+| Tasks done right | 34 of 47 | **53, 54, 55, 55 and 54 of 55** in the last five runs, 8 to 12 minutes each | 47 of 47 in hours | 50 of 55 in 20 minutes |
+| First word, median and slowest twentieth | not timed | 2.4 to 2.6 and 11 to 18 s | not timed | 4.9 and 44 s |
 
 The larger Gemma did no better in twice the time (it was run before the last of the changes below), so the quick one is
 what NEXUS offers on every computer. The larger ones stay in the list for who wants them.
@@ -379,6 +379,9 @@ advice. What went wrong on the way, all of it seen from a real model:
   itself and hands that over with what was read. A number that does not follow from what was read is asked back, before it
   stands in a file or is said aloud. Seven bills, and one table asked about in three languages, each twice with the
   real model: 8 of 8, in 5 to 32 s.
+- Asked how many lines a file has, it looked at the list of the folder and answered with the bytes. Lines and words are
+  counted for it as well, and a list is not taken for an answer to that. Four questions in three languages, three times
+  each with the real model: 12 of 12.
 - It cannot count days: 48 until the first of June, where it is 155. A date that is asked about is now counted before the
   question gets to it, and it reads the weekday off the same line. Six questions about dates in three languages, each
   twice with the real model: 12 of 12.
