@@ -35,6 +35,11 @@ _TO_ADD_UP = re.compile(
     r"|\bch[7h]al (?:khsert|serft|khlles)",
     re.I,
 )
+_HOW_LONG = re.compile(
+    r"\bhow many (?:lines|words|rows)\b|\bword count\b|\bcombien de (?:lignes|mots)\b|\bnombre de (?:lignes|mots)\b"
+    r"|\bch[7h]al (?:mn |dyal |d )?(?:ster|star|stour|lignes?|kelma|kelmat|mots?)\b",
+    re.I,
+)
 # The line of a bill that says how much it is, and what stands beside it without being an amount.
 _AMOUNT = re.compile(r"\b(?:total|to pay|amount|due|net|montant|à payer|somme)\b", re.I)
 _DATE = re.compile(r"\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b|\d+ ?%")
@@ -62,6 +67,22 @@ def added_up(asked: str, texts: dict[str, str]) -> str:
     if len(known) < 2 or len(known) != len(amounts):
         return ""
     return f"(NEXUS has added this up: {' + '.join(map(_said, known))} = {_said(sum(known))}.)"
+
+
+def asks_how_long(asked: str) -> bool:
+    """Whether somebody wants to know how many lines or words a file has."""
+    return bool(_HOW_LONG.search(asked))
+
+
+def how_long(asked: str, texts: dict[str, str]) -> str:
+    """How many lines and words the files have that were read whole, when that is what was asked."""
+    if not asks_how_long(asked) or not texts:
+        return ""
+    counts = [
+        f"{Path(name).name} has {len(text.splitlines())} lines and {len(text.split())} words"
+        for name, text in texts.items()
+    ]
+    return f"(NEXUS has counted: {'; '.join(counts[:6])}.)"
 
 
 def _columns(text: str) -> list[tuple[str, list[float]]]:

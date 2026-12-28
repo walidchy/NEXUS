@@ -2,7 +2,7 @@
 
 import pytest
 
-from nexus.application.sums import added_up, made_up
+from nexus.application.sums import added_up, how_long, made_up
 
 BUDGET = "item,amount\nrent,3200\nfood,1400\ntransport,350\ninternet,299\n"
 SALES = "month,sold,returned\nJune,7310,12\nJuly,9155,30\nAugust,3980,4\n"
@@ -94,3 +94,17 @@ def test_what_is_added_up(texts: dict[str, str], added: str) -> None:
 )
 def test_what_asks_for_a_sum(asked: str) -> None:
     assert added_up(asked, _files(BUDGET))
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "how many words does my essay have?",
+        "combien de mots dans mon texte ?",
+        "ch7al dyal lkelmat? ch7al mn kelma fih?",
+        "word count of a.txt",
+    ],
+)
+def test_words_are_counted_when_somebody_asks(asked: str) -> None:
+    assert how_long(asked, _files("one two\nthree\n")) == "(NEXUS has counted: 1.txt has 2 lines and 3 words.)"
+    assert how_long("what does my essay say?", _files("one two\nthree\n")) == ""

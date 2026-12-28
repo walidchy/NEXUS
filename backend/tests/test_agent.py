@@ -497,6 +497,20 @@ async def test_an_address_is_no_file_and_no_reason_to_stop(desk: Desk) -> None:
     assert desk.model.asked[1][-1]["content"].startswith("FAILED: that is an address on the web and not a file.")
 
 
+async def test_the_lines_and_words_of_a_file_are_counted(desk: Desk) -> None:
+    """Asked how many lines notes.txt has, a real model said that it has 87 bytes: that is what the list of a folder tells."""
+    (desk.home / "Documents" / "notes.txt").write_text("one two three\nfour five\nsix\n")
+    look: list[Use] = [("files.list", {"path": "Documents"})]
+    desk.plays(look, "It has 87 bytes.", [("files.read", {"path": "Documents/notes.txt"})], "It has 3 lines.")
+    plan, answer = await desk.ask("how many lines does notes.txt in my documents have?")
+    assert states(plan) == [("files.list", "done"), ("files.read", "done")] and answer == "It has 3 lines."
+    assert desk.model.asked[3][-1]["content"].endswith("(NEXUS has counted: notes.txt has 3 lines and 6 words.)")
+    # A list is enough for a question about the folder.
+    desk.plays(look, "Three files.")
+    plan, answer = await desk.ask("how many files are in my documents folder, all in all?")
+    assert states(plan) == [("files.list", "done")] and answer == "Three files."
+
+
 # -- who decides ---------------------------------------------------------------------------------
 
 

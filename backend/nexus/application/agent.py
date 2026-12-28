@@ -50,7 +50,7 @@ from nexus.application.second_look import (
     nothing_wrote,
     says_it_wrote,
 )
-from nexus.application.sums import added_up, made_up, work_it_out
+from nexus.application.sums import added_up, asks_how_long, how_long, made_up, work_it_out
 from nexus.domain.clock import now
 from nexus.domain.language.days import counted
 from nexus.domain.language.text import aloud, complete, fold
@@ -378,8 +378,9 @@ class Agent:
                             texts[step.data["path"]] = result
                         if "outside" in brought or step.data.get("named_outside"):
                             result = quoted(result)
-                        if small and not parts and call is calls[-1] and (added := added_up(plan.request, texts)):
-                            result = f"{result}\n\n{added}"
+                        if small and not parts and call is calls[-1]:
+                            helps = [added_up(plan.request, texts), how_long(plan.request, texts)]
+                            result = "\n\n".join([result, *filter(None, helps)])
                         if then := self._registry.get(step.tool).then:
                             result = f"{result}\n{then}"
                     seen[key] = changes
@@ -407,6 +408,9 @@ class Agent:
         found = doubt_a_small_model(
             task.talk[-1]["content"], text, left, acted, changed, well, lambda: missed(text, self._box)
         )
+        looked = {step.tool for step in plan.steps if step.state in SATISFIED}
+        if not found.again and asks_how_long(plan.request) and looked == {"files.list"}:
+            return Doubt(_READ_IT, found.claims)
         if not found.again and (numbers := self._made_up(task, text)):
             return Doubt(work_it_out(numbers), found.claims)
         return found
@@ -847,6 +851,10 @@ _ABOUT = ("path", "name", "app", "address", "text", "message", "role")
 _COMMANDS = frozenset({"shell.run", "code.run"})
 _CREATES = frozenset({"files.write", "files.folder"})
 # Tools whose `path` is one file. A small model often leaves out where it is.
+_READ_IT = (
+    "A list does not say how much is written in a file. Read it now with files_read, and answer from what you get. Do not "
+    "mention this message."
+)
 # Nothing of it may mean something to a command line.
 _A_REPOSITORY = re.compile(
     r"https?://(?:(?:github|gitlab|bitbucket|codeberg)\.(?:com|org)/[\w.-]+/[\w.-]+|[\w.-]+/[\w./-]+\.git)/?"
