@@ -13,9 +13,11 @@ import pytest
 
 from nexus.bootstrap import Nexus
 from nexus.domain.language.arabic import is_arabic
+from nexus.domain.language.types import Language
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
 from nexus.voice.assistant import Assistant, Mode, back_to, envelope, pieces
 from nexus.voice.engine import Heard as Understood
+from nexus.voice.engine import VoiceError
 from nexus.voice.recorder import Recorder, read
 from nexus.voice.report import summary
 from nexus.voice.wake import Heard
@@ -852,6 +854,48 @@ async def test_a_yes_before_it_has_said_what_for_allows_nothing(room: Room, shop
     assert room.assistant.view.asking == plan.id, "after it stopped for nothing once, a yes needs its name"
     await over_it(room, "Jarvis, yes.")
     assert room.assistant.view.asking is None
+
+
+async def test_who_speaks_while_the_next_sentence_is_being_made_stops_it_too(room: Room) -> None:
+    """A slow computer, or a model that still writes: nothing is played, and NEXUS is not done."""
+    await speaking(room)
+    room.assistant._echo.still = True  # type: ignore[attr-defined]
+    await room.hear(0, 0, 0, 0)
+    assert room.mode is Mode.SPEAKING
+    await over_it(room, "Stop.")
+    assert room.mode is Mode.LISTENING and not room.loudspeaker.playing
+
+
+async def test_when_its_voice_fails_while_somebody_speaks_it_listens(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """There is nothing to go back to. It must not wait for a sentence that never comes."""
+    fails = asyncio.Event()
+
+    async def sound(text: str, language: str) -> tuple[np.ndarray, int]:
+        if room.engine.spoken:
+            await fails.wait()
+            raise VoiceError("The voice stopped.")
+        room.engine.spoken.append(text)
+        return np.zeros(RATE // 10, np.float32), RATE
+
+    await awake(room)
+    monkeypatch.setattr(room.engine, "sound", sound)
+    room.engine.spoken.clear()
+    answer = "Your disk is nearly full today. The largest folder is the one with films."
+    room.assistant._begin(room.assistant._speak(answer, Language.ENGLISH))
+    await room.until(Mode.SPEAKING)
+    await room.quiet(0.3)
+    await room.hear(SPEECH)
+    assert room.mode is Mode.HEARING
+    fails.set()
+    await room.settle()
+    room.engine.next.append("how much RAM is free?")
+    monkeypatch.undo()
+    await room.hear(SPEECH, SPEECH, 0)
+    await room.settle()
+    assert room.assistant._held is None
+    assert asked(room)[-1] == "how much RAM is free?"
 
 
 async def test_what_begins_with_its_last_word_is_heard_whole(room: Room) -> None:

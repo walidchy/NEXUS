@@ -85,11 +85,12 @@ class FakeEcho:
 
     def __init__(self, loudspeaker: FakeLoudspeaker, own: int) -> None:
         self._loudspeaker, self._own = loudspeaker, own
+        self.still = False  # a test says that the room has been quiet for a while, though NEXUS is not done yet
 
     @property
     def at_work(self) -> bool:
-        return self._loudspeaker.playing
+        return self._loudspeaker.playing and not self.still
 
     def clean(self, block: np.ndarray, far: np.ndarray) -> Left:
         loud = int(np.abs(block).max())
-        return Left(block, 0.0 if loud in {0, self._own} else 1.0)
+        return Left(block, 0.0 if loud in {0, self._own} or not self.at_work else 1.0)

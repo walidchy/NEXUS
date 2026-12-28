@@ -190,6 +190,8 @@ class Assistant:
         self._weighing: asyncio.Task[None] | None = None
         # After it stopped for nothing once, it goes on speaking and only listens to what is said beside it.
         self._beside: Session | None = None
+        # While the next sentence is still being made nothing is played, and any speech is somebody else's.
+        self._between: Session | None = None
         # Reminders that are due and a briefing at its hour, until nobody is speaking.
         self._to_tell: deque[dict[str, Any]] = deque()
         # Called, and not greeted yet. The end of the name is often heard as speech, which is no reason to stay silent.
@@ -305,9 +307,13 @@ class Assistant:
         return self.view.mode in _AWAKE
 
     @property
+    def _speaks(self) -> bool:
+        """Whether what it has to say is heard, and not only shown."""
+        return self._settings.current.voice.speak and bool(self._engine.status()["voice"])
+
+    @property
     def _greets_aloud(self) -> bool:
-        voice = self._settings.current.voice
-        return voice.greeting and voice.speak and bool(self._engine.status()["voice"])
+        return self._settings.current.voice.greeting and self._speaks
 
     async def _apply(self) -> None:
         """Make the microphone and the detectors fit the settings."""
@@ -517,7 +523,14 @@ class Assistant:
         """Its name was not said, but somebody may speak. The first time, NEXUS stops for it. If that was for nobody, a
         television or two people who talk, it goes on, and from then on it only listens beside what it says. So it does
         on a computer whose loudspeaker is so poor that it takes its own voice for another."""
-        begins = other > _SOMEBODY and not self._settling and bool(self._engine.status()["ears"])
+        listens = not self._settling and bool(self._engine.status()["ears"])
+        if listens and self._speaks and not self._echo.at_work:
+            self._between = self._between or await asyncio.to_thread(self._engine.session, "push")
+            change, _ = await asyncio.to_thread(self._between.feed, block.tobytes())
+            other = 1.0 if change else 0.0
+        else:
+            self._between = None
+        begins = listens and other > _SOMEBODY
         if self._beside or (begins and (self._went_on or self._fooled >= _FOOLED)):
             if self._beside is None:
                 self._beside = await self._new_session()
@@ -801,7 +814,8 @@ class Assistant:
     def _again(self, seconds: float | None = None) -> None:
         """Listen for what follows, without the wake phrase."""
         now = self._clock()
-        self._session = None
+        self._session, self._held = None, None
+        self._goes_on.set()
         # A question of NEXUS stays open at least as long as it takes to think about it.
         self._meant_until = now + max(seconds or 0.0, _OPEN)
         # Told to keep listening, it rests after two minutes of silence. Past the first seconds it needs its name.
@@ -838,7 +852,7 @@ class Assistant:
         for task in (turn, weighing):
             if task and task is not asyncio.current_task() and not task.done():
                 task.cancel()
-        self._held, self._beside, self._went_on = None, None, 0
+        self._held, self._beside, self._between, self._went_on = None, None, None, 0
         self._goes_on.set()
 
     async def _remind(self, note: dict[str, Any]) -> None:
@@ -849,7 +863,7 @@ class Assistant:
         text, language = note["title"], language_of(note["title"])
         if note["kind"] == "reminder":
             text = say("remind.due", language, text=text)
-        if not self._settings.current.voice.speak or not self._engine.status()["voice"]:
+        if not self._speaks:
             self._chime(chimes.WAKE)
         await self._speak(text, language)
         self._last_word = self._clock()  # the voice was loaded for this, and leaves the memory again
@@ -1215,7 +1229,7 @@ class Assistant:
     async def _say(self, words: AsyncIterator[str], language: Language, keep: bool = False) -> None:
         """Say it as it comes, and show each piece when it is heard: the words do not run ahead of the voice."""
         self._show()
-        if not self._settings.current.voice.speak or not self._engine.status()["voice"]:
+        if not self._speaks:
             # The answer is on the screen. Give the user a moment to read it.
             text = " ".join([part async for part in words])
             self._remember(text, language, keep)
