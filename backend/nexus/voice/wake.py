@@ -100,7 +100,10 @@ _TAPER = np.pad(np.hanning(401)[:-1], (_FRAME - 400) // 2)
 
 @dataclass(frozen=True, slots=True)
 class Head:
-    """Says how much a look resembles each phrase it was trained for, from 0 to 1."""
+    """Says how much a look resembles each phrase it was trained for, from 0 to 1.
+
+    It may be several that learned apart from each other, one behind the other in each table. Then it is their mean: what
+    only one of them takes for a call is rarely one."""
 
     names: tuple[str, ...]
     mean: Array
@@ -113,7 +116,8 @@ class Head:
         for weights, bias in self.layers[:-1]:
             value = np.maximum(value @ weights + bias, 0)
         weights, bias = self.layers[-1]
-        return np.asarray(1 / (1 + np.exp(-np.clip(value @ weights + bias, -30, 30))), np.float32)
+        told = 1 / (1 + np.exp(-np.clip(value @ weights + bias, -30, 30)))
+        return np.asarray(told if told.ndim == 2 else told.mean(axis=0), np.float32)
 
     def save(self, path: Path) -> None:
         parts = {
