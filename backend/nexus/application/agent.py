@@ -75,9 +75,10 @@ from nexus.tools.shell import missed, table_it_cannot_read
 
 log = logging.getLogger(__name__)
 Tell = Callable[[str | None], None]
-# How far one task may go. A model that has not finished by then is asked to say where it stands.
-MAX_ROUNDS = 24
-MAX_SECONDS = 20 * 60.0
+# How far one task may go. A model that has not finished by then is asked to say where it stands. A small one goes round
+# in circles long before; a strong one that builds something in a project reads, writes and tries it for a long while.
+MAX_ROUNDS, MAX_ROUNDS_STRONG = 24, 60
+MAX_SECONDS, MAX_SECONDS_STRONG = 20 * 60.0, 45 * 60.0
 # How often in a row, with nothing changed in between, one tool may fail before it is closed for the task.
 MAX_FAILURES = 3
 # The longest thing a model writes in one go is a file: a quarter of what it can hold, within these bounds. One that
@@ -311,9 +312,12 @@ class Agent:
         # An answer given earlier in this conversation may quote a page that was read then.
         earlier = told.outside = any(turn["content"].startswith(_QUOTE) for turn in task.history[:-1])
         outside = False
+        rounds, seconds = (
+            (MAX_ROUNDS, MAX_SECONDS) if task.model.needs_help else (MAX_ROUNDS_STRONG, MAX_SECONDS_STRONG)
+        )
         while True:
-            if told.rounds >= MAX_ROUNDS or time.perf_counter() - task.began > MAX_SECONDS:
-                told.stopped = "steps" if told.rounds >= MAX_ROUNDS else "time"
+            if told.rounds >= rounds or time.perf_counter() - task.began > seconds:
+                told.stopped = "steps" if told.rounds >= rounds else "time"
                 work.append({"role": "user", "content": STOP})
                 told.text = await self._last_words(task)
                 return

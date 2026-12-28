@@ -593,9 +593,10 @@ async def test_a_strong_model_may_say_why_it_did_not_work(house: House, home: Pa
 
 async def test_the_last_word_of_a_task_is_asked_for_with_the_same_tools(house: House) -> None:
     """A thought is signed together with the tools, and what was read is cached with them, so they stay where they are."""
-    from nexus.application.agent import MAX_ROUNDS
+    from nexus.application.agent import MAX_ROUNDS, MAX_ROUNDS_STRONG
 
-    looks = [[("files.list", {"path": "documents", "pattern": f"*{number}"})] for number in range(MAX_ROUNDS)]
+    assert MAX_ROUNDS_STRONG > MAX_ROUNDS, "work in a project takes longer than a small model stays on the way"
+    looks = [[("files.list", {"path": "documents", "pattern": f"*{number}"})] for number in range(MAX_ROUNDS_STRONG)]
     house.plays(*looks, "I looked everywhere.")
     await house.ask("look for something in my documents, however long it takes")
     assert house.service.manner[-1] == (False, True) and house.service.offered[-1] == house.service.offered[0] != []

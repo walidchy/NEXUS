@@ -203,6 +203,17 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Il me faut ton autorisation : {steps}. J'y vais ?",
         "Khassni l-idn dyalek: {steps}. Ndirha?",
     ),
+    # One yes for the whole task: every file, or every command, in that place.
+    "wake.ask_files": (
+        "I need your permission to change files in {place}. Shall I?",
+        "Il me faut ton autorisation pour modifier des fichiers dans {place}. J'y vais ?",
+        "Khassni l-idn dyalek bach nbeddel l-fichiers f {place}. Ndirha?",
+    ),
+    "wake.ask_commands": (
+        "I need your permission to run commands in {place}. Shall I?",
+        "Il me faut ton autorisation pour lancer des commandes dans {place}. J'y vais ?",
+        "Khassni l-idn dyalek bach nkheddem commandat f {place}. Ndirha?",
+    ),
     "wake.on_screen": (
         "This one needs a click on the screen: {step}.",
         "Celle-ci demande un clic sur l'écran : {step}.",
@@ -277,14 +288,14 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "agent.you_said_no": ("You said no to it.", "Vous avez dit non.", "Ma bghitihach."),
     "agent.was_done": ("What was done: {steps}.", "Ce qui a été fait : {steps}.", "Li tdar: {steps}."),
     "agent.stopped_steps": (
-        "I stopped after {count} rounds of work, and it is not finished.",
-        "Je me suis arrêté après {count} tours de travail, et ce n'est pas terminé.",
-        "7best mn b3d {count} dyal l-marrat, w mazal ma salat.",
+        "I stopped after {count} rounds of work, and it is not finished. Say “go on”, and I continue.",
+        "Je me suis arrêté après {count} tours de travail, et ce n'est pas terminé. Dis « continue », et je reprends.",
+        "7best mn b3d {count} dyal l-marrat, w mazal ma salat. Gol “kemmel”, w nkemmel.",
     ),
     "agent.stopped_time": (
-        "I stopped because it was taking too long, and it is not finished.",
-        "Je me suis arrêté car c'était trop long, et ce n'est pas terminé.",
-        "7best 7it tawlat bezzaf, w mazal ma salat.",
+        "I stopped because it was taking too long, and it is not finished. Say “go on”, and I continue.",
+        "Je me suis arrêté car c'était trop long, et ce n'est pas terminé. Dis « continue », et je reprends.",
+        "7best 7it tawlat bezzaf, w mazal ma salat. Gol “kemmel”, w nkemmel.",
     ),
     "agent.cut": (
         "Your text was longer than this model can read at once, so I left out a part in the middle.",
