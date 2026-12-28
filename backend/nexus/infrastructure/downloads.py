@@ -26,6 +26,10 @@ _PARAKEET = (
     "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/"
     "1b9656b62082e659d631466eedad15e7fa75b2e0/"
 )
+_KOKORO = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/"
+_ENGLISH_WORDS = (
+    "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/d384ef19c482b7ada4a247f3441a652c9c3a7c87/"
+)
 _FIHRIA = "https://huggingface.co/fihriaLab/fihrIA-ASR-0.6B-GGUF/resolve/9214202587e33a5d26772567df96ab529b5e5343/"
 
 
@@ -196,6 +200,30 @@ _PARTS = [
         "voice",
         unpack=True,
     ),
+    Part(
+        "george",
+        _KOKORO,
+        "",
+        92886853,
+        "voice",
+        files=(
+            File(
+                "onnx/model_quantized.onnx",
+                "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478",
+                92361116,
+            ),
+            File("voices/bm_george.bin", "c4b235a4c1f2cd3b939fed08b899ce9385638b763f7b73a59616c4fc9bd6c9bc", 522240),
+            File("tokenizer.json", "77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34", 3497),
+        ),
+    ),
+    Part(
+        "english-words",
+        _ENGLISH_WORDS,
+        "",
+        6366635,
+        "voice",
+        files=(File("lexicon-gb-en.txt", "c4cbb37316f62210dff52718a7afcaae24f50c032cc75ab47ae67b831d1049e7", 6366635),),
+    ),
 ]
 if _found := _engine():
     _PARTS.append(_found)
@@ -278,6 +306,14 @@ PACKS = {
             "Supertonic 3. Ten voices that speak English, French and Darija.",
             "OpenRAIL-M",
             ("supertonic",),
+        ),
+        Pack(
+            "voice-george",
+            "voice",
+            "George",
+            "A British man, for English: a voice of Kokoro 82M by hexgrad. The other languages stay with Speech.",
+            "Apache-2.0",
+            ("george", "english-words"),
         ),
     )
 }
@@ -408,6 +444,7 @@ class Downloads:
             staging.mkdir(parents=True, exist_ok=True)
             for file in part.files:
                 kept = staging / file.name
+                kept.parent.mkdir(parents=True, exist_ok=True)
                 if not (kept.is_file() and await asyncio.to_thread(_digest, kept) == file.sha256):
                     partial = kept.with_name(kept.name + ".part")
                     await self._fetch(part.url + file.name, partial, file.sha256, state)

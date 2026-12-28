@@ -461,9 +461,18 @@ class WindowSave(_Change[SaveParams]):
     @staticmethod
     def _file(params: SaveParams, box: Toolbox) -> Path | None:
         """Where it goes. Nothing is written over, so a name that is taken is refused, unless it is that of what is open."""
+        work = at_work(box)
+        pages = [number for number, one in enumerate(work.listed, start=1) if one.long]
+        if pages and not any(work.listed[number - 1].value.strip() for number in pages):
+            # A small model saved what it only thought it had written.
+            raise ToolError(
+                "Nothing was saved, because nothing is written there yet. "
+                f"Your next call: window_write(field: {pages[0]}, lines: […])",
+                absent=True,
+            )
         if not params.file.strip():
             return None
-        file, title = files.place(params.file, asked(), box), fold(at_work(box).home.title)
+        file, title = files.place(params.file, asked(), box), fold(work.home.title)
         if not file.parent.is_dir():
             raise ToolError(f"There is no folder {file.parent.name} there. Choose another folder, like Desktop.")
         if files.there(file) and fold(file.stem) not in title:

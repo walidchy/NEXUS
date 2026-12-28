@@ -182,11 +182,10 @@ def opened_in_an_editor(programs: Path, folder: Path | str, ago: float = 0.0, li
 
 @pytest.fixture
 def programs(home: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Where the programs of this user keep their settings, whatever the system is."""
     folder = home / "AppData" / "Roaming"
     folder.mkdir(parents=True)
-    monkeypatch.setenv("APPDATA", str(folder))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(folder))
-    monkeypatch.setattr("nexus.infrastructure.recent.sys.platform", "linux")
+    monkeypatch.setattr("nexus.infrastructure.recent._settings_of_programs", lambda: folder)
     return folder
 
 

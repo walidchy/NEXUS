@@ -48,7 +48,7 @@ class ModelChoice(_Section):
     embedder: str = ""
 
 
-Speaker = Literal["vega", "nova", "mira", "lyra", "electra", "castor", "atlas", "orion", "altair", "rigel"]
+Speaker = Literal["vega", "nova", "mira", "lyra", "electra", "castor", "atlas", "orion", "altair", "rigel", "george"]
 
 
 Hears = Literal["european", "darija"]
@@ -58,7 +58,7 @@ WakePhrase = Literal["hey_jarvis", "wake_up_jarvis", "fi9_jarvis", "hey_nexus"]
 # What a new installation of 0.3 listened for.
 _THREE_PHRASES = ["hey_jarvis", "wake_up_jarvis", "hey_nexus"]
 # Which generation of defaults this version writes its settings with. See `readable`.
-_WRITTEN = 8
+_WRITTEN = 9
 
 
 class Voice(_Section):
@@ -76,9 +76,12 @@ class Voice(_Section):
     device: str = ""
     speed: float = Field(default=1.0, ge=0.6, le=1.8)
     volume: float = Field(default=0.9, ge=0, le=1)
-    speaker: Speaker = "atlas"
+    # George speaks English only. What is said in another language, and all of it until his part is here, says Atlas.
+    speaker: Speaker = "george"
     # What the user speaks: English or French, or Darija with both of them in it. Each has a hearing of its own.
     hears: Hears = "european"
+    # The window that comes when NEXUS is called: the small one over any application, or the whole one.
+    shows: Literal["small", "full"] = "small"
 
 
 class Alerts(_Section):
@@ -153,6 +156,9 @@ def readable(saved: dict[str, Any]) -> Settings:
         if voice.get("wake_word") is True and voice.get("claps") is False:
             # Whoever said yes to hands-free was never offered the claps, and wondered why nothing happened.
             voice["claps"] = True
+    if isinstance(voice, dict) and before < 9 and voice.get("speaker") == "atlas":
+        # The voice of a new installation until 0.7. Where nobody chose another one, George took his place.
+        del voice["speaker"]
     if kept:
         kept["written"] = _WRITTEN
     if isinstance(voice, dict) and voice.get("phrases") == _THREE_PHRASES:

@@ -1,8 +1,10 @@
-"""What a small model is told beside a request that is about the window of a program.
+"""What a small model is told beside a request that is about the window of a program, and beside the opening of that program.
 
 Asked to open Notepad, write a list and save it, a model of two billion numbers opens Notepad and then writes a file with
 another tool. A sentence in its instructions or in the description of a tool did not change that. One line beside the
-request does, because that is the last thing it reads: which program is meant, and with which tool to begin.
+request does, because that is the last thing it reads: which program is meant, and with which tool to begin. Once in ten
+times it then wrote “Shopping list” into a window that it had not read, and told the user that the list was there. With
+the next call as the last words after the program was opened, it reads the window first, and writes all of the list.
 """
 
 import re
@@ -13,6 +15,7 @@ from nexus.domain.language.known import program_of
 from nexus.domain.language.text import find_phrase, keys
 from nexus.infrastructure.hands import HandsError, Window
 from nexus.infrastructure.hosts import Application
+from nexus.providers.base import Turn
 from nexus.tools.base import Toolbox
 from nexus.tools.window import ahead, limits
 
@@ -31,6 +34,31 @@ _BETWEEN = frozenset(
 )
 _WINDOW = frozenset(["window", "fenetre", "fenetra", "l-fenetre", "l-fenetra"])
 _PROGRAM = _WINDOW | {"program", "app", "application", "programme", "logiciel", "appli"}
+_ONLY_OPENS = (
+    _OPENS
+    | _BETWEEN
+    | _PROGRAM
+    | {
+        *("please", "now", "for", "me", "can", "could", "you", "would", "i", "want", "to", "up", "a", "new"),
+        *(
+            "s'il",
+            "te",
+            "plait",
+            "peux",
+            "tu",
+            "moi",
+            "pour",
+            "maintenant",
+            "veux",
+            "je",
+            "un",
+            "une",
+            "nouveau",
+            "nouvelle",
+        ),
+        *("3afak", "daba", "liya", "bghit", "wahed"),
+    }
+)
 # What these are opened for, a file or a sum, NEXUS makes better without their window.
 _BETTER_WITHOUT = frozenset({"word", "excel", "powerpoint", "acrobat", "calculator", "copilot", "snipping-tool"})
 # Names of programs that are also words of every day: “what is the weather” is not about the program Weather.
@@ -44,7 +72,7 @@ _EVERYDAY = frozenset(
 
 
 class Beside:
-    """Says it for one task: the same request gets the same line however often it is read."""
+    """Says it for one task: the same turn gets the same line however often it is read."""
 
     def __init__(self, box: Toolbox) -> None:
         self._box = box
@@ -53,8 +81,12 @@ class Beside:
         # and begins with the other when it is asked to write before it has read.
         self.asked = self.program = ""
 
-    def __call__(self, content: str) -> str:
-        """The line for a turn of the user, or nothing. Only the turn that holds a request has the sentence before it."""
+    def __call__(self, turn: Turn) -> str:
+        """The line for this turn, or nothing. Only the turn that holds a request has the sentence before it."""
+        if turn["role"] == "tool":
+            opened = turn.get("call", {}).get("name") == "app.open" and turn["content"].startswith("OK")
+            return f'\nYour next call: window_read(app: "{self.program}")' if opened and self.program else ""
+        content = turn["content"]
         _, begins, asked = content.partition(FIRST)
         if not begins:
             return ""
@@ -73,6 +105,8 @@ class Beside:
             return ""
         for name, program, is_open in self._programs(windows):
             if _is_meant(name, said):
+                if not any(word[0].isalnum() for word in {*said} - _ONLY_OPENS - {*keys(name)}):
+                    return ""  # it is to be opened, and nothing is to be done in it
                 steps = "Begin with window_read." if is_open else "Begin with app_open, then window_read."
                 state = "is open on this computer" if is_open else "is a program on this computer"
                 self.program = program

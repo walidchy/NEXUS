@@ -26,6 +26,7 @@ from evals.screen import (
     Widget,
     text,
 )
+from nexus.application.instructions import FIRST
 from nexus.bootstrap import build
 from nexus.domain.plan import Plan, PlanState, Risk, Step, StepState
 from nexus.infrastructure.hands import Control
@@ -320,9 +321,7 @@ def beside(desk: Desk, request: str) -> None:
     def offered(*given: Any, **more: Any) -> list[dict[str, Any]]:
         found = offers(*given, **more)
         if line := BESIDE.get():
-            from nexus.application.instructions import FIRST
-
-            line(f"{FIRST}\n\n{request}")
+            line({"role": "user", "content": f"{FIRST}\n\n{request}"})
         return found
 
     desk.nexus.registry.offers = offered  # type: ignore[method-assign]
