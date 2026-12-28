@@ -1,0 +1,169 @@
+"""What a small model reads about a window.
+
+The controls are the ones that Windows Server 2025 and Windows 11 have shown to NEXUS, with their real names and numbers.
+"""
+
+import pytest
+
+from nexus.infrastructure.hands import Control, Window
+from nexus.tools.window import view
+
+
+def control(role: str, name: str = "", at: int = 0, **more: object) -> Control:
+    place = {"left": 10, "top": 24 * at, "width": 80, "height": 20}
+    return Control(at, name, role, **{**place, **more})  # type: ignore[arg-type]
+
+
+def row(*those: tuple[str, str] | tuple[str, str, dict[str, object]]) -> list[Control]:
+    return [control(one[0], one[1], at, **(one[2] if len(one) > 2 else {})) for at, one in enumerate(those)]
+
+
+SAVE_AS = row(
+    ("button", "&Help", {"key": "HelpButton"}),
+    ("splitbutton", "Details", {"key": "ViewControl"}),
+    ("button", "Organize"),
+    ("button", "New folder"),
+    ("treeitem", "Desktop", {"width": 0}),
+    ("treeitem", "Start of Quick Access - Desktop (pinned)"),
+    ("listitem", "Visual Studio 18"),
+    ("text", "File name:"),
+    ("edit", "File name:", {"key": "FileNameControlHost", "value": "Shopping"}),
+    ("combobox", "Save as type:", {"key": "FileTypeControlHost", "value": "Text documents (*.txt)", "state": "closed"}),
+    ("button", "Hide Folders"),
+    ("combobox", "Encoding:", {"value": "UTF-8", "state": "closed"}),
+    ("button", "Save", {"key": "1"}),
+    ("button", "Cancel", {"key": "2"}),
+    ("button", "Back (Alt + Left Arrow)", {"enabled": False}),
+    ("edit", "Search Box", {"key": "SearchEditBox"}),
+)
+OLDER = row(
+    ("edit", "Text Editor", {"key": "15", "long": True, "value": "Monday\r\ncall the bank"}),
+    ("text", ""),
+    ("text", "  Ln 1, Col 1"),
+    ("text", " UTF-8"),
+    ("menuitem", "File", {"state": "closed"}),
+    ("menuitem", "Edit", {"state": "closed"}),
+)
+
+
+# -- a window in a few lines ---------------------------------------------------------------------------
+
+
+def test_a_dialog_of_fifty_controls_becomes_five_lines() -> None:
+    listed = view.in_numbers(SAVE_AS)
+    assert view.written(Window(1, "Save as", "Notepad"), "Notepad", SAVE_AS, listed) == (
+        "Window “Save as” of Notepad\n"
+        "1. field “File name:”: Shopping\n"
+        "2. choice “Save as type:”: Text documents (*.txt)\n"
+        "3. choice “Encoding:”: UTF-8\n"
+        "4. button “Save”\n"
+        "5. button “Cancel”"
+    )
+
+
+def test_a_question_inside_a_window_hides_what_is_behind_it() -> None:
+    """The settings of the Notepad of Windows 11, after its switch for formatting was pressed."""
+    seen = row(
+        ("text", "Turn off formatting in Notepad"),
+        ("text", "This will clear all the formatting on files that are open. You can't recover the formatting."),
+        ("button", "Turn off", {"key": "PrimaryButton"}),
+        ("text", "Turn off", {"key": "ContentBlock"}),
+        ("button", "Cancel", {"key": "CloseButton"}),
+        ("text", "Appearance"),
+        ("button", "App theme", {"state": "closed"}),
+        ("button", "Word wrap", {"state": "off", "key": "WordWrapSwitch"}),
+        ("button", "Back", {"key": "Button"}),
+    )
+    assert view.asks(seen) and [one.name for one in view.in_numbers(view.in_front(seen))] == ["Turn off", "Cancel"]
+    # The tab of a page has a button of that name as well, and is no question.
+    tab = row(("tab", "Untitled"), ("button", "Close Tab", {"key": "CloseButton"}), ("button", "Settings"))
+    assert not view.asks(tab) and view.in_front(tab) == tab
+
+
+def test_what_has_to_be_scrolled_to_comes_last_and_says_so() -> None:
+    """The settings of that Notepad: two things are called “Spell check”, and one of them is the switch."""
+    away: dict[str, object] = {"left": 0, "top": 0, "width": 0, "height": 0, "beyond": True}
+    seen = row(
+        ("text", "Advanced", away),
+        ("button", "Recent Files", {**away, "state": "on", "key": "RecentFilesSwitch"}),
+        ("text", "Appearance"),
+        ("button", "Word wrap", {"state": "on", "key": "WordWrapSwitch"}),
+        ("button", "Spell check", {**away, "state": "closed", "key": "InternalExpander"}),
+        ("button", "Spell check", {**away, "state": "on", "key": "SpellCheckSwitch"}),
+        ("button", "Folded away", {"width": 0}),
+        ("combobox", "Language", {"value": "English", "choices": ("English", "French", "German")}),
+    )
+    listed = view.in_numbers(seen)
+    assert view.written(Window(1, "Notepad", "Notepad"), "Notepad", seen, listed) == (
+        "Window “Notepad” of Notepad\n"
+        "It says: Appearance · Advanced\n"
+        "1. switch “Word wrap” (on)\n"
+        "2. choice “Language”: English (or French, German)\n"
+        "3. switch “Recent Files” (on, further down)\n"
+        "4. button “Spell check” (further down)\n"
+        "5. switch “Spell check” (on, further down)"
+    )
+
+
+def test_a_page_is_shown_with_its_lines_and_what_is_around_it_in_one() -> None:
+    listed = view.in_numbers(OLDER)
+    assert view.written(Window(1, "monday - Notepad", "notepad"), "Notepad", OLDER, listed) == (
+        "Window “monday - Notepad” of Notepad\n"
+        "It says: Ln 1, Col 1 · UTF-8\n"
+        "1. page “Text Editor”:\nMonday\ncall the bank\n"
+        "2. menu “File”\n"
+        "3. menu “Edit”"
+    )
+
+
+def test_of_a_long_text_the_beginning_and_the_end_are_shown() -> None:
+    held = "\r".join(f"line {number}" for number in range(200))
+    seen = row(("document", "Text editor", {"long": True, "value": held}))
+    shown = view.written(Window(1, "a", "a"), "A", seen, view.in_numbers(seen), 100)
+    assert (
+        "line 0\nline 1" in shown and shown.endswith("line 198\nline 199") and "\n[…]\n" in shown and len(shown) < 200
+    )
+
+
+def test_a_field_that_can_only_be_read_is_said_with_its_text() -> None:
+    seen = row(
+        ("text", "Status", {"value": "The disk is full"}), ("text", "Desktop", {"value": "Desktop"}), ("button", "OK")
+    )
+    assert "It says: Status: The disk is full · Desktop\n" in view.written(
+        Window(1, "a", "a"), "A", seen, view.in_numbers(seen)
+    )
+
+
+def test_a_hundred_buttons_leave_room_for_the_fields() -> None:
+    seen = [control("button", f"b{at}", at) for at in range(60)] + [
+        control("edit", "Name", 60),
+        control("checkbox", "Yes", 61),
+    ]
+    listed = view.in_numbers(seen)
+    assert len(listed) == view.LISTED and [one.name for one in listed[-2:]] == ["Name", "Yes"]
+    assert view.written(Window(1, "a", "a"), "A", seen, listed).endswith("(32 more are not listed)")
+
+
+def test_what_nobody_can_use_gets_no_number() -> None:
+    seen = [
+        control("button", "", 0),
+        control("button", "Grey", 1, enabled=False),
+        control("button", "Folded away", 2, width=0),
+        control("button", "OK", 3),
+        control("button", "OK", 3),
+        control("edit", "", 4),
+    ]
+    assert [(one.role, one.name) for one in view.in_numbers(seen)] == [("button", "OK"), ("edit", "")]
+
+
+@pytest.mark.parametrize(
+    ("name", "label"),
+    [
+        ("&Save\tCtrl+S", "Save"),
+        ("Save As...\tCtrl+Shift+S", "Save As..."),
+        ("Line 1,\nColumn 1", "Line 1, Column 1"),
+        ("Q & A", "Q & A"),
+    ],
+)
+def test_a_name_is_read_as_it_is_on_the_screen(name: str, label: str) -> None:
+    assert control("button", name).label == label
