@@ -49,7 +49,7 @@ That was fixed, and it had not been tried again when 0.2.0 was published.
 | A page that names every part and saves a report without names | Done | `test_diagnostics.py`, `e2e/journeys.spec.ts` |
 | Looking for a newer NEXUS, checking it and installing it after a yes | Done | `test_updates.py`, `check-upgrade.ps1` from the released 0.1.0 |
 | Ten orders of an ordinary day in the installed program | Done | `check-commands.ps1` |
-| Processor, memory and start measured on Windows | Done on the machine of GitHub, over the last five builds: ready in 2.3 to 5.0 s, 360 to 369 MB for the window and the service, 0.16 to 0.37% of the processor at rest. Waiting for its name: 2.1 to 2.6% of one core | `check-install.json`, `nexus selftest` |
+| Processor, memory and start measured on Windows | Done on the machine of GitHub, over the last five builds: ready in 2.6 to 4.0 s, 412 to 419 MB for the window and the service (it was 360 to 369 in 0.2), 0.20 to 0.39% of the processor at rest. Waiting for its name: 1.2 to 2.1% of one core in the last three | `check-install.json`, `nexus selftest` |
 | Tried by a person, with a real microphone | **Twice.** The first time the microphone did not open after an update from 0.1, which 0.2.0 fixed. With 0.2.0 it opened and NEXUS heard and answered, and four things were wrong: numbers 1 to 5 of the finishing pass below. Their fixes are not tried by a person yet | `docs/REPORT-0.2.md` |
 
 ## 0.3, it answers every time, and a phone can watch
