@@ -562,9 +562,9 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Processeur f {value}%. {name} howa li kayakol kter, {share}%.",
     ),
     "fact.memory": (
-        "{value}% of the {total} GB of memory are used, {free} GB are free. {name} uses the most, {used} GB.",
-        "{value} % des {total} Go de mémoire sont utilisés, {free} Go sont libres. {name} en utilise le plus, {used} Go.",
-        "Mkheddma {value}% mn {total} GB dyal RAM, ba9i {free} GB. {name} howa li kayakol kter, {used} GB.",
+        "Memory is {value}% full, {free} GB of {total} GB are free. {name} uses the most, {used} GB.",
+        "La mémoire est pleine à {value} %, {free} Go sur {total} sont libres. {name} en utilise le plus, {used} Go.",
+        "RAM 3amra b {value}%, ba9i {free} GB mn {total} GB. {name} howa li kayakol kter, {used} GB.",
     ),
     "fact.disk": (
         "The disk is {value}% full, {free} GB are free.",
@@ -828,9 +828,9 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Ah, l micro tfi. Ch3lo f Settings, f Voice.",
     ),
     "about.identity": (
-        "I'm NEXUS — an assistant that runs on your own computer, understands what you ask and does it, step by step.",
-        "Je suis NEXUS — un assistant qui tourne sur ton ordinateur, comprend ce que tu demandes et le fait, étape par étape.",
-        "Ana NEXUS — assistant li kaykhdem f l PC dyalek, kayfhem li katgoul w kaydiro, khetwa b khetwa.",
+        "I'm NEXUS. I run on your own computer, understand what you ask and do it, step by step.",
+        "Je suis NEXUS. Je tourne sur ton ordinateur, je comprends ce que tu demandes et je le fais, étape par étape.",
+        "Ana NEXUS. Kankhdem f l PC dyalek, kanfhem li katgoul w kandiro, khetwa b khetwa.",
     ),
     "about.version": (
         "This is NEXUS {version}.",

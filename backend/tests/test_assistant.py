@@ -1284,8 +1284,9 @@ async def test_the_words_are_shown_when_they_are_heard(room: Room) -> None:
     await turn
     watching.cancel()
     said = [text for mode, text in seen if mode is Mode.SPEAKING]
-    assert said == ["Memory is at 20%, 6.2 GB are free.", LONG], "piece by piece, as each one begins to sound"
-    assert room.engine.spoken[1:] == ["Memory is at 20%, 6.2 GB are free.", "python uses the most, 1.3 GB."]
+    parts = ["Memory is at 20%,", "6.2 GB are free.", "python uses the most, 1.3 GB."]
+    assert said == [parts[0], " ".join(parts[:2]), LONG], "piece by piece, as each one begins to sound"
+    assert room.engine.spoken[1:] == parts
 
 
 async def test_a_voice_that_fails_does_not_take_the_answer_with_it(room: Room) -> None:
@@ -1325,7 +1326,7 @@ async def test_a_second_call_while_the_answer_is_on_its_way_does_not_start_it_ov
     await room.until(Mode.SPEAKING, Mode.LISTENING)
     await room.until(Mode.LISTENING)
     assert asked(room) == ["how much RAM is free?"]
-    assert "of memory are used" in room.assistant.view.said
+    assert room.assistant.view.said.startswith("Memory is ")
 
 
 async def test_a_trial_counts_and_does_not_wake(room: Room) -> None:
@@ -1355,7 +1356,8 @@ def test_an_answer_is_spoken_in_short_pieces() -> None:
         ("Yes?", "Yes?"),
         ("Hello, Walid. What do you need?", "Hello, Walid. What do you need?"),
         ("Done. Downloads is open.", "Done. Downloads is open."),
-        ("Memory is at 20%, 6.2 GB are free. python uses the most, 1.3 GB.", "Memory is at 20%, 6.2 GB are free."),
+        # Every figure is a word, so this is longer than it looks.
+        ("Memory is at 20%, 6.2 GB are free. python uses the most, 1.3 GB.", "Memory is at 20%,"),
         (
             "The processor is at 12 percent, the memory at 61 percent and the disk at 70 percent. Nothing is wrong.",
             "The processor is at 12 percent,",
@@ -1383,6 +1385,31 @@ def test_the_first_piece_is_the_one_the_user_waits_for(text: str, first: str | N
     # Whatever is said, what is shown is the text as it was written, up to there.
     assert text[: cut[0][1]] == (first or text).rstrip("," if first and first not in text else "")
     assert cut[-1][1] == len(text)
+
+
+def test_the_pieces_grow_so_that_the_next_is_ready_in_time() -> None:
+    """While the first is heard the second is made, so nobody waits in the middle of an answer."""
+    text = (
+        "Chrome uses the most memory, 3.2 GB of the 16 GB you have, and VS Code comes second with 1.1 GB. The rest is "
+        "Windows itself, the antivirus and what starts with the computer, and none of it is out of the ordinary. You "
+        "could close the tabs you do not need. Nothing else is wrong."
+    )
+    cut = pieces(text)
+    assert [piece for piece, _ in cut] == [
+        "Chrome uses the most memory,",
+        "3.2 GB of the 16 GB you have,",
+        "and VS Code comes second with 1.1 GB.",
+        "The rest is Windows itself, the antivirus and what starts with the computer, and none of it is out of the "
+        "ordinary.",
+        "You could close the tabs you do not need. Nothing else is wrong.",
+    ]
+    assert [text[:end].endswith(piece) for piece, end in cut] == [True] * 5
+
+
+def test_only_the_beginning_of_an_answer_is_cut_that_short() -> None:
+    sentence = "Your project is open in VS Code and the server is running on port 3000."
+    assert len(pieces(sentence)) == 2
+    assert [piece for piece, _ in pieces(sentence, 100)] == [sentence]
 
 
 def test_nothing_to_say_is_no_piece() -> None:
