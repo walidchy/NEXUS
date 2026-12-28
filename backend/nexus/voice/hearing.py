@@ -37,10 +37,6 @@ class Hearing(Protocol):
 
     def read(self, samples: np.ndarray, name: str) -> str: ...
 
-    def read_call(self, samples: np.ndarray) -> str:
-        """The same for something that may have been a call: whatever sounds like its name is written as its name."""
-        ...
-
     def close(self) -> None: ...
 
 
@@ -83,14 +79,8 @@ class Parakeet:
         )
 
     def read(self, samples: np.ndarray, name: str) -> str:
-        return self._read(samples, self._NAMES if name else None)
-
-    def read_call(self, samples: np.ndarray) -> str:
-        return self._read(samples, self._NAMES)
-
-    def _read(self, samples: np.ndarray, names: str | None) -> str:
         self.load()
-        stream = self._recogniser.create_stream(names)
+        stream = self._recogniser.create_stream(self._NAMES)
         stream.accept_waveform(RATE, np.concatenate([samples, np.zeros(RATE // 2, np.float32)]))  # room for the end
         self._recogniser.decode_stream(stream)
         text = " ".join(_ACCENT.sub("frontend", stream.result.text).split())
@@ -190,10 +180,6 @@ class Fihria:
             self.close()  # the next sentence starts it anew
             raise VoiceError("The hearing did not answer. Say it once more.") from error
         return " ".join(self._MARK.sub("", text, count=1).split())
-
-    def read_call(self, samples: np.ndarray) -> str:
-        """It has heard Moroccans say the name, and writes it where it is not told to. Told so, it writes it anywhere."""
-        return self.read(samples, "")
 
     def close(self) -> None:
         engine, self._engine = self._engine, None

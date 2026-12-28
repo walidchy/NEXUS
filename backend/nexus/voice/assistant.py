@@ -41,8 +41,8 @@ from nexus.voice.claps import Against, Claps
 from nexus.voice.commands import LANGUAGES, Word, command_of
 from nexus.voice.echo import Echo
 from nexus.voice.ending import AT_ONCE, patience, without_done
+from nexus.voice.engine import HALF_SURE, Session, VoiceEngine, VoiceError, addressed, after_wake_word, is_call
 from nexus.voice.engine import Heard as Understood
-from nexus.voice.engine import Session, VoiceEngine, VoiceError, addressed, after_wake_word, is_call
 from nexus.voice.owner import Numbers
 from nexus.voice.recorder import Recorder
 from nexus.voice.wake import Ears, Head, Heard, Listener
@@ -52,16 +52,15 @@ log = logging.getLogger(__name__)
 _BLOCK_SECONDS = BLOCK / RATE
 _KEPT = 9  # blocks from just before, 0.72 s: the order may follow the name at once
 _PAST = 32  # blocks, 2.6 s: what the hearing reads when the detector is not sure that it was called
-_LOOKS, _LOOKS_IN = 6, 600.0  # how often it may do that, and in how many seconds: a television would ask all day
+_LOOKS, _LOOKS_IN = 6, 600.0  # how often it may do that for something hardly like a call, and in how many seconds
 _PATIENCE = 0.7  # seconds in which an order may follow the name, before NEXUS greets
 _NAME_ONLY = 0.36  # seconds of speech after the call that are the end of the name, and nothing else
 _A_WORD = 0.65  # seconds of speech after the call that can be one word at most: “stop”, “louder”
 _GRACE = 0.3  # seconds past the patience in which a name that ended late may still go quiet
 _ANSWER_WITHIN = 25.0  # how long a question of NEXUS stays open
-# How easily the name and two claps wake it, from 0 (careful) to 1 (keen), and the seconds in which a second call
-# is not heard: an echo of the first, or the same claps once more. They were three sliders until 0.5. Nobody can
-# tell what "0.45" does to a room, so they are what the measurements of `scripts/wake` were made with.
-WAKE_SENSITIVITY = 0.5
+# How easily two claps wake it, from 0 (careful) to 1 (keen), and the seconds in which a second call is not heard: an
+# echo of the first, or the same claps once more. They were sliders until 0.5. Nobody can tell what "0.45" does to a
+# room, so they are what the measurements of `scripts/wake` were made with.
 CLAP_SENSITIVITY = 0.5
 WAKE_COOLDOWN = 2.0
 _OPEN = 45.0  # seconds after a call or an answer in which NEXUS listens on, and an order needs no name
@@ -408,6 +407,11 @@ class Assistant:
         return self.view.mode in _AWAKE
 
     @property
+    def _hears(self) -> bool:
+        """Whether there is a hearing that can read what is said."""
+        return bool(self._engine.status()["ears"])
+
+    @property
     def _aloud(self) -> bool:
         """Whether what it has to say is heard, and not only shown."""
         return self._settings.current.voice.speak and bool(self._engine.status()["voice"])
@@ -444,7 +448,7 @@ class Assistant:
 
     def _tune(self) -> None:
         voice = self._settings.current.voice
-        wanted = (voice.wake_word, voice.phrases, voice.claps, self._engine.owner.known)
+        wanted = (voice.wake_word, voice.phrases, voice.claps, self._engine.owner.known, self._hears)
         if wanted != self._tuned:
             self._tuned = wanted
             self._listener, self._claps = self._detectors(voice, voice.phrases if voice.wake_word else (), voice.claps)
@@ -453,7 +457,7 @@ class Assistant:
         self, voice: Voice, phrases: Sequence[str], claps: bool
     ) -> tuple[Listener | None, Claps | None]:
         heads = self._engine.wake_heads() if phrases else []
-        sure = thresholds(heads, phrases, WAKE_SENSITIVITY)
+        sure = levels(heads, phrases, self._hears)
         perhaps = dict.fromkeys(sure, _PERHAPS_MINE if self._engine.owner.known else _PERHAPS)
         listener = Listener(self._ears, heads, sure, perhaps) if heads else None
         return listener, Claps(CLAP_SENSITIVITY) if claps else None
@@ -541,14 +545,14 @@ class Assistant:
         now, mode = self._clock(), self.view.mode
         if other > _SOMEBODY:
             self._somebody_at = now
-        if self.trial:
-            await self._try(block)
-            return
-        if self.view.lesson:
+        if self.view.lesson and not self.trial:
             await self._study(block)
             return
         # A call looks back at the last moments for what followed the name.
         self._recent.append(block)
+        if self.trial:
+            await self._try(block, now)
+            return
         # Working is no reason not to listen: the user may go on, add something, or say stop.
         if mode is Mode.SLEEPING or mode in _HEARS:
             # Its name is a call whenever it is said, also in a conversation that is open already. Somebody who
@@ -638,12 +642,11 @@ class Assistant:
             self._meanwhile.append(block)
             return
         heard, self._perhaps = self._perhaps, None
-        often = len(self._read_at) == _LOOKS and now - self._read_at[0] < _LOOKS_IN
         if (
             heard is None
-            or (often and not heard.known)
+            or not worth_reading(heard, now, self._read_at)
             or now - self._called_at < WAKE_COOLDOWN
-            or not self._engine.status()["ears"]
+            or not self._hears
         ):
             return
         self._read_at.append(now)
@@ -659,10 +662,13 @@ class Assistant:
             log.exception("What may have been a call could not be read")
             return
         # What was said in the room and was no call is told to nobody, the recorder included.
-        called = is_call(said.text)
+        called = is_call(said.text, heard.score)
         self._recorder.note("second look", phrase=heard.phrase, score=heard.score, taken=called)
         async with self._gate:
-            if called and self.view.mode is Mode.SLEEPING:
+            if called and (trial := self.trial):
+                trial.phrases[heard.phrase] = trial.phrases.get(heard.phrase, 0) + 1
+                self._bus.publish("voice.trial", trial)
+            elif called and self.view.mode is Mode.SLEEPING:
                 await self._wake("phrase", heard.phrase, before=[*past[-_KEPT:], *self._meanwhile])
             self._meanwhile = []
 
@@ -681,7 +687,7 @@ class Assistant:
         """Its name was not said, but somebody may speak. The first time, NEXUS stops for it. If that was for nobody, a
         television or two people who talk, it goes on, and from then on it only listens beside what it says. So it does
         on a computer whose loudspeaker is so poor that it takes its own voice for another."""
-        listens = not self._settling and bool(self._engine.status()["ears"])
+        listens = not self._settling and self._hears
         if listens and self._aloud and not self._echo.at_work:
             self._between = self._between or await asyncio.to_thread(self._engine.session, "talk")
             change, _ = await asyncio.to_thread(self._between.feed, block.tobytes())
@@ -783,7 +789,7 @@ class Assistant:
             brief = session.after <= _A_WORD
             if self._sentence and self._sentence.heard:
                 self._greet_at = 0.0  # it has been read already, and is finished in a moment
-            elif brief and not session.talking:
+            elif brief and (session.rings or not session.talking):
                 answer = True
             elif not brief or now >= self._greet_at + _GRACE:
                 # Somebody says an order in the same breath as the name. What it is shows when it has been read.
@@ -1018,7 +1024,7 @@ class Assistant:
         if by in {"phrase", "claps"}:
             self._called_at = now
         self._change(Mode.LISTENING, by=by, phrase=phrase, heard="", said="", asking=self.view.asking, problem="")
-        ears = bool(self._engine.status()["ears"])
+        ears = self._hears
         if not (greet and ears and self._greets_aloud):
             # Nothing else is about to say that the call was heard. Where a voice answers it, the room is left
             # quiet instead: a chime in the microphone would be taken for the next word of the user.
@@ -1681,7 +1687,7 @@ class Assistant:
         """Begin a lesson: three sentences read aloud, and NEXUS knows whose voice it is."""
         if not self._settings.current.voice.microphone:
             raise VoiceError("The microphone is off. Turn it on in Settings.")
-        if not self._engine.status()["ears"]:
+        if not self._hears:
             raise VoiceError("Hearing is not installed. Get it in Settings, under Voice.")
         async with self._gate:
             if self.view.lesson or self.trial:
@@ -1782,25 +1788,28 @@ class Assistant:
             await self._apply()
         return found
 
-    async def _try(self, block: Pcm) -> None:
+    async def _try(self, block: Pcm, now: float) -> None:
         trial = self.trial
         assert trial is not None
         (listener, claps), missed = self._try_tools, trial.missed
         heard = await asyncio.to_thread(listener.hear, block) if listener else None
-        if heard and not heard.sure:
-            heard = None  # counted here is what wakes it at once
+        heard = heard and self._whose(heard)
+        sure = heard is not None and heard.sure
+        # What may have been a call is read here too, and counted when it was one.
+        self._perhaps = None if sure else heard
+        self._look_again(block, now)
         clapped = await asyncio.to_thread(self._hears_claps, claps, block) if claps else False
         level = float(20 * np.log10(np.sqrt((block.astype(np.float64) ** 2).mean()) / 32768 + 1e-6))
         trial.seconds = round(trial.seconds + _BLOCK_SECONDS, 2)
         trial.loudest, trial.quietest = round(max(trial.loudest, level), 1), round(min(trial.quietest, level), 1)
-        if heard:
+        if heard and sure:
             trial.phrases[heard.phrase] = trial.phrases.get(heard.phrase, 0) + 1
         if clapped:
             trial.claps, trial.missed = trial.claps + 1, ""
         elif claps and claps.missed:
             trial.missed = claps.missed[1]
         self._show_level(block)
-        if heard or clapped or trial.missed != missed or round(trial.seconds / _BLOCK_SECONDS) % 6 == 0:
+        if sure or clapped or trial.missed != missed or round(trial.seconds / _BLOCK_SECONDS) % 6 == 0:
             self._bus.publish("voice.trial", trial)
 
 
@@ -1830,32 +1839,43 @@ def _plan_of(reply: Reply | None) -> str:
 
 _TO_COME = (StepState.PENDING, StepState.WAITING)
 
-# How sure the detector must be, from a careful to a keen ear. Chosen from the false alarms in scripts/wake.
-_STRICT, _MIDDLE, _KEEN = 0.93, 0.8, 0.5
+# How sure the detector has to be to wake NEXUS by itself. “Wake up Jarvis” is long, and little else sounds like it. Chosen
+# from the calls by mistake in `scripts/wake`, where the hearing reads what is below.
+_SURE, _SURE_OF = 0.95, {"wake_up_jarvis": 0.85}
+_ALONE = 0.8  # the same for all, where no hearing is installed that could read the rest
 # From here on it may have been a call, and the hearing reads what was said. The second is for the voice it belongs to.
 _PERHAPS, _PERHAPS_MINE = 0.2, 0.1
 
 
-def thresholds(heads: list[Head], phrases: Sequence[str], sensitivity: float) -> dict[str, float]:
-    level = float(np.interp(sensitivity, (0, 0.5, 1), (_STRICT, _MIDDLE, _KEEN)))
-    names = [name for head in heads for name in head.names]
-    return {name: level for name in names if name in phrases}
+def levels(heads: list[Head], phrases: Sequence[str], hears: bool = True) -> dict[str, float]:
+    """From which score on each phrase that is listened for is a call at once."""
+    names = [name for head in heads for name in head.names if name in phrases]
+    return {name: _SURE_OF.get(name, _SURE) if hears else _ALONE for name in names}
 
 
-# How much a voice has to be like the owner's to be taken for it, and below what it is somebody else's.
-_MINE, _ANOTHER = 0.35, 0.25
+# How much a voice has to be like the owner's to be taken for it, and below what it is somebody else's. In the owner's voice
+# a call needs less to be one at once.
+_MINE, _ANOTHER, _SURE_OF_MINE = 0.35, 0.25, 0.8
 
 
 def weighed(heard: Heard, like: float | None) -> Heard | None:
     """What the voice says about something like a call. `like` is how much it is that of the owner, None if nobody knows.
 
-    In the owner's voice less of a likeness to the name is enough to be read, however often there was something to read. In
-    another voice, a guest's or a television's, nothing wakes NEXUS before the hearing has read the name."""
+    In the owner's voice less of a likeness to the name is enough, to wake NEXUS and to be read, however often there was
+    something to read. In another voice, a guest's or a television's, nothing wakes it before the hearing has read the name.
+    """
     if like is not None and like >= _MINE:
-        return replace(heard, known=True)
+        return replace(heard, known=True, sure=heard.sure or heard.score >= _SURE_OF_MINE)
     if heard.sure:
         return heard if like is None or like >= _ANOTHER else replace(heard, sure=False, known=True)
     return heard if heard.score >= _PERHAPS else None
+
+
+def worth_reading(heard: Heard, now: float, read_at: Sequence[float]) -> bool:
+    """Whether the hearing reads something like a call. What is hardly like one is read a few times in ten minutes at most:
+    a television would ask all day."""
+    often = len(read_at) == _LOOKS and now - read_at[0] < _LOOKS_IN
+    return heard.known or heard.score >= HALF_SURE or not often
 
 
 def question(steps: list[Any], language: Language, aloud: bool = False) -> str:

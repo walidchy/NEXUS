@@ -127,7 +127,9 @@ def _one_way(job: tuple[Path, str, int, float, Path | None]) -> dict[str, tuple[
     data, folder, index, louder, program = job
     chance = np.random.default_rng(40_000 + index)
     if data.name == "tests":
-        far, back = _in_a_room(chance, index, np.roll(np.resize(_few()["nexus"], 10 * RATE), int(chance.integers(RATE * 5))))
+        far, back = _in_a_room(
+            chance, index, np.roll(np.resize(_few()["nexus"], 10 * RATE), int(chance.integers(RATE * 5)))
+        )
         call = _few()["hey_jarvis"]
     else:
         words = _material(data).words
@@ -322,13 +324,17 @@ class House:
     def called(self, moment: float) -> bool:
         """Whether NEXUS knows since then that it was called: the detector heard its name, or the hearing read it."""
         told = [more for _, _, more in self.since(moment, "decision", "call")]
-        return any(("phrase" in more and more.get("taken")) or str(more.get("why")).startswith("its name") for more in told)
+        return any(
+            ("phrase" in more and more.get("taken")) or str(more.get("why")).startswith("its name") for more in told
+        )
 
     def since(self, moment: float, *kinds: str) -> list[tuple[float, str, dict[str, Any]]]:
         return [note for note in self.notes if note[0] > moment and note[1] in kinds]
 
 
-async def _spoken_over(house: House, said: Wave, louder: float, chance: np.random.Generator) -> tuple[float | None, str]:
+async def _spoken_over(
+    house: House, said: Wave, louder: float, chance: np.random.Generator
+) -> tuple[float | None, str]:
     """After how many seconds NEXUS is silent, and what it made of what was said."""
     language = str(chance.choice(list(ANSWERS)))
     await house.speaks(" ".join(chance.permutation(ANSWERS[language])[:4]), language)
@@ -347,7 +353,9 @@ def _words(data: Path, name: str, count: int = 48) -> list[Wave]:
     words, chance = _material(data).words, np.random.default_rng(17)
     by: dict[str, list[int]] = {}
     for language in ("en", "fr", "ar"):
-        some = words.some(lambda row, wanted=language: row["test"] and row["phrase"] == name and row["language"] == wanted)
+        some = words.some(
+            lambda row, wanted=language: row["test"] and row["phrase"] == name and row["language"] == wanted
+        )
         by[language] = [int(one) for one in chance.permutation(some)]
     turns = [by[language][turn % len(by[language])] for turn in range(count) for language in by if by[language]]
     return [words[index] for index in turns[:count]]
@@ -361,11 +369,17 @@ async def name(data: Path, models: Path) -> None:
             for index, room in enumerate(ROOMS):
                 house = House(models, room, echo, seed=index + 1)
                 await house.begin()
-                rows += [await _spoken_over(house, said, louder, chance) for said in _words(data, phrase)[index :: len(ROOMS)]]
+                rows += [
+                    await _spoken_over(house, said, louder, chance)
+                    for said in _words(data, phrase)[index :: len(ROOMS)]
+                ]
                 await house.end()
             stopped = sum(soon is not None for soon, _ in rows)
             knows = sum(after == "called" for _, after in rows)
-            print(f"  echo {echo:.1f}, person x{louder:.0f}  {phrase:15} silent {stopped}, called {knows} of {len(rows)}", flush=True)
+            print(
+                f"  echo {echo:.1f}, person x{louder:.0f}  {phrase:15} silent {stopped}, called {knows} of {len(rows)}",
+                flush=True,
+            )
 
 
 async def words(data: Path, models: Path) -> None:

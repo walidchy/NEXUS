@@ -212,18 +212,29 @@ def test_the_name_is_known_the_way_this_hearing_writes_it(heard: str, order: str
 
 
 @pytest.mark.parametrize(
-    ("heard", "calls"),
+    ("heard", "sure", "calls"),
     [
-        ("هاي جارفيس", True),
-        ("فيق جارفيس", True),
-        ("آ جافيس", True),
-        ("جارفيس", True),
-        ("عجبني جارفيس فالفيلم", False),
-        ("جاري", False),
+        ("Hey Jarvis.", 0.2, True),
+        ("Hi Jarvis", 0.2, True),
+        ("Fejok Jarvis.", 0.2, True),  # what an accent makes of “fi9”
+        ("and now the weather. Wake up the Jarvis.", 0.2, True),  # a television was heard before it
+        ("Hey Jarvis. Jarvis.", 0.2, True),
+        ("I watched Jarvis yesterday.", 0.9, False),  # it is talked about
+        ("Jarvis Jarvis Jarvis Jarvis", 0.9, False),  # what the hearing makes of a noise when it repeats itself
+        ("Jarvis.", 0.6, True),
+        ("Jarvis.", 0.3, False),  # the same, once: the detector has to be half sure too
+        ("Hey Travis.", 0.9, False),
+        ("", 0.9, False),
+        ("هاي جارفيس", 0.2, True),
+        ("فيق جارفيس", 0.2, True),
+        ("آ جافيس", 0.2, True),
+        ("جارفيس", 0.6, True),
+        ("عجبني جارفيس فالفيلم", 0.9, False),
+        ("جاري", 0.9, False),
     ],
 )
-def test_a_doubtful_call_is_checked_in_arabic_letters_too(heard: str, calls: bool) -> None:
-    assert is_call(heard) is calls
+def test_a_doubtful_call_is_one_when_it_ends_with_the_name(heard: str, sure: float, calls: bool) -> None:
+    assert is_call(heard, sure) is calls
 
 
 MODELS = os.environ.get("NEXUS_TEST_MODELS", "")

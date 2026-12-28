@@ -4,7 +4,9 @@ import asyncio
 import json
 import re
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,18 +17,19 @@ from nexus.bootstrap import Nexus
 from nexus.domain.language.arabic import is_arabic
 from nexus.domain.language.types import Language
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
-from nexus.voice.assistant import Assistant, Mode, back_to, envelope, pieces
+from nexus.voice.assistant import Assistant, Mode, back_to, envelope, levels, pieces, weighed, worth_reading
 from nexus.voice.claps import Pair
 from nexus.voice.engine import Heard as Understood
 from nexus.voice.engine import VoiceError
 from nexus.voice.recorder import Recorder, read
 from nexus.voice.report import summary
-from nexus.voice.wake import Heard
+from nexus.voice.wake import Heard, heads
 from tests.fake_sound import FakeEcho, FakeLoudspeaker, FakeMicrophone
 
 # The loudness of a block says what it is. FAR is somebody at the other end of the room, 12 dB below SPEECH, and OWN is
 # the voice of NEXUS, come back, saying something like its name.
 CALL, OWN, PERHAPS, CLAPS, SPEECH, FAR = 900, 800, 700, 500, 300, 75
+RINGS = 20  # what a room still answers when nobody speaks any more
 
 
 def block(kind: int, count: int = 1) -> np.ndarray:
@@ -65,7 +68,7 @@ class FakeSession:
 
     def __init__(self, patience: int = 1, counts: bool = False) -> None:
         self.speech, self.said = False, []
-        self.talking, self.after, self.quiet = False, 0.0, 0.0
+        self.talking, self.after, self.quiet, self.rings = False, 0.0, 0.0, False
         self._patience, self._still, self._counts = patience, 0, counts
 
     def mark(self) -> None:
@@ -74,12 +77,15 @@ class FakeSession:
     def feed(self, data: bytes) -> tuple[bool | None, list[np.ndarray]]:
         sound = np.frombuffer(data, np.int16)
         voice = int(np.abs(sound).max()) in {SPEECH, FAR}
+        # The room answers for a while, and the detector of speech goes on taking that for speech.
+        self.rings = int(np.abs(sound).max()) == RINGS
+        voice = voice or self.rings
         if voice:
             self.said.append(sound.astype(np.float32))
         self._still = 0 if voice else self._still + 1
         # The impatient detector lets go a quarter of a second after the last word, the patient one later.
         self.talking = voice or (self.talking and self._still <= 3)
-        self.after += BLOCK / RATE if self.talking else 0.0
+        self.after += BLOCK / RATE if self.talking and not self.rings else 0.0
         self.talking = self.talking and (voice or self._still < self._patience)
         self.quiet = self._still * BLOCK / RATE if self._counts or self._still < self._patience else 60.0
         speech = voice or (self.speech and self._still < self._patience)
@@ -1611,6 +1617,40 @@ async def test_what_its_owner_may_have_called_is_read_however_often_there_was_so
     assert room.mode is not Mode.SLEEPING
 
 
+@pytest.mark.parametrize(
+    ("score", "like", "becomes"),
+    [
+        (0.97, None, "a call"),
+        (0.85, None, "read"),
+        (0.15, None, "nothing"),
+        (0.85, 0.6, "a call"),  # its owner
+        (0.15, 0.6, "read"),
+        (0.97, 0.1, "read"),  # a guest, or a television
+        (0.97, 0.3, "a call"),  # it cannot be told
+        (0.15, 0.1, "nothing"),
+    ],
+)
+def test_what_a_voice_adds_to_something_like_a_call(score: float, like: float | None, becomes: str) -> None:
+    found = weighed(Heard("hey_jarvis", score, sure=score >= 0.95), like)
+    assert ("nothing" if found is None else "a call" if found.sure else "read") == becomes
+
+
+def test_what_is_hardly_like_a_call_is_read_six_times_in_ten_minutes_at_most() -> None:
+    read_at = deque([0.0, 1.0, 2.0, 3.0, 4.0, 5.0], maxlen=6)
+    faint, likely = Heard("hey_jarvis", 0.3, sure=False), Heard("hey_jarvis", 0.6, sure=False)
+    assert not worth_reading(faint, 60.0, read_at)
+    assert worth_reading(faint, 700.0, read_at) and worth_reading(faint, 60.0, deque([0.0], maxlen=6))
+    assert worth_reading(likely, 60.0, read_at), "what is more likely a call than not is always read"
+    assert worth_reading(replace(faint, known=True), 60.0, read_at), "and so is the voice of its owner"
+
+
+def test_where_nothing_can_be_read_the_detector_decides_alone() -> None:
+    known, phrases = heads(), ("hey_jarvis", "wake_up_jarvis", "fi9_jarvis")
+    with_a_hearing, alone = levels(known, phrases), levels(known, phrases, hears=False)
+    assert set(with_a_hearing) == set(alone) == set(phrases)
+    assert all(alone[name] < with_a_hearing[name] for name in phrases)
+
+
 async def test_a_voice_that_is_known_allows_nothing(room: Room, shop: str) -> None:
     """What needs a yes needs it from everybody: a voice can be imitated, and recorded, and played again."""
     room.engine.owner.known, room.engine.owner.like = True, 1.0
@@ -1682,6 +1722,17 @@ async def test_a_name_that_ends_a_moment_late_is_still_answered_without_reading_
         while not room.engine.spoken:
             await asyncio.sleep(0.005)
     assert first_greeting(room.engine.spoken), "though the hearing has not read a word yet"
+
+
+async def test_a_room_that_rings_after_the_name_does_not_keep_its_answer_waiting(room: Room) -> None:
+    """The detector of speech takes what a room answers for speech, for up to half a second after the last word."""
+    room.engine.patience, room.engine.reading = 8, 30.0
+    await room.set(microphone=True, wake_word=True)
+    await room.hear(CALL, SPEECH, SPEECH, *[RINGS] * 9)
+    async with asyncio.timeout(2):
+        while not room.engine.spoken:
+            await asyncio.sleep(0.005)
+    assert first_greeting(room.engine.spoken), "and nothing had to be read for it"
 
 
 async def test_an_order_in_one_breath_with_the_name_is_not_met_with_a_greeting(room: Room) -> None:
@@ -1810,10 +1861,15 @@ async def test_a_trial_counts_and_does_not_wake(room: Room) -> None:
     await room.set(microphone=True, wake_word=True)
     await room.assistant.begin_trial()
     await room.hear(CALL, 0, CALL, CLAPS, 0)
+    # What the detector is not sure of counts as it would without a trial: when the hearing has read the name.
+    for words in ("Hey Jarvis.", "The service is down."):
+        room.engine.next.append(words)
+        await room.hear(PERHAPS, 0)
+        await room.settle()
     assert room.mode is Mode.SLEEPING
     found = await room.assistant.end_trial()
     assert found is not None
-    assert (found.phrases, found.claps) == ({"hey_jarvis": 2}, 1)
+    assert (found.phrases, found.claps) == ({"hey_jarvis": 3}, 1)
     await room.hear(CALL)
     assert room.mode is Mode.LISTENING
 

@@ -36,7 +36,15 @@ from tests.air import SmallLoudspeaker, loudness, other_clock, through
 LONG = 14 * RATE
 SPEAKERS = ("atlas", "vega", "rigel", "nova", "orion", "lyra")
 # Rooms a computer may stand in, for whoever speaks there. The loudspeaker is a hand's breadth from its microphone.
-PEOPLE_IN = ("air_phone", "binaural_office", "binaural_meeting", "binaural_lecture", "binaural_booth", "rir_small", "rir_medium")
+PEOPLE_IN = (
+    "air_phone",
+    "binaural_office",
+    "binaural_meeting",
+    "binaural_lecture",
+    "binaural_booth",
+    "rir_small",
+    "rir_medium",
+)
 LAPTOP_IN = ("office", "meeting", "kitchen", "lecture", "bathroom", "corridor")
 
 
@@ -93,10 +101,14 @@ class Material:
     def __init__(self, data: Path) -> None:
         self._data = data
         self.words = Said(*sorted((data / "said-over").glob("voices-*.npz")))
-        self.people, self.noise, self.music = (sorted((data / name).glob("*.wav")) for name in ("people", "noise", "music"))
+        self.people, self.noise, self.music = (
+            sorted((data / name).glob("*.wav")) for name in ("people", "noise", "music")
+        )
         self.near = sorted((data / "devices").glob("*nearend_singletalk_mic.wav"))
         self.devices = pairs(data / "devices")
-        self.rooms = [path for path in sorted((data / "rooms").glob("*.wav")) if any(part in path.name for part in PEOPLE_IN)]
+        self.rooms = [
+            path for path in sorted((data / "rooms").glob("*.wav")) if any(part in path.name for part in PEOPLE_IN)
+        ]
         self.desks = [data / "rooms" / f"air_type1_air_phone_{room}_hhp.wav" for room in LAPTOP_IN]
 
     @functools.cached_property
@@ -178,7 +190,10 @@ def played_and_heard(chance: np.random.Generator, from_: Material) -> tuple[Wave
     speaker, said, long = str(chance.choice(("atlas", *SPEAKERS))), [], 0
     while long < LONG:
         still = chance.uniform(0.0, 0.3) if chance.random() < 0.7 else chance.uniform(0.3, 2.5)
-        said += [from_.talk(chance, chance.uniform(1.5, 7), speaker) * chance.uniform(0.2, 1.0), np.zeros(int(still * RATE), np.float32)]
+        said += [
+            from_.talk(chance, chance.uniform(1.5, 7), speaker) * chance.uniform(0.2, 1.0),
+            np.zeros(int(still * RATE), np.float32),
+        ]
         long += len(said[-2]) + len(said[-1])
     far = np.concatenate(said)[:LONG]
     if chance.random() < 0.12:
@@ -300,7 +315,12 @@ def teach(folder: Path, out: Path, steps: int, width: int) -> None:
             at = int(begin[one] + chance.random() * max(1, long[one] - looked))
             count = int(min(looked, begin[one] + long[one] - at))
             wide = [(0, looked - count)]
-            rows.append([np.pad(part.read(at, count), wide + [(0, 0)] * (part is not talks), "edge") for part in (seen, share, talks)])
+            rows.append(
+                [
+                    np.pad(part.read(at, count), wide + [(0, 0)] * (part is not talks), "edge")
+                    for part in (seen, share, talks)
+                ]
+            )
         see, part_, talk = (np.stack(one).astype(np.float32) for one in zip(*rows, strict=True))
         if change:
             changed = chance.random(size) < 0.7
@@ -360,8 +380,12 @@ def teach(folder: Path, out: Path, steps: int, width: int) -> None:
         net, state, who = learn(net, state, *batch(learned))
         if step % 500 == 0 or step == steps - 1:
             other = np.mean([float(look(net, *rows)[1]) for rows in judged])
-            print(f"{step:6d}  {time.time() - began:5.0f} s  learned {float(who):.4f}  kept apart {other:.4f}", flush=True)
-            np.savez_compressed(out, mean=mean, scale=scale, **{name: np.asarray(part, np.float32) for name, part in net.items()})
+            print(
+                f"{step:6d}  {time.time() - began:5.0f} s  learned {float(who):.4f}  kept apart {other:.4f}", flush=True
+            )
+            np.savez_compressed(
+                out, mean=mean, scale=scale, **{name: np.asarray(part, np.float32) for name, part in net.items()}
+            )
 
 
 # -- judging ----------------------------------------------------------------------------------
@@ -401,7 +425,9 @@ def _judged(job: tuple[Path, Path, str, int, str | None, float]) -> tuple[np.nda
         bent = other_clock(SmallLoudspeaker(index)(far), float(chance.uniform(-120, 120)))
         late = np.zeros(int(chance.uniform(0.05, 0.28) * RATE), np.float32)
         heard = np.concatenate([late, through(bent, response(from_.desks[index % 4]))])[: len(far)]
-        heard = heard / loudness(heard) * 0.063 + chance.normal(0, 10 ** (chance.uniform(-72, -58) / 20), len(far)).astype(np.float32)
+        heard = heard / loudness(heard) * 0.063 + chance.normal(
+            0, 10 ** (chance.uniform(-72, -58) / 20), len(far)
+        ).astype(np.float32)
     else:
         both = pairs(data / folder, "farend_singletalk")
         far, heard = (sound_of(path) for path in both[index % len(both)])
@@ -430,19 +456,30 @@ def judge(data: Path, network: Path, folder: str) -> None:
             alone = [told for told, _ in pool.map(_judged, jobs)]
             minutes = sum(map(len, alone)) * BLOCK / RATE / 60
             wrong = [_stops(told > level) for told in alone]
-            print(f"{where}: {minutes:.0f} min of its own voice, taken for somebody {sum(wrong)} times, in {sum(map(bool, wrong))} of {count}")
+            print(
+                f"{where}: {minutes:.0f} min of its own voice, taken for somebody {sum(wrong)} times, in {sum(map(bool, wrong))} of {count}"
+            )
             for word in ("stop", "7bess", "safi", "hey_jarvis"):
                 for louder in (0.0, -6.0):
                     jobs = [(data, network, where, 10_000 + index, word, louder) for index in range(48)]
                     soon = [_soon(told > level, at) for told, at in pool.map(_judged, jobs)]
                     heard = np.array([one for one in soon if one is not None])
                     in_time = int((heard <= 0.6).sum())
-                    late = f"{np.median(heard):.2f} s, nine in ten within {np.quantile(heard, 0.9):.2f} s" if len(heard) else "-"
-                    print(f"  {word:11} {louder:+3.0f} dB: noticed {len(heard)} of 48, {in_time} within 0.6 s; {late}", flush=True)
+                    late = (
+                        f"{np.median(heard):.2f} s, nine in ten within {np.quantile(heard, 0.9):.2f} s"
+                        if len(heard)
+                        else "-"
+                    )
+                    print(
+                        f"  {word:11} {louder:+3.0f} dB: noticed {len(heard)} of 48, {in_time} within 0.6 s; {late}",
+                        flush=True,
+                    )
         both = pairs(data / folder, "doubletalk")
         if both:
             real = pool.map(_real, [(network, *pair) for pair in both], 4)
-            print(f"{folder}: a real person speaks over a real device: noticed in {sum((told > level).any() for told in real)} of {len(real)}")
+            print(
+                f"{folder}: a real person speaks over a real device: noticed in {sum((told > level).any() for told in real)} of {len(real)}"
+            )
 
 
 def _real(job: tuple[Path, Path, Path]) -> np.ndarray:

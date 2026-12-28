@@ -47,6 +47,9 @@ _PAUSE = 0.25
 # The silence after which what was said so far is read. In a conversation that ends nothing yet: whether the sentence
 # is over is told by `ending`. A window with a button has nobody who tells it, so there the silence is a longer one.
 _STILL = {"talk": 0.5, "push": 1.2, "wake": 0.8}
+# A room answers for a moment after the last word, and the detector of speech takes that for speech. It is over when the
+# last quarter of a second is this much softer than the loudest moment of the words before it.
+_WORDS, _SOFTER = 2.0, 1 / 16
 Mode = Literal["talk", "push", "wake"]
 # Short sentences are said again and again: “Yes?”, “One moment.”, “Done.” Once made, they are kept as sound.
 _SHORT, _SOUNDS = 64, 24
@@ -323,6 +326,8 @@ class Session:
         self.quiet = 0.0
         # Seconds in which somebody spoke since `mark`.
         self.after = 0.0
+        # Nobody speaks any more, whatever the detector says: only the room still sounds.
+        self.rings = False
         self._left = np.zeros(0, dtype=np.float32)
         # The last seconds, so an utterance can be taken from just before the detector noticed it.
         self._recent = np.zeros(0, dtype=np.float32)
@@ -337,6 +342,8 @@ class Session:
         self._awake_for = max(0.0, self._awake_for - len(samples) / RATE)
         samples = np.concatenate([self._left, samples])
         whole = len(samples) - len(samples) % _WINDOW
+        self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
+        self.rings = self._fades()
         for start in range(0, whole, _WINDOW):
             self._detector.accept_waveform(samples[start : start + _WINDOW])
             if self._pause is not None:
@@ -345,15 +352,20 @@ class Session:
             while not self._pause.empty():
                 self._pause.pop()
             talked, self.talking = self.talking, bool(self._pause.is_speech_detected())
-            self.after += whole / RATE if self.talking else 0.0
+            self.after += whole / RATE if self.talking and not self.rings else 0.0
             self.quiet = 0.0 if self.talking else max(self.quiet, _PAUSE if talked else 0.0) + whole / RATE
         self._left = samples[whole:]
-        self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
         self._heard += whole
         speech = bool(self._detector.is_speech_detected())
         change = speech if speech != self._speech else None
         self._speech = speech
         return change, list(self._finished())
+
+    def _fades(self) -> bool:
+        rows = self._recent[-int(_WORDS * RATE) :]
+        rows = rows[len(rows) % _WINDOW :].reshape(-1, _WINDOW)
+        loud = np.sqrt((rows**2).mean(axis=1))
+        return len(loud) > 0 and bool(loud[-round(_PAUSE * RATE / _WINDOW) :].max() < loud.max() * _SOFTER)
 
     def mark(self) -> None:
         """From here on, `after` counts the seconds in which somebody speaks."""
@@ -396,6 +408,7 @@ class Session:
 # "Nexus" is often written as another word that sounds like it. These count only before a clear order.
 _MAYBE = ("next", "next is", "nex", "nexa", "nixes", "texas")
 # What may come before the name in a call, in the three languages and as the hearing writes it.
+HALF_SURE = 0.5
 _CALLING = frozenset(
     re.findall(
         r"\w+",
@@ -476,18 +489,15 @@ def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
     return addressed(text)[:2]
 
 
-def is_call(text: str) -> bool:
-    """Whether the hearing found the name in a sound that the small detector was not sure of.
+def is_call(text: str, sure: float) -> bool:
+    """Whether the hearing found the name in a sound of which the small detector was only so `sure`, from 0 to 1.
 
-    It counts at the beginning of a sentence, or after a word such as “hey” or “wake up”. “Do you know Jarvis?” is
-    somebody talking about it.
+    The sound ends where the detector thought that it was called, and there the name has to be. What was said before it
+    does not matter: that may be a television, or what an accent makes of “hey”. A name with nothing before it is also
+    what a hearing that expects one makes of a noise, so it counts from a detector that was at least half sure.
     """
-    for sentence in re.split(r"[.!?…]+", text):
-        words = [fold(word) for word in re.findall(r"[^\W_]+", sentence)]
-        name = _name_at(words)
-        if name and all(word in _CALLING for word in words[: name[0]]):
-            return True
-    return False
+    names = [_is_name(fold(word), 80) for word in re.findall(r"[^\W_]+", text)]
+    return bool(names) and names[-1] and sum(names) <= 2 and (not all(names) or sure >= HALF_SURE)
 
 
 def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:
