@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import threading
 from collections.abc import Callable
 from typing import Any, ClassVar, Literal
 
@@ -11,7 +12,7 @@ from nexus.domain.language.text import fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hands import Control, HandsError, Window
-from nexus.infrastructure.hands.base import CLICKABLE, WRITABLE, find_control
+from nexus.infrastructure.hands.base import CLICKABLE, UNWANTED, WRITABLE, find_control
 from nexus.security.policy import Scope
 from nexus.security.redaction import holds_secret
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
@@ -49,6 +50,39 @@ _GUARDED = frozenset(
 )
 
 
+async def do[T](box: Toolbox, work: Callable[[], T]) -> T:
+    """Run in one worker thread, and let go as soon as the user takes the mouse, presses Escape or stops NEXUS."""
+    unwanted = threading.Event()
+    UNWANTED.set(unwanted)
+    before = box.hands.pointer()
+    await asyncio.sleep(0.35)  # time to see the marked control and to object
+    after = box.hands.pointer()
+    if abs(after[0] - before[0]) + abs(after[1] - before[1]) > 24 or box.hands.interrupted():
+        raise ToolError("You took over, so NEXUS let go.")
+    try:
+        return await asyncio.to_thread(work)
+    except HandsError as error:
+        raise ToolError(str(error)) from error
+    except asyncio.CancelledError:
+        # The thread goes on by itself. It looks at this between two letters.
+        unwanted.set()
+        raise
+
+
+def mark(box: Toolbox, control: Control) -> None:
+    """The overlay draws a ring around what is about to be used."""
+    box.bus.publish(
+        "desktop.target",
+        {
+            "label": control.name,
+            "left": control.left,
+            "top": control.top,
+            "width": control.width,
+            "height": control.height,
+        },
+    )
+
+
 class WindowParams(Params):
     window: int
     app: str
@@ -71,39 +105,13 @@ class _DesktopTool[P: WindowParams](Tool[P]):
             forbidden=forbidden,
         )
 
-    async def _do[T](self, box: Toolbox, work: Callable[[], T]) -> T:
-        """Run in one worker thread, and let go as soon as the user takes the mouse or presses Escape."""
-        before = box.hands.pointer()
-        await asyncio.sleep(0.35)  # time to see the marked control and to object
-        after = box.hands.pointer()
-        if abs(after[0] - before[0]) + abs(after[1] - before[1]) > 24 or box.hands.interrupted():
-            raise ToolError("You took over, so NEXUS let go.")
-        try:
-            return await asyncio.to_thread(work)
-        except HandsError as error:
-            raise ToolError(str(error)) from error
-
-    @staticmethod
-    def _mark(box: Toolbox, control: Control) -> None:
-        """The overlay draws a ring around what is about to be used."""
-        box.bus.publish(
-            "desktop.target",
-            {
-                "label": control.name,
-                "left": control.left,
-                "top": control.top,
-                "width": control.width,
-                "height": control.height,
-            },
-        )
-
     async def _find(self, box: Toolbox, params: WindowParams, name: str, roles: frozenset[str]) -> Control:
         try:
             controls = await asyncio.to_thread(box.hands.controls, params.window)
             control = find_control(controls, name, roles)
         except HandsError as error:
             raise ToolError(str(error)) from error
-        self._mark(box, control)
+        mark(box, control)
         return control
 
 
@@ -132,7 +140,7 @@ class DesktopClick(_DesktopTool[ClickParams]):
             fresh = find_control(box.hands.controls(params.window), params.name, CLICKABLE)
             box.hands.press(params.window, fresh)
 
-        await self._do(box, press)
+        await do(box, press)
         return Outcome(
             summary=f"Pressed “{control.name}”",
             facts=[Fact(key="fact.clicked", values={"name": control.name})],
@@ -166,7 +174,7 @@ class DesktopType(_DesktopTool[TypeParams]):
                 raise HandsError("There is a password field here. NEXUS does not type on this page.")
             box.hands.write(params.window, params.text, field)
 
-        await self._do(box, write)
+        await do(box, write)
         return Outcome(
             summary=f"Typed {len(params.text)} characters",
             facts=[Fact(key="fact.typed")],
@@ -189,7 +197,7 @@ class DesktopPress(_DesktopTool[PressParams]):
     async def run(self, params: PressParams, box: Toolbox) -> Outcome:
         if params.keys not in SHORTCUTS:
             raise ToolError("This shortcut is not on the list of allowed ones.")
-        await self._do(box, lambda: box.hands.keys(params.window, params.keys))
+        await do(box, lambda: box.hands.keys(params.window, params.keys))
         return Outcome(summary=f"Pressed {params.keys}", facts=[Fact(key="fact.typed")])
 
 
@@ -207,7 +215,7 @@ class DesktopScroll(_DesktopTool[ScrollParams]):
         return say(self.name, language, app=params.app)
 
     async def run(self, params: ScrollParams, box: Toolbox) -> Outcome:
-        await self._do(box, lambda: box.hands.scroll(params.window, max(-10, min(10, params.amount))))
+        await do(box, lambda: box.hands.scroll(params.window, max(-10, min(10, params.amount))))
         return Outcome(summary="Scrolled")
 
 
@@ -225,7 +233,7 @@ class DesktopWindow(_DesktopTool[MotionParams]):
         return say(f"desktop.{params.motion}", language, app=params.app)
 
     async def run(self, params: MotionParams, box: Toolbox) -> Outcome:
-        await self._do(box, lambda: box.hands.show(params.window, params.motion))
+        await do(box, lambda: box.hands.show(params.window, params.motion))
         return Outcome(
             summary=f"{params.app}: {params.motion}",
             facts=[Fact(key="fact.opened", values={"name": params.app})] if params.motion == "focus" else [],
@@ -241,7 +249,7 @@ class DesktopClose(_DesktopTool[WindowParams]):
         return say(self.name, language, app=params.app)
 
     async def run(self, params: WindowParams, box: Toolbox) -> Outcome:
-        await self._do(box, lambda: box.hands.close(params.window))
+        await do(box, lambda: box.hands.close(params.window))
         return Outcome(summary=f"Asked {params.app} to close")
 
     async def verify(self, params: WindowParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
