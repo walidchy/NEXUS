@@ -1,6 +1,6 @@
 """Lets several hundred synthetic voices say the wake phrases and the sentences that must not wake NEXUS.
 
-    python speak.py <folder with the voices> <folder for the sounds> [part/parts] [detector]
+    python speak.py <folder with the voices> <folder for the sounds> [part/parts] [wake, fi9 or over]
 
 Voices come from https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models. Some are kept apart: the
 detector never learns from them, so they show how it does with people it has not met.
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import sherpa_onnx
-from phrases import CALLS, DETECTORS, NEAR, OTHERS
+from phrases import CALLS, DETECTORS, NEAR, OTHERS, OVER, SHORT
 from scipy.signal import resample_poly
 
 RATE = 16000
@@ -88,6 +88,16 @@ def for_darija(folder: Path) -> Iterator[Speaker]:
         yield replace(speaker, takes=speaker.takes * 5, others=1.0) if speaker.language == "ar" else speaker
 
 
+def over_nexus(folder: Path) -> Iterator[Speaker]:
+    """Who speaks over NEXUS: everybody whose language it speaks, and of the many English voices every fourth."""
+    yield Speaker("vits-piper-ary_MA-darija-medium", "ar", 0, False, 10, 0)
+    for index, speaker in enumerate(speakers(folder)):
+        if speaker.language == "en" and index % 4 == 0:
+            yield replace(speaker, takes=1, others=0)
+        elif speaker.language in {"fr", "ar"}:
+            yield replace(speaker, takes=6, others=0)
+
+
 class Voices:
     def __init__(self, folder: Path) -> None:
         self._folder, self._name, self._engine = folder, "", None
@@ -156,7 +166,8 @@ def _trimmed(sound: np.ndarray) -> np.ndarray:
 
 def main(voices: Path, target: Path, part: int, parts: int, detector: str) -> None:
     chance, engine = random.Random(part), Voices(voices)
-    talking = speakers(voices) if detector == "wake" else for_darija(voices)
+    talking = {"wake": speakers, "fi9": for_darija, "over": over_nexus}[detector](voices)
+    names = OVER if detector == "over" else DETECTORS[detector]
     near = NEAR.get(detector, OTHERS)
     rows, sounds = [], []
     # A voice that was not downloaded is left out, and the rest still speak.
@@ -164,7 +175,8 @@ def main(voices: Path, target: Path, part: int, parts: int, detector: str) -> No
     for index, speaker in enumerate(everyone):
         if index % parts != part:
             continue
-        said = [(name, chance.choice(CALLS[speaker.language][name])) for name in DETECTORS[detector] for _ in range(speaker.takes)]
+        ways = CALLS[speaker.language] | SHORT.get(speaker.language, {})
+        said = [(name, chance.choice(ways[name])) for name in names for _ in range(speaker.takes)]
         others = near.get(speaker.language, [])
         said += [("", text) for text in chance.sample(others, round(len(others) * speaker.others))]
         for name, text in said:

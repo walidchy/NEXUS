@@ -211,15 +211,15 @@ def _bands(count: int = 28, low: float = 100.0, high: float = 7600.0) -> np.ndar
     return np.stack([np.interp(places, middles, row) for row in np.eye(count)], axis=1).astype(np.float32)
 
 
-_BANDS = _bands()
-_SHAPE = np.sqrt(np.hanning(_FFT + 1)[:-1]).astype(np.float32)
+BANDS = _bands()
+SHAPE = np.sqrt(np.hanning(_FFT + 1)[:-1]).astype(np.float32)
 
 
 def looks(left: Wave, own: Wave, played: Wave) -> tuple[_Spectrum, Wave]:
     """The spectra of what is left, and what `Apart` goes by: how loud each band is in what is left, in what was taken
     away and in what was played. Each of the three is `(n, 512)`, and the numbers are `(n, 84)`."""
-    spectra = np.fft.rfft(np.stack([left, own, played]) * _SHAPE).astype(np.complex64)
-    loud = np.log10(_power(spectra) @ _BANDS + 1e-6).astype(np.float32)
+    spectra = np.fft.rfft(np.stack([left, own, played]) * SHAPE).astype(np.complex64)
+    loud = np.log10(_power(spectra) @ BANDS + 1e-6).astype(np.float32)
     return spectra[0], np.concatenate([loud[0], loud[1], loud[2]], axis=-1)
 
 
@@ -308,8 +308,8 @@ class Echo:
         near = np.asarray(block / 32768, np.float32)
         spectra, seen = self.look(near)
         told = [self._tells.hear(row) for row in seen]
-        shares = np.stack([share for share, _ in told]) @ _BANDS.T
-        halves = np.fft.irfft(spectra * shares).astype(np.float32) * _SHAPE
+        shares = np.stack([share for share, _ in told]) @ BANDS.T
+        halves = np.fft.irfft(spectra * shares).astype(np.float32) * SHAPE
         sound = halves[:, :HOP] + np.concatenate([self._half[None], halves[:-1, HOP:]])
         self._half = halves[-1, HOP:]
         whole = np.clip(np.round(sound.reshape(-1) * 32768), -32768, 32767).astype(np.int16)

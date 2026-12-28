@@ -2,7 +2,7 @@
 
     python gather.py <folder>
 
-It leaves ten folders there:
+It leaves fourteen folders there:
 
     voices/       the voices that say the phrases (speak.py), from Hugging Face and one release of sherpa-onnx
     people/       ordinary speech that holds no wake phrase, to train with   (LibriSpeech dev-clean)
@@ -15,20 +15,27 @@ It leaves ten folders there:
     television-test/  the same, from the people and the music kept for testing
     hands/dev     claps by several hundred people, and what only sounds as sudden: knocks, clicks, slams, drums
     hands/eval    the same, from other recordings, to test with              (both from FSD50K)
+    rooms/        what real rooms do to a sound                              (RIRS and NOISES, openslr 28)
+    devices/      what real computers and telephones play, and what their own microphones hear of it, to train with
+    devices-dev/  the same, from other devices, to choose with
+    devices-test/ the same, from other devices again, to test with           (all three from the AEC Challenge)
 
-About 9 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
-It needs `huggingface_hub`, `soundfile`, `scipy` and `onnx`. Nothing of this is part of NEXUS: only the small
-detector that comes out of train.py is.
+About 18 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
+It needs `git`, `huggingface_hub`, `soundfile`, `scipy` and `onnx`. Nothing of this is part of NEXUS: only the small
+detectors that come out of train.py and apart.py are.
 """
 
 import csv
 import io
 import json
+import random
+import subprocess
 import sys
 import tarfile
 import urllib.request
 import wave
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -61,12 +68,15 @@ VOICES = [
     "vits-piper-fa_IR-amir-medium",
     "kokoro-int8-multi-lang-v1_0",
 ]
+SOUNDS_OF_WORDS = "espeak-ng-data"
 SUPERTONIC = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
 # A Moroccan voice, for the phrase in Darija. CC BY 4.0: DODa by AtlasIA, Jip7e and maromoya.
 MOROCCAN, SPOKEN_BY = "vits-piper-ary_MA-darija-medium", ("maromoya/piper-darija", "ary_MA-darija_m1-medium-v2.onnx")
 SPEECH = "https://www.openslr.org/resources/12/{}.tar.gz"
 SOUNDS = "https://github.com/karolpiczak/ESC-50/archive/master.zip"
 MUSIC = ("marsyas/gtzan", "data/genres.tar.gz")
+ROOMS = "https://www.openslr.org/resources/28/rirs_noises.zip"
+DEVICES = "microsoft/AEC-Challenge"
 HANDS = "Fhrozen/FSD50k"
 # Every recording of FSD50K has a licence of its own. Only what may be used by anybody, with credit at most, is taken.
 FREE = ("publicdomain/zero", "licenses/by/")
@@ -106,19 +116,22 @@ def fetched(url: str, packed: Path) -> Path | None:
 
 
 def voices(root: Path) -> None:
+    # Every voice of Piper brings the same 355 small files that say how words sound. They are fetched once.
+    sounds = root / "voices" / VOICES[0] / SOUNDS_OF_WORDS
     for name in VOICES:
         target = root / "voices" / name
         if (target / "tokens.txt").exists():
             continue
+        shared = "piper" in name and sounds.is_dir()
         try:
-            snapshot_download(f"csukuangfj/{name}", local_dir=target, max_workers=4)
-            print("voice", name, flush=True)
-        except (
-            OSError,
-            ValueError,
-            RuntimeError,
-        ) as error:  # not there any more, or no way out to it
+            left_out = [f"{SOUNDS_OF_WORDS}/*"] if shared else None
+            snapshot_download(f"csukuangfj/{name}", local_dir=target, max_workers=4, ignore_patterns=left_out)
+        except (OSError, ValueError, RuntimeError) as error:  # not there any more, or no way out to it
             print("MISSING", name, type(error).__name__, str(error)[:120], flush=True)
+            continue
+        if shared and not (target / SOUNDS_OF_WORDS).exists():
+            (target / SOUNDS_OF_WORDS).symlink_to(sounds.resolve(), target_is_directory=True)
+        print("voice", name, flush=True)
     target = root / "voices" / "supertonic"
     if not target.is_dir() and (packed := fetched(SUPERTONIC, root / "packed" / "supertonic.tar.bz2")):
         target.mkdir(parents=True)
@@ -276,6 +289,62 @@ def television(root: Path) -> None:
         print(target, count, "recordings", flush=True)
 
 
+def rooms(root: Path) -> None:
+    if (root / "rooms").is_dir() or not (packed := fetched(ROOMS, root / "packed" / "rirs_noises.zip")):
+        return
+    (root / "rooms").mkdir()
+    with zipfile.ZipFile(packed) as archive:
+        for name in archive.namelist():
+            if "/real_rirs_isotropic_noises/" in name and name.endswith(".wav") and "noise" not in Path(name).name:
+                (root / "rooms" / Path(name).name).write_bytes(archive.read(name))
+    print("rooms", len(list((root / "rooms").iterdir())), "responses", flush=True)
+
+
+def devices(root: Path) -> None:
+    """Each is a pair: `…_lpb.wav` was played, and `…_mic.wav` was heard. In some a person speaks as well."""
+    listed = root / "packed" / "devices"
+    if not listed.is_dir():
+        # The recordings are not in the repository itself. Its list of files is, and that is all that is cloned.
+        address = f"https://github.com/{DEVICES}"
+        subprocess.run(["git", "clone", "-q", "--depth=1", "--filter=blob:none", "--no-checkout", address, listed], check=True)
+    ask = ["git", "-C", str(listed), "ls-tree", "-r", "--name-only", "HEAD", "datasets"]
+    names = subprocess.run(ask, capture_output=True, text=True, check=True).stdout.split("\n")
+    there, chance = set(names), random.Random(1)
+    wanted: list[tuple[str, Path]] = []
+    for target, folder in (("devices-dev", "test_set_interspeech2021"), ("devices-test", "blind_test_set_interspeech2021")):
+        wanted += [(name, root / target / Path(name).name) for name in names if f"/{folder}/" in name and name.endswith(".wav")]
+    kept = {Path(name).name[:22] for name, _ in wanted}
+    for kind, most in (("farend_singletalk", 3300), ("farend_singletalk_with_movement", 1700), ("nearend_singletalk", 1200)):
+        some = [
+            name
+            for name in names
+            if name.startswith(("datasets/real/", "datasets/real_doubled/")) and name.endswith(f"_{kind}_mic.wav")
+            and Path(name).name[:22] not in kept
+        ]
+        chance.shuffle(some)
+        for name in some[:most]:
+            pair = [name, name.replace("_mic.wav", "_lpb.wav")]
+            wanted += [(one, root / "devices" / Path(one).name) for one in pair if one in there and (one == name or kind[0] == "f")]
+
+    def get(one: tuple[str, Path]) -> bool:
+        name, target = one
+        if target.exists():
+            return True
+        target.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(4):
+            try:
+                with urllib.request.urlopen(f"https://media.githubusercontent.com/media/{DEVICES}/main/{name}") as answer:  # noqa: S310
+                    target.write_bytes(answer.read())
+                return True
+            except OSError as error:
+                problem = error
+        print("MISSING", name, problem, flush=True)
+        return False
+
+    with ThreadPoolExecutor(8) as pool:
+        print("devices", sum(pool.map(get, wanted)), "recordings", flush=True)
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     voices(folder)
@@ -284,3 +353,5 @@ if __name__ == "__main__":
     music(folder)
     television(folder)
     hands(folder)
+    rooms(folder)
+    devices(folder)

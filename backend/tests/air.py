@@ -139,11 +139,21 @@ class RoomLoudspeaker:
     _HOLDS = 0.06  # seconds of sound that the device has already, when it is told to stop
     _STAYS = 12.0  # seconds without a sound, after which the line is closed. The next one has another delay
 
-    def __init__(self, air: Air, echo: float = 0.5, late: float = 0.17, apart: float = 60.0, seed: int = 5) -> None:
+    def __init__(
+        self,
+        air: Air,
+        echo: float = 0.5,
+        late: float = 0.17,
+        apart: float = 60.0,
+        seed: int = 5,
+        later: Callable[[float, Callable[[], None]], Any] | None = None,
+    ) -> None:
         self.air, self.echo, self.late, self.apart = air, echo, late, apart
+        # What calls back after so many seconds. Where time does not pass by itself, it is not the loop.
+        self._later = later or (lambda seconds, call: asyncio.get_running_loop().call_later(seconds, call))
         self.latency = self._HOLDS
         self.stopped = 0
-        self.playing: list[tuple[asyncio.TimerHandle, Callable[[], None]]] = []
+        self.playing: list[tuple[Any, Callable[[], None]]] = []
         self.seconds = 0.0
         # When each sound began, on the clock of the computer, and how long it is.
         self.began: list[tuple[float, float]] = []
@@ -173,13 +183,12 @@ class RoomLoudspeaker:
         self.seconds += len(sound) / rate
         self.began.append((time.monotonic(), len(sound) / rate))
         self._quiet = self.air.at + len(ready)
-        loop = asyncio.get_running_loop()
 
         def finished() -> None:
             self.playing[:] = [(timer, call) for timer, call in self.playing if call is not done]
             done()
 
-        self.playing.append((loop.call_later(len(sound) / rate + self._HOLDS, finished), done))
+        self.playing.append((self._later(len(sound) / rate + self._HOLDS, finished), done))
 
     def _quit(self) -> bool:
         playing, self.playing = self.playing, []
