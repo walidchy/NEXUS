@@ -172,7 +172,7 @@ The seal shows a change. It cannot stop someone with full access to the computer
 ### The second door, for a phone
 
 Phone Link is off until it is turned on under **Settings, Phone**. It never opens the door above to the network:
-it is a second, much smaller service with its own list of five messages, and none of the routes of the window
+it is a second, much smaller service with its own short list of messages, and none of the routes of the window
 can be reached through it.
 
 - It listens on one network card, on the network where it was turned on, which it recognises by its router. On
@@ -189,7 +189,13 @@ can be reached through it.
   number that only goes up. A copy, a late message and a removed phone are refused. Each phone is removed on
   its own, and what phones did is in the sealed log.
 - A paired phone sees the state of the voice and of the machine, the running plan by its titles and the last
-  lines of the conversation, with secrets taken out. It gives no orders in this version.
+  lines of the conversation, with secrets taken out.
+- Whether a phone may give orders is chosen for each one at the computer, and counts at once. An order from a phone is read,
+  planned, judged and written down like one that was typed at the computer, with the name of the phone on it. It gets
+  no access that the computer has not given.
+- A phone may say yes to a step that can be taken back and stays in the user's own folders, and to nothing else: what
+  deletes, sends, ends or switches off, and what reaches outside those folders, waits for a yes at the computer. The yes
+  carries the mark of exactly what the phone showed, so it does not fit a step that has changed since.
 
 The design, and what was and was not tried, is in [PHONE_LINK.md](PHONE_LINK.md).
 

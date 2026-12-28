@@ -1,10 +1,10 @@
-# Phone Link (0.3)
+# Phone Link
 
-A phone on the same Wi-Fi sees what NEXUS is doing and, later, gives it orders. This file is the design and the
-plan. **The first step is built and in 0.3: a paired phone can watch. It is off until it is turned on, and no
-real phone has tried it.**
+A phone on the same Wi-Fi sees what NEXUS is doing, and gives it orders if it may. This file is the design and the
+plan. **Two steps are built: a paired phone can watch (0.3), and it can give orders and say yes or no (0.8). It is off until
+it is turned on, and no real phone has tried it.**
 
-## What is built: step one
+## What is built
 
 Where this section and the plan below differ, this section is what the code does (`backend/nexus/phone/`).
 
@@ -17,7 +17,10 @@ Where this section and the plan below differ, this section is what the code does
 | Two codes | The first opens a plain page that hands out the certificate, with the fingerprint to compare on the screen of the computer. The second holds the address and a code of eight characters, good once, for two minutes, five tries | `test_phone_pairing.py`, `test_phone_door.py` |
 | A yes at the desk | The phone and the computer each work out six digits. Nothing is paired until somebody at the computer has said that they are the same | `test_phone_door.py`, `e2e/journeys.spec.ts` |
 | Signed messages | Each message is signed with a key that cannot be copied out of the phone, and carries the time and a number that only goes up. A copy, a late message and a removed phone are refused | `test_phone_messages.py`, `test_phone_door.py` |
-| What a phone may ask | A list of five messages and the page. Nothing else exists there: no route of the window can be reached | `test_phone_door.py` |
+| What a phone may ask | A short list of messages and the page. Nothing else exists there: no route of the window can be reached | `test_phone_door.py` |
+| Orders | Chosen for each phone at the desk, off or on at any time. An order is read, planned, judged and written down like one that was typed, with the name of the phone on it. The answer comes while it is written, the steps as they are done. A copy of an order is not carried out twice | `test_phone_orders.py`, `test_phone_door.py`, `e2e/journeys.spec.ts` |
+| Yes and no | To a step that can be taken back, in the user's own folders. What deletes, sends, ends or switches off says that it waits at the computer, and the question is in front of whoever goes there. The yes carries the mark of what the phone showed | `test_phone_orders.py`, `test_phone_sight.py` |
+| One conversation | A phone goes on where it was, or where the computer was in the last half hour, so “stop it” is about that. The window at the desk follows, unless somebody writes there, and reads none of it aloud | `test_phone_orders.py`, `e2e/journeys.spec.ts` |
 | What a phone sees | The state of the voice, the processor, memory, disk and battery, the running plan by its titles, and the last six lines of the conversation, with secrets taken out | `test_phone_sight.py` |
 | Never unnoticed | A mark in the window and in what the icon near the clock says, a notice the first time each day, and the sealed log | `test_phone_link.py` |
 
@@ -26,7 +29,8 @@ WebKit engine with the size and the name of an iPhone, against the real service 
 (`e2e/journeys.spec.ts`); the certificate chain by OpenSSL, in Python and in Node; and the installed program on
 the Windows machine of GitHub, where .NET plays the phone: the door opens on a private network and stays closed
 on a public one, Windows accepts this computer at its address once it trusts the certificate and not before, a
-phone is paired, reads the state with signed messages, and is removed (`scripts/windows/check-phone.ps1`).
+phone is paired, reads the state with signed messages, gives an order once it may, and is removed
+(`scripts/windows/check-phone.ps1`).
 
 **Not tried:** a real iPhone. What iOS does with the certificate profile and its trust setting, what the Home
 Screen keeps, how Safari behaves in a pocket, and what the firewall of Windows does with a second device are
@@ -61,7 +65,7 @@ A second, small listener, the *door*, is added:
 - It listens on the address of one network card on the local network, never on all of them, and answers only
   to addresses of a private network. A port that was forwarded on the router by mistake reaches nothing.
   NEXUS never opens a port on a router itself.
-- It knows about fifteen messages and nothing else. It is not a copy of the local interface: there is no way to
+- It knows a short list of messages and nothing else. It is not a copy of the local interface: there is no way to
   call an arbitrary route through it.
 - Every message that asks for something becomes an order with its origin written on it (`phone`, and which
   phone), and goes through the same reading, plan, permission and sealed log as an order typed at the desk.
@@ -127,10 +131,10 @@ Access from outside the home is a different feature with a threat model of its o
 
 Each step is finished, tested and released before the next one starts.
 
-1. **The door, the certificate, pairing, the list of phones, and a page that only shows.** State of the
+1. **The door, the certificate, pairing, the list of phones, and a page that only shows.** (0.3) State of the
    computer and of the running plan. Tests: expiry, replay, removal, limits, a browser that plays the phone
    over HTTPS.
-2. **Orders and answers.** Typed orders, live progress, approvals of steps that are easy to undo.
+2. **Orders and answers.** Typed orders, live progress, approvals of steps that are easy to undo. (0.8)
 3. **Power and addresses.** Lock, sleep, restart, shut down with a second tap. Send an address to the computer.
 4. **Voice and files.** Hold to talk on the phone, understood by the hearing of the computer. Drop a file.
 

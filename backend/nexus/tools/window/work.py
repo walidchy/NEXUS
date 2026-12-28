@@ -43,8 +43,6 @@ class Work:
     pressed: set[str] = field(default_factory=set)
     # What this task has written into, so that it does not take its own text for that of somebody else.
     written: set[tuple[str, str]] = field(default_factory=set)
-    # A text was sent back because it was only the name of what was asked for. The next one is taken as it is.
-    sent_back: bool = False
     # Where a file goes whose name was written into a dialog.
     file: Path | None = None
     # What can come next, in NEXUS's own words. See `ahead.py`.
@@ -102,7 +100,7 @@ class Work:
         """The same task has looked anew. What it did in this window still counts, and how much it did in all."""
         self.done = before.done
         if before.home.id == self.home.id:
-            self.pressed, self.written, self.sent_back = before.pressed, before.written, before.sent_back
+            self.pressed, self.written = before.pressed, before.written
 
     def count(self) -> None:
         """One more change, if there may be one."""
@@ -175,6 +173,12 @@ def asked() -> str:
     """The request, as the model on this computer was given it. A strong model needs no reminder."""
     task = TASK.get()
     return task.beside.asked if task else ""
+
+
+def asked_about() -> str:
+    """What the request calls the program that it is about, or nothing."""
+    task = TASK.get()
+    return task.beside.program if task else ""
 
 
 def called(window: Window, box: Toolbox) -> str:

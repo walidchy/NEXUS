@@ -148,7 +148,7 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
         appear(&window)?;
         return window.set_focus();
     }
-    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("NEXUS")
         .inner_size(1320.0, 840.0)
         .min_inner_size(900.0, 620.0)
@@ -157,7 +157,8 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
         .background_color(Color(7, 9, 11, 255))
         .build()?;
     tell(app);
-    Ok(())
+    // Called by voice while somebody works in another program, it would open behind that one.
+    window.set_focus()
 }
 
 /// By voice, for whoever chose the whole window: it comes with the page on which NEXUS is seen to hear, and the small
@@ -170,13 +171,31 @@ fn call_main(app: &AppHandle) -> tauri::Result<()> {
     app.emit_to(MAIN, "front", ())
 }
 
+/// Whether somebody works in this window. The window itself says no as soon as the page inside it has the keyboard, so
+/// Windows is asked.
+#[cfg(windows)]
+fn in_front(window: &WebviewWindow) -> bool {
+    let front = winsafe::HWND::GetForegroundWindow();
+    window
+        .hwnd()
+        .is_ok_and(|own| front.is_some_and(|front| front.ptr() == own.0))
+}
+
+#[cfg(not(windows))]
+fn in_front(window: &WebviewWindow) -> bool {
+    window.is_focused().unwrap_or(false)
+}
+
 /// An answer, for whoever chose the whole window. It would cover the program that was just opened, so the small one
 /// comes, and none at all where the whole one is in front.
 fn call_aside(app: &AppHandle) -> tauri::Result<()> {
-    let in_front = app.get_webview_window(MAIN).is_some_and(|window| {
-        window.is_focused().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
-    });
-    if in_front { Ok(()) } else { call_overlay(app) }
+    if app
+        .get_webview_window(MAIN)
+        .is_some_and(|window| in_front(&window))
+    {
+        return Ok(());
+    }
+    call_overlay(app)
 }
 
 /// A window that floats above the others and has no frame of its own.

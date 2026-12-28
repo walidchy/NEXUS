@@ -10,7 +10,7 @@ the next call as the last words after the program was opened, it reads the windo
 import re
 from collections.abc import Iterator
 
-from nexus.application.instructions import FIRST
+from nexus.application.instructions import FIRST, SAY_IT
 from nexus.domain.language.known import program_of
 from nexus.domain.language.text import find_phrase, keys
 from nexus.infrastructure.hands import HandsError, Window
@@ -62,6 +62,8 @@ class Beside:
         # The request in the words the model was given, and the program it is about. A step reminds the model of the one,
         # and begins with the other when it is asked to write before it has read.
         self.asked = self.program = ""
+        # What was said in Darija. The model is given it in French, and the name of a program may be lost on the way.
+        self._in_darija = ""
 
     def __call__(self, turn: Turn) -> str:
         """The line for this turn, or nothing. Only the turn that holds a request has the sentence before it."""
@@ -71,6 +73,7 @@ class Beside:
         content = turn["content"]
         _, begins, asked = content.partition(FIRST)
         if not begins:
+            self._in_darija = content.partition(SAY_IT)[2] or self._in_darija
             return ""
         if content not in self._said:
             self.asked = asked.strip().split("\n\n")[0]
@@ -78,23 +81,23 @@ class Beside:
         return self._said[content]
 
     def _line(self, asked: str) -> str:
-        said = keys(asked)
         if _HOW.match(asked.strip()):
             return ""
         try:
             windows = self._box.hands.windows()
         except HandsError:
             return ""
-        for name, program, is_open in self._programs(windows):
-            if _is_meant(name, said):
-                if not any(word[0].isalnum() for word in {*said} - _ONLY_OPENS - {*keys(name)}):
-                    return ""  # it is to be opened, and nothing is to be done in it
-                steps = "Begin with window_read." if is_open else "Begin with app_open, then window_read."
-                state = "is open on this computer" if is_open else "is a program on this computer"
-                self.program = program
-                return f"\n\n[{program} {state}. {steps}{ahead.how_to_write(asked)}]"
-        if windows and _WINDOW & set(said):
-            return "\n\n[This is about the window of the program in front. Begin with window_read.]"
+        for said in filter(None, (keys(asked), keys(self._in_darija))):
+            for name, program, is_open in self._programs(windows):
+                if _is_meant(name, said):
+                    if not any(word[0].isalnum() for word in {*said} - _ONLY_OPENS - {*keys(name)}):
+                        return ""  # it is to be opened, and nothing is to be done in it
+                    steps = "Begin with window_read." if is_open else "Begin with app_open, then window_read."
+                    state = "is open on this computer" if is_open else "is a program on this computer"
+                    self.program = program
+                    return f"\n\n[{program} {state}. {steps}{ahead.how_to_write(asked)}]"
+            if windows and _WINDOW & set(said):
+                return "\n\n[This is about the window of the program in front. Begin with window_read.]"
         return ""
 
     def _programs(self, windows: list[Window]) -> Iterator[tuple[str, str, bool]]:
@@ -107,9 +110,11 @@ class Beside:
             (app, app.file.removesuffix(".exe") in running) for app in self._box.applications if not _elsewhere(app)
         ]
         for app, is_open in sorted(apps, key=lambda found: not found[1]):
-            known = program_of(app.file, app.package, app.name)
-            for name in (app.name, *(known.also if known else ())):
-                yield name, app.name, is_open
+            yield app.name, app.name, is_open
+            if known := program_of(app.file, app.package, app.name):
+                # On a Windows in French it is called “Bloc-notes”, and people say “Notepad” all the same.
+                yield known.name, known.name, is_open
+                yield from ((name, app.name, is_open) for name in known.also)
 
 
 def _name_in(window: Window) -> str:
@@ -129,10 +134,16 @@ def _elsewhere(app: Application) -> bool:
     return limits.of_window(Window(0, app.name, app.file.removesuffix(".exe") or app.name)) is not None
 
 
+def _as_one(words: tuple[str, ...]) -> tuple[str, ...]:
+    """“Bloc note” is heard and written as often as “bloc-notes”."""
+    return tuple(word.removesuffix("s") if len(word) > 3 else word for word in words)
+
+
 def _is_meant(name: str, said: tuple[str, ...]) -> bool:
     """Whether a request is about the window of this program, and does not only hold a word of its name."""
-    words = keys(name)
-    at = find_phrase(said, words)
+    words, spoken = _as_one(keys(name)), _as_one(said)
+    # In Darija the article is written in front of a name as one word with it: “f lbloc-notes”.
+    at = find_phrase(tuple(word[1:] if words and word == f"l{words[0]}" else word for word in spoken), words)
     if at < 0:
         return False
     around = {*said[max(0, at - 4) : at], *said[at + len(words) : at + len(words) + 2]}

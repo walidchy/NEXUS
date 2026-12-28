@@ -98,6 +98,8 @@ class FakeEngine:
         self.spoken: list[str] = []
         self.prepared: list[str] = []
         self.released = self.warmed = 0
+        # By how much each open ear was helped.
+        self.louder: list[float] = []
         # What each reading was told of the name that had just been called.
         self.named: list[str] = []
         # How many silent blocks end an utterance. A real detector waits half a second.
@@ -115,7 +117,8 @@ class FakeEngine:
     def status(self) -> dict[str, Any]:
         return {"available": True, "ears": self.ears, "voice": self.voice}
 
-    def session(self, mode: str) -> FakeSession:
+    def session(self, mode: str, louder: float = 1.0) -> FakeSession:
+        self.louder.append(louder)
         return FakeSession(self.patience, self.counts)
 
     def warm(self) -> None:
@@ -640,7 +643,7 @@ async def test_off_means_off_even_while_it_is_waking(room: Room) -> None:
             time.sleep(0.05)
             return super().feed(data)
 
-    room.engine.session = lambda mode: Slow()  # type: ignore[method-assign]
+    room.engine.session = lambda mode, louder=1.0: Slow()  # type: ignore[method-assign]
     await room.set(microphone=True, wake_word=True)
     await room.hear(0, 0, SPEECH, SPEECH)  # somebody is talking,
     assert room.microphone.hear
@@ -855,6 +858,18 @@ async def test_a_call_in_a_conversation_that_is_already_open_is_answered_like_th
     assert len(room.engine.spoken) == said + 1, "and it says that it is there"
     assert len(room.loudspeaker.played) == played + 1
     assert asked(room) == ["how much RAM is free?"], "a call is not an order"
+
+
+async def test_a_microphone_that_hears_its_user_softly_is_helped(room: Room) -> None:
+    """The detector of speech misses short words of a soft voice: “stop”, “yes”. How soft it is, the call says."""
+    await room.set(microphone=True, wake_word=True)
+    for spoken, helped in ((9000, 1.0), (900, pytest.approx(3.8, abs=0.6)), (60, pytest.approx(7.9, abs=0.1))):
+        room.assistant._recent.clear()
+        name = np.sin(np.arange(BLOCK * 8) / 9) * spoken
+        room.assistant._recent.extend(name.astype(np.int16).reshape(8, BLOCK))
+        await room.assistant.wake("phrase", "hey_jarvis", greet=False)
+        await room.hear(0)
+        assert room.engine.louder[-1] == helped, spoken
 
 
 async def test_two_claps_call_it_again_in_an_open_conversation_but_not_over_somebody_speaking(room: Room) -> None:

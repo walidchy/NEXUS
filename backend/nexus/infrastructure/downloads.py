@@ -186,13 +186,6 @@ _PARTS = [
         ),
     ),
     Part(
-        "silero-vad",
-        _SPEECH + "asr-models/silero_vad.onnx",
-        "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
-        643854,
-        "ears",
-    ),
-    Part(
         "supertonic",
         _SPEECH + "tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
         "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
@@ -289,7 +282,7 @@ PACKS = {
             "Hearing",
             "Parakeet 0.6B by NVIDIA. Understands English, French and 23 other European languages.",
             "CC BY 4.0",
-            ("parakeet", "silero-vad"),
+            ("parakeet",),
         ),
         Pack(
             "ears-darija",
@@ -297,7 +290,7 @@ PACKS = {
             "Hearing for Darija",
             "fihrIA-ASR 0.6B. Understands Moroccan Darija, with French and English words in it.",
             "Apache-2.0",
-            ("engine", "fihria", "silero-vad"),
+            ("engine", "fihria"),
         ),
         Pack(
             "voice",

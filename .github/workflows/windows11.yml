@@ -40,11 +40,14 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -e ".[windows,dev]"
-      - name: End the first questions of a new Windows, which lie over everything
+      - name: End what a new Windows asks first, and a prompt of WSL, which lie over everything
         run: |
-          Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
-          Start-Sleep 20
-          Get-AppxPackage Microsoft.WindowsNotepad | Select-Object Name, Version
+          1..6 | ForEach-Object {
+            Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 5
+          }
+          Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName, MainWindowTitle | Format-Table
+          Get-AppxPackage Microsoft.WindowsNotepad | Select-Object Name, Version | Format-Table
       - run: pytest tests/test_windows_desktop.py -v
         env:
           NEXUS_DESKTOP_TESTS: '1'

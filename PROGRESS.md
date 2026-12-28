@@ -526,22 +526,89 @@ than 3,000 tests of the service, 113 of the window, 11 of its Windows part, 27 j
 the real speech models (seven of seven), and ruff, mypy, eslint, tsc and clippy without a word. CI runs them on Windows
 too, and puts the installer over 0.6.0 and over 0.1.0 before anything is published.
 
+### After the first day with 0.7 on the laptop (0.8.0)
+
+0.7.0 was used on 28 December, and a video of OpenJarvis was the measure for how it should feel. What was wrong, and what
+was behind it:
+
+| What was wrong | Behind it | Now |
+| :-- | :-- | :-- |
+| It interrupts, and hears half a sentence | Half a second of silence was the end of every sentence | A small network says how much the voice sounded as if it had finished, and a pause is given up to a few seconds by that. The second half joins the first, also when NEXUS had begun to think. `test_assistant.py`; in the simulated room a sentence with a pause of one second is heard as one (`test_room.py`) |
+| It does not understand fluent English | It heard halves of sentences. With Darija chosen, the hearing also wrote “language English” in front of whole sentences in English, and the order was lost | Whole sentences, without that mark. How well the words themselves are read, below |
+| Its name is needed again and again | It listened for eight seconds after an answer, and not at all while it worked | It listens for 45 seconds after each answer, and while it thinks and works: the next thing, an addition or “stop” (`test_assistant.py`) |
+| “On it.” before everything | A phrase for every order | Only a step that takes long is announced, in a few words |
+| It does not sound like Jarvis | Supertonic has no British voice | George, of Kokoro (below) |
+| A short order is not heard at all | The part that notices a voice was old, and missed a soft or short word (below) | A newer one, which is part of the program |
+| Two claps do nothing | The noise cleaner of a laptop takes them for noise (below) | They are listened for before the cleaning |
+| “Open this project in VS Code and do this and that” does not do it | Only projects that had been added by hand were known, and the second half was lost | The projects of the editor's own list are known, “this project” is the last one, and the model goes on with the rest (`test_everyday.py`) |
+| “Open YouTube in Chrome, not Edge, and play this song” | It opened a page of results in the browser Windows prefers | The browser that was named opens the first video found. **Seen on a real Windows**, with three ways of saying it: the right video in Chrome after 0.7 to 0.9 s. That the video begins by itself was not seen, because YouTube asked that machine to sign in |
+| It asks again and again | After a page was read every step of a task was asked | The first yes can be for all files, or all commands, in one project until the task ends (`test_one_yes.py`) |
+| Settings, Advanced stays empty | The date of a copy of the database had another name in the service | Fixed. Every answer of the service is now compared with what the window reads (`e2e/contract.ts`) |
+| The processor is always busy | Hidden windows went on drawing, and a computer without a working graphics driver drew the core on the processor | Below |
+| “Connection reset” in Diagnostics, Phone Link closed on a “public” network | The noise of Windows when a window closes; Phone Link stays closed there on purpose | The first is no error any more, the second says what to do and opens the right settings |
+
+**George.** One of the voices of Kokoro-82M, in a form of 92 MB. On two slow processor cores, without anything else running:
+
+| | George | Atlas |
+| :-- | :-- | :-- |
+| Time to make a sentence, against how long it lasts | 0.66 to 0.75 | 0.28 to 0.30 |
+| First sound of six ordinary answers | after 1.2 to 3.0 s | after 0.5 to 0.9 s |
+| Memory while it is loaded | 193 MB | |
+
+He said all the sentences that NEXUS has ready in English, about 300, and the hearing read practically every word back; what
+differed were figures and foreign names (`test_pronounce.py`). An answer now begins with a sentence or a clause of about forty
+letters, and the next piece is made while that one is heard. In the simulated room he began 2.4 and 3.9 seconds after the
+question, where he had taken 4.4 and 6.0, and on a Windows machine of GitHub 2.8 to 3.8 seconds after it.
+
+**Whether somebody speaks.** 411 single words by real people, the kind that is hardest to notice: 11% of them near the
+microphone and 26% from far away were never noticed. Now it is 1% and 4%, and noise and music set it off as often as before
+([how it was measured](scripts/wake/README.md#somebody-speaks)). Through the whole hearing, 65% of these words were read right
+near the microphone and 49% from far away; now 76% and 65%. Of 112 short orders none is missed any more, and 95 to 96% are
+read right.
+
+**English with an accent.** One paragraph read by people of the Speech Accent Archive, words read wrong in a hundred: 7.9 for
+102 people who grew up with Arabic, 3.4 for 40 with French, 1.0 for 30 with English. The hearing for Darija read the same
+paragraph by 24 of the first with 7.0 wrong, where the other had 5.3: whoever chose Darija can speak English as well.
+
+**Claps.** Of 150 pairs of claps by strangers, the detector heard 64% close by and 60% from further away. After RNNoise, a
+cleaner of the kind that laptops have, 6% and none. On Windows the microphone is now opened a second time without the
+effects of its driver. **On a real Windows** with a sound card that plays into its own microphone both lines were open at
+once, and seven of eight pairs were heard on the second one. No laptop with a cleaner has been tried: there the trial in
+Settings now says why a pair was not taken.
+
+**Light on the processor.** A window that is hidden or minimised no longer draws: its page took 2.1% of one core and takes
+0.3%, with no turn to draw. On a computer without a working graphics driver the core is drawn flat from the start: the
+window took 328% of one core while the model wrote, and takes 12%, so the model writes 13.5 pieces of a word a second
+where it wrote 1.8. With two kinds of cores the engine writes on at most half of the threads. Diagnostics counts all of
+NEXUS. Measured by `cost.yml`, both builds on one machine of GitHub without a graphics card. Not measured on a laptop.
+
+**Talked to on a real Windows.** The installed 0.8.0, on a machine of GitHub, through a sound card that plays into its own
+microphone, while somebody writes in Notepad. Two claps wake it 0.2 s after the second one, and its greeting begins after 1.0
+to 1.1 s. “What time is it?” is answered aloud 2.8 to 2.9 s after its last word, “What is consuming my RAM?” after 3.7 to 3.8 s,
+and “Open Notepad” opens it. What is typed goes on into Notepad while the small window is there, and the whole window, where it
+was chosen to come, comes in front. The first of these conversations, with builds before this one, found what no test had:
+“Open Notepad” was not noticed at all, and the whole window came behind the program somebody works in.
+
+**Orders from the phone.** A paired phone that may do so writes to NEXUS, sees the steps and the answer as they come, and
+says yes or no to a step that can be taken back. [Phone Link](docs/PHONE_LINK.md) says how. Tried by a browser of the size
+of an iPhone against the real service, and by .NET against the installed program on Windows. **No real iPhone has tried
+it.**
+
 ### To check on a real computer
 
-Install 0.7.0 over the version that is there (Settings, Updates). Then:
+Install 0.8.0 over the version that is there (Settings, Updates). Then:
 
-1. **Settings, Who thinks.** Either **This computer** and **Get it** (2.6 GB; NEXUS goes on with the old model until it is
-   there), or **Claude**, the key, **Save and try it**. The card says in words what came back. This is the first time a
-   real key is used.
-2. **Settings, Voice, I speak: Darija**, then **Get it** (721 MB). Then “Fi9 Jarvis”, and an order in Darija.
-3. Say “Wake up Jarvis”, clap twice, say “turn off”. If a call is missed, open **Settings, Diagnostics, Save a report**:
-   it holds how sure the detector was, and no sound and no words.
-4. Ask for “dark mode”, “set the brightness to 60”, “take a screenshot”: nobody has turned these switches on a real
-   Windows yet. Then “make a Word document with a letter to my teacher”, and open it in Word. Then write a line in
-   Notepad and say “close Notepad”: it has to ask about the line.
-5. “Every day at 18:00 remind me to drink water”, and yes. **Settings, Automations** lists it, with a button to run it now.
-6. Ask something twice in a row and see how long it thinks. The same report names the graphics card and says how
-   fast the first word came: that is what decides whether the next step is the graphics card.
+1. **Settings, Voice.** **Get it** next to George (99 MB). Say “Hey Jarvis”: he answers. If he begins too late for you,
+   **Advanced, Speech** has the other voices.
+2. Say a long sentence with a pause in the middle. It has to be read whole. Then go on without the name, also while it works.
+3. Clap twice. If nothing comes, **Settings, Advanced, Try it**, **Start a trial**, and clap again: a line says what spoke
+   against it. **Settings, Diagnostics, Save a report** holds the same, without sound.
+4. **Settings, Voice, When I call it: Whole window**, and call it.
+5. “Open YouTube in Chrome and play …”: does the video begin by itself? “Open the project … in VS Code and …”: does it do the
+   second half?
+6. **Settings, Phone.** Turn it on, pair the iPhone, allow it to give orders. Write “what is using my memory?” on the phone.
+   Then add the page to the Home Screen, close everything, and open it again.
+7. Ask for a long text and look at the Task Manager. **Settings, Diagnostics** says what NEXUS takes and what else is busy.
 
 To measure the model itself on the laptop, from the source: `cd backend`, then
 `python -m evals --builtin mind-quick`. It takes the 55 tasks in a folder of its own and touches nothing else.
@@ -549,10 +616,12 @@ To measure the model itself on the laptop, from the source: `cd backend`, then
 ### What comes next
 
 1. What the trial on a real computer shows.
-2. Orders from the phone (0.8), then power, voice and files from it (0.9). [Phone Link](docs/PHONE_LINK.md) has the plan.
-3. Its own voice taken out of the microphone, so that plain speech stops it, and whose voice it is.
-4. Orders that repeat (“every night, zip my documents”) made by the model. The rules know them for plain orders only.
-5. The model at work in other programs, one checked step at a time.
+2. Power, voice and files from the phone (0.9). [Phone Link](docs/PHONE_LINK.md) has the plan.
+3. Its own voice taken out of the microphone, so that plain speech stops it, and whose voice it is. Work on it goes on in a
+   branch of its own.
+4. E-mail, calendar and a spoken briefing, only when somebody asks for them.
+5. Orders that repeat (“every night, zip my documents”) made by the model. The rules know them for plain orders only.
+6. The model at work in other programs, one checked step at a time.
 
 [The trial of the voice](docs/TRIAL.md) from 0.4 is still to be run: half an hour of ordinary use and five
 minutes of a script.

@@ -1,4 +1,4 @@
-# The detectors of the wake phrases and of two claps
+# The detectors of the wake phrases, of two claps and of speech
 
 `backend/nexus/voice/models/wake.npz` (567 kB) knows “Hey Jarvis”, “Wake up Jarvis” and “Hey NEXUS”, and `fi9.npz`
 beside it (567 kB) knows “Fi9 Jarvis”, which is Darija for “wake up, Jarvis”. Each is a small network on top of the
@@ -147,3 +147,32 @@ trial in Settings and the flight recorder say what spoke against them.
 
 **What was tried and left out.** A second network that weighed the pairs. On the people it learned from it was better
 than the rules, and on everybody else worse.
+
+## Somebody speaks
+
+`backend/nexus/voice/models/speech.onnx` (1.25 MB) is Silero VAD 6.3 as its makers publish it, in the form for 16 kHz.
+Nothing was taught here. What was measured is how sure it has to be, and for how long, before a sound is a sentence:
+
+```
+python speech.py measure DATA          # DATA/words: the test set of Speech Commands, one folder for each word
+```
+
+Until 0.8 NEXUS used version 4, which came with the hearing, and waited for 0.2 seconds of speech above 0.5. In a
+conversation with the installed program on Windows it did not notice “Open Notepad” at all, twice. Now it is version 6.3,
+part of the program, with 0.1 seconds above 0.35. 411 single words (yes, no, stop, go, up, off, on) by as many recordings
+of real people:
+
+| Not noticed at all | 0.7 | now |
+| :-- | :-- | :-- |
+| Near | 11% | 1% |
+| Far from the microphone | 26% | 4% |
+| Far, in a louder room | 74% | 4% |
+
+| Taken for a voice | For how long | 0.7 | now |
+| :-- | :-- | :-- | :-- |
+| Sounds of a home and a street (ESC-50, fold 5) | 33 min | 55 | 53 |
+| Music, ten kinds, many with singing (GTZAN, every eighth recording) | 65 min | 262 | 270 |
+
+What is taken for a voice by mistake costs a look by the hearing, which then finds no words in it. A word that is not noticed
+is lost. A microphone that hears its user softly is also made louder for this detector, by what the voice was like when it
+said the name (`assistant.py`), and what led up to the word is found by its loudness (`_onset` in `engine.py`).
