@@ -4,7 +4,9 @@ import asyncio
 import json
 import re
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,19 +17,30 @@ from nexus.bootstrap import Nexus
 from nexus.domain.language.arabic import is_arabic
 from nexus.domain.language.types import Language
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
-from nexus.voice.assistant import Assistant, Mode, back_to, envelope, pieces
+from nexus.voice.assistant import (
+    Assistant,
+    Mode,
+    back_to,
+    envelope,
+    levels,
+    pieces,
+    stands_alone,
+    weighed,
+    worth_reading,
+)
 from nexus.voice.claps import Pair
 from nexus.voice.engine import Heard as Understood
 from nexus.voice.engine import VoiceError
 from nexus.voice.recorder import Recorder, read
 from nexus.voice.report import summary
-from nexus.voice.wake import Heard
+from nexus.voice.wake import Heard, heads
 from tests.fake_sound import FakeEcho, FakeLoudspeaker, FakeMicrophone
 
 # The loudness of a block says what it is. FAR is somebody at the other end of the room, 12 dB below SPEECH, and OWN is
 # the voice of NEXUS, come back, saying something like its name.
 CALL, OWN, PERHAPS, CLAPS, SPEECH, FAR = 900, 800, 700, 500, 300, 75
 RINGS = 20  # what a room still answers when nobody speaks any more
+TALK = 600  # somebody says something that nobody calls NEXUS with
 
 
 def block(kind: int, count: int = 1) -> np.ndarray:
@@ -119,6 +132,8 @@ class FakeEngine:
         self.making = self.reading = 0.0
         # How long it is when it is said.
         self.seconds = 0.1
+        # In how much of a room that is not quiet somebody speaks.
+        self.speech = 1.0
         # Cleared, the hearing reads until a test lets it end.
         self.may_end = asyncio.Event()
         self.may_end.set()
@@ -129,6 +144,9 @@ class FakeEngine:
     def session(self, mode: str, louder: float = 1.0) -> FakeSession:
         self.louder.append(louder)
         return FakeSession(self.patience, self.counts)
+
+    def voiced(self, sound: np.ndarray, seconds: float) -> float:
+        return self.speech
 
     def warm(self) -> None:
         self.warmed += 1
@@ -1490,6 +1508,70 @@ async def test_without_the_hearing_only_a_clear_call_counts(room: Room) -> None:
     assert room.mode is Mode.SLEEPING and room.engine.next == ["Hey Jarvis"]
 
 
+# -- what sounds like a call -------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("before", "speech", "alone"),
+    [(0, 1.0, True), (200, 1.0, True), (450, 1.0, False), (900, 1.0, False), (900, 0.0, True), (900, 0.4, True)],
+)
+def test_who_calls_begins_to_speak(before: int, speech: float, alone: bool) -> None:
+    call = [block(kind) for kind in (*[0] * 6, *[900] * 10, 0, 0)]
+    assert stands_alone([*[block(before)] * 14, *call], lambda sound, seconds: speech) is alone
+    assert stands_alone(call, lambda sound, seconds: speech), "nothing was heard before it"
+
+
+def test_a_clear_call_in_the_middle_of_a_sentence_is_read_when_its_name_is_over() -> None:
+    found = weighed(Heard("hey_jarvis", 0.97), alone=False)
+    assert found == Heard("hey_jarvis", 0.97, sure=False, known=True, early=True)
+    assert weighed(Heard("hey_jarvis", 0.97), alone=True).sure
+
+
+@pytest.mark.parametrize(
+    ("read", "wakes"), [("he said stop it. Hey Jarvis.", True), ("Je vous en supplie, arrêtez.", False)]
+)
+async def test_what_sounds_like_a_call_in_the_middle_of_a_sentence_is_read_first(
+    room: Room, read: str, wakes: bool
+) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.engine.next.append(read)
+    await room.hear(*[TALK] * 26, CALL)
+    assert room.mode is Mode.SLEEPING and room.engine.next == [read], "the name may not be over yet"
+    await room.hear(0, 0, 0)
+    await room.settle()
+    assert room.engine.next == []
+    assert (room.mode is not Mode.SLEEPING) is wakes
+
+
+async def test_a_call_beside_a_machine_that_is_as_loud_is_answered_at_once(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.engine.speech = 0.1
+    await room.hear(*[TALK] * 26, CALL)
+    assert room.mode is Mode.LISTENING
+
+
+async def test_a_call_after_a_quiet_moment_is_answered_at_once_although_somebody_was_speaking(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    await room.hear(*[TALK] * 20, *[0] * 26, CALL)
+    assert room.mode is Mode.LISTENING
+
+
+def test_what_is_hardly_like_a_call_is_read_six_times_in_ten_minutes_at_most() -> None:
+    read_at = deque([0.0, 1.0, 2.0, 3.0, 4.0, 5.0], maxlen=6)
+    faint, likely = Heard("hey_jarvis", 0.3, sure=False), Heard("hey_jarvis", 0.6, sure=False)
+    assert not worth_reading(faint, 60.0, read_at)
+    assert worth_reading(faint, 700.0, read_at) and worth_reading(faint, 60.0, deque([0.0], maxlen=6))
+    assert worth_reading(likely, 60.0, read_at), "what is more likely a call than not is always read"
+    assert worth_reading(replace(faint, known=True), 60.0, read_at), "and so is a clear one in the middle of a sentence"
+
+
+def test_the_better_the_hearing_knows_the_name_the_more_waits_for_it() -> None:
+    known, phrases = heads(), ("hey_jarvis", "wake_up_jarvis", "fi9_jarvis")
+    european, darija, none = (levels(known, phrases, hears) for hears in ("european", "darija", ""))
+    assert set(european) == set(darija) == set(none) == set(phrases)
+    assert all(none[name] < darija[name] <= european[name] for name in phrases)
+
+
 # -- a call is answered at once ----------------------------------------------------------------------------------
 
 
@@ -1684,10 +1766,15 @@ async def test_a_trial_counts_and_does_not_wake(room: Room) -> None:
     await room.set(microphone=True, wake_word=True)
     await room.assistant.begin_trial()
     await room.hear(CALL, 0, CALL, CLAPS, 0)
+    # What the detector is not sure of counts as it would without a trial: when the hearing has read the name.
+    for words in ("Hey Jarvis.", "The service is down."):
+        room.engine.next.append(words)
+        await room.hear(PERHAPS, 0)
+        await room.settle()
     assert room.mode is Mode.SLEEPING
     found = await room.assistant.end_trial()
     assert found is not None
-    assert (found.phrases, found.claps) == ({"hey_jarvis": 2}, 1)
+    assert (found.phrases, found.claps) == ({"hey_jarvis": 3}, 1)
     await room.hear(CALL)
     assert room.mode is Mode.LISTENING
 

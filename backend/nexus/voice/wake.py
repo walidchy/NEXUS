@@ -148,6 +148,10 @@ class Heard:
     score: float
     sure: bool = True
     """Below the score that wakes NEXUS at once. What was said has to be read before it counts."""
+    known: bool = False
+    """There is more to it than its sound: it is read however often there was something to read."""
+    early: bool = False
+    """The detector was sure before the name was over, and it is read all the same. That has to wait for the end."""
 
 
 class Listener:
