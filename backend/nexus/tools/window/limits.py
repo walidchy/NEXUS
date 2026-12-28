@@ -1,0 +1,117 @@
+"""What a model never does in the windows of other programs, whatever the user answers.
+
+A yes is given to one press at a time, and one press looks like another. Paying, signing in, changing what protects the
+computer, running a command, and reading or answering what people write to each other are for the user's own hands. The
+names on a screen are in its language, so each of these is known by what it is called in English, French and Arabic.
+"""
+
+import re
+from collections.abc import Iterable
+
+from nexus.domain.language.text import fold
+from nexus.infrastructure.hands import Control, Window
+from nexus.infrastructure.hands.base import WRITABLE
+from nexus.tools.desktop import GUARDED
+
+COMMANDS = "NEXUS does not work in programs that run commands or operate another computer"
+MESSAGES = "NEXUS does not read or answer in other programs what people write to each other"
+PROTECTION = "NEXUS does not change what protects this computer and its accounts"
+MONEY = "NEXUS does not pay, buy or send money"
+ACCOUNTS = "NEXUS does not sign in for anybody, and writes on no page that asks for a password"
+
+# Where what is typed is run, on this computer or another. The Explorer is one of them: its address line starts programs.
+_RUN = frozenset(
+    [
+        *("explorer", "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost", "taskschd"),
+        *("msconfig", "powershell_ise", "mintty", "git-bash", "wsl", "wslhost", "ubuntu", "debian", "putty"),
+        *("kitty", "alacritty", "wezterm-gui", "hyper", "tabby", "warp", "python", "pythonw", "py", "node"),
+        *("rstudio", "rgui", "spyder", "matlab", "code", "code - insiders", "vscodium", "cursor", "windsurf"),
+        *("zed", "devenv", "idea64", "pycharm64", "webstorm64", "phpstorm64", "rider64", "clion64", "goland64"),
+        *("rubymine64", "datagrip64", "studio64", "eclipse", "netbeans64", "mstsc", "msrdc", "teamviewer"),
+        *("anydesk", "rustdesk", "vncviewer", "vmware", "vmplayer", "vmconnect", "virtualbox", "virtualboxvm"),
+        *("dbeaver", "ssms", "pgadmin4", "mysqlworkbench"),
+    ]
+)
+_TALK = frozenset(
+    [
+        *("whatsapp", "whatsapp.root", "telegram", "signal", "discord", "slack", "ms-teams", "teams"),
+        *("msteams", "skype", "viber", "messenger", "zoom", "outlook", "olk", "hxoutlook", "hxtsr"),
+        *("thunderbird", "mailspring", "mailclient", "betterbird", "wechat", "weixin", "line", "element"),
+        *("beeper", "phoneexperiencehost", "yourphone", "instagram"),
+    ]
+)
+_PROTECT = frozenset(
+    [
+        *("sechealthui", "securityhealthsystray", "useraccountcontrolsettings", "wf", "secpol", "gpedit"),
+        *("certmgr", "mrt", "avastui", "avgui", "avgnt", "mbam", "avp", "avpui", "seccenter", "bdagent"),
+        *("nortonui", "norton", "mcuicnt", "egui", "netlimiter", "glasswire", "veracrypt"),
+    ]
+)
+# Their windows say in the title whose page or program is shown. Of other programs the title is mostly the name of a file.
+_SHOW_OTHERS = frozenset(
+    [
+        *("chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "iexplore"),
+        *("librewolf", "zen", "chromium", "applicationframehost", "msedgewebview2", "electron"),
+    ]
+)
+_TALK_TITLE = re.compile(
+    r"\b(whatsapp|messenger|telegram|gmail|hotmail|yahoo mail|proton ?mail|inbox|boite de reception|messages?|messaging|"
+    r"messagerie|discord|slack|microsoft teams|instagram|google chat|skype|viber)\b|(?:^|- )(?:mail|courrier|outlook)\b|"
+    r"البريد|الرسايل"
+)
+_PROTECT_TITLE = re.compile(
+    r"\b(windows security|securite windows|(?:account|security) settings|(?:google|microsoft) account|compte (?:google|microsoft)|"
+    r"passwords?|mots? de passe)\b|كلمات? المرور"
+)
+
+_PROTECTS = re.compile(
+    r"\b(firewall|pare-feu|anti-?virus|virus|malware|ransomware|windows security|securite windows|smartscreen|tamper protection|"
+    r"real-time protection|protection en temps reel|user account control|controle de compte|bitlocker|device encryption|"
+    r"chiffrement|sign-in options|options de connexion|passwords?|passwort|mots? de passe|passkeys?|two-factor|2fa|"
+    r"privacy (?:&|and) security|confidentialite et securite|macro security)\b|جدار الحماية|كلمات? المرور|الحماية من الفيروسات"
+)
+_PAYS = re.compile(
+    r"\b(pay|buy|purchase|check ?out|proceed to checkout|place (?:your |the |my )?order|order now|donate|send money|"
+    r"transfer (?:money|funds)|withdraw|top up|payer|acheter|commander|passer (?:la |votre )?commande|regler (?:la |ma )?(?:facture|commande)|virement|"
+    r"faire un don|envoyer de l'argent)\b|ادفع|الدفع|شراء|اشتر|تحويل الاموال|خلص"
+)
+_CARD = re.compile(
+    r"\b(card ?(?:number|holder|details)|numero de (?:la )?carte|titulaire de la carte|cvv2?|cvc2?|cryptogramme|"
+    r"security code|code de securite|iban|expir(?:y|ation)(?: date)?|date d'expiration|mm ?/ ?(?:yy|aa|jj))\b|رقم البطاقة"
+)
+_SIGNS_IN = re.compile(
+    r"\b(sign[ -]?in|log[ -]?in|sign[ -]?up|log ?on|create (?:an |your |my |a new )?account|se connecter|connectez-vous|"
+    r"connexion|s'identifier|identifiez-vous|s'inscrire|creer (?:un |mon |votre )?compte|"
+    r"(?:continue|continuer) (?:with|avec) (?:google|apple|microsoft|facebook|github|e-?mail))\b|تسجيل الدخول|انشاء حساب"
+)
+
+
+def of_window(window: Window) -> str | None:
+    """Why this window is not even read, or `None`."""
+    program, title = window.app.casefold(), fold(window.title)
+    if program in GUARDED or program in _RUN:
+        return (
+            COMMANDS if program in _RUN else "NEXUS does not operate terminals, password managers or security windows"
+        )
+    if program in _TALK or (program in _SHOW_OTHERS and _TALK_TITLE.search(title)):
+        return MESSAGES
+    if program in _PROTECT or (program in _SHOW_OTHERS and _PROTECT_TITLE.search(title)):
+        return PROTECTION
+    return None
+
+
+def of_page(controls: Iterable[Control]) -> str | None:
+    """Why nothing is written or pressed in this window as it stands: it asks for a password or for a card."""
+    fields = [control for control in controls if control.role in WRITABLE]
+    if any(control.password for control in fields):
+        return ACCOUNTS
+    return MONEY if any(_CARD.search(fold(control.name)) for control in fields) else None
+
+
+def of_control(name: str) -> str | None:
+    """Why this is not pressed, by the name on it."""
+    said = fold(name)
+    for reason, words in ((MONEY, _PAYS), (ACCOUNTS, _SIGNS_IN), (PROTECTION, _PROTECTS)):
+        if words.search(said):
+            return reason
+    return None
