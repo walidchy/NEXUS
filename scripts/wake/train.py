@@ -1,6 +1,6 @@
 """Trains the head that knows the wake phrases, and measures it on people and rooms it has never met.
 
-    python train.py <calls.npz> <people.npy,noise.npy,...> <people-test.npy> <noise-test.npy> <out folder> [detector]
+    python train.py <calls.npz> <people.npy,noise.npy,...> <people-test.npy> <noise-test.npy> <out folder> [detector] [width]
 
 A phrase that belongs to another detector is one more thing that this one must not answer to.
 
@@ -24,8 +24,10 @@ from phrases import DETECTORS
 STEPS, HOUR = 9000, 3600 * 16000 / STEP
 DETECTOR = sys.argv[6] if __name__ == "__main__" and len(sys.argv) > 6 else "wake"
 NAMES = DETECTORS[DETECTOR]
-# How much each way of saying it weighs, next to one for every other language: the way most people will say it.
-SHARES = {"wake": {"en": 6.0, "fr": 4.0, "ar": 3.0}, "fi9": {"ar": 10.0, "fr": 3.0, "en": 3.0}}[DETECTOR]
+WIDTH = int(sys.argv[7]) if __name__ == "__main__" and len(sys.argv) > 7 else 192
+# How much each way of saying it weighs, next to one for every other language: the way most people will say it. English
+# voices that say it with a French or an Arabic accent weigh half as much as those who speak the language.
+SHARES = {"wake": {"en": 5.0, "fr": 5.0, "ar": 5.0}, "fi9": {"ar": 8.0, "fr": 4.0, "en": 3.0}}[DETECTOR]
 
 
 def looks(steps: np.ndarray, at: np.ndarray) -> np.ndarray:
@@ -46,7 +48,7 @@ def train(calls, labels, weights, others, ordinary, seed=0) -> Head:
     random = np.random.default_rng(seed)
     sample = looks(ordinary, random.integers(len(ordinary) - WINDOW, size=20000)).reshape(-1, 96)
     mean, scale = sample.mean(axis=0), sample.std(axis=0) + 1e-3
-    sizes = [WINDOW * 96, 96, 48, len(NAMES)]
+    sizes = [WINDOW * 96, WIDTH, WIDTH // 2, len(NAMES)]
     keys = jax.random.split(jax.random.PRNGKey(seed), len(sizes))
     layers = [
         (jax.random.normal(key, (a, b)) * np.sqrt(2 / a), jnp.zeros(b) - (4.0 if b == len(NAMES) else 0))
@@ -133,9 +135,12 @@ def main() -> None:
     call_row, other_row = store["call_row"], store["other_row"]
     learn = ~test[call_row]
     labels = np.array([[row["phrase"] == name for name in NAMES] for row in rows], np.float32)[call_row]
-    kinds = np.array([f"{row['phrase']} {row['language']}" for row in rows])[call_row]
+    kinds = np.array([f"{row['phrase']} {row['language']} {row.get('accent') and 'like'}" for row in rows])[call_row]
     names, places = np.unique(kinds[learn], return_inverse=True)
-    shares = [SHARES.get(name.split()[1], 1.0) if name.split()[0] in NAMES else 0.5 for name in names]
+    shares = [
+        SHARES.get(language, 1.0) * (0.5 if like == "like" else 1.0) if phrase in NAMES else 0.5
+        for phrase, language, like in (name.split(" ") for name in names)
+    ]
     weights = np.array(shares)[places] / np.bincount(places)[places]
     others = store["others"][~test[other_row]]
     print(learn.sum(), "windows with a call,", len(others), "steps of near misses,", round(len(ordinary) / HOUR, 1), "hours of the rest")

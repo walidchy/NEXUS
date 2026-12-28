@@ -1,12 +1,15 @@
 """Fetches everything the wake-phrase detector is trained and tested with, into one folder.
 
-    python gather.py <folder>
+    python gather.py <folder> [voices speech talk sounds music television hands rooms devices]
 
-It leaves fourteen folders there:
+It leaves these folders there, or only those that were named:
 
     voices/       the voices that say the phrases (speak.py), from Hugging Face and one release of sherpa-onnx
     people/       ordinary speech that holds no wake phrase, to train with   (LibriSpeech dev-clean)
     people-test/  the same, from other people, to test with                  (LibriSpeech test-clean)
+    talk/         people who speak French, Arabic and Darija, to train with  (FLEURS dev and train, DODa)
+    talk-test/    the same, from other people, to test with                  (FLEURS test)
+    darija-test/  Moroccans who mix in French and English, to test with      (DarijaCS-ASR-Eval)
     noise/        sounds of a home and a street, to train with               (ESC-50, folds 1 to 4)
     noise-test/   the same, from other recordings, to test with              (ESC-50, fold 5)
     music/        ten kinds of music, to train with                          (GTZAN, seven recordings of eight)
@@ -20,8 +23,8 @@ It leaves fourteen folders there:
     devices-dev/  the same, from other devices, to choose with
     devices-test/ the same, from other devices again, to test with           (all three from the AEC Challenge)
 
-About 18 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
-It needs `git`, `huggingface_hub`, `soundfile`, `scipy` and `onnx`. Nothing of this is part of NEXUS: only the small
+About 24 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
+It needs `git`, `huggingface_hub`, `soundfile`, `scipy`, `pyarrow` and `onnx`. Nothing of this is part of NEXUS: only the small
 detectors that come out of train.py and apart.py are.
 """
 
@@ -54,7 +57,12 @@ VOICES = [
     "vits-coqui-fr-css10",
     "vits-piper-fr_FR-tom-medium",
     "vits-piper-fr_FR-upmc-medium",
+    "vits-piper-fr_FR-gilles-low",
+    "vits-piper-fr_FR-miro-high",
     "vits-piper-ar_JO-kareem-medium",
+    "vits-piper-ar_JO-SA_dii-high",
+    "vits-piper-ar_JO-SA_miro-high",
+    "vits-piper-ar_JO-SA_miro_V2-high",
     "vits-piper-es_ES-sharvard-medium",
     "vits-piper-es_MX-claude-high",
     "vits-piper-it_IT-paola-medium",
@@ -66,6 +74,7 @@ VOICES = [
     "vits-piper-de_DE-thorsten_emotional-medium",
     "vits-piper-hi_IN-pratham-medium",
     "vits-piper-fa_IR-amir-medium",
+    "vits-piper-fa_IR-ganji-medium",
     "kokoro-int8-multi-lang-v1_0",
 ]
 SOUNDS_OF_WORDS = "espeak-ng-data"
@@ -73,6 +82,10 @@ SUPERTONIC = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models
 # A Moroccan voice, for the phrase in Darija. CC BY 4.0: DODa by AtlasIA, Jip7e and maromoya.
 MOROCCAN, SPOKEN_BY = "vits-piper-ary_MA-darija-medium", ("maromoya/piper-darija", "ary_MA-darija_m1-medium-v2.onnx")
 SPEECH = "https://www.openslr.org/resources/12/{}.tar.gz"
+# FLEURS, CC BY 4.0: sentences read aloud by many people, in the languages NEXUS hears most.
+TALK = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/{}/audio/{}.tar.gz"
+# DODa, MIT: seven Moroccans, ten hours. DarijaCS-ASR-Eval, CC BY 4.0: only to test with.
+DARIJA, DARIJA_TEST = "atlasia/DODa-audio-dataset", "Morocco-MITNRA-Labs/DarijaCS-asr-eval"
 SOUNDS = "https://github.com/karolpiczak/ESC-50/archive/master.zip"
 MUSIC = ("marsyas/gtzan", "data/genres.tar.gz")
 ROOMS = "https://www.openslr.org/resources/28/rirs_noises.zip"
@@ -180,6 +193,44 @@ def speech(root: Path) -> None:
                     write(root / folder / f"{Path(member.name).stem}.wav", sound, rate)
                     count += 1
         print(folder, count, "recordings", flush=True)
+
+
+def talk(root: Path) -> None:
+    for language in ("fr_fr", "ar_eg"):
+        for part, folder, most in (("test", "talk-test", 9999), ("dev", "talk", 9999), ("train", "talk", 1200)):
+            target = root / folder / language / part
+            if target.is_dir() or not (packed := fetched(TALK.format(language, part), root / "packed" / f"{language}-{part}.tar.gz")):
+                continue
+            count = 0
+            with tarfile.open(packed) as archive:
+                for member in archive:
+                    if member.name.endswith(".wav") and count < most and (file := archive.extractfile(member)):
+                        write(target / Path(member.name).name, *soundfile.read(io.BytesIO(file.read()), dtype="float32"))
+                        count += 1
+            print(folder, language, part, count, "recordings", flush=True)
+    for repository, folder, most in ((DARIJA, "talk/darija", 6000), (DARIJA_TEST, "darija-test", 99_999)):
+        if not (root / folder).is_dir():
+            darija(repository, root / folder, root / "packed" / "darija", most)
+
+
+def darija(repository: str, target: Path, packed: Path, most: int) -> None:
+    """Recordings kept in the rows of a table. Every so many of them, so that everybody who speaks is there."""
+    import pyarrow.parquet
+
+    try:
+        folder = Path(snapshot_download(repository, repo_type="dataset", local_dir=packed / target.name, allow_patterns="*.parquet"))
+    except (OSError, ValueError, RuntimeError) as error:
+        print("MISSING", repository, type(error).__name__, str(error)[:120], flush=True)
+        return
+    files = [pyarrow.parquet.ParquetFile(path) for path in sorted(folder.rglob("*.parquet"))]
+    step, count = max(1, sum(file.metadata.num_rows for file in files) // most), 0
+    for file in files:
+        for batch in file.iter_batches(batch_size=64, columns=["audio"]):
+            for row in batch.to_pylist():
+                if count % step == 0:
+                    write(target / f"{count:06d}.wav", *soundfile.read(io.BytesIO(row["audio"]["bytes"]), dtype="float32"))
+                count += 1
+    print(target.name, count // step, "recordings", flush=True)
 
 
 def sounds(root: Path) -> None:
@@ -346,12 +397,7 @@ def devices(root: Path) -> None:
 
 
 if __name__ == "__main__":
-    folder = Path(sys.argv[1])
-    voices(folder)
-    speech(folder)
-    sounds(folder)
-    music(folder)
-    television(folder)
-    hands(folder)
-    rooms(folder)
-    devices(folder)
+    all_ = (voices, speech, talk, sounds, music, television, hands, rooms, devices)
+    for step in all_:
+        if len(sys.argv) < 3 or step.__name__ in sys.argv[2:]:
+            step(Path(sys.argv[1]))

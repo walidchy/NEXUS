@@ -79,6 +79,9 @@ class Said:
     def some(self, wanted: Callable[[dict[str, Any]], bool]) -> list[int]:
         return [index for index, row in enumerate(self.rows) if wanted(row)]
 
+    def raw(self, index: int) -> np.ndarray:
+        return self._sounds[index]
+
     def __getitem__(self, index: int) -> Wave:
         """Without the silence around it."""
         sound = self._sounds[index].astype(np.float32) / 32768

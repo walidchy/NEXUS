@@ -1,0 +1,148 @@
+name: Teach the detectors
+
+# For this branch alone, while the detectors are taught anew: what takes a day on two processor cores takes half an hour
+# here. Nothing is published. It goes again before this work is handed over.
+on:
+  push:
+    branches: ['work/voice']
+    paths: ['.github/workflows/teach.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  calls:
+    name: Say and hear (${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    defaults:
+      run:
+        working-directory: scripts/wake
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
+      - name: Fetch
+        run: python gather.py DATA voices speech sounds music television rooms
+        env:
+          HF_HUB_DISABLE_PROGRESS_BARS: '1'
+      - name: Say
+        run: |
+          rm -rf DATA/packed
+          python -c "import speak, pathlib; speak.mixed(pathlib.Path('DATA/voices'))"
+          for k in 0 1 2 3; do
+            part=$(( ${{ matrix.part }} * 4 + k ))
+            ( python speak.py DATA/voices DATA/said $part/32 wake && python speak.py DATA/voices DATA/said-fi9 $part/32 fi9 ) &
+          done
+          wait
+      - name: Hear
+        run: |
+          mkdir -p DATA/feat
+          for k in 0 1 2 3; do
+            part=$(( ${{ matrix.part }} * 4 + k ))
+            ( python hear.py calls DATA/said/voices-$part DATA DATA/feat/calls-$part.npz && python hear.py calls DATA/said-fi9/voices-$part DATA DATA/feat/fi9-$part.npz ) &
+          done
+          wait
+          ls -la DATA/feat
+      - name: Keep the voices that are only to test with
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import numpy as np
+          for path in [*Path("DATA/said").glob("*.npz"), *Path("DATA/said-fi9").glob("*.npz")]:
+              rows, store = json.loads(path.with_suffix(".json").read_text()), np.load(path)
+              kept = [k for k, row in enumerate(rows) if row["test"] and row["phrase"]]
+              sounds = np.split(store["sound"], store["ends"][:-1])
+              out = Path("DATA/test") / path.parent.name / path.name
+              out.parent.mkdir(parents=True, exist_ok=True)
+              np.savez_compressed(out, sound=np.concatenate([sounds[k] for k in kept] or [np.zeros(0, np.int16)]), ends=np.cumsum([len(sounds[k]) for k in kept]))
+              out.with_suffix(".json").write_text(json.dumps([rows[k] for k in kept], ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: calls-${{ matrix.part }}
+          path: scripts/wake/DATA/feat
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-${{ matrix.part }}
+          path: scripts/wake/DATA/test
+          retention-days: 2
+          compression-level: 0
+
+  rest:
+    name: Hear everything else
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: scripts/wake
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
+      - name: Fetch
+        run: python gather.py DATA speech talk sounds music television && rm -rf DATA/packed && du -sh DATA/*
+        env:
+          HF_HUB_DISABLE_PROGRESS_BARS: '1'
+      - name: Hear
+        run: |
+          mkdir -p DATA/feat
+          python hear.py people DATA/people DATA/feat/people.npy 4 &
+          python hear.py people DATA/talk DATA/feat/talk.npy 14 &
+          python hear.py people DATA/music DATA/feat/music.npy 4 &
+          ( python hear.py people DATA/noise DATA/feat/noise.npy; python hear.py people DATA/noise-test DATA/feat/noise-test.npy; python hear.py people DATA/people-test DATA/feat/people-test.npy 2; python hear.py people DATA/television DATA/feat/television.npy 3 ) &
+          wait
+          ls -la DATA/feat
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rest
+          path: scripts/wake/DATA/feat
+          retention-days: 2
+          compression-level: 0
+
+  learn:
+    name: Learn (${{ matrix.detector }}, ${{ matrix.width }})
+    needs: [calls, rest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        detector: [wake, fi9]
+        width: [96, 256]
+    defaults:
+      run:
+        working-directory: scripts/wake
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install numpy onnxruntime jax optax
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: '{calls-*,rest}'
+          path: scripts/wake/feat
+          merge-multiple: true
+      - name: Learn
+        run: |
+          ls feat | wc -l
+          if [ "${{ matrix.detector }}" = wake ]; then python join.py feat/calls-*.npz all.npz; else python join.py feat/calls-*.npz feat/fi9-*.npz all.npz; fi
+          rm feat/calls-*.npz feat/fi9-*.npz
+          python train.py all.npz feat/people.npy,feat/noise.npy,feat/music.npy,feat/television.npy,feat/talk.npy feat/people-test.npy feat/noise-test.npy out ${{ matrix.detector }} ${{ matrix.width }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: head-${{ matrix.detector }}-${{ matrix.width }}
+          path: scripts/wake/out
+          retention-days: 5

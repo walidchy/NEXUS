@@ -1,7 +1,9 @@
 """What the voices say: the wake phrases in many accents, and sentences that must not wake NEXUS.
 
 A French, Spanish or Turkish voice reads “Jarvis” with the sounds of its own language, so the phrases are
-also spelled the way a speaker of that language would say them.
+also spelled the way a speaker of that language would say them. In French the last letter of “Jarvis” is always
+doubled: read as a French word it would lose its last sound, and nobody calls “Jarvi”, which is close to “j'arrive”.
+In Arabic “wake up” carries the marks that say where no vowel follows.
 """
 
 HEY_JARVIS, WAKE_UP_JARVIS, HEY_NEXUS = "hey_jarvis", "wake_up_jarvis", "hey_nexus"
@@ -41,14 +43,14 @@ CALLS: dict[str, dict[str, list[str]]] = {
         FI9_JARVIS: ["Feek Jarvis.", "Feek a Jarvis!", "Feek ah Jarvis.", "Feeka Jarvis!", "Feek, Jarvis!"],
     },
     "fr": {
-        HEY_JARVIS: ["Hey Jarvis !", "Hé Jarvis.", "Hey Djarvis !", "Eh Djarvisse.", "Hé Jarvisse !"],
-        WAKE_UP_JARVIS: ["Wake up Jarvis !", "Ouéïk eup Djarvisse.", "Ouéke eup Jarvis !", "Wek ap Jarvisse."],
-        HEY_NEXUS: ["Hey Nexus !", "Hé Nexus.", "Hé Nexusse !", "Eh Nexusse."],
+        HEY_JARVIS: ["Hey Jarvisse !", "Hé Jarvisse.", "Hey Djarvisse !", "Eh Djarvisse.", "Hé, Jarvisse !"],
+        WAKE_UP_JARVIS: ["Wake up Jarvisse !", "Ouéïk eup Djarvisse.", "Ouéke eup Jarvisse !", "Wek ap Jarvisse."],
+        HEY_NEXUS: ["Hey Nexusse !", "Hé Nexusse.", "Hé, Nexusse !", "Eh Nexusse."],
         FI9_JARVIS: ["Fik Jarvisse !", "Fik a Jarvisse.", "Fique a Djarvisse !", "Fik, Jarvisse !", "Fîk a Jarvisse !"],
     },
     "ar": {
-        HEY_JARVIS: ["هاي جارفيس", "هاي جارفيس!", "هي جارفيس", "هاي دجارفيس"],
-        WAKE_UP_JARVIS: ["ويك أب جارفيس", "وايك أب جارفيس!", "ويك اب دجارفيس"],
+        HEY_JARVIS: ["هاي جارفيس", "هاي جارفيس!", "هَيْ جارفيس", "هاي دجارفيس"],
+        WAKE_UP_JARVIS: ["ويكْ أَبْ جارفيس", "وايكْ أَبْ جارفيس!", "وَيْكْ أَبْ دجارفيس", "وِيكَبْ جارفيس"],
         HEY_NEXUS: ["هاي نيكسوس", "هاي نكسس!", "هي نيكسس"],
         FI9_JARVIS: ["فيق جارفيس", "فيق آ جارفيس", "فيقْ أَ جارفيس", "فيقا جارفيس!", "فيق أجارفيس", "فِيق جَارْفِيس!"],
     },
@@ -105,6 +107,23 @@ CALLS: dict[str, dict[str, list[str]]] = {
         WAKE_UP_JARVIS: ["ویک آپ جارویس", "ویک آپ، جارویس!"],
         HEY_NEXUS: ["هی نکسوس", "هی، نکسوس!"],
         FI9_JARVIS: ["فیق جارویس", "فیق آ جارویس!"],
+    },
+}
+
+# There are a thousand English voices and a handful of French and Arabic ones, so the English ones also say the phrases
+# the way a French or an Arabic speaker would, as far as the letters of English allow it.
+ACCENTS: dict[str, dict[str, list[str]]] = {
+    "fr": {
+        HEY_JARVIS: ["Hey Zharveess.", "Eh Zharveess!", "Eh Jarveess.", "Ay Djarveess!", "Hey Zhar-vis."],
+        WAKE_UP_JARVIS: ["Weck up Zharveess.", "Wek ap Jarveess!", "Wake up Zharveess!", "Wayk erp Zharveess."],
+        HEY_NEXUS: ["Eh Nexooss.", "Hey Neksewss!", "Ay Nexuss."],
+        FI9_JARVIS: ["Feek Zharveess.", "Feek a Zharveess!", "Feeka Zharveess."],
+    },
+    "ar": {
+        HEY_JARVIS: ["Hay Jarvees.", "Hi Jarfees!", "High Zharvees.", "Hey Zharfees!", "Hay Jar-fees."],
+        WAKE_UP_JARVIS: ["Wayk ap Jarvees.", "Weck ab Jarfees!", "Wake ab Zharvees.", "Wayk ab Jarfees!"],
+        HEY_NEXUS: ["Hi Neksoos.", "Hay Niksoos!", "High Neksas."],
+        FI9_JARVIS: ["Feek Jarfees.", "Feek ah Zharvees!", "Fee ka Jarvees.", "Feeq a Jarfees!"],
     },
 }
 
@@ -178,7 +197,7 @@ Your disk is almost full. The largest folder is Videos, with ninety gigabytes. A
 The capital of Morocco is Rabat. The largest city is Casablanca, and Marrakech is the one that most visitors know.
 I have set a reminder for six o'clock. I will say it aloud, and the small window will come up as well.
 That test failed because the server was not running. I started it, ran the test again, and now all twenty-four pass.
-Machine learning means that a program finds the rules by itself, from many examples, instead of being told every rule by a person.""".split("\n"),
+Machine learning means that a program finds the rules by itself, from many examples, instead of being told every rule by a person.""".splitlines(),
     "fr": """Ton ordinateur utilise onze gigas de mémoire sur seize. Chrome en prend la plus grande partie, avec quatre gigas, et Visual Studio Code vient en deuxième. Rien d'anormal.
 J'ai trouvé trois factures dans tes téléchargements. Elles font mille trois cent quatre-vingt-cinq dirhams en tout. J'ai écrit le total dans un fichier à côté.
 Une API, c'est une façon pour un programme de demander quelque chose à un autre. Pense à un serveur dans un restaurant : tu passes la commande, la cuisine travaille, et le serveur te ramène le résultat.
@@ -188,7 +207,7 @@ Voici la version courte. La réunion est déplacée à jeudi à dix heures, le r
 Je n'ai pas pu ouvrir ce site. L'adresse est peut-être fausse, ou le serveur ne répond pas pour le moment. Veux-tu que je réessaie dans quelques minutes ?
 Ton disque est presque plein. Le plus gros dossier est Vidéos, avec quatre-vingt-dix gigas. Ensuite viennent tes téléchargements, avec trente.
 Le test a échoué parce que le serveur n'était pas lancé. Je l'ai démarré, j'ai relancé les tests, et maintenant les vingt-quatre passent.
-L'apprentissage automatique, c'est quand un programme trouve les règles tout seul, à partir de beaucoup d'exemples.""".split("\n"),
+L'apprentissage automatique, c'est quand un programme trouve les règles tout seul, à partir de beaucoup d'exemples.""".splitlines(),
     "ary": """الحاسوب ديالك كيستعمل حداش جيغا من الذاكرة من أصل ستاش. كروم هو اللي واخد الحصة الكبيرة، ومن بعدو فيجوال ستوديو. ما كاين والو غريب.
 لقيت تلاتة ديال الفاتورات فالتيليشارجمون ديالك. المجموع ديالهم ألف وتلتمية وخمسة وتمانين درهم، وكتبتو ليك فواحد الملف حداهم.
 غدا غادي تكون الشمس فالرباط، والحرارة غادي توصل لتسعطاش درجة. يمكن تطيح شوية ديال الشتا فالعشية، دير معاك شي جاكيطة.
@@ -196,5 +215,5 @@ L'apprentissage automatique, c'est quand un programme trouve les règles tout se
 ما قدرتش نحل داك الموقع. يمكن العنوان غالط، ولا السيرفور طايح دابا. بغيتي نعاود من بعد شي دقايق؟
 نقلت طناش تصويرة لواحد الدوسي جديد. جوج فيهم كان عندهم نفس السمية، خليت بجوج وزدت نمرة للتانية.
 الديسك ديالك قرب يعمر. أكبر دوسي هو ديال الفيديوات، فيه تسعين جيغا، ومن بعدو التيليشارجمون فيه تلاتين.
-العاصمة ديال المغرب هي الرباط، وأكبر مدينة هي الدار البيضاء، ومراكش هي اللي كيعرفوها السياح كتر.""".split("\n"),
+العاصمة ديال المغرب هي الرباط، وأكبر مدينة هي الدار البيضاء، ومراكش هي اللي كيعرفوها السياح كتر.""".splitlines(),
 }

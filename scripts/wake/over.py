@@ -53,8 +53,8 @@ class Everything:
 
     def forget(self) -> None: ...
 
-    def hear(self, seen: Wave) -> tuple[Wave, float]:
-        return np.ones(BANDS.shape[1], np.float32), 0.0
+    def hear(self, seen: Wave) -> tuple[Wave, Wave]:
+        return np.ones((len(seen), BANDS.shape[1]), np.float32), np.zeros(len(seen), np.float32)
 
 
 def by_nexus(far: Wave, mic: Wave, whole: bool = True) -> Wave:
