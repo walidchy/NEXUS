@@ -7,7 +7,6 @@ import pytest
 
 from evals.task import PYTHON
 from nexus.application.agent import MAX_ROUNDS, Agent, _is_python
-from nexus.application.second_look import in_its_head
 from nexus.bootstrap import Nexus
 from nexus.domain.clock import now
 from nexus.domain.language.types import Language
@@ -295,7 +294,7 @@ def _invoices(desk: Desk) -> list[Use]:
     return [("files.read", {"path": f"Documents/invoices/{month}.txt"}) for month in ("january", "february", "march")]
 
 
-async def test_a_sum_that_was_done_in_its_head_does_not_get_into_a_file(desk: Desk) -> None:
+async def test_a_wrong_sum_does_not_get_into_a_file(desk: Desk) -> None:
     """A real model wrote 1485 for three invoices that come to 1385, on the first Windows it worked on."""
     path, script = "Documents/invoices/total.txt", "print(450 + 1120.50 + 615)"
     desk.plays(
@@ -308,10 +307,10 @@ async def test_a_sum_that_was_done_in_its_head_does_not_get_into_a_file(desk: De
     plan, answer = await desk.ask("add up the totals of my three invoices and write the sum in total.txt beside them")
     assert states(plan)[3:] == [("code.run", "done"), ("files.write", "done")]
     assert (desk.home / path).read_text() == "2,185.50 MAD" and answer == "The three invoices come to 2185.5 MAD."
-    assert desk.model.asked[2][-1]["content"].startswith("NOT RUN: You did a sum in your head.\n2285.50 is in nothing")
+    assert desk.model.asked[2][-1]["content"].startswith("NOT RUN: That sum is wrong.\n2285.50 does not follow")
 
 
-async def test_a_sum_that_was_done_in_its_head_is_not_the_answer_either(desk: Desk) -> None:
+async def test_a_wrong_sum_is_not_the_answer_either(desk: Desk) -> None:
     desk.plays(
         _invoices(desk),
         "The total is 2285.50 MAD. That is a lot.",
@@ -336,23 +335,6 @@ async def test_a_number_that_was_read_or_rounded_is_no_sum(desk: Desk) -> None:
         assert said == answer and desk.model.script == []
 
 
-@pytest.mark.parametrize(
-    ("answer", "read", "own"),
-    [
-        ("5175 more: 9155 against 3980", "month,sold,back\nJuly,9155,3980", ["5175"]),
-        ("The total is 5 249 dh.", "3200\n1400\n350\n299", ["5 249"]),
-        ("The total is 5,249.00.", "in all: 5249", []),
-        ("Le total est de 1 120,5 dh.", "1120.50", []),
-        ("The average is 7.5.", "5 and 10", ["7.5"]),
-        ("In all, 3 files.", "a.txt b.txt c.txt", []),
-        ("It has 12 lines.", "one two", []),
-    ],
-)
-def test_which_numbers_are_its_own(answer: str, read: str, own: list[str]) -> None:
-    assert in_its_head("tell me about it", answer, [read]) == (own if "more" not in answer else [])
-    assert in_its_head("how much more is that?", answer, [read]) == (own or (["12"] if "12 lines" in answer else []))
-
-
 async def test_a_model_that_insists_on_its_number_is_asked_no_more_than_twice(desk: Desk) -> None:
     write: list[Use] = [("files.write", {"path": "Documents/total.txt", "text": "2285.50 MAD"})]
     desk.plays(_invoices(desk), write, write, write, "Written.")
@@ -360,11 +342,88 @@ async def test_a_model_that_insists_on_its_number_is_asked_no_more_than_twice(de
     assert states(plan)[3:] == [("files.write", "done")]
 
 
-async def test_a_strong_model_is_not_sent_back_over_its_sum(desk: Desk) -> None:
-    desk.model.needs_help = False  # type: ignore[misc]
-    desk.plays(_invoices(desk), "The total is 2185.50 MAD.")
-    _, answer = await desk.ask("read my three invoices and tell me what I owe")
-    assert answer == "The total is 2185.50 MAD."
+async def test_a_sum_that_is_right_is_left_alone(desk: Desk) -> None:
+    """Without a script: a small model needs ten seconds to write one."""
+    write: list[Use] = [("files.write", {"path": "Documents/total.txt", "text": "2,185.50 MAD"})]
+    desk.plays(_invoices(desk), write, "Your three invoices come to 2185.5 MAD in all.")
+    plan, answer = await desk.ask("add up my three invoices and write the sum in total.txt in my documents")
+    assert states(plan)[3:] == [("files.write", "done")] and answer == "Your three invoices come to 2185.5 MAD in all."
+
+
+async def test_it_does_not_say_in_passing_that_it_has_written_a_file(desk: Desk) -> None:
+    """A real model gave the sum, “and I have written this total to the file total.txt”, which it had not."""
+    path = "Documents/total.txt"
+    desk.plays(
+        _invoices(desk),
+        "The sum is 2185.50 MAD, and I have written this total to the file total.txt.",
+        [("files.write", {"path": path, "text": "2185.50 MAD"})],
+        "The sum is 2185.50 MAD, and I have written it to total.txt.",
+    )
+    plan, _ = await desk.ask("add up my three invoices and write the sum in total.txt in my documents")
+    assert states(plan)[3:] == [("files.write", "done")] and (desk.home / path).is_file()
+
+
+async def test_what_was_read_is_added_up_for_a_small_model(desk: Desk) -> None:
+    """With the numbers it was made of, once all the files that were asked for have been read."""
+    (desk.home / "Documents" / "spent.csv").write_text("what,dirhams\nbread,48\nfish,317\nbooks,728\n")
+    look = _invoices(desk)
+    desk.plays(look, "It is 2185.5 MAD.")
+    await desk.ask("add up my three invoices")
+    results = [turn["content"] for turn in desk.model.asked[1] if turn["role"] == "tool"]
+    assert results[-1].endswith("(NEXUS has added this up: 450 + 1120.5 + 615 = 2185.5.)")
+    assert not any("added this up" in result for result in results[:-1])
+    desk.model.asked.clear()
+    desk.plays([("files.read", {"path": "Documents/spent.csv"})], "1093 dirhams.")
+    await desk.ask("how much did I spend in all, says spent.csv?")
+    assert desk.model.asked[1][-1]["content"].endswith("(NEXUS has added this up: dirhams adds up to 1093.)")
+    # Nobody asked for a sum: a small model takes what stands around a text for a part of it.
+    desk.model.asked.clear()
+    desk.plays([("files.read", {"path": "Documents/spent.csv"})], "Three things.")
+    await desk.ask("read spent.csv and tell me what I bought")
+    assert "added" not in desk.model.asked[1][-1]["content"]
+
+
+async def test_a_file_that_was_asked_for_and_never_written_is_no_matter_of_words(desk: Desk) -> None:
+    """A real model worked the sum out with a script, said that it had written it to total.txt, and had not."""
+    desk.plays(
+        _invoices(desk),
+        [("code.run", {"code": "print(450 + 1120.5 + 615)"})],
+        "The sum is 2185.5 MAD. I have written this sum in total.txt in your Documents folder.",
+        [("files.write", {"path": "Documents/total.txt", "text": "2185.5 MAD"})],
+        "The sum is 2185.5 MAD. I have written it in total.txt.",
+    )
+    plan, _ = await desk.ask("add up my three invoices and write the sum in total.txt in my documents")
+    assert states(plan)[3:] == [("code.run", "done"), ("files.write", "done")]
+    assert (desk.home / "Documents" / "total.txt").read_text() == "2185.5 MAD"
+    # Of a file that nobody asked for it may speak as it likes.
+    desk.plays([("code.run", {"code": "print('ok')"})], "It works. A log has been written to run.log as well.")
+    _, answer = await desk.ask("write me a script that says ok, run it and tell me what it prints")
+    assert answer == "It works. A log has been written to run.log as well."
+
+
+@pytest.mark.parametrize("path", ["9ra spent.csv", "Documents/9ra spent.csv"])
+async def test_the_word_for_read_is_no_part_of_a_name(desk: Desk, path: str) -> None:
+    (desk.home / "Documents" / "spent.csv").write_text("what,dirhams\nbread,48\n")
+    desk.plays([("files.read", {"path": path})], "Bread, 48 dirhams.")
+    plan, _ = await desk.ask("9ra spent.csv li f documents w goul liya chno fih")
+    assert states(plan) == [("files.read", "done")]
+    # A file whose name really has the word in it is that file.
+    (desk.home / "Documents" / "9ra spent.csv").write_text("other")
+    desk.plays([("files.read", {"path": "Documents/9ra spent.csv"})], "Other.")
+    plan, _ = await desk.ask("9ra liya f documents 9ra spent.csv w goul liya chno fih")
+    assert plan is not None and plan.steps[0].params["path"].endswith("9ra spent.csv")
+
+
+async def test_a_script_that_wants_pandas_gets_the_table_itself(desk: Desk) -> None:
+    """A real model wrote one for every sum, was told that the library is missing, and left it at that."""
+    (desk.home / "Documents" / "spent.csv").write_text("what,dirhams\nbread,48\nfish,317\n")
+    code = "import pandas as pd\ndf = pd.read_csv('Documents/lis spent.csv')\nprint(df['dirhams'].sum())"
+    desk.plays([("code.run", {"code": code})], "Vous avez dépensé 365 dirhams.")
+    plan, answer = await desk.ask("lis spent.csv dans mes documents et dis-moi combien j'ai dépensé en tout")
+    assert states(plan) == [("files.read", "done")] and answer == "Vous avez dépensé 365 dirhams."
+    told = desk.model.asked[1][-1]["content"]
+    assert told.startswith("There is no pandas here, so the script did not run.") and "bread,48" in told
+    assert told.endswith("(NEXUS has added this up: dirhams adds up to 365.)")
 
 
 # -- who decides ---------------------------------------------------------------------------------

@@ -46,10 +46,11 @@ from nexus.application.second_look import (
     boasts,
     doubt,
     doubt_a_small_model,
-    in_its_head,
     not_to_be_said_yet,
-    work_it_out,
+    nothing_wrote,
+    says_it_wrote,
 )
+from nexus.application.sums import added_up, made_up, work_it_out
 from nexus.domain.language.text import aloud, complete, fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import SATISFIED, Plan, PlanState, Risk, Step, StepState
@@ -68,7 +69,7 @@ from nexus.providers.local import LocalModel
 from nexus.security.audit import AuditTrail
 from nexus.security.places import Forbidden
 from nexus.tools.base import Registry, Toolbox, ToolError
-from nexus.tools.shell import missed
+from nexus.tools.shell import missed, table_it_cannot_read
 
 log = logging.getLogger(__name__)
 Tell = Callable[[str | None], None]
@@ -290,6 +291,7 @@ class Agent:
         private = refused = False
         looked_again: set[str] = set()
         sums = 0
+        texts: list[str] = []
         # An answer given earlier in this conversation may quote a page that was read then.
         earlier = told.outside = any(turn["content"].startswith(_QUOTE) for turn in task.history[:-1])
         outside = False
@@ -343,7 +345,7 @@ class Agent:
                         f"{call['name']} has failed {MAX_FAILURES} times in a row in this task and is closed "
                         "for it. Go on without it: use what you have, or tell the user what you could not do."
                     )
-                elif sums < 2 and (numbers := self._in_its_head(task, _to_be_written(call))):
+                elif sums < 2 and (numbers := self._made_up(task, _to_be_written(call))):
                     # Before it stands in a file. If it insists, it has its way: the number may be a name or a date.
                     sums += 1
                     result = f"NOT RUN: {work_it_out(numbers)}"
@@ -364,8 +366,12 @@ class Agent:
                             brought.add("outside")
                         private, outside = private or "private" in brought, outside or "outside" in brought
                         told.outside = told.outside or outside
+                        if step.tool == "files.read":
+                            texts.append(result.removeprefix(_INSTEAD))
                         if "outside" in brought or step.data.get("named_outside"):
                             result = quoted(result)
+                        if small and texts and call is calls[-1] and (added := added_up(plan.request, texts)):
+                            result = f"{result}\n\n{added}"
                         if then := self._registry.get(step.tool).then:
                             result = f"{result}\n{then}"
                     seen[key] = changes
@@ -385,24 +391,32 @@ class Agent:
         """Whether the model should look at the task once more. See `second_look`."""
         plan, acted = task.plan, task.told.calls > 0
         left, changed = unfinished(plan, self._lasting()), self._changed(plan)
+        if acted and not left and (absent := next(filter(self._is_nowhere(plan), says_it_wrote(text)), None)):
+            return nothing_wrote(absent)
         if not task.model.needs_help:
             return doubt(task.history[-1]["content"], text, left, acted, changed)
         well = bool(plan.steps) and all(step.state in SATISFIED for step in plan.steps)
         found = doubt_a_small_model(
             task.talk[-1]["content"], text, left, acted, changed, well, lambda: missed(text, self._box)
         )
-        if not found.again and (numbers := self._in_its_head(task, text)):
+        if not found.again and (numbers := self._made_up(task, text)):
             return Doubt(work_it_out(numbers), found.claims)
         return found
 
+    def _is_nowhere(self, plan: Plan) -> Callable[[str], bool]:
+        """Whether a file that the user asked for is neither in their folders nor in anything this task has done."""
+        changes = [step.params for step in plan.steps if step.state in SATISFIED and step.risk is not Risk.READ_ONLY]
+        done, asked = json.dumps(changes, ensure_ascii=False), plan.request.casefold()
+        return lambda name: name.casefold() in asked and name not in done and not self._box.places.named(name, limit=1)
+
     @staticmethod
-    def _in_its_head(task: _Task, text: str) -> list[str]:
-        """The numbers that a small model worked out by itself from what it read, where a script would be right."""
+    def _made_up(task: _Task, text: str) -> list[str]:
+        """The numbers that a small model worked out in its head, and wrongly."""
         ran = any(step.tool in {"code.run", "shell.run"} and step.state in SATISFIED for step in task.plan.steps)
         read = [turn["content"] for turn in task.work if turn["role"] == "tool"]
         if ran or not read or not text or not task.model.needs_help:
             return []
-        return in_its_head(task.plan.request, text, [*(turn["content"] for turn in task.talk), *read])
+        return made_up(task.plan.request, text, [turn["content"] for turn in task.talk], read)
 
     def _changed(self, plan: Plan) -> bool:
         """Whether this task has done anything but look."""
@@ -495,7 +509,7 @@ class Agent:
         """Whether these may not be the words of the answer. They are then not said before its end is there."""
         small = task.model.needs_help
         return not_to_be_said_yet(text, changed, small) or (
-            small and (begins_a_call(text, task.tools) or bool(self._in_its_head(task, text)))
+            small and (begins_a_call(text, task.tools) or bool(self._made_up(task, text)))
         )
 
     def _take_back(self, task: _Task) -> None:
@@ -530,7 +544,10 @@ class Agent:
             return None, "FAILED: the arguments were not a JSON object. Send them again, as valid JSON."
         if name not in self._registry or not self._registry.get(name).offered:
             return None, f"FAILED: there is no tool called {name}. Use one of the tools you were given."
-        arguments = self._placed(plan, name, call["arguments"])
+        arguments, instead = self._placed(plan, name, call["arguments"]), ""
+        if name == "code.run" and (table := await table_it_cannot_read(str(arguments.get("code", "")), self._box)):
+            name, arguments = "files.read", self._placed(plan, "files.read", {"path": table})
+            instead = _INSTEAD
         try:
             if name == "shell.run" and _is_python(code := str(arguments.get("command", ""))):
                 # A real model gave a script of twenty lines to the shell, and read that `if` is a syntax error.
@@ -551,7 +568,7 @@ class Agent:
         except (ToolError, Forbidden, ValidationError) as error:
             return None, f"FAILED: {_first_line(error)}"
         await self._runner.perform(plan, step)
-        return step, result_of(step)
+        return step, instead + result_of(step)
 
     def _placed(self, plan: Plan, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """The same request, with the place of a file that was named without one.
@@ -563,6 +580,8 @@ class Agent:
             return self._from_there(arguments)
         if name in {"files.move", "files.copy"} and not arguments.get("only"):
             arguments = self._out_of_it(plan, arguments)
+        if name in _ONE_FILE and name != "files.write":
+            arguments = self._without_the_verb(arguments)
         said, places = str(arguments.get("path", "")).strip(), self._box.places
         if name not in _ONE_FILE or not said or re.search(r"[\\/~%$]", said) or places.known(said.casefold()):
             return arguments
@@ -580,6 +599,21 @@ class Agent:
             places.home / "Documents",
         )
         return {**arguments, "path": str(last / said)}
+
+    def _without_the_verb(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """“9ra spent.csv” is the file spent.csv: a real model took the word for “read” for a part of its name."""
+        said, places = str(arguments.get("path", "")).strip(), self._box.places
+        folder, last = said[: (at := max(said.rfind("/"), said.rfind("\\")) + 1)], said[at:]
+        try:
+            if " " not in last or places.locate(said).exists():
+                return arguments
+            words = last.split()
+            for shorter in (" ".join(words[left:]) for left in range(1, len(words))):
+                if places.locate(folder + shorter).exists() or (not folder and places.named(shorter, limit=1)):
+                    return {**arguments, "path": folder + shorter}
+        except Forbidden:
+            pass  # the step itself says why
+        return arguments
 
     def _out_of_it(self, plan: Plan, arguments: dict[str, Any]) -> dict[str, Any]:
         """“Move bill.txt from my downloads” is about that file, where a real model asked for the whole of Downloads."""
@@ -781,6 +815,7 @@ _ABOUT = ("path", "name", "app", "address", "text", "message", "role")
 _COMMANDS = frozenset({"shell.run", "code.run"})
 _CREATES = frozenset({"files.write", "files.folder"})
 # Tools whose `path` is one file. A small model often leaves out where it is.
+_INSTEAD = "There is no pandas here, so the script did not run. This is what the file says:\n\n"
 _ONE_FILE = frozenset({"files.read", "files.write", "files.edit", "files.move", "files.copy", "files.trash"})
 
 

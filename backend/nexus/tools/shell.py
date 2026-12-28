@@ -10,6 +10,7 @@ when its time is up or when the task is cancelled.
 import ast
 import asyncio
 import contextlib
+import importlib.util
 import os
 import re
 import shutil
@@ -61,6 +62,7 @@ _NOT_THERE = re.compile(
     re.I,
 )
 _FILE = re.compile(r"[\w()-]+(?:\.[\w()-]+)*\.\w{1,5}\b")
+_A_TABLE = re.compile(r"[\"']([^\"'\n]+\.(?:csv|tsv|xlsx))[\"']", re.I)
 _NO_MODULE = re.compile(r"ModuleNotFoundError: No module named '(\w+)")
 
 
@@ -229,7 +231,10 @@ def _what_helps(output: str, folder: Path, box: Toolbox) -> str:
         if own := [path for path in box.places.named(f"{missing[1]}.py", limit=1) if path.parent != folder]:
             there = own[0].parent
             return f"\n({own[0].name} is in {there}. Call shell_run now, with that as its folder, to run a script that needs it.)"
-        return "\n(That library is not here. Call code_run again now, and import only what Python has: csv, json, statistics.)"
+        return (
+            "\n(That library is not here. Call code_run again now, and import only what Python has: csv, json, statistics. "
+            "Or call files_read, to see what a table says.)"
+        )
     if not _NOT_THERE.search(output):
         return ""
     near = missed(output, box)
@@ -291,6 +296,23 @@ def _beyond(code: str) -> set[str]:
     names = {alias.name for part in parts if isinstance(part, ast.Import) for alias in part.names}
     names |= {part.module for part in parts if isinstance(part, ast.ImportFrom) and part.module and not part.level}
     return {name.partition(".")[0] for name in names} - sys.stdlib_module_names
+
+
+async def table_it_cannot_read(code: str, box: Toolbox) -> str:
+    """The one table that a script wants to read with pandas, where there is no pandas.
+
+    A small model writes that without being asked twice, reads that the library is missing, and gives up.
+    """
+    tables = set(_A_TABLE.findall(code))
+    if "pandas" not in _beyond(code) or len(tables) != 1:
+        return ""
+    python, there = await _python(code, box), False
+    if python == sys.executable:
+        there = importlib.util.find_spec("pandas") is not None
+    elif Path(python).stem != "nexus-python":
+        with contextlib.suppress(HostError):
+            there = (await box.host.call([python, "-c", "import pandas"], limit=20))[0] == 0
+    return "" if there else tables.pop()
 
 
 async def _python(code: str, box: Toolbox) -> str:
