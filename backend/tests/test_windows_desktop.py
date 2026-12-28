@@ -177,9 +177,10 @@ def pressing(name: str, mark: str = "") -> Callable[[list[Turn]], list[Use]]:
     """A turn of the model: it presses what has this name, and this mark, in the list that it has just read."""
 
     def act(turns: list[Turn]) -> list[Use]:
-        lines = str(turns[-1]["content"]).splitlines()
-        line = next(line for line in lines if f"“{name}”" in line and mark in line)
-        return [("window.press", {"what": line.split(".")[0]})]
+        read = str(turns[-1]["content"])
+        found = [line for line in read.splitlines() if f"“{name}”" in line and mark in line]
+        assert found, f"“{name}” {mark} is not in:\n{read}"
+        return [("window.press", {"what": found[0].split(".")[0]})]
 
     return act
 

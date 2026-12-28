@@ -18,8 +18,9 @@ from nexus.tools.window.beside import Beside
 
 # So many changes in the windows of other programs belong to one task, and no more.
 MOST = 20
-# Seconds a program that was opened a moment ago is waited for, and a window that has been touched.
-_COMES, ANSWERS = 10.0, 3.0
+# Seconds a program that was opened a moment ago is waited for, and a window that has been touched. The first dialog for a
+# file takes its time: Windows loads half of the Explorer for it.
+_COMES, ANSWERS, FIRST_DIALOG = 10.0, 5.0, 12.0
 
 Act = Callable[[Window, list[Control]], None]
 

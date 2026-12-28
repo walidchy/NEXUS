@@ -28,7 +28,7 @@ from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
 from nexus.tools.desktop import FINAL, mark
 from nexus.tools.window import ahead, files, limits, texts, view
 from nexus.tools.window.beside import Beside
-from nexus.tools.window.work import ANSWERS, TASK, Task, Work, asked, at_work, called
+from nexus.tools.window.work import ANSWERS, FIRST_DIALOG, TASK, Task, Work, asked, at_work, called
 
 # These show more of a window, or less, and change nothing in it. These press what the window has chosen by itself.
 _HARMLESS = frozenset({"esc", "tab", "shift+tab", "pageup", "pagedown", "ctrl+n"})
@@ -500,7 +500,8 @@ class WindowSave(_Change[SaveParams]):
         began, before, saved = time.time(), work.now, None
         news = "Nothing in the window has changed"
         if not view.for_a_file(work.seen):
-            news = await work.act(box, lambda window, _: box.hands.keys(window.id, "ctrl+s"))
+            patience = FIRST_DIALOG if file and not self._is_its_name(params, work) else ANSWERS
+            news = await work.act(box, lambda window, _: box.hands.keys(window.id, "ctrl+s"), patience)
         if view.saves(work.seen):
             if file is None:
                 raise ToolError(
