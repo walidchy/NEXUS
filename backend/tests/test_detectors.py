@@ -2,13 +2,14 @@
 
 from collections.abc import Iterator
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 from nexus.voice.claps import Claps, Pair
-from nexus.voice.wake import RATE, STEP, Ears, Heard, Listener
+from nexus.voice.wake import RATE, STEP, WINDOW, Ears, Head, Heard, Listener
 
 # Claps by four people (one of them in front of a laptop), a knock at a door, typing on a laptop and a cough: public
 # domain recordings from Freesound (251931, 408601, 425909, 393469, 408590, 424752, 164341), none of which taught it.
@@ -92,6 +93,28 @@ def follow(*scores: float) -> list[tuple[int, Heard]]:
     listener.hear(np.zeros(512 - 160, np.int16))  # the last row of a look needs a little of what follows
     found = [(n, listener.hear(np.zeros(STEP, np.int16))) for n in range(len(scores) + 6)]
     return [(n, heard) for n, heard in found if heard]
+
+
+def test_detectors_that_learned_apart_say_what_they_say_on_average(tmp_path: Path) -> None:
+    chance = np.random.default_rng(4)
+    sizes = [WINDOW * 96, 8, 4, 2]
+    nets = [
+        [
+            (chance.normal(0, 0.1, (a, b)).astype(np.float32), chance.normal(0, 1, b).astype(np.float32))
+            for a, b in pairwise(sizes)
+        ]
+        for _ in range(3)
+    ]
+    mean, scale = np.zeros((WINDOW, 96), np.float32), np.ones((WINDOW, 96), np.float32)
+    names, looks = ("hey_jarvis", "wake_up_jarvis"), chance.normal(0, 1, (5, WINDOW, 96)).astype(np.float32)
+    apart = [Head(names, mean, scale, tuple(net)) for net in nets]
+    layers = [
+        (np.stack([w for w, _ in layer]), np.stack([b for _, b in layer])[:, None]) for layer in zip(*nets, strict=True)
+    ]
+    Head(names, mean, scale, tuple(layers)).save(tmp_path / "together.npz")
+    together = Head.load(tmp_path / "together.npz").scores(looks)
+    assert together.shape == (5, 2)
+    assert np.allclose(together, np.mean([head.scores(looks) for head in apart], axis=0), atol=1e-5)
 
 
 def test_a_clear_phrase_is_heard_at_its_second_look() -> None:
