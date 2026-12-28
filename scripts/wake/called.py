@@ -3,6 +3,7 @@
     python called.py calls DATA <models> [folder of the detectors]      by voices that nothing was taught with
     python called.py quiet DATA <models> [folder of the detectors]      the same, softer and softer, as from far away
     python called.py hours DATA <models> [folder of the detectors]      people, television and music, and nobody who calls
+    python called.py owner DATA <models> [folder of the detectors]      the same two, by a NEXUS that has learned a voice
 
 `<models>` is the models folder of an installed NEXUS, for the hearing. DATA is what `gather.py` and `speak.py` made. The
 detectors are those of NEXUS, or `wake.npz` and `fi9.npz` in a folder of their own.
@@ -29,6 +30,7 @@ from nexus.infrastructure.sound import BLOCK, RATE, Pcm
 from nexus.voice import assistant
 from nexus.voice.engine import is_call
 from nexus.voice.hearing import Parakeet
+from nexus.voice.owner import Numbers, Owner
 from nexus.voice.wake import MODELS, Ears, Head, Listener
 
 PHRASES = ("hey_jarvis", "wake_up_jarvis", "fi9_jarvis")
@@ -50,12 +52,17 @@ class Hearing:
     def __init__(self, models: Path, detectors: Path = MODELS) -> None:
         known = [Head.load(detectors / name) for name in ("wake.npz", "fi9.npz")]
         sure = assistant.thresholds(known, PHRASES, 0.5)
-        self._listener = Listener(Ears(), known, sure, dict.fromkeys(sure, assistant._PERHAPS))
-        self._reads = Parakeet(Downloads(models, Bus()))
+        self._listeners = {
+            knows: Listener(Ears(), known, sure, dict.fromkeys(sure, assistant._PERHAPS_MINE if knows else assistant._PERHAPS))
+            for knows in (False, True)
+        }
+        self._reads, self.voices = Parakeet(Downloads(models, Bus())), Owner(Downloads(models, Bus()))
         self.read = 0
 
-    def follow(self, sound: Pcm, rested: bool = True) -> Iterator[Wakes]:
-        """Every time NEXUS would wake. `rested` begins in a quiet room, with nothing read lately."""
+    def follow(self, sound: Pcm, rested: bool = True, owner: Numbers | None = None) -> Iterator[Wakes]:
+        """Every time NEXUS would wake. `rested` begins in a quiet room, with nothing read lately. `owner` is the print of
+        the voice it has learned."""
+        self._listener = self._listeners[owner is not None]
         if rested:
             self._listener.forget()
             self._past: deque[Pcm] = deque(maxlen=assistant._PAST)
@@ -66,13 +73,16 @@ class Hearing:
             self._past.append(block)
             self._at += BLOCK
             heard = self._listener.hear(block)
+            if heard and owner is not None:
+                call = list(self._past)[-round(assistant.THE_CALL * RATE / BLOCK) :]
+                heard = assistant.weighed(heard, float(self.voices.numbers(np.concatenate(call).astype(np.float32) / 32768) @ owner))
             if heard is None:
                 continue
             if heard.sure:
                 yield Wakes(self._at / RATE, heard.phrase, True, heard.score)
                 continue
             often = len(self._read_at) == assistant._LOOKS and self._at - self._read_at[0] < assistant._LOOKS_IN * RATE
-            if not often:
+            if heard.known or not often:
                 self._read_at.append(self._at)
                 self.read += 1
                 text = self._reads.read(np.concatenate(self._past).astype(np.float32) / 32768, "")
@@ -92,9 +102,9 @@ def _begin(data: Path, models: Path, detectors: Path) -> None:
     _room[:] = []
 
 
-def _called(job: tuple[Path, int, bool, float]) -> tuple[bool, bool, str]:
+def _called(job: tuple[Path, int, bool, float, Numbers | None]) -> tuple[bool, bool, str]:
     """Whether a call was heard at once, whether it was heard at all, and what the hearing wrote."""
-    data, index, quiet, softer = job
+    data, index, quiet, softer, owner = job
     assert _hearing and _said
     if not _room:
         _room.extend(_noises(data))
@@ -106,7 +116,7 @@ def _called(job: tuple[Path, int, bool, float]) -> tuple[bool, bool, str]:
         placed = np.clip(np.round(loud), -32768, 32767).astype(np.int16)
     # The room goes on after the call, so that the second look has its moment.
     still = np.random.default_rng(index).normal(0, max(1.0, float(np.std(placed[: RATE // 2]))), int(1.2 * RATE))
-    found = list(_hearing.follow(np.concatenate([placed, np.clip(still, -32768, 32767).astype(np.int16)])))
+    found = list(_hearing.follow(np.concatenate([placed, np.clip(still, -32768, 32767).astype(np.int16)]), owner=owner))
     return any(one.at_once for one in found), bool(found), " | ".join(one.said for one in found)
 
 
@@ -144,21 +154,21 @@ def calls(data: Path, models: Path, detectors: Path, softer: Iterable[float] = (
                         continue
                     shares = []
                     for quiet in (True, False):
-                        found = pool.map(_called, [(data, index, quiet, less) for index in rows], 4)
+                        found = pool.map(_called, [(data, index, quiet, less, None) for index in rows], 4)
                         shares.append("/".join(f"{np.mean([one[place] for one in found]) * 100:.0f}" for place in (0, 1)))
                     line.append(f"{language} ({len(rows)}) quiet {shares[0]} noisy {shares[1]}")
                 print(f"  {phrase:15} " + "   ".join(line), flush=True)
 
 
-def _followed(job: tuple[str, list[Path], int]) -> tuple[str, float, int, list[str]]:
-    name, paths, most = job
+def _followed(job: tuple[str, list[Path], int, Numbers | None]) -> tuple[str, float, int, list[str]]:
+    name, paths, most, owner = job
     assert _hearing
     before, found, length = _hearing.read, [], 0
     for path in paths:
         sound = recording(path)
         found += [
             f"{path.name} at {one.second:.0f} s: {one.phrase} {one.score} {'at once' if one.at_once else one.said}"
-            for one in _hearing.follow(np.concatenate([sound, np.zeros(RATE // 2, np.int16)]), rested=length == 0)
+            for one in _hearing.follow(np.concatenate([sound, np.zeros(RATE // 2, np.int16)]), length == 0, owner)
         ]
         length += len(sound) + RATE // 2
         if length > most * RATE:
@@ -166,7 +176,7 @@ def _followed(job: tuple[str, list[Path], int]) -> tuple[str, float, int, list[s
     return name, length / RATE / 3600, _hearing.read - before, found
 
 
-def hours(data: Path, models: Path, detectors: Path) -> None:
+def hours(data: Path, models: Path, detectors: Path, owner: Numbers | None = None) -> None:
     sets = {
         "people reading aloud, English": "people-test",
         "people reading aloud, French": "talk-test/fr_fr",
@@ -180,7 +190,7 @@ def hours(data: Path, models: Path, detectors: Path) -> None:
     for name, folder in sets.items():
         paths = sorted((data / folder).rglob("*.wav"))
         np.random.default_rng(5).shuffle(paths)  # type: ignore[arg-type]
-        jobs += [(name, paths[part::4], 3600 * 9) for part in range(4) if paths]
+        jobs += [(name, paths[part::4], 3600 * 9, owner) for part in range(4) if paths]
     total = 0.0
     with Pool(2, _begin, (data, models, detectors)) as pool:
         rows = pool.map(_followed, jobs, 1)
@@ -192,7 +202,52 @@ def hours(data: Path, models: Path, detectors: Path) -> None:
             print(f"  {name:32} {long:5.2f} h   woke {len(wrong)}   read {sum(row[2] for row in mine)}", flush=True)
             for line in wrong:
                 print("      ", line)
-    print(f"  {'all of it':32} {total:5.2f} h   woke {sum(len(row[3]) for row in rows)}")
+    print(f"  {'all of it':32} {total:5.2f} h   woke {sum(len(row[3]) for row in rows)}   read {sum(row[2] for row in rows)}")
+
+
+# -- a voice that it has learned --------------------------------------------------------------
+
+
+def _learned(voices: Owner, said: Said) -> dict[tuple[str, int, str], Numbers]:
+    """The prints of whoever read the three sentences of a lesson, made as NEXUS makes them."""
+    by: dict[tuple[str, int, str], list[Numbers]] = {}
+    for index, row in enumerate(said.rows):
+        still = np.zeros(RATE // 5, np.float32)
+        sound = np.concatenate([still, said[index], still])
+        by.setdefault((str(row["voice"]), int(row["id"]), str(row["language"])), []).append(voices.numbers(sound))
+    return {one: np.mean(prints, axis=0) / np.linalg.norm(np.mean(prints, axis=0)) for one, prints in by.items() if len(prints) == 3}
+
+
+def owner(data: Path, models: Path, detectors: Path) -> None:
+    """Its owner calls, a guest calls, and nobody does."""
+    prints = _learned(Owner(Downloads(models, Bus())), Said(*sorted((data / "said-read").glob("voices-*.npz"))))
+    said = Said(*sorted((data / "said").glob("voices-*.npz")), *sorted((data / "said-fi9").glob("voices-*.npz")))
+    everybody, chance = list(prints), np.random.default_rng(31)
+    with Pool(2, _begin, (data, models, detectors)) as pool:
+        for who_calls in ("nobody is known", "the owner", "a guest"):
+            print(f"heard at once and in all, of a hundred calls: {who_calls}")
+            for phrase in PHRASES:
+                line = []
+                for (name, language), rows in sorted(chosen(data).items()):
+                    if name != phrase or language not in {"en", "en, accent", "fr", "ar"}:
+                        continue
+                    jobs = []
+                    for index in rows:
+                        row = said.rows[index]
+                        mine = (str(row["voice"]), int(str(row["id"])), str(row["language"]))
+                        others = [one for one in everybody if one[:2] != mine[:2]]
+                        known = {"nobody is known": None, "the owner": prints.get(mine), "a guest": prints[others[int(chance.integers(len(others)))]]}
+                        if mine in prints:
+                            jobs.append((data, index, 0.0, known[who_calls]))
+                    shares = []
+                    for quiet in (True, False):
+                        found = pool.map(_called, [(data, index, quiet, less, print_) for data, index, less, print_ in jobs], 4)
+                        shares.append("/".join(f"{np.mean([one[place] for one in found]) * 100:.0f}" for place in (0, 1)))
+                    line.append(f"{language} ({len(jobs)}) quiet {shares[0]} noisy {shares[1]}")
+                print(f"  {phrase:15} " + "   ".join(line), flush=True)
+    for one in (everybody[int(at)] for at in chance.integers(len(everybody), size=2)):
+        print("nobody calls, and it has learned the voice", *one)
+        hours(data, models, detectors, prints[one])
 
 
 if __name__ == "__main__":
@@ -202,5 +257,7 @@ if __name__ == "__main__":
         calls(first, second, own)
     elif what == "quiet":
         calls(first, second, own, (-10.0, -20.0, -30.0))
+    elif what == "owner":
+        owner(first, second, own)
     else:
         hours(first, second, own)

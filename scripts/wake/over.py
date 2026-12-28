@@ -406,10 +406,10 @@ async def itself(models: Path) -> None:
             f" {working / heard * 100:.1f}% of a core while the room holds its voice",
             flush=True,
         )
-        began = house.cost[1]
         await house.silent()
+        before = house.cost[0]
         await house.passes(60)
-        print(f"  {'':8} in a minute at rest it was at work for {max(0.0, house.cost[1] - began - 1.6):.1f} s", flush=True)
+        print(f"  {'':8} {(house.cost[0] - before) / 60 * 100:.3f}% of a core in the minute after that", flush=True)
         await house.end()
 
 
