@@ -319,6 +319,11 @@ class House:
         self.air.add(self.air.person, sound / loudness(sound) * PERSON * louder, self.air.at)
         return self.clock.now
 
+    def called(self, moment: float) -> bool:
+        """Whether NEXUS knows since then that it was called: the detector heard its name, or the hearing read it."""
+        told = [more for _, _, more in self.since(moment, "decision", "call")]
+        return any(("phrase" in more and more.get("taken")) or str(more.get("why")).startswith("its name") for more in told)
+
     def since(self, moment: float, *kinds: str) -> list[tuple[float, str, dict[str, Any]]]:
         return [note for note in self.notes if note[0] > moment and note[1] in kinds]
 
@@ -331,11 +336,8 @@ async def _spoken_over(house: House, said: Wave, louder: float, chance: np.rando
     begins = house.says(said, louder)
     await house.passes(len(said) / RATE + 2.5)
     stopped = house.since(begins, "stopped", "call")
-    decided = [more for _, kind, more in house.since(begins, "decision", "call", "goes on")]
     speaks = house.view.mode is house.mode.SPEAKING
-    woken = any("phrase" in more and more.get("taken") for more in decided)
-    named = any(str(more.get("why")).startswith("its name") for more in decided)
-    after = "called" if woken or named else "goes on" if speaks else "silent"
+    after = "called" if house.called(begins) else "goes on" if speaks else "silent"
     await house.silent()
     return stopped[0][0] - begins if stopped else None, after
 
@@ -426,8 +428,8 @@ async def after(data: Path, models: Path) -> None:
                     await house.passes(BLOCK / RATE)
                 await house.passes(late)
                 begins = house.says(said)
-                await house.passes(len(said) / RATE + 1.5)
-                heard += bool(house.since(begins, "call"))
+                await house.passes(len(said) / RATE + 2.5)
+                heard += house.called(begins)
                 await house.passes(float(chance.uniform(0.0, 0.5)))
                 await house.silent()
             await house.end()
