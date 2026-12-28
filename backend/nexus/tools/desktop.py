@@ -55,7 +55,7 @@ async def do[T](box: Toolbox, work: Callable[[], T]) -> T:
     unwanted = threading.Event()
     UNWANTED.set(unwanted)
     before = box.hands.pointer()
-    await asyncio.sleep(0.35)  # time to see the marked control and to object
+    await asyncio.sleep(0.35 * box.hands.pace)  # time to see the marked control and to object
     after = box.hands.pointer()
     if abs(after[0] - before[0]) + abs(after[1] - before[1]) > 24 or box.hands.interrupted():
         raise ToolError("You took over, so NEXUS let go.")
