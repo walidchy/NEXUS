@@ -366,9 +366,8 @@ class Session:
         return change, list(self._finished())
 
     def _fades(self) -> bool:
-        rows = self._recent[-int(_WORDS * RATE) :]
-        rows = rows[len(rows) % _WINDOW :].reshape(-1, _WINDOW)
-        loud = np.sqrt((rows**2).mean(axis=1))
+        words = self._recent[-int(_WORDS * RATE) :]
+        loud: np.ndarray = np.sqrt((words[len(words) % _WINDOW :].reshape(-1, _WINDOW) ** 2).mean(axis=1))
         return len(loud) > 0 and bool(loud[-round(_PAUSE * RATE / _WINDOW) :].max() < loud.max() * _SOFTER)
 
     def mark(self) -> None:
