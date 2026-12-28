@@ -1,0 +1,32 @@
+name: Models on Windows
+
+# Started by hand: it fetches most of a gigabyte, which no ordinary change needs. It answers whether the parts that
+# are downloaded later work on a real Windows, where no test of this repository runs them.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  darija:
+    name: The hearing for Darija
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[voice,documents,vision,windows,dev]"
+      - name: Fetch the parts the way the program does
+        run: python ../scripts/packs.py models ears-darija voice
+      - name: Read a sentence
+        run: pytest tests/test_hearing.py -k real -v -s
+        env:
+          NEXUS_TEST_MODELS: ${{ github.workspace }}/backend/models

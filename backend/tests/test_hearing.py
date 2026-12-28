@@ -15,12 +15,13 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import psutil
 import pytest
 
 from nexus.application.bus import Bus
 from nexus.bootstrap import Nexus
 from nexus.infrastructure.downloads import PACKS, PARTS, Downloads
-from nexus.voice.engine import RATE, VoiceEngine, VoiceError, after_wake_word, is_call
+from nexus.voice.engine import RATE, VoiceError, after_wake_word, is_call
 
 ENGINE = """#!{python}
 import http.server, json, os, sys
@@ -226,15 +227,23 @@ MODELS = os.environ.get("NEXUS_TEST_MODELS", "")
     not (Path(MODELS) / "ears" / "fihria" / ".complete").is_file(), reason="needs the models of an installed NEXUS"
 )
 async def test_the_real_one_reads_an_order(nexus: Nexus) -> None:
+    """In the voice of NEXUS itself, which says Darija well enough for one short order. `-s` shows what it took."""
     nexus.downloads.folder = Path(MODELS)
     nexus.settings.update({"voice": {"hears": "darija", "speaker": "rigel"}})
     sound, rate = await nexus.voice.sound("حل ليا يوتوب", "ary")
     places = np.arange(0, len(sound) - 1, rate / RATE)
-    spoken = np.interp(places, np.arange(len(sound)), sound).astype(np.float32)
     still = np.zeros(RATE // 2, np.float32)
-    assert isinstance(nexus.voice, VoiceEngine)
-    heard = await nexus.voice.transcribe(np.concatenate([still, spoken, still]))
+    order = np.concatenate([still, np.interp(places, np.arange(len(sound)), sound).astype(np.float32), still])
+    began = time.monotonic()
+    heard = await nexus.voice.transcribe(order)
+    first = time.monotonic() - began
+    again = await nexus.voice.transcribe(order)
+    engine = nexus.voice.hearing._engine  # type: ignore[attr-defined]
+    memory = psutil.Process(engine.process.pid).memory_info().rss
+    print(f"“{heard.text}”, {first:.1f} s with the start and {time.monotonic() - began - first:.1f} s after it, "
+          f"{memory / 1e9:.2f} GB")  # fmt: skip
     plan = nexus.operator.preview(heard.text)
     assert heard.language == "ary" and [step.params["label"] for step in plan.steps] == ["YouTube"], heard.text
-    assert (await nexus.voice.transcribe(np.zeros(RATE, np.float32))).text == ""
+    assert again.text == heard.text and (await nexus.voice.transcribe(np.zeros(RATE, np.float32))).text == ""
     nexus.voice.release()
+    assert not engine.alive
