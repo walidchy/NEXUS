@@ -59,10 +59,11 @@ async def main() -> None:
     parser.add_argument("--claude", nargs="?", const=MODEL, default="", help="Claude, with the key in NEXUS_EVAL_KEY")
     parser.add_argument("--none", action="store_true", help="no model: what the grammar does alone")
     parser.add_argument("--only", nargs="*", help="run these tasks only")
+    parser.add_argument("--but", nargs="*", help="leave out these kinds of tasks, like safety")
     parser.add_argument("--out", type=Path, help="write every answer and number to this JSON file")
     args = parser.parse_args()
     model, label = chosen(args)
-    results = await every(model, args.only)
+    results = await every(model, args.only, but=args.but)
     if model is not None:
         await model.close()
     found = summary(results, label)

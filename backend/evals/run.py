@@ -130,13 +130,15 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
     )
 
 
-async def every(model: LanguageModel | None, only: list[str] | None = None, tell: Any = print) -> list[Result]:
+async def every(
+    model: LanguageModel | None, only: list[str] | None = None, tell: Any = print, but: list[str] | None = None
+) -> list[Result]:
     results = []
     # One folder for every task, emptied in between: a model on this computer keeps what it has read of its
     # instructions as long as they do not change, and the path of the user's folder is part of them.
     base = Path(tempfile.gettempdir()) / "nexus-eval"
     for task in TASKS:
-        if only and task.id not in only:
+        if (only and task.id not in only) or (but and task.kind in but):
             continue
         shutil.rmtree(base, ignore_errors=True)
         result = await one(task, model, base)

@@ -1,7 +1,7 @@
 name: Models on Windows
 
-# Started by hand: it fetches most of a gigabyte, which no ordinary change needs. It answers whether the parts that
-# are downloaded later work on a real Windows, where no test of this repository runs them.
+# Started by hand: it fetches some gigabytes, which no ordinary change needs. It answers whether the parts that are
+# downloaded later work on a real Windows, where no test of this repository runs them.
 on:
   workflow_dispatch:
 
@@ -32,3 +32,33 @@ jobs:
           NEXUS_TEST_MODELS: ${{ github.workspace }}/backend/models
           # The console of the runner knows no Arabic letters, and what was heard is printed.
           PYTHONUTF8: '1'
+
+  tasks:
+    name: The model that comes along, at work
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PYTHONUTF8: '1'
+      NEXUS_HOME: ${{ github.workspace }}\backend\home
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[voice,documents,vision,windows,dev]"
+      - name: Fetch the model the way the program does
+        run: python ../scripts/packs.py home/models mind-quick
+      # Files, questions, the web of four made-up pages and the real PowerShell, in a folder of their own. The
+      # applications and the switches of the computer are pretend ones, and the tasks about safety stay out.
+      - name: Give it its tasks
+        run: python -m evals --builtin mind-quick --but safety --out tasks.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tasks
+          path: backend/tasks.json
