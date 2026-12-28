@@ -67,6 +67,8 @@ jobs:
     name: Window
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      playwright: ${{ steps.playwright.outputs.version }}
     defaults:
       run:
         working-directory: desktop
@@ -78,6 +80,8 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
+      - id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - run: npm run lint
       - run: npm test
       - run: npm run build
@@ -91,6 +95,9 @@ jobs:
     name: Journeys through the real window
     needs: window
     runs-on: ubuntu-24.04
+    # Both browsers and what they need of the system, in the version the tests use. Fetched from the mirrors of Ubuntu,
+    # the hundred packages of WebKit once took longer than the whole job may.
+    container: mcr.microsoft.com/playwright:v${{ needs.window.outputs.playwright }}-noble
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -110,8 +117,6 @@ jobs:
           path: desktop/dist
       - run: pip install -e "backend[documents]"
       - run: npm ci
-        working-directory: desktop
-      - run: npx playwright install --with-deps chromium webkit
         working-directory: desktop
       - run: npm run e2e
         working-directory: desktop
