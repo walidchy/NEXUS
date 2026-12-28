@@ -26,7 +26,7 @@ from nexus.domain.language.types import Language
 from nexus.infrastructure.downloads import Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice import george
-from nexus.voice.darija import in_arabic_script
+from nexus.voice.darija import without_quotes
 from nexus.voice.ending import Ending, mended
 from nexus.voice.george import George
 from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
@@ -566,5 +566,6 @@ def spoken(text: str, language: str) -> str:
     # A port is read in pairs: "fifty-four thirty-two". Round ones such as 3000 stay whole.
     text = re.sub(r"(?i)(\bport\s)(\d\d)(?!00\b)(\d\d)\b", r"\1\2 \3", text)
     text = re.sub(r"(\d)[.,](\d)", r"\1 virgule \2" if french else r"\1 point \2", text)
-    text = re.sub(r"[“”«»*_`#]", "", text).strip()
-    return in_arabic_script(text) if language == "ary" else text
+    if language == "ary":
+        text = without_quotes(text)
+    return re.sub(r"[“”«»*_`#]", "", text).strip()

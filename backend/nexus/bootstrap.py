@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
@@ -13,6 +13,7 @@ from nexus.application.agent import Agent
 from nexus.application.automations import Automations
 from nexus.application.briefing import Briefing
 from nexus.application.bus import Bus
+from nexus.application.day import Day
 from nexus.application.knowledge import Knowledge
 from nexus.application.memory import MemoryService
 from nexus.application.monitor import Monitor
@@ -228,6 +229,7 @@ def build(
     loudspeaker: Loudspeaker | None = None,
     network: Network | None = None,
     web: Web | None = None,
+    day: Callable[[SettingsStore, SecretStore, Web], Day] = Day,
     in_memory: bool = False,
 ) -> Nexus:
     diagnostics.watch()
@@ -250,6 +252,7 @@ def build(
     knowledge = Knowledge(database, bus, settings, mind)
     reminders = Reminders(bus, notifications)
     vision = Vision(settings, bus, camera, reader)
+    web = web or Web()
     box = Toolbox(
         bus=bus,
         host=host or current_host(),
@@ -264,7 +267,8 @@ def build(
         vision=vision,
         hands=hands or current_hands(),
         applications=applications or [],
-        web=web or Web(),
+        web=web,
+        day=day(settings, secrets, web),
         data_folder=paths.data,
     )
     planner = Planner(registry, policy, box)

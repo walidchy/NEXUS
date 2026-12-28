@@ -206,6 +206,10 @@ class MailDraft(Tool[MailParams]):
     params = MailParams
     offered = True
 
+    def available(self, box: Toolbox) -> bool:
+        # With a mailbox that is connected, NEXUS sends it itself, after a yes.
+        return not box.day.has_mail
+
     def title(self, params: MailParams, box: Toolbox, language: Language) -> str:
         return say(self.name, language, to=params.to.strip() or "…")
 

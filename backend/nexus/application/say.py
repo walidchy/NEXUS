@@ -4,8 +4,9 @@ Titles describe a step before it runs, so they are written as orders. Replies de
 verified, so they are written in the past or the present.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 
+from nexus.domain.clock import now
 from nexus.domain.language.types import Language
 
 EN, FR, ARY = Language.ENGLISH, Language.FRENCH, Language.DARIJA
@@ -38,6 +39,12 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "N9tel {name} daba. Dakchi li ma tsejjelch ghadi ydi3",
     ),
     "files.open": ("Open {name}", "Ouvrir {name}", "N7ell {name}"),
+    "mail.look": ("Look into your mailbox", "Regarder ta boîte mail", "Nchouf les mails dyalek"),
+    "mail.read": ("Read the e-mail", "Lire le mail", "N9ra l-mail"),
+    "mail.send": ("Send an e-mail to {to}", "Envoyer un mail à {to}", "Nsifet mail l {to}"),
+    "calendar.look": ("Look at your calendar", "Regarder ton agenda", "Nchouf l-agenda dyalek"),
+    "calendar.add": ("Plan “{title}”", "Prévoir « {title} »", "N9eyyed “{title}”"),
+    "weather.look": ("Look up the weather", "Regarder la météo", "Nchouf l-météo"),
     "machine.report": ("Read the machine", "Lire l'état de la machine", "Nchouf l-PC"),
     "system.volume": ("Change the volume", "Changer le volume", "Nbeddel sout"),
     "system.media": ("Control what is playing", "Contrôler la lecture", "Nt7ekkem f li khddam"),
@@ -238,6 +245,12 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "I need your permission to run commands in {place}. Shall I?",
         "Il me faut ton autorisation pour lancer des commandes dans {place}. J'y vais ?",
         "Khassni l-idn dyalek bach nkheddem commandat f {place}. Ndirha?",
+    ),
+    # Whoever does not look at the screen hears what they say yes to.
+    "wake.ask_mail": (
+        "To {to}: “{text}” Shall I send it?",
+        "À {to} : « {text} » Je l'envoie ?",
+        "Nsifet l {to} hadchi: “{text}” Wakha?",
     ),
     "wake.on_screen": (
         "This one needs a click on the screen: {step}.",
@@ -637,6 +650,85 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Le processeur est à {value} %, surtout à cause de {name}.",
         "Processeur f {value}%, kter chi b sbab {name}.",
     ),
+    "fact.mail.none": ("No new e-mails.", "Pas de nouveau mail.", "Ma kayn 7ta mail jdid."),
+    "fact.mail.none_from": ("Nothing from {who}.", "Rien de {who}.", "Walo men 3nd {who}."),
+    "fact.mail.new_one": (
+        "One new e-mail, from {who}, {when}: “{subject}”. {text}",
+        "Un nouveau mail, de {who}, {when} : « {subject} ». {text}",
+        "Jak mail jdid men 3nd {who}, {when}: “{subject}”. “{text}”",
+    ),
+    "fact.mail.last": (
+        "The last one is from {who}, {when}: “{subject}”. {text}",
+        "Le dernier est de {who}, {when} : « {subject} ». {text}",
+        "Akher mail men 3nd {who}, {when}: “{subject}”. “{text}”",
+    ),
+    "fact.mail.new": (
+        "{count} new e-mails. {list}.{more}",
+        "{count} nouveaux mails. {list}.{more}",
+        "{count} mails jdad. {list}.{more}",
+    ),
+    "fact.mail.today": (
+        "{count} e-mails. {list}.{more}",
+        "{count} mails. {list}.{more}",
+        "{count} mails. {list}.{more}",
+    ),
+    "fact.mail.read": ("{who} writes: {text}", "{who} écrit : {text}", "Kteb lik {who}: “{text}”"),
+    "fact.mail.which": (
+        "That one is not among the e-mails I named.",
+        "Ce mail n'est pas parmi ceux que j'ai cités.",
+        "Had l-mail ma kaynch f li gelt lik.",
+    ),
+    "fact.mail.connect": (
+        "Your mailbox is not connected yet. It takes a minute, in Settings, under Your day.",
+        "Ta boîte mail n'est pas encore connectée. Ça prend une minute, dans Settings, sous Your day.",
+        "L-mail dyalek mazal ma mrbout. Ghir d9i9a f Settings, te7t “Your day”.",
+    ),
+    "fact.day.connect": (
+        "Your calendar is not connected yet. It takes a minute, in Settings, under Your day.",
+        "Ton agenda n'est pas encore connecté. Ça prend une minute, dans Settings, sous Your day.",
+        "L-agenda dyalek mazal ma mrbout. Ghir d9i9a f Settings, te7t “Your day”.",
+    ),
+    "fact.day.gone": (
+        "The address of the calendar “{name}” is gone. Connect it again in Settings.",
+        "L'adresse de l'agenda « {name} » n'est plus là. Reconnecte-le dans Settings.",
+        "L-adresse dyal l-agenda “{name}” ma b9atch. 3awed rbto f Settings.",
+    ),
+    # It ends with the question: what is said next is taken for the answer.
+    "fact.weather.which_city": (
+        "I do not know your city yet. Which one is it?",
+        "Je ne connais pas encore ta ville. C'est laquelle ?",
+        "Mazal ma 3reftch lmdina dyalek. Fin sakn?",
+    ),
+    "fact.mail.sent": ("The e-mail to {to} is sent.", "Le mail à {to} est envoyé.", "L-mail l {to} tsifet."),
+    "fact.day.nothing": ("Nothing is planned {day}.", "Rien de prévu {day}.", "Ma kayn walo {day}."),
+    "fact.day.over": ("Nothing more {day}.", "Plus rien {day}.", "Ma b9a walo {day}."),
+    "fact.day.some": ("{day}: {list}.{more}", "{day} : {list}.{more}", "{day}: {list}.{more}"),
+    "fact.day.next": (
+        "Next is “{title}”, {when}{place}.",
+        "Ensuite, « {title} », {when}{place}.",
+        "Li jay: “{title}”, {when}{place}.",
+    ),
+    "fact.day.no_next": (
+        "Nothing is planned in the next two weeks.",
+        "Rien de prévu dans les deux semaines qui viennent.",
+        "Ma kayn walo f had jouj d simanat.",
+    ),
+    "fact.day.added": (
+        "The page of your calendar is open with everything filled in. Press Save there.",
+        "La page de ton agenda est ouverte et remplie. Il reste à enregistrer.",
+        "L-page dyal l-agenda m7loula w 3amra. B9a ghir tsejjelha.",
+    ),
+    "fact.weather.now": (
+        "{degrees} degrees in {place}, {sky}. Between {low} and {high} today.{rain}",
+        "{degrees} degrés à {place}, {sky}. Entre {low} et {high} aujourd'hui.{rain}",
+        "{degrees} daraja f {place}, {sky}. Bin {low} w {high} lyoum.{rain}",
+    ),
+    "fact.weather.day": (
+        "{place} {day}: {sky}, between {low} and {high} degrees.{rain}",
+        "{place} {day} : {sky}, entre {low} et {high} degrés.{rain}",
+        "{place} {day}: {sky}, bin {low} w {high} daraja.{rain}",
+    ),
+    "fact.weather.days": ("{place}: {list}.", "{place} : {list}.", "{place}: {list}."),
     "cause.core": (
         "One processor core is full because of {name}.",
         "Un cœur du processeur est saturé par {name}.",
@@ -688,6 +780,21 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Daba n9der n9ra l-ecran dyalek. Sewwelni chno fih.",
     ),
     "screen.turn_on": ("turn on screen reading", "active la lecture de l'écran", "ch3el 9rayt l-ecran"),
+    "brief.today": ("It is {day}.", "On est {day}.", "Lyoum {day}."),
+    "brief.mail_one": ("One new e-mail: {list}.", "Un nouveau mail : {list}.", "Jak mail wa7ed jdid: {list}."),
+    "brief.silent": (
+        "I could not reach {names}.",
+        "Je n'ai pas pu joindre {names}.",
+        "Ma 9dertch nwsel l {names}.",
+    ),
+    "brief.of_weather": ("the weather", "la météo", "l-météo"),
+    "brief.of_calendar": ("your calendar", "ton agenda", "l-agenda dyalek"),
+    "brief.of_mail": ("your mailbox", "ta boîte mail", "les mails dyalek"),
+    "brief.connect": (
+        "Connect your e-mail and your calendar in Settings, under Your day, and they are part of this.",
+        "Connecte ta boîte mail et ton agenda dans Settings, sous Your day, et ils en feront partie.",
+        "Rbet l-mail w l-agenda dyalek f Settings, te7t “Your day”, w ghadi ydekhlo f hadchi.",
+    ),
     "brief.projects": (
         "{count} projects have uncommitted work: {names}.",
         "{count} projets ont du travail non validé : {names}.",
@@ -978,14 +1085,54 @@ _MONTHS = {
 }  # fmt: skip
 
 
-def dates(moment: datetime) -> dict[str, str]:
+def dates(moment: date, year: bool = True) -> dict[str, str]:
     """One day, written in each language. In Darija the months keep their French names."""
-    day, month, year = moment.day, moment.month - 1, moment.year
+    day, month, end = moment.day, moment.month - 1, f" {moment.year}" if year else ""
     return {
-        "en": f"{_DAYS[EN][moment.weekday()]} {day} {_MONTHS[EN][month]} {year}",
-        "fr": f"{_DAYS[FR][moment.weekday()]} {day} {_MONTHS[FR][month]} {year}",
-        "ary": f"{_DAYS[ARY][moment.weekday()]} {day} {_MONTHS[FR][month]} {year}",
+        "en": f"{_DAYS[EN][moment.weekday()]} {day} {_MONTHS[EN][month]}{end}",
+        "fr": f"{_DAYS[FR][moment.weekday()]} {day} {_MONTHS[FR][month]}{end}",
+        "ary": f"{_DAYS[ARY][moment.weekday()]} {day} {_MONTHS[FR][month]}{end}",
     }
+
+
+# How many days away, and what people call that day.
+_NEAR = {
+    -1: ("yesterday", "hier", "lbar7"),
+    0: ("today", "aujourd'hui", "lyoum"),
+    1: ("tomorrow", "demain", "ghedda"),
+}
+_CODES = ("en", "fr", "ary")
+
+
+def spans(first: date, last: date, today: date) -> dict[str, str]:
+    """A day or a few of them, the way people call them: “today”, “on Friday”, “this weekend”."""
+    if first != last:
+        days = (last - first).days + 1
+        if first.weekday() == 5 and days == 2:
+            return dict(zip(_CODES, ("this weekend", "ce week-end", "had weekend"), strict=True))
+        told = f"in the next {days} days", f"dans les {days} prochains jours", f"f had {days} iyam"
+        return dict(zip(_CODES, told, strict=True))
+    away = (first - today).days
+    if away in _NEAR:
+        return dict(zip(_CODES, _NEAR[away], strict=True))
+    names = {code: _DAYS[Language(code)][first.weekday()] for code in _CODES}
+    if not -7 < away < 7:
+        # Without its date, a day of another week would be taken for the one of this week.
+        year = f" {first.year}" if first.year != today.year and abs(away) > 60 else ""
+        month = first.month - 1
+        names["en"] += f" {first.day} {_MONTHS[EN][month]}{year}"
+        names["fr"] += f" {first.day} {_MONTHS[FR][month]}{year}"
+        names["ary"] += f" {first.day} {_MONTHS[FR][month]}{year}"
+    return {"en": f"on {names['en']}", "fr": names["fr"], "ary": f"nhar {names['ary']}"}
+
+
+def moments(at: datetime | None) -> dict[str, str]:
+    """A time and its day, seen from now: “today at 10:12”, « lundi à 9:00 », “lbar7 m3a 18:20”."""
+    if at is None:
+        return {"en": "at an unknown time", "fr": "à une heure inconnue", "ary": "ma ma3roufch weqtach"}
+    local = at.astimezone()
+    day, clock = spans(local.date(), local.date(), now().astimezone().date()), f"{local:%H:%M}"
+    return {"en": f"{day['en']} at {clock}", "fr": f"{day['fr']} à {clock}", "ary": f"{day['ary']} m3a {clock}"}
 
 
 def join(facts: list[str]) -> str:

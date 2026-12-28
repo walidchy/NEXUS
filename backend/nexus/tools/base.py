@@ -23,6 +23,7 @@ ORDERED_BY: ContextVar[str] = ContextVar("ordered_by", default="")
 
 if TYPE_CHECKING:
     from nexus.application.bus import Bus
+    from nexus.application.day import Day
     from nexus.application.knowledge import Knowledge
     from nexus.application.memory import MemoryService
     from nexus.application.monitor import Monitor
@@ -88,6 +89,8 @@ class Toolbox:
     hands: "Hands"
     applications: "list[Application]"
     web: "Web"
+    # The mailbox, the calendars and the weather.
+    day: "Day"
 
     data_folder: Any = None
     # The phones that are paired, once they can be reached: see `tools/phone.py`.

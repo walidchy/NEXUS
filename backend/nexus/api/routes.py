@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nexus import __version__
 from nexus.application import diagnostics
+from nexus.application.day import PAGES
 from nexus.application.runner import public
 from nexus.application.updates import UpdateError
 from nexus.bootstrap import Nexus
@@ -17,10 +18,13 @@ from nexus.domain.language.known import program_of
 from nexus.domain.lifecycle import transitions
 from nexus.domain.workflow import AutomationError, Workflow
 from nexus.infrastructure import sound
+from nexus.infrastructure.calendars import CalendarError
 from nexus.infrastructure.database import RestoreError
 from nexus.infrastructure.detect import git_state
 from nexus.infrastructure.hosts import Application, HostError
 from nexus.infrastructure.machine import Machine
+from nexus.infrastructure.mailbox import MailboxError
+from nexus.infrastructure.web import WebError
 from nexus.phone.link import LinkError, May, View
 from nexus.providers import ModelError
 from nexus.providers.choice import sensible
@@ -650,6 +654,8 @@ async def change_settings(request: Request, body: dict[str, Any]) -> dict[str, A
     """Merge a partial change. One wrong value refuses all of it."""
     app = nexus(request)
     before = app.settings.current
+    if "day" in body:
+        raise HTTPException(422, "What belongs to the day is connected where it is tried first.")
     try:
         updated = app.settings.update(body)
     except ValueError as error:
@@ -752,6 +758,94 @@ async def ollama_models(url: str = "") -> list[str]:
         raise HTTPException(503, str(error)) from error
     finally:
         await model.close()
+
+
+@router.get("/day", tags=["settings"])
+async def day(request: Request) -> dict[str, Any]:
+    """The mailbox, the calendars and the city that are connected, without anything secret."""
+    return nexus(request).box.day.state()
+
+
+class NewMailbox(Body):
+    address: str = Field(max_length=254)
+    password: str = Field(max_length=200)
+    # Only where the address does not say it.
+    server: str = Field(default="", max_length=253)
+
+
+@router.put("/day/mail", tags=["settings"])
+async def connect_mail(request: Request, body: NewMailbox) -> dict[str, Any]:
+    """Open the mailbox once. The password goes to the keyring of the system when it works, and nowhere when not."""
+    app = nexus(request)
+    try:
+        unread = await app.box.day.connect_mail(body.address, body.password, body.server)
+    except MailboxError as error:
+        raise HTTPException(422, str(error)) from error
+    app.audit.write("day.mail", {"connected": True})
+    app.bus.publish("settings.changed", app.settings.current)
+    return {**app.box.day.state(), "unread": unread}
+
+
+@router.delete("/day/mail", tags=["settings"])
+async def forget_mail(request: Request) -> dict[str, Any]:
+    """Forget the mailbox and delete its password."""
+    app = nexus(request)
+    app.box.day.forget_mail()
+    app.audit.write("day.mail", {"connected": False})
+    app.bus.publish("settings.changed", app.settings.current)
+    return app.box.day.state()
+
+
+class NewCalendar(Body):
+    address: str = Field(max_length=2000)
+
+
+@router.post("/day/calendars", tags=["settings"], status_code=201)
+async def connect_calendar(request: Request, body: NewCalendar) -> dict[str, Any]:
+    """Read the calendar behind a secret address, and keep that address in the keyring when there is one."""
+    app = nexus(request)
+    try:
+        added = await app.box.day.connect_calendar(body.address)
+    except (CalendarError, WebError) as error:
+        raise HTTPException(422, str(error)) from error
+    app.audit.write("day.calendar", {"connected": True, "id": added["id"]})
+    app.bus.publish("settings.changed", app.settings.current)
+    return app.box.day.state()
+
+
+@router.delete("/day/calendars/{id}", tags=["settings"])
+async def forget_calendar(request: Request, id: str) -> dict[str, Any]:
+    """Forget a calendar and delete its address."""
+    app = nexus(request)
+    app.box.day.forget_calendar(id)
+    app.audit.write("day.calendar", {"connected": False, "id": id})
+    app.bus.publish("settings.changed", app.settings.current)
+    return app.box.day.state()
+
+
+@router.post("/day/page/{which}", tags=["settings"], status_code=204)
+async def open_page_of_the_day(request: Request, which: Literal["gmail", "icloud", "yahoo", "google-calendar"]) -> None:
+    """Open the page where an app password is made, or where the secret address of a calendar stands."""
+    try:
+        await nexus(request).box.host.open_address(PAGES[which])
+    except HostError as error:
+        raise HTTPException(503, str(error)) from error
+
+
+class NewPlace(Body):
+    name: str = Field(max_length=80)
+
+
+@router.put("/day/place", tags=["settings"])
+async def choose_place(request: Request, body: NewPlace) -> dict[str, Any]:
+    """The city whose weather is meant when none is named. An empty name forgets it."""
+    app = nexus(request)
+    try:
+        await app.box.day.choose_place(body.name)
+    except WebError as error:
+        raise HTTPException(422, str(error)) from error
+    app.bus.publish("settings.changed", app.settings.current)
+    return app.box.day.state()
 
 
 @router.get("/downloads", tags=["settings"])

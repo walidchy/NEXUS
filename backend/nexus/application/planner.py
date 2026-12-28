@@ -173,6 +173,10 @@ class Planner:
         costs = [found for path in written if path.name in line and (found := rate_file(path))]
         return max(costs, key=lambda cost: list(Risk).index(cost.risk), default=None)
 
+    def quotes_strangers(self, plan: Plan) -> bool:
+        """Whether what was found holds words that others wrote, so that the answer may repeat them."""
+        return any(step.state in SATISFIED and "outside" in self._registry.get(step.tool).brings for step in plan.steps)
+
     @staticmethod
     def _merge(drafts: list[_Draft]) -> list[_Draft]:
         """The same step asked twice runs once. Starting a service already includes checking it."""
@@ -261,6 +265,14 @@ class Planner:
                 return [_Draft("error.explain", {"source": source, "project": goal.project})]
             case Verb.LOOK:
                 return [_Draft("screen.read", {})]
+            case Verb.MAIL if goal.text == "read":
+                return [_Draft("mail.read", {"number": self._box.day.number_of(goal.destination or "1")})]
+            case Verb.MAIL:
+                return [_Draft("mail.look", {"what": goal.text or "new", "who": goal.destination or ""})]
+            case Verb.AGENDA:
+                return [_Draft("calendar.look", {"day": goal.text or "today"})]
+            case Verb.WEATHER:
+                return [_Draft("weather.look", {"place": goal.text or "", "day": goal.destination or "today"})]
             case Verb.CONTROL if goal.text:
                 return self._control(goal)
             case Verb.OPEN if goal.text and not target:

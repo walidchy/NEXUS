@@ -47,6 +47,9 @@ class Verb(StrEnum):
     VOLUME = "volume"
     POWER = "power"  # the computer itself: shut down, restart, sleep, lock
     LOOK = "look"  # what is on the screen
+    MAIL = "mail"  # what came by e-mail
+    AGENDA = "agenda"  # what is planned
+    WEATHER = "weather"
     ALLOW = "allow"  # a switch of NEXUS that the user turns on in so many words
     ABOUT = "about"  # NEXUS itself: its model, its microphone, its version
     REST = "rest"

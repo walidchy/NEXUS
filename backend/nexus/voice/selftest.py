@@ -3,13 +3,14 @@
 It is for the built program: a detector whose file was left out of the installer passes every test of the
 source, and fails only on the computer of the user. `nexus selftest` runs this in the packaged service.
 The same goes for the page of Phone Link and for the library that makes its certificate, so they are tried too,
-and for the time zones a model asks the clock about, which Windows does not bring along.
+for the time zones a model asks the clock about, which Windows does not bring along, and for what reads a calendar.
 """
 
 import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, date
 
 import numpy as np
 
@@ -178,6 +179,37 @@ def _brain() -> str:
     return f"{len(offered)} tools for a model, and the clock knows {zone.key}"
 
 
+# Nine o'clock in Morocco, which went back to the time of Greenwich in September 2026.
+_LESSON = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NEXUS//Selftest//EN
+BEGIN:VEVENT
+UID:lesson
+DTSTAMP:20261228T000000Z
+DTSTART;TZID=Africa/Casablanca:20270111T090000
+DTEND;TZID=Africa/Casablanca:20270111T100000
+RRULE:FREQ=WEEKLY;COUNT=3
+SUMMARY:Algorithms
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def _day() -> str:
+    """What reads a calendar is in this build, with its time zones, and what a mail server is known by."""
+    from nexus.infrastructure import calendars, mailbox
+
+    calendar, _ = calendars.parsed(_LESSON.replace("\n", "\r\n"))
+    lessons = calendars.between(calendar, date(2027, 1, 1), date(2027, 1, 31))
+    hours = {f"{lesson.begins.astimezone(UTC):%H:%M}" for lesson in lessons}
+    if len(lessons) != 3 or hours != {"09:00"}:
+        raise ValueError(f"a lesson of three weeks was read as {len(lessons)}, at {', '.join(sorted(hours))}")
+    known = len(mailbox.verified().get_ca_certs())
+    if not known:
+        raise FileNotFoundError("the authorities that vouch for a mail server are not part of this build")
+    return f"a lesson every week was read, and {known} authorities vouch for a mail server"
+
+
 def run() -> list[Check]:
     return [
         _tried("Speech library", True, _speech),
@@ -193,4 +225,5 @@ def run() -> list[Check]:
         _tried("Microphone", False, _devices),
         _tried("Phone Link", True, _phone),
         _tried("Tools and time zones", True, _brain),
+        _tried("Calendar and mail", True, _day),
     ]

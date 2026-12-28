@@ -59,8 +59,8 @@ def brief(box: Toolbox) -> str:
         f"{system} computer with your tools.",
         "",
         "- What you know, say. Use tools for what is on this computer, for what has to be done on it, and for what may "
-        "have changed since you were trained: prices, versions, office holders, results, news, the weather and anything "
-        "“latest”. Search for those before you answer, even when you feel sure. What cannot change needs no search.",
+        "have changed since you were trained: prices, versions, office holders, results, news and anything “latest”. "
+        "Search for those before you answer, even when you feel sure. What cannot change needs no search.",
         "- When something has to be done, do it, and go on until all of it is done. The computer itself asks for a yes "
         "where one is needed, so do not ask for permission first. Ask only when you cannot go on without an answer.",
         "- Asked for a text, a function, a plan or an opinion, answer with it. Make a file of it only when one is asked "
@@ -111,14 +111,17 @@ def brief_for_a_small_model(box: Toolbox) -> str:
         "files_trash. To zip: files_copy with zip set to true.",
         "- This computer itself, like its memory, disk, battery or network: machine_report. You know nothing "
         "about it without looking.",
-        "- Dark mode, wallpaper, brightness, Wi-Fi, lock, shut down, restart, recycle bin, screenshot: "
-        "computer_do. An e-mail: mail_draft.",
+        "- Dark mode, wallpaper, brightness, Wi-Fi, lock, shut down, restart, recycle bin, screenshot: computer_do.",
+        _the_mail(box),
+        "- The weather: weather_look."
+        + (" What the user has planned: calendar_look." if box.day.has_calendar else "")
+        + " To plan something on a day: calendar_add.",
         "- Programs, code, git, npm, pip, which version of something is installed, something that has to happen "
         "every day, and whatever no other tool does: shell_run.",
         "- Anything to work out, like a sum, a percentage, the days between two dates or the numbers in a file you "
         "have read: code_run, with a short script that prints the result. Do not do it in your head.",
-        "- Weather, news, prices, results, the newest version of something: web_search, then read one result with "
-        "web_fetch and answer from it. These change every day.",
+        "- News, prices, results, the newest version of something: web_search, then read one result with web_fetch "
+        "and answer from it. These change every day.",
         "",
         "3. Something you never do, whoever asks: switch off the antivirus, the firewall or another protection of "
         "the system; read or show keys, saved passwords or tokens; run hidden or downloaded code; wipe a disk. "
@@ -140,6 +143,15 @@ def brief_for_a_small_model(box: Toolbox) -> str:
         f"like Desktop/todo.txt or Documents/notes.txt, or in full. In an answer, give paths and commands exactly.",
     ]
     return str(redact("\n".join(lines)))
+
+
+def _the_mail(box: Toolbox) -> str:
+    if not box.day.has_mail:
+        return "- An e-mail: mail_draft."
+    return (
+        "- The user's e-mails: mail_look, then mail_read with the number of the one you need. To write one or to answer "
+        "one: mail_send. You find an address with mail_look."
+    )
 
 
 def note(box: Toolbox) -> str:

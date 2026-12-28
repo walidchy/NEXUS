@@ -81,6 +81,15 @@ def test_darija_is_respelled_so_its_digits_are_not_read_as_numbers() -> None:
     assert in_arabic_script("Nsifet facture l corbeille").endswith("corbeille")
 
 
+def test_a_title_in_quotes_is_read_as_it_was_written() -> None:
+    answer = (
+        "Jak mail jdid men 3nd Sara, lyoum m3a 10:12: “Your internship, next steps”. Goul “7ell Chrome” wla “kemmel”."
+    )
+    assert spoken(answer, "ary") == (
+        "جاك mail جديد من عند Sara، ليوم معا 10:12: Your internship, next steps. ݣول حل Chrome ولا كمل."
+    )
+
+
 def test_no_answer_in_darija_opens_with_a_word_the_voice_would_take_for_a_name() -> None:
     names = {"nexus", "ram", "réseau", "{"}
     for key, (_, _, darija) in PHRASES.items():

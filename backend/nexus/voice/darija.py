@@ -6,6 +6,9 @@ sounds they stand for. Names and French words stay as they are.
 
 import re
 
+from nexus.domain.language.lexicon import DARIJA
+from nexus.domain.language.text import keys
+
 _PAIRS = (("kh", "خ"), ("gh", "غ"), ("ch", "ش"), ("sh", "ش"), ("th", "ت"), ("ou", "و"))
 _DIGITS = {"2": "ء", "3": "ع", "5": "خ", "7": "ح", "9": "ق"}
 _LETTERS = {
@@ -18,6 +21,7 @@ _LETTERS = {
 _LOANS = frozenset(
     [
         "administrateur",
+        "agenda",
         "alerte",
         "application",
         "automation",
@@ -50,6 +54,8 @@ _LOANS = frozenset(
         "liste",
         "local",
         "logiciel",
+        "mail",
+        "mails",
         "mot",
         "navigateur",
         "note",
@@ -82,6 +88,21 @@ _LOANS = frozenset(
     ]
 )
 _ARTICLE = re.compile(r"^(?:([lfbdw])[-']|(L)-)")
+
+
+def without_quotes(text: str) -> str:
+    """The same for a whole answer. What stands in quotes is the title of a song, of a file or of an e-mail, in whatever
+    language somebody wrote it, and it stays as it was written. Only an order in Darija that is quoted is respelled."""
+    pieces = re.split(r"[“«]([^”»]*)[”»]", text)
+    return "".join(
+        piece if at % 2 and not _an_order_in_darija(piece) else in_arabic_script(piece)
+        for at, piece in enumerate(pieces)
+    )
+
+
+def _an_order_in_darija(quoted: str) -> bool:
+    said = keys(quoted)
+    return "kemmel" in said or any(key in DARIJA for key in said)
 
 
 def in_arabic_script(text: str) -> str:
@@ -119,8 +140,17 @@ def _word(word: str) -> str:
 # A capital usually marks a name. These begin a sentence instead.
 _OPENERS = frozenset(
     [
+        "akher",
         "ana",
         "bach",
+        "bin",
+        "ghedda",
+        "ghir",
+        "jak",
+        "kteb",
+        "lyoum",
+        "nhar",
+        "rbet",
         "dakchi",
         "goulha",
         "kandirha",

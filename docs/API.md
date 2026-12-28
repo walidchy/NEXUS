@@ -120,6 +120,13 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `GET /api/mind/models` | The models of the chosen service that NEXUS can work with |  |
 | `DELETE /api/mind/key` | Delete the key of the chosen service |  |
 | `GET /api/mind/ollama` | Models an Ollama server has | `url` string |
+| `GET /api/day` | The mailbox, the calendars and the city that are connected, without anything secret |  |
+| `PUT /api/day/mail` | Open the mailbox once. The password goes to the keyring of the system when it works, and nowhere when not | `address` string<br>`password` string<br>`server`? string |
+| `DELETE /api/day/mail` | Forget the mailbox and delete its password |  |
+| `POST /api/day/calendars` | Read the calendar behind a secret address, and keep that address in the keyring when there is one | `address` string |
+| `DELETE /api/day/calendars/{id}` | Forget a calendar and delete its address |  |
+| `POST /api/day/page/{which}` | Open the page where an app password is made, or where the secret address of a calendar stands |  |
+| `PUT /api/day/place` | The city whose weather is meant when none is named. An empty name forgets it | `name` string |
 | `GET /api/downloads` | Optional parts and where they stand |  |
 | `POST /api/downloads/{pack}` | Get an optional part. Its digest is checked |  |
 | `DELETE /api/downloads/{pack}` | Stop or remove an optional part |  |
