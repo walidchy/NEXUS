@@ -15,20 +15,7 @@ export default defineConfig({
     // that draws the core in 3D. Anything else that grows past this is worth a warning.
     chunkSizeWarningLimit: 1000,
     rolldownOptions: {
-      // The flow editor brings the runtime of the React compiler, which begins with a note for that compiler
-      // ("use no memo"). Nothing here compiles a library, so the note being dropped changes nothing.
-      onLog(level, log, print) {
-        if (log.code === 'MODULE_LEVEL_DIRECTIVE' && log.message.includes('react-compiler-runtime')) return
-        print(level, log)
-      },
-      output: {
-        codeSplitting: {
-          groups: [
-            { name: 'scene', test: /node_modules[\\/](three|@react-three)[\\/]/ },
-            { name: 'flow', test: /node_modules[\\/]@xyflow[\\/]/ },
-          ],
-        },
-      },
+      output: { codeSplitting: { groups: [{ name: 'scene', test: /node_modules[\\/](three|@react-three)[\\/]/ }] } },
     },
   },
   test: { environment: 'jsdom', include: ['tests/**/*.test.{ts,tsx}'], setupFiles: ['tests/setup.ts'] },

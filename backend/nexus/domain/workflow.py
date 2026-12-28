@@ -2,15 +2,20 @@
 
 import fnmatch
 from datetime import datetime, timedelta
+from itertools import groupby
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from nexus.domain.language.types import Schedule, Threshold
+from nexus.domain.language.types import Goal, Language, Schedule, Threshold, Understanding, Verb
 
 MIN_INTERVAL = timedelta(seconds=30)
 # A computer that was asleep at nine still gets its nine o'clock run, unless it is much later.
 GRACE = timedelta(hours=1)
+
+
+class AutomationError(Exception):
+    """Why an automation cannot be saved or turned on."""
 
 
 class _Config(BaseModel):
@@ -171,15 +176,37 @@ def next_time(schedule: Schedule, after: datetime) -> datetime | None:
     return None
 
 
-def describe(schedule: Schedule) -> str:
-    if schedule.every_minutes:
-        hours, minutes = divmod(schedule.every_minutes, 60)
-        return f"Every {hours} h" if hours and not minutes else f"Every {schedule.every_minutes} minutes"
-    names = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-    if len(schedule.days) == 7:
-        days = "Every day"
-    elif schedule.days == (0, 1, 2, 3, 4):
-        days = "Every weekday"
-    else:
-        days = "Every " + ", ".join(names[day] for day in schedule.days)
-    return f"{days} at {', '.join(schedule.at)}"
+def drafted(reading: Understanding, language: Language) -> Workflow | None:
+    """The automation a sentence with a schedule asks for: its time, then what is to be done, in the order it was said.
+
+    None when a part of the sentence was not understood: what would be left of it is not what was asked for.
+    """
+    if reading.trigger is None or reading.unclear or not reading.goals:
+        return None
+    parts: list[tuple[str, dict[str, object]]] = []
+    for told, goals in groupby(reading.goals, key=lambda goal: goal.verb in _TOLD):
+        if told:
+            parts += [_telling(goal, language) for goal in goals]
+        else:
+            # Two goals may have been read from one order, which is given once.
+            parts.append(("command", {"command": "; ".join(dict.fromkeys(goal.source for goal in goals))}))
+    nodes = [Node(key="start", kind="trigger", config={"starts": reading.trigger.model_dump(mode="json")})]
+    for number, (kind, config) in enumerate(parts, 1):
+        step = {"key": f"step{number}", "kind": kind, "config": config, "after": [nodes[-1].key]}
+        nodes.append(Node.model_validate(step))
+    name = _capital("; ".join(dict.fromkeys(goal.source for goal in reading.goals)))
+    return Workflow(name=name[:120], summary=reading.text[:500], nodes=nodes)
+
+
+# These tell somebody something and do nothing else, so they are no command.
+_TOLD = frozenset({Verb.BRIEF, Verb.REMIND})
+
+
+def _telling(goal: Goal, language: Language) -> tuple[str, dict[str, object]]:
+    if goal.verb is Verb.BRIEF:
+        return "briefing", {"language": language.value}
+    return "notify", {"text": _capital(goal.text or goal.source)[:300]}
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]

@@ -84,7 +84,7 @@ export interface Message {
     /** Why somebody else than usual answers, said once. And the model to get when nobody could. */
     notice?: string
     offer?: string
-    automation?: { name: string; command: string; trigger: Starter }
+    automation?: AutomationOffer
   }
   created_at: string
 }
@@ -151,26 +151,8 @@ export interface Project {
   exists: boolean
 }
 
-export type Starter =
-  | { kind: 'manual' }
-  | { kind: 'schedule'; days?: number[]; at?: string[]; every_minutes?: number | null }
-  | { kind: 'threshold'; metric: Reading; above?: boolean; value: number; hold_seconds?: number }
-  | { kind: 'file_change'; folder: string; pattern?: string }
-  | { kind: 'event'; event: 'program_stopped' | 'plan_failed' | 'nexus_started' }
-export type Reading = 'cpu' | 'memory' | 'disk' | 'battery'
-export type NodeKind = 'trigger' | 'command' | 'condition' | 'briefing' | 'notify'
-
-export interface WorkflowNode {
-  key: string
-  kind: NodeKind
-  label: string
-  config: Record<string, unknown>
-  after: string[]
-  x: number
-  y: number
-}
-
-export interface Workflow { name: string; summary: string; nodes: WorkflowNode[] }
+/** What starts an automation and what it does. The window keeps it as it came and looks at none of it. */
+export interface Workflow { name: string; summary: string; nodes: unknown[] }
 
 export interface Automation extends Workflow {
   id: string
@@ -180,16 +162,8 @@ export interface Automation extends Workflow {
   running: boolean
 }
 
-export interface AutomationRun {
-  id: string
-  automation: string
-  cause: string
-  state: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
-  nodes: Record<string, { state: string; text?: string; error?: string }>
-  error: string | null
-  started_at: string
-  finished_at: string | null
-}
+/** An order with a schedule, as it was understood. It waits for a yes. */
+export interface AutomationOffer { when: string; workflow: Workflow; steps: Review['steps'] }
 
 export interface Review {
   steps: { node: string; title: string; tool: string; risk: Risk; scope: string; fingerprint: string }[]
@@ -509,8 +483,8 @@ export interface Events {
   'run.exited': Run
   'run.output': { id: string; lines: string[] }
   'machine.vitals': Vitals
-  'machine.alert': { reading: Reading; value: number }
-  'machine.recovered': { reading: Reading; value: number }
+  'machine.alert': { reading: 'cpu' | 'memory' | 'disk' | 'battery'; value: number }
+  'machine.recovered': Events['machine.alert']
   notification: Notice
   'reminders.changed': object
   'knowledge.progress': KnowledgeProgress
@@ -518,8 +492,8 @@ export interface Events {
   'downloads.changed': { pack: string }
   'automations.changed': object
   'automation.started': { id: string; run: string; cause: string; name: string }
-  'automation.progress': { run: string; nodes: AutomationRun['nodes']; state: AutomationRun['state'] }
-  'automation.finished': { id: string; run: string; state: AutomationRun['state'] }
+  'automation.progress': { run: string; nodes: Record<string, { state: string; detail?: string }>; state: string }
+  'automation.finished': { id: string; run: string; state: string; error: string | null; name: string }
   'settings.changed': Settings
   'mind.changed': object
   'data.restored': object

@@ -1,5 +1,6 @@
 import { Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { Automations } from '@/components/Automations'
 import { Memories } from '@/components/Memories'
 import { PackRow, usePacks } from '@/components/Packs'
 import { ALWAYS, Trust } from '@/components/Trust'
@@ -158,7 +159,7 @@ function Kept() {
   )
 }
 
-/** Everything most people set once: who they are, how much NEXUS asks, who thinks, the voice, and what it remembers. */
+/** Everything most people set once: who they are, how much NEXUS asks, who thinks, the voice, what it remembers and what it does by itself. */
 function Essentials() {
   const settings = useStore((state) => state.settings)!
   const [name, setName] = useState(settings.interface.name)
@@ -177,6 +178,7 @@ function Essentials() {
       <WhoThinks />
       <Hearing />
       <Memories />
+      <Automations />
       <Kept />
     </div>
   )

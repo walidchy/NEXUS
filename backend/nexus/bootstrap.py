@@ -263,7 +263,7 @@ def build(
     briefing = Briefing(box, plans)
     agent = Agent(registry, planner, runner, mind, box, audit, bus)
     operator = Operator(box, planner, runner, mind, briefing, conversations, plans, audit, bus, agent)
-    automations = Automations(database, bus, operator, briefing, notifications, audit, settings)
+    automations = operator.automations = Automations(database, bus, operator, briefing, notifications, audit, settings)
     voice = VoiceEngine(downloads, settings)
     voice.reads = operator.reads
     shell = Shell()

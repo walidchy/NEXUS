@@ -11,7 +11,7 @@ import logging
 import re
 import time
 from datetime import timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pydantic import BaseModel
 
@@ -22,6 +22,7 @@ from nexus.application.memory import own_name
 from nexus.application.planner import Planner
 from nexus.application.runner import Runner, public
 from nexus.application.say import closed, join, say
+from nexus.application.starters import told
 from nexus.domain.clock import new_id, now, stamp
 from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
@@ -36,6 +37,7 @@ from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
 from nexus.domain.plan import FINISHED, SATISFIED, Origin, Plan, PlanState, Risk, StepState
+from nexus.domain.workflow import AutomationError, Workflow, drafted
 from nexus.infrastructure.database.repositories import Conversations, Plans
 from nexus.providers import Mind
 from nexus.providers.base import Turn
@@ -44,6 +46,9 @@ from nexus.security.policy import Approval, Mismatch
 from nexus.security.redaction import redact
 from nexus.tools.base import Toolbox, ToolError
 from nexus.voice.commands import command_of
+
+if TYPE_CHECKING:
+    from nexus.application.automations import Automations
 
 log = logging.getLogger(__name__)
 # Answered without a plan, because nothing on the machine changes and nothing is measured.
@@ -86,6 +91,13 @@ class Reply(BaseModel):
     phase: Phase
 
 
+class _Offered(NamedTuple):
+    chat: str
+    draft: Workflow
+    approved: list[str]
+    until: float
+
+
 class Operator:
     def __init__(
         self,
@@ -120,6 +132,9 @@ class Operator:
         self._latest: Plan | None = None
         # "Did you mean…?" stays open for a moment, so "yes" is enough.
         self._suggested: tuple[str, float] | None = None
+        # An order with a schedule waits for a yes as well. Who keeps it works through the operator, and comes after it.
+        self._offered: _Offered | None = None
+        self.automations: Automations
         # What each conversation has been about, so "it", "there" and "that project" have a meaning.
         self._context: dict[str, Context] = {}
         # A question about the screen that waits for its switch: the conversation, the question, and until when.
@@ -266,6 +281,13 @@ class Operator:
             text, reading = instead, grammar.read(instead)
         language = self._language(reading.language)
         said = self._say("user", chat, str(redact(text)), language, channel)
+        offered, self._offered = self._offered, None
+        if offered and offered.chat == chat and time.monotonic() < offered.until:
+            word = command_of(text)
+            if word == "yes":
+                return self._keep_automation(offered, language)
+            if word == "no":
+                return self._answer(chat, say("automation.no", language), language)
         origin = Origin(channel=channel)
         goals, unclear = list(reading.goals), list(reading.unclear)
 
@@ -514,7 +536,7 @@ class Operator:
         if not plan.steps:
             return await self._cannot(chat, text, plan.unclear, language, origin.channel == "voice")
         waiting = any(step.decision == "ask" for step in plan.steps)
-        missed = [self._explain(item, language) for item in plan.unclear]
+        missed = [self.explain(item, language) for item in plan.unclear]
         # How many depends on what is already so, and that is only known once each step has looked.
         opening = say("needs_you" if waiting else "working", language)
         message = self._say(
@@ -745,7 +767,7 @@ class Operator:
         if not unclear:
             return self._answer(chat, say("chat.no_model", language), language)
         details: dict[str, Any] = {"unclear": [item.model_dump(mode="json") for item in unclear]}
-        reply = join([self._explain(item, language) for item in unclear])
+        reply = join([self.explain(item, language) for item in unclear])
         if nearest := self._nearest(text):
             self._suggested = (nearest, time.monotonic() + _SUGGESTION_SECONDS)
             details["suggestion"] = nearest
@@ -759,25 +781,45 @@ class Operator:
         return order if order and self.reads(order) else None
 
     @staticmethod
-    def _explain(item: Unclear, language: Language) -> str:
+    def explain(item: Unclear, language: Language) -> str:
         # It is quoted back to be recognised, and may be read aloud: its beginning is enough.
         return say(f"unclear.{item.reason}", language, source=brief(item.source), detail=brief(item.detail))
 
+    # -- what is to happen by itself ----------------------------------------------------------
+
     async def _offer_automation(self, chat: str, reading: Understanding, language: Language) -> Reply:
-        """A sentence with a schedule becomes a draft. It runs only after the user turns it on."""
+        """A sentence with a schedule. NEXUS says when and what, and turns it on after a yes, never before."""
         assert reading.trigger is not None
-        command = "; ".join(goal.source for goal in reading.goals) or reading.text
-        draft = {
-            "trigger": reading.trigger.model_dump(mode="json"),
-            "command": command,
-            "name": command[:80],
-        }
-        text = {
-            "en": "Here is the automation. Check it, then turn it on.",
-            "fr": "Voici l'automatisation. Vérifie-la, puis active-la.",
-            "ary": "Ha hiya l-automation. Choufha, mn b3d ch3elha.",
-        }[language.value]
-        return self._answer(chat, text, language, {"automation": draft})
+        draft = drafted(reading, language)
+        problems = [self.explain(item, language) for item in reading.unclear]
+        problems += [
+            say("automation.no_step", language, order=goal.source)
+            for goal in reading.goals
+            if goal.verb in _ASIDE - {Verb.BRIEF}
+        ]
+        review: dict[str, Any] = {}
+        if draft and not problems:
+            review = await asyncio.to_thread(self.automations.look_at, draft, language)
+            problems = review["problems"]
+        if draft is None or problems:
+            why = say("automation.cannot", language, why=" ".join(dict.fromkeys(problems)))
+            return self._answer(chat, why, language, well=False)
+        approved = [step["fingerprint"] for step in review["steps"]]
+        self._offered = _Offered(chat, draft, approved, time.monotonic() + _QUESTION_SECONDS)
+        when, what = told(reading.trigger, language), draft.name[:1].lower() + draft.name[1:]
+        offer = {"when": when, "workflow": draft.model_dump(mode="json"), "steps": review["steps"]}
+        return self._answer(
+            chat, say("automation.offer", language, when=when, what=what), language, {"automation": offer}
+        )
+
+    def _keep_automation(self, offered: _Offered, language: Language) -> Reply:
+        """The yes to it."""
+        try:
+            self.automations.begin(offered.draft, offered.approved)
+        except AutomationError as error:
+            return self._answer(offered.chat, str(error), language, well=False)
+        paused = self._box.settings.current.automations_paused
+        return self._answer(offered.chat, say("automation.paused" if paused else "automation.on", language), language)
 
     # -- plumbing -----------------------------------------------------------------------------
 
@@ -834,7 +876,7 @@ class Operator:
         )
         if not plan.steps or plan.unclear:
             raise ToolError(
-                "; ".join(self._explain(item, plan.language) for item in plan.unclear) or "This command has no steps."
+                "; ".join(self.explain(item, plan.language) for item in plan.unclear) or "This command has no steps."
             )
         self._audit.write(
             "plan.created",

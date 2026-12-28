@@ -3,10 +3,11 @@ from datetime import UTC, datetime
 
 import pytest
 
+from nexus.application.starters import told
 from nexus.domain.language.text import words
-from nexus.domain.language.types import Schedule, Threshold
+from nexus.domain.language.types import Language, Schedule, Threshold
 from nexus.domain.language.when import clock, duration, find_trigger
-from nexus.domain.workflow import describe, next_time
+from nexus.domain.workflow import FileChange, Manual, SystemEvent, next_time
 
 
 @pytest.mark.parametrize(
@@ -110,5 +111,18 @@ def test_a_schedule_without_a_time_never_runs() -> None:
 
 
 def test_descriptions() -> None:
-    assert describe(Schedule(days=(0, 1, 2, 3, 4), at=("09:00",))) == "Every weekday at 09:00"
-    assert describe(Schedule(every_minutes=120)) == "Every 2 h"
+    weekdays, days = Schedule(days=(0, 1, 2, 3, 4), at=("09:00",)), Schedule(days=(0, 5), at=("09:00", "18:00"))
+    assert told(weekdays) == "Every weekday at 09:00"
+    assert told(days) == "Every Monday, Saturday at 09:00, 18:00"
+    assert told(days, Language.FRENCH) == "Chaque lundi, samedi à 09:00, 18:00"
+    assert told(weekdays, Language.DARIJA) == "Mn tnin l jem3a f 09:00"
+    assert told(Schedule(at=("07:30",)), Language.DARIJA) == "Kol nhar f 07:30"
+    assert told(Schedule(every_minutes=120)) == "Every 2 h"
+    assert told(Schedule(every_minutes=60)) == "Every hour"
+    assert told(Schedule(every_minutes=90)) == "Every 90 minutes"
+    full = Threshold(metric="memory", above=True, value=90, hold_seconds=60)
+    assert told(full) == "When the memory stays above 90% for 60 s"
+    assert told(full, Language.FRENCH) == "Quand la mémoire reste au-dessus de 90 % pendant 60 s"
+    assert told(FileChange(folder="/home/walid/Downloads", pattern="*.pdf")) == "When *.pdf changes in Downloads"
+    assert told(SystemEvent(event="plan_failed")) == "When a plan fails"
+    assert told(Manual()) == "When you start it"

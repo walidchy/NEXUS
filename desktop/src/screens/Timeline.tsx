@@ -25,7 +25,7 @@ const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric'
 const TABS: Record<'plans' | Rules, { label: string; lead: string }> = {
   plans: { label: 'What it did', lead: 'Every plan, what it did and what was seen afterwards.' },
   permissions: { label: 'Permissions', lead: 'What you allowed for an hour or for good. What cannot be undone still asks every single time.' },
-  tools: { label: 'What it can do', lead: 'Everything NEXUS can do, by what it may cost. What you turn off here it cannot do at all.' },
+  tools: { label: 'What it can do', lead: 'Everything NEXUS can do. What you turn off here, it cannot do.' },
   audit: { label: 'Audit log', lead: 'Every order, every permission and every result, in a log that shows when somebody changes it.' },
 }
 
@@ -55,10 +55,10 @@ function Plans() {
   const count = plans.length === 100 ? 'The last 100 plans' : plural(plans.length, 'plan')
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      {(plans.length > 0 || state !== 'all') && <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <p className="text-note text-soft">{plans.length > 0 && `${count}${state === 'completed' ? ' that finished' : state === 'failed' ? ' that did not finish' : ''}`}</p>
         <Choices label="How it ended" value={state} onChange={setState} options={[{ value: 'all', label: 'All' }, { value: 'completed', label: 'Done' }, { value: 'failed', label: 'Not finished' }]} />
-      </div>
+      </div>}
       {upcoming.length > 0 && (
         <ul className="mb-8 flex flex-wrap gap-2" aria-label="Reminders">
           {upcoming.map((reminder) => (

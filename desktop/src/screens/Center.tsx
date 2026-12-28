@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Cpu, Maximize2, Minimize2, Square } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Lines } from '@/components/Answer'
+import { Offered } from '@/components/Automations'
 import { BetterMind } from '@/components/Brain'
 import { CommandBar } from '@/components/CommandBar'
 import { VoiceLine } from '@/components/Voice'
@@ -80,7 +81,7 @@ function Follow({ message }: { message: Message }) {
   const { suggestion, unclear, automation, sources, notice, offer } = message.data
   const options = unclear?.flatMap((item) => item.options) ?? []
   if (suggestion) return <div className="mt-3"><Button onClick={() => void order(suggestion)}>Yes, {suggestion}</Button></div>
-  if (automation) return <div className="mt-3"><Button onClick={() => open('automations', 'new')}>Review the automation</Button></div>
+  if (automation?.workflow) return <Offered offer={automation} className="glass mx-auto mt-3 max-w-read" />
   if (sources?.length) return <div className="mt-3"><Button tone="ghost" onClick={() => open('conversation')}>See the {sources.length} sources</Button></div>
   if (offer) return <div className="mt-3"><Button onClick={() => open('settings', 'model')}>Choose who thinks</Button></div>
   if (notice) return <p className="over-core mx-auto mt-3 max-w-read text-note text-balance text-amber">{notice}</p>

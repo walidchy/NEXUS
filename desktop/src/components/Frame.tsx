@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  Bell, BookOpen, Command, Copy, FolderGit2, History, MessagesSquare, Minus, Settings2, Smartphone, Workflow, X,
+  Bell, BookOpen, Command, Copy, FolderGit2, History, MessagesSquare, Minus, Settings2, Smartphone, X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { api, inTauri } from '@/lib/api'
@@ -17,7 +17,6 @@ const PLACES: { screen: Screen; label: string; icon: typeof Command }[] = [
   { screen: 'center', label: 'Center', icon: Command },
   { screen: 'conversation', label: 'Conversation', icon: MessagesSquare },
   { screen: 'projects', label: 'Projects', icon: FolderGit2 },
-  { screen: 'automations', label: 'Automations', icon: Workflow },
   { screen: 'knowledge', label: 'Library', icon: BookOpen },
   { screen: 'timeline', label: 'History', icon: History },
   { screen: 'settings', label: 'Settings', icon: Settings2 },

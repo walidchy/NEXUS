@@ -267,11 +267,12 @@ async def test_the_reply_follows_the_language(nexus: Nexus, drive) -> None:
     assert (await drive("7ell Spotify")).reply == "Safi. Spotify me7loul."
 
 
-async def test_a_schedule_becomes_a_draft_and_nothing_runs(nexus: Nexus, shop: str) -> None:
+async def test_an_order_with_a_schedule_is_offered_and_nothing_runs(nexus: Nexus, shop: str) -> None:
     reply = await nexus.operator.submit("every weekday at 9 prepare shop")
-    draft = reply.message["data"]["automation"]
-    assert draft["trigger"]["at"] == ["09:00"]
-    assert draft["command"] == "prepare shop"
+    assert reply.message["text"] == "Every weekday at 09:00: prepare shop. Shall I turn it on?"
+    offer = reply.message["data"]["automation"]
+    assert offer["when"] == "Every weekday at 09:00"
+    assert "Start the backend of Shop" in [step["title"] for step in offer["steps"]]
     assert reply.plan is None
     assert nexus.automations.all() == []
 

@@ -10,13 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nexus import __version__
 from nexus.application import diagnostics
-from nexus.application.automations import AutomationError
 from nexus.application.runner import public
 from nexus.application.updates import UpdateError
 from nexus.bootstrap import Nexus
 from nexus.domain.language.known import program_of
 from nexus.domain.lifecycle import transitions
-from nexus.domain.workflow import Workflow
+from nexus.domain.workflow import AutomationError, Workflow
 from nexus.infrastructure import sound
 from nexus.infrastructure.database import RestoreError
 from nexus.infrastructure.detect import git_state
@@ -437,6 +436,20 @@ async def automations(request: Request) -> list[dict[str, Any]]:
 async def create_automation(request: Request, body: Workflow) -> dict[str, Any]:
     """Save a new one. It is off."""
     return nexus(request).automations.save(body)
+
+
+class Begin(Body):
+    workflow: Workflow
+    approved: list[str] = Field(max_length=200)
+
+
+@router.post("/automations/begin", tags=["automations"], status_code=201)
+async def begin_automation(request: Request, body: Begin) -> dict[str, Any]:
+    """Save one and turn it on at once, with exactly the steps that were shown with it."""
+    try:
+        return nexus(request).automations.begin(body.workflow, body.approved)
+    except AutomationError as error:
+        raise HTTPException(409, str(error)) from error
 
 
 @router.put("/automations/{id}", tags=["automations"])

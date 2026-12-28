@@ -76,6 +76,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | :-- | :-- | :-- |
 | `GET /api/automations` | All automations with their next run |  |
 | `POST /api/automations` | Save a new one. It is off | `name` string<br>`summary`? string<br>`nodes` list of Node |
+| `POST /api/automations/begin` | Save one and turn it on at once, with exactly the steps that were shown with it | `workflow` Workflow<br>`approved` list of string |
 | `PUT /api/automations/{id}` | Change one. It is turned off, because what was allowed has changed | `name` string<br>`summary`? string<br>`nodes` list of Node |
 | `DELETE /api/automations/{id}` | Delete an automation and its history |  |
 | `GET /api/automations/{id}/review` | Every step it would take, with a fingerprint for each |  |

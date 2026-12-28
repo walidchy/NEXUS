@@ -109,6 +109,7 @@ class Grammar:
         self.catalogue = catalogue
         self.things = Things(catalogue)
         self._darija = False
+        self._at_set_times = False
 
     # -- reading ------------------------------------------------------------------------------
 
@@ -123,6 +124,7 @@ class Grammar:
         if found and self._has_order(tokens[: found.start], tokens[found.end :]):
             trigger = found.trigger
             tokens = _trim(tokens[: found.start]) + _trim(tokens[found.end :])
+        self._at_set_times = trigger is not None
         whole, refused = _Read(), []
         mentioned = self._mentioned(tokens)
         recent = list(self.catalogue.context.recent)
@@ -764,14 +766,16 @@ class Grammar:
 
     def _remind(self, text: str, clause: _Clause, source: str) -> _Read:
         span = duration(clause.body)
-        if span is None:
+        if span is None and not self._at_set_times:
             return _Read.why(source, "no_target")
-        minutes, start, end = span
+        minutes, start, end = span or (None, 0, 0)
         before = [word for word in clause.body[:start] if word.key not in {"in", "dans", "for", "de", "mn", "b3d", "f"}]
         after = list(clause.body[end:])
         while after and (after[0].is_break or after[0].key in {"to", "that", "de", "que", "d", "bach", "belli"}):
             after.pop(0)
         message = original(text, after) or original(text, before)
+        if not message and minutes is None:
+            return _Read.why(source, "no_target")
         return _Read.goal(Verb.REMIND, source, minutes=minutes, text=message or None)
 
     def _create(self, text: str, clause: _Clause, source: str) -> _Read:

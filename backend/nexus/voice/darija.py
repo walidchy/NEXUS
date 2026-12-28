@@ -129,6 +129,7 @@ _OPENERS = frozenset(
         "lla",
         "kansme3",
         "mazal",
+        "mli",
         "n3am",
         "wakha",
         "safe",

@@ -938,6 +938,16 @@ async def test_what_nexus_finds_out_by_itself_is_not_said(room: Room) -> None:
     assert (room.mode, room.engine.spoken, room.shell.did("summon")) == (Mode.SLEEPING, [], [])
 
 
+async def test_an_order_with_a_schedule_is_offered_aloud_and_a_spoken_yes_turns_it_on(room: Room) -> None:
+    await awake(room)
+    await room.ask("every day at 9 open Spotify")
+    assert room.engine.spoken[-2:] == ["Every day at 09:00: open Spotify.", "Shall I turn it on?"]
+    assert room.nexus.automations.all() == []
+    await room.ask("yes")
+    (kept,) = room.nexus.automations.all()
+    assert kept["enabled"]
+
+
 # -- a call that is not clear -------------------------------------------------------------------------------------
 
 

@@ -141,19 +141,41 @@ test('a document is found, quoted, and cannot give orders', async ({ page, reque
   expect(plans.flatMap(({ steps }) => steps.map(({ tool }) => tool)).filter((tool) => tool.startsWith('files.') && tool !== 'files.find')).toEqual([])
 })
 
-test('a spoken schedule becomes an automation that asks before it is turned on', async ({ page }) => {
+test('an order with a schedule shows every step, is turned on with one button, and is kept in Settings', async ({ page }) => {
   await open(page)
   await say(page, 'every weekday at 9, start the backend of shop')
-  await page.getByRole('button', { name: 'Review the automation' }).click()
-  await expect(page.getByText('Weekdays at 09:00')).toBeVisible()
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await page.getByRole('button', { name: 'Review and turn on' }).click()
-  const review = page.getByRole('dialog', { name: 'What it will do without asking' })
+  await expect(page.getByText('Every weekday at 09:00: start the backend of shop. Shall I turn it on?')).toBeVisible()
+  const offer = page.getByRole('region', { name: 'Every weekday at 09:00' })
+  await expect(offer.getByText('Start the backend of Shop')).toBeVisible()
+  await accessible(page)
+  await offer.getByRole('button', { name: 'Turn it on' }).click()
+  await expect(offer.getByText(/^It is on\. Next: /)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const kept = page.getByRole('switch', { name: 'Start the backend of shop' })
+  await expect(kept).toBeChecked()
+  await expect(page.getByText(/^Every weekday at 09:00\. Next: /)).toBeVisible()
+  await kept.click()
+  await expect(kept).not.toBeChecked()
+  // Turned on again, it shows what it will do first.
+  await kept.click()
+  const review = page.getByRole('group', { name: 'What it will do without asking' })
   await expect(review.getByText('Start the backend of Shop')).toBeVisible()
   await accessible(page)
   await review.getByRole('button', { name: 'Turn it on' }).click()
-  await expect(page.getByText(/^Next: /)).toBeVisible()
+  await expect(kept).toBeChecked()
+  await page.getByRole('button', { name: 'Delete “Start the backend of shop”' }).click()
+  await expect(page.getByText('Nothing runs by itself yet.')).toBeVisible()
+})
+
+test('a typed yes turns on a daily reminder', async ({ page }) => {
+  await open(page)
+  await say(page, 'every day at 18:00 remind me to drink water')
+  await expect(page.getByText('Every day at 18:00: remind me to drink water. Shall I turn it on?')).toBeVisible()
+  await say(page, 'yes')
+  await expect(page.getByText('It is on. You will find it in Settings, under Automations.')).toBeVisible()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByRole('switch', { name: 'Remind me to drink water' })).toBeChecked()
 })
 
 test('memory keeps a fact and refuses a password', async ({ page }) => {
@@ -194,7 +216,7 @@ test('the readings of the Center open the machine screen, and lead back', async 
   await expect(page.getByLabel('What should NEXUS do?')).toBeVisible()
 })
 
-for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/advanced', 'settings/phone', 'settings/diagnostics', 'settings/updates', 'conversation'])
+for (const screen of ['machine', 'timeline', 'settings', 'settings/advanced', 'settings/phone', 'settings/diagnostics', 'settings/updates', 'conversation'])
   test(`${screen} can be used by everyone`, async ({ page }) => {
     await open(page, screen)
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()

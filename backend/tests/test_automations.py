@@ -5,9 +5,9 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from nexus.application.automations import AutomationError
 from nexus.bootstrap import Nexus
-from nexus.domain.workflow import Workflow
+from nexus.domain.workflow import AutomationError, Workflow
+from tests.fakes import FakeHost
 from tests.test_system import vitals
 
 
@@ -105,7 +105,7 @@ async def test_approving_something_else_is_refused(nexus: Nexus) -> None:
     ("order", "problem"),
     [
         ("kill Spotify", "cannot be undone"),
-        ("start the backend of Foobar", "not clear"),
+        ("start the backend of Foobar", "I don't know what"),
         ("delete ~/.ssh/id_rsa", "not allowed"),
     ],
 )
@@ -255,3 +255,119 @@ async def test_pausing_stops_all_of_them(nexus: Nexus) -> None:
     nexus.settings.update({"automations_paused": True})
     nexus.automations.on_vitals(vitals(cpu=99))
     assert nexus.automations.history(id) == []
+
+
+# -- made by saying so ------------------------------------------------------------------------
+
+
+async def test_a_yes_turns_on_what_was_offered(nexus: Nexus) -> None:
+    offered = await nexus.operator.submit("every monday at 10 open Spotify and turn the volume to 30")
+    reply = await nexus.operator.submit("yes", offered.conversation)
+    assert reply.message["text"] == "It is on. You will find it in Settings, under Automations."
+    (kept,) = nexus.automations.all()
+    assert (kept["name"], kept["enabled"], kept["when"]) == (
+        "Open Spotify; turn the volume to 30",
+        True,
+        ["Every Monday at 10:00"],
+    )
+    assert kept["next_run"] is not None
+
+
+async def test_what_was_turned_on_with_a_yes_runs_without_a_question(nexus: Nexus, host: FakeHost) -> None:
+    offered = await nexus.operator.submit("every day at 9 open Spotify and chrome")
+    await nexus.operator.submit("yes", offered.conversation)
+    (kept,) = nexus.automations.all()
+    nexus.automations.start(kept["id"], "Every day at 09:00")
+    assert (await finish(nexus, kept["id"]))["state"] == "completed"
+    assert sorted(host.opened) == ["google chrome", "spotify"]
+
+
+async def test_a_no_or_another_order_leaves_it(nexus: Nexus) -> None:
+    offered = await nexus.operator.submit("every day at 9 open Spotify")
+    reply = await nexus.operator.submit("no", offered.conversation)
+    assert reply.message["text"] == "All right, I leave it."
+    await nexus.operator.submit("yes", offered.conversation)
+    await nexus.operator.submit("tous les jours à 9h ouvre Spotify", offered.conversation)
+    await nexus.operator.submit("what time is it?", offered.conversation)
+    await nexus.operator.submit("yes", offered.conversation)
+    assert nexus.automations.all() == []
+
+
+async def test_a_yes_in_another_conversation_turns_nothing_on(nexus: Nexus) -> None:
+    await nexus.operator.submit("every day at 9 open Spotify")
+    await nexus.operator.submit("yes", nexus.conversations.open(None, title="Another"))
+    assert nexus.automations.all() == []
+
+
+async def test_the_same_sentence_said_again_makes_no_second_one(nexus: Nexus) -> None:
+    for _ in range(2):
+        offered = await nexus.operator.submit("every day at 9 open Spotify")
+        await nexus.operator.submit("yes", offered.conversation)
+    assert len(nexus.automations.all()) == 1
+
+
+@pytest.mark.parametrize(
+    ("said", "answer"),
+    [
+        ("every day at 23:00 shut down the computer", "cannot be undone, so it always needs you."),
+        ("every day at 9 open the thing with the blue icon", "I cannot do that by myself at a set time."),
+        ("every monday at 10 what did you do yesterday", "is something to answer, and not something to do."),
+        ("tous les jours à 23h éteins l'ordinateur", "est irréversible, donc il me faut toujours ton accord."),
+    ],
+)
+async def test_what_cannot_run_by_itself_is_said_at_once(nexus: Nexus, said: str, answer: str) -> None:
+    reply = await nexus.operator.submit(said)
+    assert answer in reply.message["text"]
+    assert "automation" not in reply.message["data"]
+    await nexus.operator.submit("yes", reply.conversation)
+    assert nexus.automations.all() == []
+
+
+@pytest.mark.parametrize(
+    ("said", "offer", "kind", "config"),
+    [
+        (
+            "every day at 18:00 remind me to drink water",
+            "Every day at 18:00: remind me to drink water. Shall I turn it on?",
+            "notify",
+            {"text": "Drink water"},
+        ),
+        (
+            "tous les jours à 18h rappelle-moi de boire de l'eau",
+            "Tous les jours à 18:00 : rappelle-moi de boire de l'eau. Je l'active ?",
+            "notify",
+            {"text": "Boire de l'eau"},
+        ),
+        (
+            "kol nhar f 9 3tini briefing",
+            "Kol nhar f 09:00: 3tini briefing. Nch3elha?",
+            "briefing",
+            {"language": "ary"},
+        ),
+        (
+            "every weekday at 9, give me my briefing",
+            "Every weekday at 09:00: give me my briefing. Shall I turn it on?",
+            "briefing",
+            {"language": "en"},
+        ),
+    ],
+)
+async def test_a_reminder_and_the_briefing_come_at_their_hour(
+    nexus: Nexus, said: str, offer: str, kind: str, config: dict[str, str]
+) -> None:
+    offered = await nexus.operator.submit(said)
+    assert offered.message["text"] == offer
+    await nexus.operator.submit("yes", offered.conversation)
+    (kept,) = nexus.automations.all()
+    assert [(node["kind"], node["config"]) for node in kept["nodes"][1:]] == [(kind, config)]
+    nexus.automations.start(kept["id"], "Now")
+    assert (await finish(nexus, kept["id"]))["state"] == "completed"
+    (note,) = nexus.notifications.recent()
+    assert note["kind"] == ("reminder" if kind == "notify" else "briefing")
+
+
+async def test_while_all_of_them_are_paused_a_yes_says_so(nexus: Nexus) -> None:
+    nexus.settings.update({"automations_paused": True})
+    offered = await nexus.operator.submit("every day at 9 open Spotify")
+    reply = await nexus.operator.submit("yes", offered.conversation)
+    assert "all automations are paused" in reply.message["text"]

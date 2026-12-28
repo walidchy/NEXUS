@@ -13,12 +13,15 @@ from nexus.application.briefing import Briefing
 from nexus.application.bus import Bus
 from nexus.application.monitor import Alarm
 from nexus.application.operator import Operator
+from nexus.application.say import say
+from nexus.application.starters import told
 from nexus.domain.clock import new_id, now, stamp
 from nexus.domain.language.types import Language, Schedule, Threshold
 from nexus.domain.plan import Plan, PlanState, Risk
 from nexus.domain.workflow import (
     GRACE,
     MIN_INTERVAL,
+    AutomationError,
     BriefingNode,
     CommandNode,
     ConditionNode,
@@ -27,7 +30,6 @@ from nexus.domain.workflow import (
     NotifyNode,
     SystemEvent,
     Workflow,
-    describe,
     next_time,
 )
 from nexus.infrastructure.database.engine import Database
@@ -40,10 +42,6 @@ from nexus.settings import SettingsStore
 from nexus.tools.base import ToolError
 
 log = logging.getLogger(__name__)
-
-
-class AutomationError(Exception):
-    """Why an automation cannot be saved or turned on."""
 
 
 class Automations:
@@ -130,8 +128,10 @@ class Automations:
         return True
 
     def review(self, id: str) -> dict[str, Any]:
-        """Everything the automation would do, with what each step touches, before it is turned on."""
-        workflow = self._workflow(id)
+        return self.look_at(self._workflow(id))
+
+    def look_at(self, workflow: Workflow, language: Language = Language.ENGLISH) -> dict[str, Any]:
+        """Everything it would do, with what each step touches, before it is turned on."""
         steps: list[dict[str, Any]] = []
         problems: list[str] = []
         for node in workflow.nodes:
@@ -139,14 +139,14 @@ class Automations:
                 continue
             config = CommandNode.model_validate(node.config)
             plan = self._operator.preview(config.command)
-            problems += [f"“{item.source}” is not clear." for item in plan.unclear]
+            problems += [self._operator.explain(item, language) for item in plan.unclear]
             if not plan.steps and not plan.unclear:
-                problems.append(f"“{config.command}” does not lead to any step.")
+                problems.append(say("automation.no_step", language, order=config.command))
             for step in plan.steps:
                 if step.risk is Risk.DESTRUCTIVE:
-                    problems.append(f"“{step.title}” cannot be undone, so it always needs you.")
+                    problems.append(say("automation.undo", language, step=step.title))
                 if step.decision == "deny":
-                    problems.append(f"“{step.title}” is not allowed: {step.reason}.")
+                    problems.append(say("automation.denied", language, step=step.title, reason=step.reason))
                 steps.append(
                     {
                         "node": node.key,
@@ -178,6 +178,17 @@ class Automations:
         )
         self._refresh()
         return view
+
+    def begin(self, workflow: Workflow, approved: list[str]) -> dict[str, Any]:
+        """Keep it and turn it on at once, with exactly the steps that were shown. The same sentence, said again,
+        does not make a second one."""
+        kept = next((row["id"] for row in self.all() if row["summary"] and row["summary"] == workflow.summary), None)
+        id = self.save(workflow, kept)["id"]
+        try:
+            return self.enable(id, approved)
+        except AutomationError:
+            self.remove(id)
+            raise
 
     def disable(self, id: str) -> dict[str, Any] | None:
         with self._database.session() as session:
@@ -225,10 +236,7 @@ class Automations:
             for _, starter in workflow.starters()
             if isinstance(starter, Schedule) and (moment := next_time(starter, now()))
         ]
-        said = [
-            describe(starter) if isinstance(starter, Schedule) else _describe(starter)
-            for _, starter in workflow.starters()
-        ]
+        said = [told(starter) for _, starter in workflow.starters()]
         return {
             "id": row.id,
             "name": row.name,
@@ -302,7 +310,7 @@ class Automations:
                                 self._due[(row["id"], key)] = following
                         elif due <= moment:
                             if moment - due <= GRACE:
-                                self.start(row["id"], describe(starter))
+                                self.start(row["id"], told(starter))
                             following = next_time(starter, moment)
                             if following:
                                 self._due[(row["id"], key)] = following
@@ -489,10 +497,7 @@ class Automations:
                 "detail": f"{config.reading} is {reading:.0f}%" if reading is not None else "No reading",
             }
         if isinstance(config, NotifyNode):
-            self._bus.publish(
-                "notification",
-                self._notifications.add("automation", config.text, "", {"automation": id}),
-            )
+            self._bus.publish("notification", self._notifications.add("reminder", config.text, "", {"automation": id}))
             return {"state": "done"}
         if isinstance(config, BriefingNode):
             facts = await self._briefing.collect()
@@ -541,18 +546,3 @@ class Automations:
     async def close(self) -> None:
         for id in list(self._running):
             await self.cancel(id)
-
-
-def _describe(starter: Any) -> str:
-    if isinstance(starter, Threshold):
-        side = "above" if starter.above else "below"
-        return f"When {starter.metric} stays {side} {starter.value:.0f}% for {starter.hold_seconds} s"
-    if isinstance(starter, FileChange):
-        return f"When {starter.pattern} changes in {Path(starter.folder).name}"
-    if isinstance(starter, SystemEvent):
-        return {
-            "program_stopped": "When a program stops with an error",
-            "plan_failed": "When a plan fails",
-            "nexus_started": "When NEXUS starts",
-        }[starter.event]
-    return "When you start it"

@@ -2,6 +2,7 @@ import { motion } from 'motion/react'
 import { CloudAlert, FileText, Mic, Plus, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Answer } from '@/components/Answer'
+import { Offered } from '@/components/Automations'
 import { CommandBar } from '@/components/CommandBar'
 import { OfferedPack } from '@/components/Packs'
 import { PlanCard } from '@/components/PlanCard'
@@ -10,7 +11,7 @@ import { api } from '@/lib/api'
 import { place, time, when } from '@/lib/format'
 import { QUICK } from '@/lib/motion'
 import type { Message, Passage } from '@/lib/types'
-import { attempt, open, openChat, order, useStore } from '@/state/store'
+import { attempt, openChat, order, useStore } from '@/state/store'
 
 /** The words that matched, marked inside the passage. */
 function Marked({ text, words }: { text: string; words: string[] }) {
@@ -58,7 +59,7 @@ function Line({ message, card, picked, onPick }: { message: Message; card: boole
       {by && <p className="mt-1 text-note text-faint">Written by {by}</p>}
       {offer && <OfferedPack id={offer} />}
       {suggestion && <Button className="mt-2.5" onClick={() => void order(suggestion)}>Yes, {suggestion}</Button>}
-      {automation && <Button className="mt-2.5" onClick={() => open('automations', 'new')}>Review the automation</Button>}
+      {automation?.workflow && <Offered offer={automation} className="mt-2.5 max-w-read" />}
       {sources && sources.length > 0 && <ul className="mt-3 grid gap-1.5">{sources.map((source, index) => <Source key={source.id} passage={source} number={index + 1} />)}</ul>}
       {plan && <PlanCard plan={plan} picked={picked} onPick={onPick} className="mt-3 max-h-115 rounded-card border border-line bg-graphite" />}
     </div>
