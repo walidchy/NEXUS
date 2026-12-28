@@ -27,6 +27,7 @@ from nexus.application.operator import KEEP_ON, Operator
 from nexus.application.runner import Runner
 from nexus.application.say import say
 from nexus.domain.language.text import fold, sentences_of
+from nexus.domain.language.tongue import language_of
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Plan, Risk, StepState
 from nexus.infrastructure.shell import Shell
@@ -83,6 +84,8 @@ class Mode(StrEnum):
 
 
 _AWAKE = frozenset({Mode.LISTENING, Mode.HEARING, Mode.THINKING, Mode.SPEAKING})
+# The user asked to be told these at this moment. What NEXUS finds out by itself waits near the bell.
+_ASKED_FOR = frozenset({"reminder", "briefing"})
 
 Detectors = Callable[[Voice, Sequence[str], bool], tuple[Any, Any]]
 By = Literal["phrase", "claps", "shortcut", "button", ""]
@@ -156,6 +159,8 @@ class Assistant:
         self._score: float | None = None
         self._last_wake = -_LONG_AGO
         self._own: list[tuple[float, float]] = []
+        # Reminders that are due and a briefing at its hour, until nobody is speaking.
+        self._to_tell: deque[dict[str, Any]] = deque()
         # Called, and not greeted yet. The end of the name is often heard as speech, which is no reason to stay silent.
         self._greeting_due = False
         # Between the last word of the user and the first sound of the answer, a second call changes nothing:
@@ -193,7 +198,7 @@ class Assistant:
         self._loop = asyncio.get_running_loop()
         try:
             async with self._bus.subscribe() as events:
-                follow = asyncio.create_task(self._follow_settings(events), name="voice settings")
+                follow = asyncio.create_task(self._follow(events), name="voice settings")
                 try:
                     async with self._gate:
                         await self._apply()
@@ -210,10 +215,12 @@ class Assistant:
             with contextlib.suppress(SoundError):
                 self._loudspeaker.stop()
 
-    async def _follow_settings(self, events: "asyncio.Queue[Any]") -> None:
+    async def _follow(self, events: "asyncio.Queue[Any]") -> None:
         while True:
             event = await events.get()
-            if event.type in {"settings.changed", "downloads.changed"}:
+            if event.type == "notification" and event.data["kind"] in _ASKED_FOR:
+                self._to_tell.append(event.data)
+            elif event.type in {"settings.changed", "downloads.changed"}:
                 try:
                     async with self._gate:
                         await self._apply()
@@ -222,6 +229,8 @@ class Assistant:
 
     async def _beat(self) -> None:
         """One block of sound, or half a second without any."""
+        if self._to_tell and not self._awake and not self.trial and (self._turn is None or self._turn.done()):
+            self._begin(self._remind(self._to_tell.popleft()))
         try:
             block = await asyncio.wait_for(self._blocks.get(), 0.5)
         except TimeoutError:
@@ -680,6 +689,24 @@ class Assistant:
         turn, self._turn = self._turn, None
         if turn and turn is not asyncio.current_task() and not turn.done():
             turn.cancel()
+
+    async def _remind(self, note: dict[str, Any]) -> None:
+        """NEXUS comes up by itself, because the user asked to be told at this moment.
+
+        Nobody may be in the room, so it does not listen afterwards. The small window stays until it can be read.
+        """
+        text, language = note["title"], language_of(note["title"])
+        if note["kind"] == "reminder":
+            text = say("remind.due", language, text=text)
+        if not self._settings.current.voice.speak or not self._engine.status()["voice"]:
+            self._chime(chimes.WAKE)
+        await self._speak(text, language)
+        async with self._gate:
+            if self._stays_open:
+                await self._open_microphone(Mode.SLEEPING)
+            else:
+                self._shut()
+                self._change(Mode.OFF, microphone=False)
 
     async def _explain_ears(self) -> None:
         await self._speak(say("wake.no_ears", self._calls_in), self._calls_in)

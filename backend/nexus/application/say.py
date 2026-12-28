@@ -127,6 +127,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     ),
     "memory.remember": ("Remember this", "Retenir ceci", "N3qel 3la hadchi"),
     "memory.forget": ("Forget this", "Oublier ceci", "Nnsa hadchi"),
+    "remind.due": ("Reminder: {text}", "Rappel : {text}", "Ma tnsach: {text}"),
     "reminder.set": ("Set a reminder in {delay}", "Créer un rappel dans {delay}", "Nfekkrek mn b3d {delay}"),
     "machine.port": (
         "Find who uses port {port}",

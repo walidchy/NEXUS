@@ -886,6 +886,58 @@ async def test_told_to_turn_off_it_rests_and_every_window_goes(room: Room, said:
     assert room.assistant.view.mode is not Mode.SLEEPING, "and it still hears its name"
 
 
+# -- what the user asked to be told ----------------------------------------------------------------------------
+
+
+def due(room: Room, text: str, kind: str = "reminder") -> None:
+    room.nexus.bus.publish("notification", room.nexus.notifications.add(kind, text))
+
+
+async def told(room: Room, sentences: int) -> str:
+    """Everything it has said, once it has said this much and rests again."""
+    async with asyncio.timeout(5):
+        while len(room.engine.spoken) < sentences or room.assistant._awake or room.assistant._to_tell:
+            await asyncio.sleep(0.005)
+    return " ".join(room.engine.spoken)
+
+
+async def test_a_reminder_is_said_aloud_over_whatever_is_open_and_nexus_rests_again(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    due(room, "Drink water")
+    assert await told(room, 1) == "Reminder: Drink water"
+    assert room.mode is Mode.SLEEPING
+    assert room.shell.did("summon") == [("overlay",)]
+    assert room.shell.did("dismiss") == [], "the small window stays until it was read, and leaves by itself"
+    assert room.assistant.view.said == "Reminder: Drink water"
+
+
+async def test_a_reminder_does_not_open_a_microphone_that_is_off(room: Room) -> None:
+    due(room, "Boire de l'eau")
+    assert await told(room, 1) == "Rappel : Boire de l'eau"
+    assert (room.mode, room.microphone.opened, room.assistant.view.microphone) == (Mode.OFF, 0, False)
+
+
+async def test_a_reminder_waits_until_the_conversation_is_over(room: Room) -> None:
+    await awake(room)
+    before = list(room.engine.spoken)
+    due(room, "Drink water")
+    due(room, "Good morning. All your projects are committed.", "briefing")
+    await room.settle()
+    assert room.mode is Mode.LISTENING
+    assert room.engine.spoken == before
+    await room.assistant.sleep()
+    said = await told(room, len(before) + 3)
+    assert said.endswith("Reminder: Drink water Good morning. All your projects are committed.")
+    assert room.mode is Mode.SLEEPING
+
+
+async def test_what_nexus_finds_out_by_itself_is_not_said(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    due(room, "The memory is nearly full", "alert")
+    await room.settle()
+    assert (room.mode, room.engine.spoken, room.shell.did("summon")) == (Mode.SLEEPING, [], [])
+
+
 # -- a call that is not clear -------------------------------------------------------------------------------------
 
 
