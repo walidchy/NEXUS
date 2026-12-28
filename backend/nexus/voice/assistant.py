@@ -701,6 +701,7 @@ class Assistant:
         if not self._settings.current.voice.speak or not self._engine.status()["voice"]:
             self._chime(chimes.WAKE)
         await self._speak(text, language)
+        self._last_word = self._clock()  # the voice was loaded for this, and leaves the memory again
         async with self._gate:
             if self._stays_open:
                 await self._open_microphone(Mode.SLEEPING)

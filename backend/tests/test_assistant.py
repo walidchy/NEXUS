@@ -917,6 +917,18 @@ async def test_a_reminder_does_not_open_a_microphone_that_is_off(room: Room) -> 
     assert (room.mode, room.microphone.opened, room.assistant.view.microphone) == (Mode.OFF, 0, False)
 
 
+async def test_the_voice_leaves_the_memory_again_after_a_reminder(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.clock.now += 900
+    await room.quiet(0.2)
+    rested = room.engine.released
+    due(room, "Drink water")
+    await told(room, 1)
+    room.clock.now += 200
+    await room.quiet(0.2)
+    assert room.engine.released == rested + 1
+
+
 async def test_a_reminder_waits_until_the_conversation_is_over(room: Room) -> None:
     await awake(room)
     before = list(room.engine.spoken)
