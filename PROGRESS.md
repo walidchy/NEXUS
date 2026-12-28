@@ -123,7 +123,7 @@ less motion. No screen wrote an error or a warning to the console, and nothing t
 command. What cannot be looked at from here is the installed program on Windows with its tray, its small window
 over other applications and a real microphone.
 
-### Decisions that are Walid's
+### Decisions left open
 
 None in this pass. The five of the plan that follows are [below](#decisions).
 
@@ -137,7 +137,7 @@ None in this pass. The five of the plan that follows are [below](#decisions).
 
 The trial of 0.3 with a real microphone changed the aim. NEXUS is to be silent until it is called, fast, able to
 carry out a task of several steps by itself, and almost without settings. The plan has six phases. Each one ends
-with a measurement on Walid's own laptop, because a pretend room is evidence and not proof.
+with a measurement on a real laptop, because a pretend room is evidence and not proof.
 
 **What it has to meet**
 
@@ -152,7 +152,7 @@ with a measurement on Walid's own laptop, because a pretend room is evidence and
 
 ### What was reproduced before anything was changed
 
-On the code as it was published, in the pretend room of the tests, not on Walid's hardware.
+On the code as it was published, in the pretend room of the tests, not on real hardware.
 
 | Point of the audit | Reproduced | How |
 | :-- | :-- | :-- |
@@ -175,7 +175,7 @@ all, and the greeting asks for the small window twice.
 
 ### Decisions
 
-Walid handed all five over on 27 December. Each took the default of the plan.
+All five were taken on 27 December, each with the default of the plan.
 
 | | Decision | Taken |
 | :-- | :-- | :-- |
@@ -189,10 +189,10 @@ Walid handed all five over on 27 December. Each took the default of the plan.
 
 | Phase | What | State | Shown by |
 | :-- | :-- | :-- | :-- |
-| 0. See the truth | A flight recorder of the voice, `nexus report` and its card in Diagnostics, a description of the hardware, the eleven tests of what 0.3 gets wrong. No behaviour is changed | **Done in 0.3.1.** Its trial on the laptop was not run: Walid asked for the work to go on, and the trial moved to 0.4 | `test_recorder.py`, `test_assistant.py`, `test_diagnostics.py`, `e2e/journeys.spec.ts`; the eleven tests are marked as known failures |
+| 0. See the truth | A flight recorder of the voice, `nexus report` and its card in Diagnostics, a description of the hardware, the eleven tests of what 0.3 gets wrong. No behaviour is changed | **Done in 0.3.1.** Its trial on the laptop was not run: the work went on, and the trial moved to 0.4 | `test_recorder.py`, `test_assistant.py`, `test_diagnostics.py`, `e2e/journeys.spec.ts`; the eleven tests are marked as known failures |
 | 1. Stop the misbehaviour | See below | **Done in 0.4.0, in the pretend room. Not yet measured on the laptop** | The eleven tests pass. `test_assistant.py`, `test_instance.py`, the Rust tests of the shell |
 | 2. The brain | See below | **Done in 0.5.0, measured with real models on a small Linux machine. Not yet on the laptop** | 47 tasks with a check each: 47 of 47 with Qwen 3.5 4B, 13 of the 13 everyday requests of the audit. `test_agent.py`, `test_general_tools.py`, `test_commands.py`, `test_web.py`, `test_evals.py` |
-| 3. The voice | Its own voice taken out of the microphone, a wake word measured on Walid's recordings, hearing for Darija, answers that start while they are still being made | Planned | An eight-hour day on his laptop |
+| 3. The voice | Its own voice taken out of the microphone, a wake word measured on real recordings, hearing for Darija, answers that start while they are still being made | Planned | An eight-hour day on the laptop |
 | 4. Simple | See below | **Done in 0.6.0, in the tests and the journeys. Not yet tried by a person on Windows** | `e2e/journeys.spec.ts` (first run, settings), `test_database.py`, `test_api.py`, `test_memory.py`. The three minutes from installing to the first spoken task were not timed: that needs the laptop |
 | 5. Finish | Documents that tell the truth about the new design, old tests removed or rewritten, a release | **Done for phases 1, 2 and 4: releases 0.4.0, 0.5.0 and 0.6.0, and new pictures in the README.** Phase 3 (the voice) is open and needs recordings from the laptop | CI on Windows and Linux, with the installer put over a used 0.6.0 and over 0.1.0 |
 
@@ -207,7 +207,7 @@ on the look.
 | “Keep listening” | Still a spoken word, and strict: past the eight seconds only a sentence with the name counts, and two minutes of silence end it. The setting that kept every conversation open is gone, and an installation that had it saved loses it | `test_told_to_keep_listening_it_needs_its_name…`, `test_database.py` |
 | An order nobody gave it | No longer exists as a kind of order. The rule that such an order may open something but not change anything is removed with it | `test_an_order_that_nobody_gave_nexus…` |
 | Its own voice | Nothing takes it out of the microphone yet. Until then NEXUS is deaf for half a second plus the delay of the loudspeaker after it spoke, and a sentence that sounds like what it said in the last fifteen seconds is let go | `test_its_own_sentence_come_back_through_the_room…` |
-| What it says aloud | A few words when it did not understand (“I did not get that.”), and the first two sentences of an answer of a language model. The long refusal that was read out to Walid's room is one of the tests | `test_mind.py` |
+| What it says aloud | A few words when it did not understand (“I did not get that.”), and the first two sentences of an answer of a language model. The long refusal that 0.3 read out to a whole room is one of the tests | `test_mind.py` |
 | The window | Asked for once per call. It was asked for twice | `test_a_call_and_an_order_leave_their_lines…` |
 | One phrase | “Hey Jarvis” alone by default. The three phrases that 0.3 saved with every setting count as never chosen | `test_database.py` |
 | One NEXUS | The data folder is held by one service. A second one says so and ends, and the window shows the sentence | `test_instance.py`, `service.rs` |
@@ -243,7 +243,7 @@ Everything else goes to a language model that asks for one tool after another un
 | Diagnostics | Which model thinks, how many tasks it was given, how many completed, and the time to the first word and to the end | `diagnostics.py` |
 
 **Measured, on the build machine.** Two processor cores of a server, no graphics card, 7 GB of memory, Linux.
-A laptop is faster, so these times are a floor for how slow it gets and not what Walid will see. The model is
+A laptop is faster, so these times are a floor for how slow it gets and not what a user will see. The model is
 Qwen 3.5 4B at four bits, in the llama.cpp build that NEXUS ships, with 12,288 tokens of context.
 
 | | Qwen 3.5 4B | Qwen 3.5 2B |
@@ -303,8 +303,8 @@ the window pass, and clippy and the 11 tests of the shell pass. The Windows jobs
 
 **Not done in this phase, and why.**
 
-- **The graphics card is not used.** Which build of llama.cpp to ship depends on the card in Walid's laptop,
-  and it cannot be tried here. His diagnostics report names the card.
+- **The graphics card is not used.** Which build of llama.cpp to ship depends on the card in the laptop, and
+  the build machine has none to try. The diagnostics report names the card.
 - **A spoken answer is not said while it is still being written.** The whole answer is made, then its first
   two sentences are said. Saying the first sentence early belongs to phase 3, with the rest of the voice.
 - **A follow-up in free words needs the name again.** In the eight seconds after an answer, NEXUS takes what
@@ -339,7 +339,7 @@ ended with “the language model did not answer”. A model on this computer is 
 screen already lists every line with edit, pin and forget, and now says that nothing is noted unasked. The
 three minutes from installing to the first spoken task were not timed.
 
-### What Walid has to do now
+### To check on a real computer
 
 Install the newest version. On the first run, choose **Full access**, then **Get it** for the model on this
 computer (it is the one marked as fitting). Then:
@@ -350,7 +350,7 @@ computer (it is the one marked as fitting). Then:
    what changed”, “what's the weather in Marrakech”, a question in Arabic letters, and
    “7ell liya youtube w 9elleb 3la cours dyal docker”.
 2. Say two of them aloud after “Hey Jarvis”.
-3. Open **Settings, Diagnostics, Save a report** and send the two files. The part called BRAIN says how fast
+3. Open **Settings, Diagnostics, Save a report** and keep the two files. The part called BRAIN says how fast
    the first word came on the laptop, and COMPUTER names the graphics card.
 
 To measure the model itself on the laptop, from the source: `cd backend`, then
