@@ -5,9 +5,11 @@ NEXUS, and sends it back to rest. The wake detector, the detector of speech, the
 the real ones. Only the air is not: the microphone is fed sound at the pace of a real one, and what the
 loudspeaker plays comes back into it softer and a moment later, as it does on a laptop.
 
-It needs the downloaded models and about two minutes:
+It needs the downloaded models and about six minutes. The longest conversation takes more than the minute and a half
+that any other test may take, and each holds a whole set of models, so on 8 GB they are run one at a time:
 
-    NEXUS_TEST_MODELS=<the models folder of an installed NEXUS> pytest tests/test_room.py
+    NEXUS_TEST_MODELS=<the models folder of an installed NEXUS> \\
+        pytest tests/test_room.py::<one test> -o faulthandler_timeout=400
 """
 
 import asyncio
@@ -136,7 +138,8 @@ class Told(io.StringIO):
         self._told = told
 
     def write(self, text: str) -> int:
-        self._told += [json.loads(line)["do"] for line in text.splitlines() if line.strip()]
+        for told in (json.loads(line) for line in text.splitlines() if line.strip()):
+            self._told.append(told["do"] + (" everything" if told.get("everything") else ""))
         return len(text)
 
 
@@ -158,6 +161,11 @@ class Room:
     @property
     def view(self) -> Any:
         return self.nexus.assistant.view
+
+    @property
+    def window(self) -> str:
+        """The last thing that was said to the windows: to come, or to go."""
+        return next(told for told in reversed(self.told) if told.startswith(("summon", "dismiss")))
 
     async def learn(self, *lines: str) -> None:
         """The person's sentences, in a voice that is not the one NEXUS speaks with.
@@ -253,15 +261,13 @@ async def room(tmp_path: Path) -> AsyncIterator[Room]:
         *("Hey Jarvis.", "What is consuming my RAM?", "Open my downloads folder.", "Who are you?", "Go to sleep."),
         *("Hey Jarvis, open my downloads folder.", "Repeat that.", "Speak more slowly.", "Keep listening."),
         *("I told her we would come on Sunday.", "Switch to French.", "Stop everything you started."),
-        *("Wake up Jarvis.", "Hey, wake up.", "Hey Jarvis, speak louder."),
+        *("Wake up Jarvis.", "Hey, wake up.", "Hey Jarvis, speak louder.", "Turn off."),
     )
     tasks = [asyncio.create_task(work) for work in (follow(), microphone.run(), nexus.assistant.run())]
     await asyncio.sleep(0.2)
     nexus.bus.publish(
         "settings.changed",
-        nexus.settings.update(
-            {"voice": {"microphone": True, "wake_word": True, "claps": True, "follow_up_seconds": 10}}
-        ),
+        nexus.settings.update({"voice": {"microphone": True, "wake_word": True, "claps": True}}),
     )
     yield found
     for task in tasks:
@@ -294,7 +300,7 @@ async def test_a_whole_conversation_without_touching_anything(room: Room) -> Non
     # An order. No name, no click.
     room.say("What is consuming my RAM?")
     await room.until("hearing the question", lambda: "ram" in room.view.heard.lower(), 15)
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
     await room.rests()
 
     # A second one, still without the name.
@@ -337,7 +343,7 @@ async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room) -> None
 
     stops, sounds = room.loudspeaker.stopped, len(room.loudspeaker.began)
     room.say("What is consuming my RAM?")
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
     await asyncio.sleep(1.0)
     began, seconds = room.loudspeaker.began[sounds]
     assert began + seconds - time.monotonic() > 1.5, "the name has to fall into the middle of a sentence"
@@ -351,7 +357,7 @@ async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room) -> None
     room.say("Open my downloads folder.")
     await room.until("opening the folder", lambda: any(path.endswith("Downloads") for path in room.host.opened), 20)
     await room.rests()
-    assert not any("Memory" in sentence for sentence in room.said[said:])
+    assert not any("of memory" in sentence for sentence in room.said[said:])
 
 
 async def test_the_microphone_is_closed_the_moment_it_is_turned_off(room: Room) -> None:
@@ -399,8 +405,6 @@ async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room
     await room.until(
         "resting with the microphone open", lambda: room.view.mode is Mode.SLEEPING and room.view.microphone
     )
-    # A conversation that ends by itself, so that “keep listening” has something to change.
-    room.nexus.bus.publish("settings.changed", room.nexus.settings.update({"voice": {"keep_listening": False}}))
     voice = lambda: room.nexus.settings.current.voice  # noqa: E731
     room.say("Hey Jarvis.")
     await room.until("waking to its name", lambda: room.view.mode in AWAKE, 8)
@@ -408,7 +412,7 @@ async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room
     await room.rests()
 
     room.say("What is consuming my RAM?")
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
     answer = room.view.said
     await room.rests()
     spoken = room.loudspeaker.seconds
@@ -424,7 +428,7 @@ async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room
     room.say("Keep listening.")
     await room.until("staying in the conversation", lambda: room.view.staying)
     await room.rests()
-    # Longer than the conversation would have lasted, and longer than what is said still counts as said to NEXUS.
+    # Longer than the eight seconds after an answer, and longer than what is said still counts as said to NEXUS.
     await asyncio.sleep(14)
     assert room.view.mode is Mode.LISTENING, "it went to sleep although it was told to stay"
 
@@ -465,7 +469,7 @@ async def test_called_again_in_an_open_conversation_it_shows_itself_and_answers_
 ) -> None:
     """What Walid met with 0.2.0. NEXUS listens on after the first call, so a second call found it awake: no
     window came, nothing was said, and it looked deaf. The words of an answer also stood on the screen for a
-    second or two before its voice began.
+    second or two before its voice began. With 0.6 “Wake up Jarvis” did nothing, and “turn off” left the window.
     """
     await made_ahead(room)
     summons = lambda: room.told.count("summon")  # noqa: E731
@@ -480,13 +484,13 @@ async def test_called_again_in_an_open_conversation_it_shows_itself_and_answers_
     await room.rests()
 
     room.say("What is consuming my RAM?")
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
     answer = room.first_sound_after(room.ended)
     await room.rests()
 
-    # The user hides the small window and does something else. NEXUS still listens: nothing ends by itself.
+    # For eight seconds after an answer it listens on, and whoever calls it then sees it and is answered.
     shown, said = summons(), len(room.said)
-    await asyncio.sleep(14)
+    await asyncio.sleep(3)
     assert room.view.mode is Mode.LISTENING
 
     for call in ("Hey Jarvis.", "Wake up Jarvis.", "Hey, wake up."):
@@ -505,9 +509,20 @@ async def test_called_again_in_an_open_conversation_it_shows_itself_and_answers_
     ahead = [min(abs(at - began) for began, _ in room.loudspeaker.began) for at, _ in room.shown]
     assert max(ahead) < 0.1, f"words were on the screen {max(ahead):.2f} s away from their sound"
 
-    room.say("Go to sleep.")
-    await room.until("going back to rest", lambda: room.view.mode is Mode.SLEEPING, 20)
-    assert room.told.count("dismiss") == 1
+    # Nobody says anything more: it rests by itself, and its small window goes.
+    await room.until("resting by itself", lambda: room.view.mode is Mode.SLEEPING, 14)
+    assert room.window == "dismiss"
+
+    # Woken with the other phrase, and put away with every window it has.
+    await asyncio.sleep(2)
+    room.say("Wake up Jarvis.")
+    await room.until("waking to the other phrase", lambda: room.view.mode in AWAKE, 8)
+    assert (room.view.by, room.view.phrase, room.window) == ("phrase", "wake_up_jarvis", "summon")
+    await room.until("greeting again", lambda: room.view.mode is Mode.SPEAKING, 8)
+    await room.rests()
+    room.say("Turn off.")
+    await room.until("being put away", lambda: room.view.mode is Mode.SLEEPING, 20)
+    assert room.window == "dismiss everything" and room.view.microphone
 
     with capsys.disabled():
         print(f"\n      its voice began {first:.2f} s after the end of the first “Hey Jarvis”, and {again:.2f} s after")

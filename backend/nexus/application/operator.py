@@ -30,6 +30,7 @@ from nexus.domain.language.instant import ASKED_BACK, PLAIN
 from nexus.domain.language.instant import plain as read_whole
 from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
+from nexus.domain.language.request import said_to_an_assistant
 from nexus.domain.language.text import brief, plain
 from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
@@ -145,6 +146,15 @@ class Operator:
         """Whether every part of this sentence is an order the grammar knows."""
         reading = Grammar(self.catalogue()).read(text)
         return bool(reading.goals) and not reading.unclear
+
+    def meant(self, text: str) -> Literal["an order", "a question", ""]:
+        """What a sentence without its name is to NEXUS: an order that the grammar reads, a question or a request that
+        only a model can take, or nothing at all."""
+        reading = Grammar(self.catalogue()).read(text)
+        read = bool(reading.goals) and not reading.unclear
+        if read and any(goal.verb is not Verb.ASK for goal in reading.goals):
+            return "an order"
+        return "a question" if read or (self._mind.model is not None and said_to_an_assistant(text)) else ""
 
     def catalogue(self, conversation: str | None = None) -> Catalogue:
         projects = self._box.projects.all()

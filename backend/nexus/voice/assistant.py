@@ -60,6 +60,7 @@ CLAP_SENSITIVITY = 0.5
 WAKE_COOLDOWN = 2.0
 _OPEN = 8.0  # seconds after a call or an answer in which NEXUS listens on, and an order needs no name
 _STAY = 120.0  # seconds of silence that end a conversation it was told to keep open
+_BY_FORM = 5  # sentences in a row that are taken for how they are put alone: a television asks questions too
 _OWN_WORDS = 15.0  # seconds in which a sentence that sounds like its own is taken for its echo
 _SILENT = 4.0  # seconds without a block of sound, after which an open microphone is taken for lost
 _LOUDER, _FASTER = 0.15, 0.15  # one step of “speak louder” and of “speak faster”
@@ -180,6 +181,7 @@ class Assistant:
         self._called_at = -_LONG_AGO
         # “Keep listening”, said in this conversation. It ends with the conversation.
         self._staying = False
+        self._by_form = 0
         # The last answer, for “repeat that”, and the plan whose end NEXUS still has to tell.
         self._said: tuple[str, Language] | None = None
         self._watching: str | None = None
@@ -785,14 +787,18 @@ class Assistant:
             return
         named, soon = called == "yes", began <= self._meant_until
         invited = self._invited and (due or soon)
+        known = "a word it knows" if word is not None else self._operator.meant(order)
+        by_form = known == "a question" and not (named or invited)
         if self._echo(order):
             self._recorder.note("decision", to_nexus=False, why="its own words, come back", did="nothing")
             self._carry_on()
             return
-        if not (named or invited or (soon and (word is not None or self._engine.reads(order)))):
-            # Not its name, not the first thing after a call, and not an order it knows said while it listens on:
-            # it was said in the room, not to NEXUS. It is not answered, not shown and not kept, and it does not
-            # make the conversation longer.
+        # The emergency stop is obeyed whenever it is heard, however long ago the last word for NEXUS was.
+        listens = soon or word == "halt"
+        if not (named or invited or (listens and known)) or (by_form and self._by_form >= _BY_FORM):
+            # Not its name, not the first thing after a call, and neither an order it knows nor a question or a
+            # request said while it listens on: it was said in the room, not to NEXUS. It is not answered, not shown
+            # and not kept, and it does not make the conversation longer.
             self._recorder.note("decision", to_nexus=False, why="no name, and not said to it", did="nothing")
             self._carry_on()
             return
@@ -803,11 +809,9 @@ class Assistant:
             if invited
             else "an answer to its question"
             if self.view.asking
-            else "a word it knows, while it listens on"
-            if word
-            else "an order it can read, while it listens on"
+            else f"{known}, while it listens on"
         )
-        self._invited = False
+        self._invited, self._by_form = False, self._by_form + 1 if by_form else 0
         self._recorder.note("decision", to_nexus=True, why=why, did=f"word: {word}" if word else "order")
         await self._act(order, heard.language, word)
 

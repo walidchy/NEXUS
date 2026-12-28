@@ -502,6 +502,15 @@ async def test_stop_everything_is_the_emergency_stop(room: Room, shop: str) -> N
     assert not [run for run in room.nexus.supervisor.runs if run.alive]
 
 
+async def test_the_emergency_stop_needs_no_name_while_it_stays(room: Room) -> None:
+    await awake(room)
+    await room.ask("Keep listening.")
+    room.clock.now += 60
+    await room.quiet(0.5)
+    await room.ask("Stop everything you started.")
+    assert room.engine.spoken[-1] == "Nothing was running."
+
+
 async def test_a_second_call_right_after_the_first_is_not_heard(room: Room) -> None:
     await room.set(microphone=True, wake_word=True)
     await room.hear(CALL)
@@ -1207,6 +1216,39 @@ async def talk(room: Room) -> AsyncIterator[Any]:
     ticking.cancel()
 
 
+async def test_with_a_model_a_request_after_an_answer_needs_no_name(room: Room, talk: Any) -> None:
+    talk.script = ["It is a way for two programs to talk."] * 9
+    await room.ask("what is an API, would you say")
+    for said in ("Make it shorter.", "And now in French, please, explain it to a child.", "Raconte-moi une histoire."):
+        await room.ask(said)
+        assert asked(room)[-1] == said
+    before, spoken = asked(room), len(room.engine.spoken)
+    for said in ("I told her we would come on Sunday.", "Look at that!", "On va manger."):
+        await room.ask(said)
+    assert (asked(room), len(room.engine.spoken)) == (before, spoken), "the room is not NEXUS"
+
+
+async def test_a_television_does_not_keep_the_conversation_going_for_ever(room: Room, talk: Any) -> None:
+    talk.script = ["Yes."] * 20
+    await room.ask("what is an API, would you say")
+    lines = [
+        f"Tell me the truth, number {number}." for number in ["one", "two", "three", "four", "five", "six", "seven"]
+    ]
+    for line in lines:
+        await room.ask(line)
+    assert asked(room)[1:] == lines[:5]
+    await room.ask("Jarvis, tell me a story.")
+    await room.ask("Tell me another one.")
+    assert asked(room)[-2:] == ["tell me a story", "Tell me another one."], "its name begins a new count"
+
+
+async def test_without_a_model_only_what_it_can_read_is_taken(room: Room) -> None:
+    await awake(room)
+    await room.ask("how much RAM is free?")
+    await room.ask("Make it shorter.")
+    assert asked(room) == ["how much RAM is free?"]
+
+
 async def test_the_first_sentence_is_said_before_the_second_is_written(room: Room, talk: Any) -> None:
     talk.script = ["Rabat is the capital of Morocco. " + "word " * 40 + "end."]
     at: list[int] = []
@@ -1246,7 +1288,7 @@ async def test_a_thought_on_the_way_to_a_tool_is_said_and_the_answer_after_it(
 
 
 async def test_over_a_change_that_failed_nothing_the_model_says_is_said_ahead(room: Room, talk: Any) -> None:
-    write = [("files.write", {"path": "/etc/passwd", "text": "x"})]
+    write = [("files.write", {"path": "~/.ssh/config", "text": "x"})]
     talk.script = [write, "It is done. The file is written. Everything is fine.", "It is done. The file is written."]
     await room.ask("write a note about tea in the usual place, would you")
     aloud = " ".join(room.engine.spoken)

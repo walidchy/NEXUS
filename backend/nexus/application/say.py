@@ -232,9 +232,9 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "agent.silent": ("I have no answer for that.", "Je n'ai pas de réponse à cela.", "Ma 3ndich jwab 3la hadchi."),
     # What is said to NEXUS itself, in a conversation
     "voice.staying": (
-        "I'll keep listening until you tell me to go to sleep.",
-        "Je reste à l'écoute jusqu'à ce que tu me dises de dormir.",
-        "Ghadi nb9a kansme3 7ta tgoul liya n3ess.",
+        "I'll stay with you. Say my name, then what you want.",
+        "Je reste avec toi. Dis mon nom, puis ce que tu veux.",
+        "Ghadi nb9a m3ak. Goul smiyti, w mn b3d chno bghiti.",
     ),
     "voice.unclear": ("I did not get that.", "Je n'ai pas compris.", "Ma fhemtch."),
     "voice.nothing_said": (
@@ -440,7 +440,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "fact.memory": (
         "{value}% of the {total} GB of memory are used, {free} GB are free. {name} uses the most, {used} GB.",
         "{value} % des {total} Go de mémoire sont utilisés, {free} Go sont libres. {name} en utilise le plus, {used} Go.",
-        "RAM: {value}% mn {total} GB mkheddma, ba9i {free} GB. {name} howa li kayakol kter, {used} GB.",
+        "Mkheddma {value}% mn {total} GB dyal RAM, ba9i {free} GB. {name} howa li kayakol kter, {used} GB.",
     ),
     "fact.disk": (
         "The disk is {value}% full, {free} GB are free.",
@@ -450,12 +450,12 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "fact.network": (
         "The network receives {down} KB/s and sends {up} KB/s. The address of this computer on it is {address}.",
         "Le réseau reçoit {down} Ko/s et envoie {up} Ko/s. L'adresse de cet ordinateur y est {address}.",
-        "Réseau kaydkhel {down} KB/s w kaykhrej {up} KB/s. L'adresse dyal had l-PC fih hiya {address}.",
+        "Réseau kaydkhel {down} KB/s w kaykhrej {up} KB/s. Had l-PC 3ndo fih l'adresse {address}.",
     ),
     "fact.system": (
         "This computer runs {system} on {processor}, with {memory} GB of memory. Graphics: {graphics}.",
         "Cet ordinateur tourne sous {system} avec {processor} et {memory} Go de mémoire. Carte graphique : {graphics}.",
-        "Had l-PC khddam b {system}, {processor}, {memory} GB dyal RAM. Carte graphique: {graphics}.",
+        "Had l-PC khddam b {system}, {processor}, {memory} GB dyal RAM. Kayna carte graphique {graphics}.",
     ),
     "fact.uptime": (
         "The computer has been on for {hours} h {minutes} min.",
