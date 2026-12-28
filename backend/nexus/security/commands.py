@@ -144,6 +144,8 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
         _any(
             r"\b(rm|del|erase|rmdir|rd|unlink|shred|rimraf|remove-item|ri|clear-content|clear-recyclebin|remove-itemproperty)\b",
             r"\bfind\b[^;&|]*\s-(delete|exec\s+rm)\b",
+            # A mirror takes away what the first folder does not have. With an empty one, that is everything.
+            r"\brobocopy(\.exe)?\b[^;&|]*\s/(mir|purge)\b",
             r"\bgit\s+(clean|rm)\b",
             r"\bgit\s+reset\b[^;&|]*--hard",
             r"\bgit\s+(checkout|restore)\s+(--\s+)?\.",
@@ -221,7 +223,7 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\bdocker\s+push\b",
             r"\bgh\s+\w+\s+(create|merge|delete|close|edit|comment)\b",
             r"\b(vercel|netlify|firebase|fly|wrangler)\b[^;&|]*\b(deploy|publish|--prod)\b",
-            r"\b(scp|sftp|ssh|ftp|rsync)\b",
+            r"\b(scp|sftp|ssh|ftp|rsync|rclone)\b",
             r"\bsmtplib\b",
             r"\brequests\.(post|put|patch|delete)\b",
         ),

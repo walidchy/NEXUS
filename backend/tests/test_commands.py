@@ -35,6 +35,7 @@ CHANGES = [
     "code .",
     "ls $(cat list.txt)",
     "find . -name '*.py' -exec touch {} +",
+    "robocopy C:\\Users\\w\\Documents D:\\backup /E",
 ]
 ASKED = [
     ("rm -rf node_modules", "deletes"),
@@ -46,6 +47,8 @@ ASKED = [
     ("git branch -D old", "deletes"),
     ("gci | % { $_.Delete() }", "deletes"),
     ("find . -name '*.log' -delete", "deletes"),
+    ("robocopy C:\\empty C:\\Users\\w\\Documents /MIR", "deletes"),
+    ("robocopy.exe a b /e /purge", "deletes"),
     ("python -c \"import shutil; shutil.rmtree('build')\"", "deletes"),
     ("shutdown /s /t 0", "switches the computer off"),
     ("Restart-Computer", "switches the computer off"),
@@ -61,6 +64,7 @@ ASKED = [
     ("curl -X POST https://example.org/api -d a=1", "sends something out"),
     ("Invoke-RestMethod https://example.org -Method Post -Body $b", "sends something out"),
     ("scp report.pdf me@example.org:/tmp", "sends something out"),
+    ("rclone copy Documents drive:backup", "sends something out"),
     ("npm publish", "sends something out"),
     ("cat .env", "password or a key"),
     ("echo $GITHUB_TOKEN", "password or a key"),
