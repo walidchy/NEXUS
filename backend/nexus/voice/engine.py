@@ -120,6 +120,17 @@ def detector(still: float) -> Any:
     return sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=40)
 
 
+def voiced(detects: Any, sound: np.ndarray, seconds: float) -> float:
+    """In how much of the last `seconds` of a sound somebody speaks, from 0 to 1."""
+    detects.reset()
+    told = []
+    for at in range(0, len(sound) - _WINDOW + 1, _WINDOW):
+        detects.accept_waveform(sound[at : at + _WINDOW])
+        told.append(bool(detects.is_speech_detected()))
+    last = told[-round(seconds * RATE / _WINDOW) :]
+    return sum(last) / len(last) if last else 0.0
+
+
 class VoiceEngine:
     """Loads each model on first use and keeps it. One lock per model: they are not reentrant."""
 
@@ -133,6 +144,7 @@ class VoiceEngine:
         # The voice it belongs to, if it was asked to learn it.
         self.owner = Owner(downloads)
         self._heads: list[Head] | None = None
+        self._notices: Any = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
         self.reads: Callable[[str], bool] = lambda text: True
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
@@ -159,6 +171,11 @@ class VoiceEngine:
             if not self._heads:
                 log.warning("The wake phrase detector is not part of this build")
         return self._heads
+
+    def voiced(self, sound: np.ndarray, seconds: float) -> float:
+        """In how much of the last `seconds` of a sound somebody speaks, from 0 to 1."""
+        self._notices = self._notices or detector(_PAUSE)
+        return voiced(self._notices, sound, seconds)
 
     @property
     def hearing(self) -> Hearing:

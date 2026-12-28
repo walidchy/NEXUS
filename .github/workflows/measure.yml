@@ -31,10 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         what: [calls, hours, quiet, owner, more, last, near]
-        when: [now, before]
-        exclude:
-          - what: owner
-            when: before
+        when: [now]
     steps:
       - uses: actions/checkout@v7
         with:

@@ -159,6 +159,8 @@ class FakeEngine:
         self.making = self.reading = 0.0
         # How long it is when it is said.
         self.seconds = 0.1
+        # In how much of a room that is not quiet somebody speaks.
+        self.speech = 1.0
         # Cleared, the hearing reads until a test lets it end.
         self.may_end = asyncio.Event()
         self.may_end.set()
@@ -169,6 +171,9 @@ class FakeEngine:
     def session(self, mode: str, louder: float = 1.0) -> FakeSession:
         self.louder.append(louder)
         return FakeSession(self.patience, self.counts)
+
+    def voiced(self, sound: np.ndarray, seconds: float) -> float:
+        return self.speech
 
     def warm(self) -> None:
         self.warmed += 1
@@ -1661,11 +1666,14 @@ def test_what_a_voice_adds_to_something_like_a_call(score: float, like: float | 
     assert ("nothing" if found is None else "a call" if found.sure else "read") == becomes
 
 
-@pytest.mark.parametrize(("before", "alone"), [(0, True), (200, True), (450, False), (900, False)])
-def test_who_calls_begins_to_speak(before: int, alone: bool) -> None:
+@pytest.mark.parametrize(
+    ("before", "speech", "alone"),
+    [(0, 1.0, True), (200, 1.0, True), (450, 1.0, False), (900, 1.0, False), (900, 0.0, True), (900, 0.4, True)],
+)
+def test_who_calls_begins_to_speak(before: int, speech: float, alone: bool) -> None:
     call = [block(kind) for kind in (*[0] * 6, *[900] * 10, 0, 0)]
-    assert stands_alone([*[block(before)] * 14, *call]) is alone
-    assert stands_alone(call), "nothing was heard before it"
+    assert stands_alone([*[block(before)] * 14, *call], lambda sound, seconds: speech) is alone
+    assert stands_alone(call, lambda sound, seconds: speech), "nothing was heard before it"
 
 
 def test_a_clear_call_in_the_middle_of_a_sentence_is_read_when_its_name_is_over() -> None:
@@ -1688,6 +1696,13 @@ async def test_what_sounds_like_a_call_in_the_middle_of_a_sentence_is_read_first
     await room.settle()
     assert room.engine.next == []
     assert (room.mode is not Mode.SLEEPING) is wakes
+
+
+async def test_a_call_beside_a_machine_that_is_as_loud_is_answered_at_once(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.engine.speech = 0.1
+    await room.hear(*[TALK] * 26, CALL)
+    assert room.mode is Mode.LISTENING
 
 
 async def test_a_call_after_a_quiet_moment_is_answered_at_once_although_somebody_was_speaking(room: Room) -> None:

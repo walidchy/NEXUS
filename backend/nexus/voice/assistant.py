@@ -86,8 +86,8 @@ _CALLED_WITHIN = 1.5  # seconds in which somebody must have spoken for a call ov
 # Seconds of the room that are compared with the voice of the owner, when something like a call was heard.
 THE_CALL = 1.3
 # Who calls begins to speak. What sounds like a call in the middle of a sentence is read before it counts: “arrêtez” was one,
-# in a book that was read aloud. A call is over in so many seconds, and the time before it, again in seconds, has to be so
-# many decibels quieter than the name was.
+# in a book that was read aloud. A call is over in so many seconds. In the time before it, again in seconds, the room has to
+# be so many decibels quieter than the name was, or loud with something else than a voice.
 _IS_OVER, _TIME_BEFORE, _NAME_TAKES, _QUIETER = 1.44, 0.64, 1.12, 10.0
 _ITS_END = (
     0.2  # seconds until the name is over, when the detector was sure before that. What is read has to end with it
@@ -647,7 +647,7 @@ class Assistant:
         like = self._engine.owner.alike(np.concatenate(blocks).astype(np.float32) / np.float32(32768))
         if like is not None:
             self._recorder.note("voice", like=round(like, 2), score=heard.score)
-        return weighed(heard, like, not (at_rest and self._hears) or stands_alone(past))
+        return weighed(heard, like, not (at_rest and self._hears) or stands_alone(past, self._engine.voiced))
 
     def _look_again(self, block: Pcm, now: float) -> None:
         """The detector heard something like a call. The hearing reads the last moments, and NEXUS wakes if it was
@@ -1900,12 +1900,15 @@ def weighed(heard: Heard, like: float | None, alone: bool = True) -> Heard | Non
     return replace(heard, known=mine) if mine or heard.score >= _PERHAPS else None
 
 
-def stands_alone(past: Sequence[Pcm]) -> bool:
-    """Whether the room was quiet before a call that has just been heard. `past` are the last blocks, the call included."""
+def stands_alone(past: Sequence[Pcm], voiced: Callable[[Wave, float], float]) -> bool:
+    """Whether a call that has just been heard was said by itself. `past` are the last blocks, the call included. `voiced`
+    says in how much of the end of a sound somebody speaks, and is asked where it was not quiet before the call."""
     loud = [float(np.sqrt(np.mean(np.square(block, dtype=np.float64)))) for block in past]
     over, time_before, name = (round(seconds / _BLOCK_SECONDS) for seconds in (_IS_OVER, _TIME_BEFORE, _NAME_TAKES))
     before = loud[:-over][-time_before:]
-    return not before or max(before) <= max(loud[-name:]) * 10 ** (-_QUIETER / 20)
+    if not before or max(before) <= max(loud[-name:]) * 10 ** (-_QUIETER / 20):
+        return True
+    return voiced(np.concatenate(past[:-over]).astype(np.float32) / np.float32(32768), _TIME_BEFORE) < 0.5
 
 
 def worth_reading(heard: Heard, now: float, read_at: Sequence[float]) -> bool:

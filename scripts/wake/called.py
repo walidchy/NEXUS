@@ -33,7 +33,7 @@ from nexus.application.bus import Bus
 from nexus.infrastructure.downloads import Downloads
 from nexus.infrastructure.sound import BLOCK, RATE, Pcm
 from nexus.voice import assistant
-from nexus.voice.engine import is_call
+from nexus.voice.engine import _PAUSE, detector, is_call, voiced
 from nexus.voice.hearing import Parakeet
 from nexus.voice.owner import Numbers, Owner
 from nexus.voice.wake import MODELS, Ears, Head, Heard, Listener
@@ -67,6 +67,7 @@ class Hearing:
             for knows in (False, True)
         }
         self._reads, self.voices = Parakeet(Downloads(models, Bus())), Owner(Downloads(models, Bus()))
+        self._notices = detector(_PAUSE)
         self.read, self.one_level = 0, False
 
     def follow(self, sound: Pcm, rested: bool = True, owner: Numbers | None = None) -> Iterator[Wakes]:
@@ -88,7 +89,7 @@ class Hearing:
             now = self._at / RATE
             if heard := self._listener.hear(block):
                 like = None if owner is None else self._like(owner)
-                heard = assistant.weighed(heard, like, assistant.stands_alone(self._past))
+                heard = assistant.weighed(heard, like, assistant.stands_alone(list(self._past), self._speech))
             if heard and heard.sure:
                 yield Wakes(now, heard.phrase, True, heard.score)
                 continue
@@ -103,6 +104,9 @@ class Hearing:
                 text = self._reads.read(np.concatenate(self._past).astype(np.float32) / 32768, "")
                 if is_call(text, heard.score):
                     yield Wakes(now, heard.phrase, False, heard.score, text)
+
+    def _speech(self, sound: np.ndarray, seconds: float) -> float:
+        return voiced(self._notices, sound, seconds)
 
     def _like(self, owner: Numbers) -> float:
         call = list(self._past)[-round(assistant.THE_CALL * RATE / BLOCK) :]

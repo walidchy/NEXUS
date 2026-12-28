@@ -17,7 +17,18 @@ from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.types import Verb
 from nexus.settings import readable
 from nexus.voice.darija import _LOANS, in_arabic_script
-from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, detector, spoken, to_wav, trimmed
+from nexus.voice.engine import (
+    PEOPLE,
+    Heard,
+    Session,
+    VoiceError,
+    after_wake_word,
+    detector,
+    spoken,
+    to_wav,
+    trimmed,
+    voiced,
+)
 from nexus.voice.hearing import _NOISE
 
 
@@ -218,6 +229,19 @@ def test_a_quiet_room_is_nobody() -> None:
     session = Session(FakeEngine(), detector(0.5), "talk", None, 8.0)  # type: ignore[arg-type]
     room = np.random.default_rng(2).normal(0, 10 ** (-66 / 20) * 32768, 16_000 * 20).astype(np.int16)
     assert session.feed(room.tobytes()) == (None, [])
+
+
+def test_somebody_who_speaks_is_told_from_a_machine_that_is_as_loud() -> None:
+    """What was heard right before a call decides whether the call was said by itself."""
+    pytest.importorskip("sherpa_onnx")
+    with np.load(Path(__file__).parent / "sounds" / "voices.npz") as sounds:
+        speech = sounds["nexus"][:32_000].astype(np.float32) / 32768
+    machine = np.random.default_rng(3).normal(0, float(np.std(speech)), 24_000).astype(np.float32)
+    detects = detector(0.25)
+    assert voiced(detects, speech, 0.64) == 1.0
+    assert voiced(detects, machine, 0.64) == 0.0
+    assert voiced(detects, np.concatenate([speech, machine]), 0.64) == 0.0, "only the last moment counts"
+    assert voiced(detects, speech[:100], 0.64) == 0.0, "too short to say"
 
 
 async def test_letting_go_of_the_button_ends_the_order() -> None:
