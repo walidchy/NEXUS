@@ -19,6 +19,7 @@ from nexus.domain.language import Language
 from nexus.domain.language.text import unmarked
 from nexus.domain.plan import Plan
 from nexus.infrastructure.database.repositories import Conversations
+from nexus.phone.parcels import Offer
 from nexus.security.redaction import redact
 from nexus.voice.assistant import Assistant
 
@@ -65,9 +66,11 @@ class Sight:
         assistant: Assistant,
         conversations: Conversations,
         thread: Callable[[str], str | None] = lambda _phone: None,
+        offers: Callable[[str], list[Offer]] = lambda _phone: [],
     ) -> None:
         self._monitor, self._runner, self._operator = monitor, runner, operator
         self._assistant, self._conversations, self._thread = assistant, conversations, thread
+        self._offers = offers
         # A line hardly ever changes once it is written, so it is made ready for a phone once.
         self._ready: OrderedDict[tuple[str, bool, int], str] = OrderedDict()
 
@@ -149,4 +152,8 @@ class Sight:
             picture["writing"] = self._writing(chat)
             # Told to switch itself off, it can be told until then that it should not.
             picture["ends"] = self._operator.goes_down
+        if "files" in may:
+            # Its name and nothing of where it lies.
+            offers = self._offers(phone)
+            picture["ready"] = [{"id": one.id, "name": one.path.name, "size": one.size} for one in offers]
         return picture

@@ -12,6 +12,7 @@ import socket
 import time
 from collections.abc import Awaitable, Callable, Collection, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, Protocol, get_args
 
 import uvicorn
@@ -28,6 +29,7 @@ from nexus.phone.messages import encode
 from nexus.phone.network import Card, Network
 from nexus.phone.orders import Orders
 from nexus.phone.pairing import Pairing, Request
+from nexus.phone.parcels import Declined, Parcels
 from nexus.phone.welcome import Welcome
 from nexus.security.audit import AuditTrail
 from nexus.security.secrets import SecretStore
@@ -38,11 +40,13 @@ PHONES = 8
 WELCOME = 900.0
 _SECRET = "phone_authority"  # noqa: S105 - the name under which the key is kept, not the key
 _EVERY = 5.0
+# Several files that a phone sends together are told of together: this long after the last of them.
+_TOGETHER = 1.5
 # How long an answer of the system about a network is believed: asking starts a program each time.
 _BELIEVED = {True: 300.0, False: 10.0, None: 300.0}
 State = Literal["off", "on", "no_network", "public", "elsewhere", "port", "identity"]
 # What a phone may be allowed besides watching. Without the first there is none of the others.
-May = Literal["order", "power"]
+May = Literal["order", "power", "files"]
 _WORDS: dict[State, str] = {
     "off": "",
     "on": "",
@@ -57,7 +61,7 @@ _WORDS: dict[State, str] = {
 }
 
 
-class LinkError(Exception):
+class LinkError(ValueError):
     """What was asked cannot be done now. The words are for the user."""
 
 
@@ -227,6 +231,7 @@ class PhoneLink:
         notifications: Notifications,
         sight: Callable[[str, frozenset[str]], dict[str, Any]],
         orders: Orders,
+        parcels: Parcels,
         network: Network | None = None,
         computer: str | None = None,
         listen: Listen = listen,
@@ -235,7 +240,10 @@ class PhoneLink:
         self._table, self.phones, self._secrets, self.bus = table, phones, secrets, bus
         self._audit, self._notifications = audit, notifications
         # What a phone is shown, by its id and what it may do. And how it gives an order.
-        self.sight, self.orders = sight, orders
+        self.sight, self.orders, self.parcels = sight, orders, parcels
+        # Files that have come and are not told of yet, by the phone they came from.
+        self._came: dict[str, list[Path]] = {}
+        self._soon: dict[str, asyncio.TimerHandle] = {}
         self._network, self._listen, self._tray = network or Network(), listen, tray
         self.computer = computer or socket.gethostname()
         self._kept = Kept.model_validate(table.get("phone") or {})
@@ -358,6 +366,8 @@ class PhoneLink:
             await asyncio.sleep(_EVERY)
 
     async def close(self) -> None:
+        for later in self._soon.values():
+            later.cancel()
         async with self._lock:
             await self._shut()
 
@@ -607,9 +617,68 @@ class PhoneLink:
             stream.set()
         self._kept.announced.pop(id, None)
         self._save()
+        self.parcels.forget(id)
         self._audit.write("phone.removed", {"phone": id, "name": row["name"], "by": by})
         self.changed()
         return True
+
+    # -- files ------------------------------------------------------------------------------------
+
+    def came(self, phone: dict[str, Any], file: Path) -> None:
+        """A file of this phone is here. It is written down now, and told once the others that came with it are here."""
+        id, size = str(phone["id"]), file.stat().st_size
+        self._audit.write("phone.file", {"phone": id, "name": phone["name"], "file": file.name, "size": size})
+        self._came.setdefault(id, []).append(file)
+        self._tell_soon(id)
+
+    def _tell_soon(self, id: str) -> None:
+        if later := self._soon.pop(id, None):
+            later.cancel()
+        self._soon[id] = asyncio.get_running_loop().call_later(_TOGETHER, self._tell, id)
+
+    def _tell(self, id: str) -> None:
+        if self.parcels.busy(id):
+            return self._tell_soon(id)
+        self._soon.pop(id, None)
+        files, phone = self._came.pop(id, []), self.phones.get(id)
+        if not files or phone is None:
+            return None
+        self.orders.received(phone, files)
+        sent = files[0].name if len(files) == 1 else f"{len(files)} files"
+        note = self._notifications.add("phone", f"{phone['name']} sent {sent}", f"In {files[0].parent}")
+        self.bus.publish("notification", note)
+        return None
+
+    def takers(self) -> list[dict[str, Any]]:
+        """The phones that may take a file from this computer."""
+        return [row for row in self.phones.all() if "files" in _allowed(row["permissions"])]
+
+    def hand(self, file: Path, name: str = "", id: str = "") -> str:
+        """Lay a file ready for a phone, and return its name: the one with this id, or this name, or the only one."""
+        found = self.takers()
+        if id and not any(row["id"] == id for row in found):
+            raise LinkError("This phone may not take files. It can be allowed at the computer: Settings, Phone.")
+        wanted = name.casefold().strip()
+        mine = [row for row in found if (row["id"] == id if id else wanted in row["name"].casefold())]
+        if not mine:
+            raise LinkError("No phone may take files from this computer. It is allowed in Settings, under Phone.")
+        if len(mine) > 1:
+            raise LinkError(f"Say for which phone it is: {' or '.join(row['name'] for row in mine)}.")
+        try:
+            offer = self.parcels.offer(mine[0]["id"], file)
+        except Declined as declined:
+            raise LinkError(f"{file.name} is too large for a phone: 200 MB is the most.") from declined
+        self._audit.write(
+            "phone.offered", {"phone": mine[0]["id"], "name": mine[0]["name"], "file": str(file), "size": offer.size}
+        )
+        # Not a change of what the desk shows. The phone sees it with its next picture.
+        self.bus.publish("phone.offered", {"phone": mine[0]["id"]})
+        return str(mine[0]["name"])
+
+    def taken(self, phone: dict[str, Any], id: str) -> None:
+        """The phone has a file, or does not want it."""
+        self.parcels.withdraw(str(phone["id"]), id)
+        self.bus.publish("phone.offered", {"phone": phone["id"]})
 
     def joined(self, id: str) -> asyncio.Event:
         """A phone began to watch. What comes back is set when it has to stop."""

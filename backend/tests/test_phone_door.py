@@ -60,8 +60,7 @@ async def visit() -> AsyncIterator[Visit]:
     found = Visit(desk)
     yield found
     await found.client.aclose()
-    await desk.link.close()
-    desk.database.close()
+    await desk.close()
 
 
 @pytest.fixture

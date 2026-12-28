@@ -1,7 +1,9 @@
 """Phone Link, as the desk sees it: off until it is turned on, open at home only, and every change written down."""
 
 import asyncio
+import tempfile
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,6 +13,7 @@ from nexus.infrastructure.database import Database
 from nexus.infrastructure.database.repositories import Notifications, Phones, SettingsTable
 from nexus.phone.identity import Identity
 from nexus.phone.link import PHONES, LinkError, May, PhoneLink
+from nexus.phone.parcels import Parcels
 from nexus.security.audit import AuditTrail
 from nexus.security.secrets import SecretStore
 from tests.fakes import HOME, OFFICE, FakeListen, FakeNetwork, FakePhone
@@ -23,6 +26,7 @@ class NoOrders:
         self.given: list[tuple[str, str, str]] = []
         self.answers: list[tuple[str, str, str, str, bool]] = []
         self.stopped: list[tuple[str, str]] = []
+        self.came: list[tuple[str, list[str]]] = []
         self.problem: Exception | None = None
 
     async def give(self, phone: dict[str, Any], order: str, text: str) -> None:
@@ -39,6 +43,9 @@ class NoOrders:
         self.stopped.append((phone["name"], plan))
         return True
 
+    def received(self, phone: dict[str, Any], files: list[Path]) -> None:
+        self.came.append((phone["name"], [file.name for file in files]))
+
 
 class Desk:
     """Everything a link needs, with nothing of a real computer in it."""
@@ -50,6 +57,8 @@ class Desk:
         self.listen = FakeListen()
         self.picture: dict[str, Any] = {"computer": "desk", "said": []}
         self.orders = NoOrders()
+        self._folder = tempfile.TemporaryDirectory(prefix="nexus-phone-")
+        self.parcels = Parcels(Path(self._folder.name) / "Downloads")
         self.tray: list[tuple[bool, int]] = []
         self.link = self.start()
 
@@ -64,11 +73,17 @@ class Desk:
             Notifications(self.database),
             lambda _phone, may: {**self.picture, "orders": "order" in may},
             self.orders,  # type: ignore[arg-type]
+            self.parcels,
             network=self.network,
             computer="DESKTOP-Walid",
             listen=self.listen,
             tray=lambda open, watching: self.tray.append((open, watching)),
         )
+
+    async def close(self) -> None:
+        await self.link.close()
+        self.database.close()
+        self._folder.cleanup()
 
     def kinds(self) -> list[str]:
         return [entry.kind for entry in reversed(self.audit.read(100))]
@@ -88,8 +103,7 @@ class Desk:
 async def desk() -> AsyncIterator[Desk]:
     found = Desk()
     yield found
-    await found.link.close()
-    found.database.close()
+    await found.close()
 
 
 # -- off, on, and off again -----------------------------------------------------------------------

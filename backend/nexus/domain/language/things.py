@@ -72,6 +72,10 @@ class Context:
 
     recent: tuple[Target, ...] = ()
     last: tuple[Goal, ...] = ()
+    # The request is written on the user's phone.
+    on_the_phone: bool = False
+    # A model has done something since. “It” is then what the model found or made, and the lists above know nothing of it.
+    by_model: bool = False
 
     @property
     def navigating(self) -> bool:

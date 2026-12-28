@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { devices, expect, type Page, test, webkit } from '@playwright/test'
-import { createHash, X509Certificate } from 'node:crypto'
+import { createHash, randomBytes, X509Certificate } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { get } from 'node:https'
 import { networkInterfaces as cards } from 'node:os'
@@ -566,10 +567,29 @@ test('a phone is added at the desk, gives orders, asks before a change, and is r
   await ask.getByRole('button', { name: 'No' }).click()
   await expect(ask).toHaveCount(0)
 
+  // So are files. What the phone sends lands in one folder, and NEXUS says that it is there.
+  const add = phone.getByRole('button', { name: 'Add files' })
+  await expect(add).toBeHidden()
+  await page.getByRole('button', { name: 'Walid’s iPhone is watching' }).click()
+  await page.getByRole('switch', { name: 'Walid’s iPhone may exchange files' }).click()
+  await expect(add).toBeVisible()
+  const photo = randomBytes(5 * 1024 ** 2)
+  await phone.locator('#files').setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: photo })
+  await expect(last('nexus')).toHaveText('photo.jpg is here, in Downloads/NEXUS.')
+  expect(readFileSync(`${home}/Downloads/NEXUS/photo.jpg`).equals(photo)).toBe(true)
+  // The other way goes only what was asked for, and one touch saves it.
+  await write('send me tea.md')
+  const given = phone.locator('.ask.file')
+  await expect(given.getByRole('heading')).toHaveText('tea.md')
+  await accessible(phone)
+  const [saved] = await Promise.all([phone.waitForEvent('download'), given.getByRole('button', { name: 'Save' }).click()])
+  expect(readFileSync(await saved.path(), 'utf8')).toContain('Green tea is brewed')
+  await expect(given).toHaveCount(0)
+
   // The key stays in the phone: after the page is opened again it is still known, without a code.
   await phone.reload()
   await expect(phone.locator('#link')).toHaveText('Live')
-  await expect(last('user')).toHaveText('Shut down the computer')
+  await expect(last('user')).toHaveText('send me tea.md')
 
   // Removed at the desk: from that moment the phone is a stranger.
   await page.getByRole('button', { name: 'Walid’s iPhone is watching' }).click()
@@ -587,7 +607,7 @@ test('a phone is added at the desk, gives orders, asks before a change, and is r
   expect(written.map((entry) => entry.kind).reverse()).toEqual([
     'phone.certificate', 'phone.on', 'phone.welcome.opened', 'phone.pairing.opened', 'phone.pairing.asked', 'phone.paired', 'phone.connected',
     'phone.order', 'phone.order', 'phone.order', 'phone.order', 'phone.allowed', 'phone.allowed', 'phone.order', 'phone.allowed', 'phone.order',
-    'phone.removed', 'phone.off',
+    'phone.allowed', 'phone.file', 'phone.order', 'phone.offered', 'phone.removed', 'phone.off',
   ])
   await pocket.close()
   await safari?.close()

@@ -45,6 +45,7 @@ from nexus.infrastructure.web import Web
 from nexus.phone.link import PhoneLink
 from nexus.phone.network import Network
 from nexus.phone.orders import Orders
+from nexus.phone.parcels import Parcels
 from nexus.phone.sight import Sight
 from nexus.providers import LanguageModel, Mind
 from nexus.security import AuditTrail, Policy
@@ -289,8 +290,8 @@ def build(
         loudspeaker or SystemLoudspeaker(),
         recorder=recorder,
     )
-    orders = Orders(operator, runner, conversations, audit)
-    sight = Sight(monitor, runner, operator, assistant, conversations, orders.thread)
+    orders, parcels = Orders(operator, runner, conversations, audit), Parcels(box.places.home / "Downloads")
+    sight = Sight(monitor, runner, operator, assistant, conversations, orders.thread, parcels.offers)
     phone = PhoneLink(
         SettingsTable(database),
         Phones(database),
@@ -300,10 +301,11 @@ def build(
         notifications,
         sight.now,
         orders,
+        parcels,
         network,
         tray=shell.phone,
     )
-    runner.phone_may = phone.may
+    runner.phone_may, box.phones = phone.may, phone
     return Nexus(
         paths,
         database,

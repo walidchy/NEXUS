@@ -189,6 +189,15 @@ describe('the page of Phone Link in Settings', () => {
     expect(calls()).toEqual(['PATCH /phone/phones/phone_2 {"may":["order","power"]}', 'PATCH /phone/phones/phone_2 {"may":[]}'])
   })
 
+  it('lets a phone exchange files, and says where they land and what it cannot do', async () => {
+    await show(link({ phones: [paired({ may: ['order', 'power'] })] }))
+    expect(screen.getByText(/lands in Downloads, in a folder called NEXUS\. It gets only a file that you ask NEXUS to give it/)).toBeDefined()
+    next = link({ phones: [paired({ may: ['order', 'power', 'files'] })] })
+    await userEvent.click(screen.getByRole('switch', { name: 'Walid’s iPhone may exchange files' }))
+    expect(await screen.findByText(/and may give orders, switch this computer off, and exchange files\./)).toBeDefined()
+    expect(calls()).toEqual(['PATCH /phone/phones/phone_1 {"may":["order","power","files"]}'])
+  })
+
   it('adds a phone in two steps: the certificate with its fingerprint, then the code', async () => {
     await show(link())
     next = link({ welcome: { page: 'http://192.168.1.20:8723/ticket', seconds: 900 } })

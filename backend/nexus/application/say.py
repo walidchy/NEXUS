@@ -188,6 +188,26 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "La lecture de l'écran est désactivée, et ne s'active que sur l'ordinateur.",
         "9rayt l-ecran metfiya, w katch3el ghir mn l-PC.",
     ),
+    "phone.file": (
+        "{name} is here, in {folder}.",
+        "{name} est là, dans {folder}.",
+        "{name} wsel, f {folder}.",
+    ),
+    "phone.files": (
+        "{count} files are here, in {folder}.",
+        "{count} fichiers sont là, dans {folder}.",
+        "{count} fichiers weslo, f {folder}.",
+    ),
+    "phone.send": (
+        "Give {name} to the phone",
+        "Donner {name} au téléphone",
+        "N3ti {name} l tilifoun",
+    ),
+    "fact.for_phone": (
+        "{name} lies ready on {phone}. Save it there within half an hour.",
+        "{name} est prêt sur {phone}. Enregistre-le là-bas dans la demi-heure.",
+        "{name} wajed f {phone}. 3ndek ness sa3a bach takhdou.",
+    ),
     "phone.automation": (
         "It changes something each time, so it is turned on at the computer. It is there in this conversation.",
         "Elle change quelque chose à chaque fois, donc elle s'active sur l'ordinateur. Elle t'y attend dans cette "

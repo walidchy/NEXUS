@@ -12,7 +12,9 @@ from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, V
 from nexus.domain.plan import SATISFIED, Origin, Plan, Risk, Step, order
 from nexus.infrastructure.detect import Project
 from nexus.security.commands import Rating, rate_file
+from nexus.security.places import Forbidden
 from nexus.security.policy import Policy, Scope, fingerprint
+from nexus.tools.apps import to_look_at
 from nexus.tools.base import Params, Registry, Tool, Toolbox, ToolError
 from nexus.tools.playing import found_on
 
@@ -250,6 +252,8 @@ class Planner:
                 return [_Draft("files.move", {"path": target.id, "destination": goal.destination})]
             case Verb.DELETE if target:
                 return [_Draft("files.trash", {"path": target.id})]
+            case Verb.SEND if target:
+                return [_Draft("phone.send", {"path": target.id})]
             case Verb.ORGANISE if target:
                 return [_Draft("files.organise", {"path": target.id})]
             case Verb.EXPLAIN:
@@ -399,7 +403,7 @@ class Planner:
             case Kind.ADDRESS:
                 return [_Draft("web.open", {"address": id, "label": label, **self._browser(using)})]
             case Kind.PATH:
-                return [_Draft("folder.open", {"path": id})]
+                return [_Draft("files.open" if self._to_look_at(id) else "folder.open", {"path": id})]
             case Kind.SITE:
                 where = site(id)
                 address, name = (where.address, where.name) if where else (f"https://{id}", label)
@@ -410,6 +414,13 @@ class Planner:
                 start = self._part(Verb.START, project, role)
                 return [*start, self._page(project, start[-1])]
         raise ToolError(f"I cannot open {label}.")
+
+    def _to_look_at(self, said: str) -> bool:
+        """Whether this is a file that opens in its own program. Of any other file the folder is shown."""
+        try:
+            return to_look_at(self._box.places.locate(said))
+        except Forbidden:
+            return False
 
     def _editor(self, wanted: Target | None) -> str:
         """The editor a project is to be opened in, by the name its own command has. Empty for the usual one."""

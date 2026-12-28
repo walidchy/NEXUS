@@ -25,6 +25,7 @@ class Verb(StrEnum):
     LIST = "list"
     CREATE = "create"
     MOVE = "move"
+    SEND = "send"  # a file, to the user's own phone
     DELETE = "delete"
     ORGANISE = "organise"
     REMEMBER = "remember"

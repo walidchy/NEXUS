@@ -19,7 +19,7 @@ from nexus.infrastructure.database.repositories import Plans
 from nexus.security.audit import AuditTrail
 from nexus.security.places import Forbidden
 from nexus.security.policy import Approval, AtTheDesk, Mismatch, Policy, Scope, fingerprint
-from nexus.tools.base import Outcome, Params, Registry, Tool, Toolbox, ToolError
+from nexus.tools.base import ORDERED_BY, Outcome, Params, Registry, Tool, Toolbox, ToolError
 
 log = logging.getLogger(__name__)
 APPROVAL_SECONDS = 15 * 60
@@ -170,6 +170,7 @@ class Runner:
     async def _perform(self, plan: Plan, step: Step) -> None:
         tool = self._registry.get(step.tool)
         params = self._registry.validate(step.tool, step.params)
+        ORDERED_BY.set(plan.origin.phone)
         step.started_at, started = stamp(), time.perf_counter()
         step.attempts += 1
         try:

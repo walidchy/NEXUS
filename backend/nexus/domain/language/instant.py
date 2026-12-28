@@ -42,6 +42,7 @@ PLAIN = frozenset(
         Verb.LIST,
         Verb.REVIEW,
         Verb.BRIEF,
+        Verb.SEND,
         Verb.UNDO,
         Verb.REPEAT,
         Verb.CANCEL,
@@ -54,7 +55,7 @@ PLAIN = frozenset(
 # These carry the user's own words: the text of a reminder, the name of a song. Unknown words belong there.
 _OWN_WORDS = frozenset({Verb.REMIND, Verb.PLAY, Verb.SEARCH, Verb.REMEMBER, Verb.FORGET, Verb.RECALL})
 # Read only when nothing else is said, so there is nothing left to look for.
-_NOTHING_ELSE = frozenset({Verb.POWER, Verb.ALLOW, Verb.GREET})
+_NOTHING_ELSE = frozenset({Verb.POWER, Verb.ALLOW, Verb.GREET, Verb.SEND})
 # What the grammar asks back about by itself, better than a model would, because it is about things that are there:
 # "which of these two?", "what about it?". A name that nothing goes by is no such question. "The last file I
 # downloaded" was taken for File Explorer, and "my portfolio" asked for its address, although a model was there.

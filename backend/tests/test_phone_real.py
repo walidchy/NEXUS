@@ -8,15 +8,18 @@ import asyncio
 import hashlib
 import json
 import re
+import secrets
 import socket
 import ssl
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import httpx
 import pytest
 
 from nexus.phone.link import Listening, listen
 from nexus.phone.network import Card, Network
+from nexus.phone.parcels import PIECE
 from tests.fakes import FakeNetwork, FakePhone
 from tests.test_phone_link import Desk
 
@@ -88,8 +91,7 @@ async def home() -> AsyncIterator[Home]:
     await found.link.turn_on()
     assert found.link.view.state == "on", found.link.view
     yield found
-    await found.link.close()
-    found.desk.database.close()
+    await found.desk.close()
 
 
 async def test_a_phone_that_trusts_the_computer_reaches_the_page_over_https(home: Home) -> None:
@@ -158,6 +160,29 @@ async def test_an_order_of_two_thousand_letters_arrives_whole_and_the_answer_com
         assert home.link.allow(phone.id, [])
         refused = await client.post("/order", content=body, headers=phone.header("POST", "/order", body))
         assert (refused.status_code, refused.json()) == (403, {"error": "permission"})
+
+
+async def test_a_file_of_nine_megabytes_goes_there_and_back(home: Home, tmp_path: Path) -> None:
+    phone, key, content = FakePhone(), "a-film-of-the-phone", secrets.token_bytes(9 * 1024**2 + 5)
+    async with await home.phone() as client:
+        await home.pair(client, phone)
+        assert home.link.allow(phone.id, ["order", "files"])
+        body = json.dumps({"file": key, "name": "film.mp4", "size": len(content)}).encode()
+        way = (await client.post("/file", content=body, headers=phone.header("POST", "/file", body))).json()
+        while "name" not in way:
+            path, piece = f"/file/{key}/{way['next']}", content[way["next"] * PIECE :][:PIECE]
+            taken = await client.post(path, content=piece, headers=phone.header("POST", path, piece))
+            assert taken.status_code == 200, taken.text
+            way = taken.json()
+        assert way == {"next": 3, "name": "film.mp4"}
+        assert (home.desk.parcels.folder / "film.mp4").read_bytes() == content
+
+        (tmp_path / "back.mp4").write_bytes(content)
+        home.link.hand(tmp_path / "back.mp4")
+        offer = home.desk.parcels.offers(phone.id)[0]
+        paths = [f"/ready/{offer.id}/{number}" for number in range(3)]
+        back = [(await client.get(path, headers=phone.header("GET", path))).content for path in paths]
+        assert b"".join(back) == content
 
 
 async def test_a_phone_that_goes_away_is_noticed(home: Home) -> None:

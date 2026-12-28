@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 
-from nexus.domain.language import arabic, control, topics
+from nexus.domain.language import arabic, control, sending, topics
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language.frame import SMALL, Frame, frame, without_tail
 from nexus.domain.language.known import PLAYERS
@@ -246,6 +246,9 @@ class Grammar:
         project = mentioned or self.catalogue.current
         if _is_greeting(whole):
             return _Read.goal(Verb.GREET, source)
+        file = sending.for_the_phone(clause.whole[clause.frame.end :], self.catalogue.context.on_the_phone)
+        if file is not None:
+            return self._send(file, source, recent)
         if verb is None and _is_thanks(whole):
             return _Read.goal(Verb.GREET, source, text="thanks")
         if verb in _TAKES_REST:
@@ -839,6 +842,13 @@ class Grammar:
             return _Read.goal(Verb.CREATE, source, target=Target(kind=Kind.PATH, id=place, label=place), text=name)
         note = quoted(source) or _strip_filler(text, clause.body, extra={"note", "called", "that", "que", ":"})
         return _Read.goal(Verb.CREATE, source, text=note) if note else _Read.why(source, "no_target")
+
+    @staticmethod
+    def _send(file: str, source: str, recent: list[Target]) -> _Read:
+        """`file` is empty for “it”: the last file that was spoken about."""
+        it = (thing for thing in recent if thing.kind is Kind.PATH and sending.is_file(thing.id))
+        target = Target(kind=Kind.PATH, id=file, label=file) if file else next(it, None)
+        return _Read.goal(Verb.SEND, source, target=target) if target else _Read.why(source, "no_target")
 
     def _files(self, text: str, verb: Verb, clause: _Clause, source: str, recent: list[Target]) -> _Read:
         paths = [word.text for word in clause.body if is_path(word.text)]

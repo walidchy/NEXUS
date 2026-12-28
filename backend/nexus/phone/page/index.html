@@ -92,7 +92,10 @@
       <span id="ends-when"></span><button id="ends-no" type="button" class="chip">Keep it on</button>
     </div>
     <section id="asks" class="asks" aria-label="What NEXUS asks" aria-live="polite"></section>
+    <section id="ready" class="asks" aria-label="Files for this phone" aria-live="polite"></section>
     <form id="order" class="order" novalidate hidden>
+      <button id="attach" type="button" class="side" aria-label="Add files" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <input id="files" type="file" class="unseen" tabindex="-1" aria-hidden="true" multiple>
       <label for="text" class="unseen">Write to NEXUS</label>
       <textarea id="text" rows="1" maxlength="2000" placeholder="Write to NEXUS" enterkeyhint="send" autocomplete="off"
                 autocorrect="off" autocapitalize="sentences" spellcheck="false"></textarea>

@@ -7,6 +7,7 @@ decides, the runner acts and looks again, and the audit trail keeps it.
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
@@ -16,6 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.security.policy import Scope
+
+# The phone whose order is being carried out, by its id. “Send it to me” means that one.
+ORDERED_BY: ContextVar[str] = ContextVar("ordered_by", default="")
 
 if TYPE_CHECKING:
     from nexus.application.bus import Bus
@@ -32,6 +36,7 @@ if TYPE_CHECKING:
     from nexus.providers import Mind
     from nexus.security import Places
     from nexus.settings import SettingsStore
+    from nexus.tools.phone import Phones
 
 
 class Params(BaseModel):
@@ -85,6 +90,8 @@ class Toolbox:
     web: "Web"
 
     data_folder: Any = None
+    # The phones that are paired, once they can be reached: see `tools/phone.py`.
+    phones: "Phones | None" = None
     _places: "tuple[Any, Places] | None" = field(default=None, repr=False)
 
     @property

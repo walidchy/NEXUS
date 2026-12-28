@@ -8,6 +8,7 @@ say yes to is decided where every yes is judged (`Runner.from_afar`).
 import asyncio
 from collections import OrderedDict
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 from nexus.application.operator import Operator, Reply
@@ -63,6 +64,11 @@ class Orders:
         reply = await self._operator.submit(text, self.thread(id) or self._fresh(), "phone", name, phone=id)
         self._threads[id] = reply.conversation
         return reply
+
+    def received(self, phone: dict[str, Any], files: list[Path]) -> None:
+        """Files came from this phone. They stand in its conversation, so “open it” and “move them” are about them."""
+        id = str(phone["id"])
+        self._threads[id] = self._operator.received(files, self.thread(id) or self._fresh(), str(phone["name"]))
 
     def answer(self, phone: dict[str, Any], plan: str, step: str, seal: str, yes: bool) -> None:
         """The answer to a step that waits. `seal` is the mark of exactly what the phone showed.

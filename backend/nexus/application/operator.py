@@ -10,7 +10,9 @@ import asyncio
 import logging
 import re
 import time
+from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, PrivateAttr
@@ -200,7 +202,7 @@ class Operator:
             return "an order"
         return "a question" if read or (self._mind.model is not None and said_to_an_assistant(text)) else ""
 
-    def catalogue(self, conversation: str | None = None) -> Catalogue:
+    def catalogue(self, conversation: str | None = None, away: bool = False) -> Catalogue:
         projects = self._box.projects.all()
         aliases = self._box.memory.aliases()
         apps = self._box.applications
@@ -226,7 +228,7 @@ class Operator:
             current=self._box.projects.last_used(),
             own=tuple(self._own(self._box.memory.owned())),
             browsers=browsers,
-            context=self._context.get(conversation or "", Context()),
+            context=replace(self._context.get(conversation or "", Context()), on_the_phone=away),
         )
 
     @staticmethod
@@ -270,7 +272,25 @@ class Operator:
         seen: dict[tuple[str, str], Target] = {}
         for target in [*fresh, *before.recent]:
             seen.setdefault((target.kind.value, target.id), target)
-        self._context[chat] = Context(recent=tuple(seen.values())[:8], last=tuple(goals) or before.last)
+        self._context[chat] = Context(
+            recent=tuple(seen.values())[:8],
+            last=tuple(goals) or before.last,
+            by_model=before.by_model and not fresh,
+        )
+
+    def received(self, files: list[Path], conversation: str | None, device: str) -> str:
+        """Files have come from a phone. They are a turn of the conversation, so that the next order is about them."""
+        language = self._language(self._latest.language if self._latest else Language.ENGLISH)
+        names = ", ".join(file.name for file in files[:8]) + ("…" if len(files) > 8 else "")
+        chat = self._conversations.open(conversation, title=names)
+        before = self._context.get(chat, Context())
+        came = [Target(kind=Kind.PATH, id=str(file), label=file.name) for file in files[:4]]
+        self._context[chat] = Context(recent=(*came, *before.recent)[:8], last=before.last)
+        self._say("user", chat, names, language, "phone", {**(_from(device) or {}), "files": len(files)})
+        key = "phone.file" if len(files) == 1 else "phone.files"
+        folder = "/".join(files[0].parent.parts[-2:])
+        self._say("nexus", chat, say(key, language, name=names, count=len(files), folder=folder), language)
+        return chat
 
     def expect(self) -> None:
         """NEXUS was called. While the request is still being said, a model on this computer loads, and the project
@@ -303,7 +323,7 @@ class Operator:
         ):
             self.lifecycle = Lifecycle()
         self.enter(Phase.UNDERSTANDING)
-        grammar = Grammar(self.catalogue(chat))
+        grammar = Grammar(self.catalogue(chat, away))
         suggested, self._suggested = self._suggested, None
         meant = suggested is not None and conversation in {None, suggested.chat} and time.monotonic() < suggested.until
         if suggested and meant and command_of(text) == "yes":
@@ -354,7 +374,7 @@ class Operator:
             reasons & _NO_PROJECT and await self.look_for_projects()
         ):
             # It came to this computer since the list was read, or NEXUS has only just started.
-            reading = Grammar(self.catalogue(chat)).read(text)
+            reading = Grammar(self.catalogue(chat, away)).read(text)
             goals, unclear = list(reading.goals), list(reading.unclear)
         if (definition := self._defines(chat, text)) and all(item.reason == "no_action" for item in unclear):
             # It is remembered through the same step as "remember that…", and what was asked before is done now.
@@ -366,7 +386,7 @@ class Operator:
             if away:
                 return self._answer(chat, say("phone.screen", language), language, well=False)
             return self._offer_the_screen(chat, text, language)
-        if self._mind.model is not None and not self._for_grammar(chat, grammar, reading, goals, unclear):
+        if self._mind.model is not None and not self._for_grammar(grammar, reading, goals, unclear):
             return await self._work(chat, text, language, origin, said)
         aside = [goal for goal in goals if goal.verb in _ASIDE]
         if aside and len(goals) == len(aside) and not unclear:
@@ -521,17 +541,20 @@ class Operator:
 
     # -- who takes a sentence -----------------------------------------------------------------
 
-    def _for_grammar(
-        self, chat: str, grammar: Grammar, reading: Understanding, goals: list[Goal], unclear: list[Unclear]
-    ) -> bool:
+    @staticmethod
+    def _for_grammar(grammar: Grammar, reading: Understanding, goals: list[Goal], unclear: list[Unclear]) -> bool:
         """Whether the grammar keeps this sentence although a model is there to think about it."""
+        context = grammar.catalogue.context
         if unclear and all(item.reason in ASKED_BACK for item in unclear):
             # "Which one?": the grammar asks back about what it half understood, and does the rest. Not when the
             # rest is a task ("write a script that says hi, and run it"), and not right after the model has done
             # one: "run it" is then about what it made.
-            last = self._latest
-            follows = last is not None and last.conversation == chat and last.origin.by == "model"
-            return not follows and all(goal.verb in PLAIN for goal in goals)
+            return not context.by_model and all(goal.verb in PLAIN for goal in goals)
+        if context.by_model:
+            # “Open it”, after a model has found something, is about that. The rules would open what they knew last.
+            alone = replace(grammar.catalogue, context=Context(on_the_phone=context.on_the_phone))
+            if Grammar(alone).read(reading.text).goals != reading.goals:
+                return False
         return read_whole(grammar, reading.model_copy(update={"goals": tuple(goals), "unclear": tuple(unclear)}))
 
     # -- a task for the model -----------------------------------------------------------------
@@ -580,6 +603,7 @@ class Operator:
             "plan.created", {"request": text, "steps": [], "read_by": "model", "channel": origin.channel}, plan.id
         )
         self._latest = plan
+        self._context[chat] = replace(self._context.get(chat, Context()), by_model=True)
         self._start(self._think(plan, origin.channel == "voice"), f"task {plan.id}")
         await asyncio.sleep(0)  # the task is registered before anyone can ask about it
         return Reply(conversation=chat, message=said, plan=public(plan), phase=self.lifecycle.phase)

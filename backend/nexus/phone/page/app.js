@@ -40,6 +40,15 @@ const WORDS = {
   power: { Lock: 'Lock the computer', Sleep: 'Put the computer to sleep', Restart: 'Restart the computer', 'Shut down': 'Shut down the computer' },
   lost: 'The computer does not answer. Is it on and awake, on this Wi-Fi, with Phone Link turned on?',
   down: 'The computer went down, as it was told. After a restart it is here again once you have signed in there.',
+  notSent: {
+    0: 'The computer did not answer.',
+    401: 'This phone is no longer paired.',
+    403: 'This phone may not send files. It can be allowed at the computer: Settings, Phone.',
+    410: 'It took too long. Send it again.',
+    413: 'This is too large: 200 MB is the most.',
+    429: 'Too many at once. Wait a moment.',
+    507: 'The disk of the computer is full.',
+  },
   notTaken: {
     400: 'NEXUS could not read this.',
     401: 'This phone is no longer paired.',
@@ -124,7 +133,7 @@ let skew = 0
 async function stamp(method, path, body) {
   const at = Date.now() + skew
   me.number = Math.max(at, me.number + 1)
-  const digest = base64(await crypto.subtle.digest('SHA-256', text.encode(body)))
+  const digest = base64(await crypto.subtle.digest('SHA-256', typeof body === 'string' ? text.encode(body) : body))
   const lines = ['NEXUS-PHONE-1', me.door, me.phone, method, path, at, me.number, digest].join('\n')
   const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, me.key, text.encode(lines))
   return `NEXUS-PHONE ${me.phone}.${at}.${me.number}.${base64(signature)}`
@@ -237,6 +246,10 @@ let picture = {}
 let cores = []
 /** What was written here and is not in the picture yet. */
 let mine = []
+/** Files on their way to the computer. They go one after the other. */
+let sending = []
+/** Files of the computer that this phone has fetched, by the name the computer gave each. */
+const fetched = new Map()
 
 function make(kind, className, words) {
   const node = document.createElement(kind)
@@ -292,6 +305,7 @@ function draw() {
   $('order').hidden = $('more').hidden = !orders
   $('power').hidden = !may.includes('power')
   $('no-power').hidden = !$('power').hidden
+  $('attach').hidden = !may.includes('files')
   $('where').textContent = picture.computer
 
   const colour = phase === 'awaiting_approval' ? 'asks' : !orders && (voice === 'error' || phase === 'failed') ? 'wrong' : 'calm'
@@ -326,6 +340,7 @@ function draw() {
   const shown = plans.filter((plan) => !orders || plan.steps.length > 1 || !plan.asks.length)
   place($('plans'), shown, (plan) => plan.id || plan.request, buildPlan, fillPlan)
   place($('asks'), orders ? asks : [], (ask) => `${ask.plan} ${ask.step} ${ask.seal}`, buildAsk, fillAsk)
+  place($('ready'), picture.ready || [], (file) => file.id, buildReady, fillReady)
   drawEnd()
   settle()
 }
@@ -351,6 +366,7 @@ function drawThread() {
   const lines = (picture.said || []).map((line, at) => ({ ...line, key: line.id || String(at) }))
   if (picture.orders && picture.writing) lines.push({ by: 'nexus', text: picture.writing, key: 'writing' })
   if (picture.orders) for (const { name, text, state, problem } of mine) lines.push({ by: 'user', text, state, problem, key: name })
+  if (picture.orders) for (const { key, name, state, part, problem } of sending) lines.push({ by: 'user', text: name, state, part, problem, key })
   place($('said'), lines, (line) => line.key, buildLine, fillLine)
   $('empty').hidden = !picture.orders || lines.length > 0
 }
@@ -367,8 +383,16 @@ function fillLine(node, line) {
   node.dataset.state = line.state || ''
   words.textContent = line.text
   const buttons = (line.choices || []).map((choice) => button('chip', choice.label, () => give(choice.say)))
-  if (line.state === 'sending') chips.replaceChildren(make('span', 'quiet', 'Sending…'))
-  else if (line.state === 'lost') {
+  if (line.state === 'sending') chips.replaceChildren(make('span', 'quiet', line.part === undefined ? 'Sending…' : `Sending… ${line.part}%`))
+  else if (line.state === 'waits') chips.replaceChildren(make('span', 'quiet', 'Waits for its turn'))
+  else if (line.state === 'stuck') {
+    const file = sending.find((other) => other.key === line.key)
+    const drop = () => {
+      sending = sending.filter((other) => other !== file)
+      drawThread()
+    }
+    chips.replaceChildren(make('span', 'problem', line.problem), button('chip', 'Send again', () => carry(file)), button('chip', 'Delete', drop))
+  } else if (line.state === 'lost') {
     const order = mine.find((other) => other.name === line.key)
     const drop = () => {
       mine = mine.filter((other) => other !== order)
@@ -446,6 +470,157 @@ function grow() {
   field.style.height = 'auto'
   field.style.height = `${field.scrollHeight + 2}px`
   $('send').disabled = !field.value.trim()
+}
+
+// -- files ------------------------------------------------------------------------------------------
+
+const PIECE = 4 * 1024 * 1024
+/** Up to this size a file for the phone is fetched before anybody touches it. */
+const AT_ONCE = 25 * 1024 * 1024
+const KINDS = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', mp3: 'audio/mpeg', wav: 'audio/wav', txt: 'text/plain', csv: 'text/csv', md: 'text/plain', zip: 'application/zip', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }
+
+const size = (bytes) => (bytes < 1024 ? `${bytes} bytes` : bytes < 1024 ** 2 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`)
+
+function pick(event) {
+  for (const file of event.target.files) sending.push({ key: base64(crypto.getRandomValues(new Uint8Array(18))), name: file.name || 'file', file, state: 'waits', part: 0, problem: '' })
+  // The same file can be chosen a second time only when the field is empty again.
+  event.target.value = ''
+  atEnd = true
+  drawThread()
+  settle()
+  void next()
+}
+
+/** The next file that waits, as long as none is on its way. */
+async function next() {
+  if (sending.some((one) => one.state === 'sending')) return
+  const waits = sending.find((one) => one.state === 'waits')
+  if (waits) await carry(waits)
+}
+
+/** One file, piece by piece. When the way breaks, the computer says with which piece to go on. */
+async function carry(one) {
+  Object.assign(one, { state: 'sending', problem: '' })
+  drawThread()
+  let answer = 0
+  for (let attempt = 0; attempt < 4 && one.state === 'sending'; attempt += 1) {
+    if (attempt) await pause(attempt * 1500)
+    try {
+      const begun = await ask('POST', '/file', JSON.stringify({ file: one.key, name: one.name, size: one.file.size }))
+      answer = begun.status
+      if (answer === 429) continue
+      let said = begun.ok ? await begun.json() : null
+      while (said && !said.name) {
+        const bytes = await one.file.slice(said.next * PIECE, (said.next + 1) * PIECE).arrayBuffer()
+        const taken = await ask('POST', `/file/${one.key}/${said.next}`, bytes)
+        answer = taken.status
+        said = taken.ok ? await taken.json() : null
+        if (!said) break
+        attempt = 0
+        one.part = one.file.size ? Math.min(100, Math.round((said.next * PIECE * 100) / one.file.size)) : 100
+        drawThread()
+      }
+      if (said) one.state = 'taken'
+      // Too much at once is tried again, and so is a file that the computer has forgotten in the meantime.
+      if (![200, 410, 429].includes(answer)) break
+    } catch (error) {
+      answer = 0
+      console.warn(error)
+    }
+  }
+  if (one.state === 'taken') {
+    // The computer says in a moment that it is there, in a line of its own.
+    setTimeout(() => {
+      sending = sending.filter((other) => other !== one)
+      drawThread()
+    }, 2500)
+  } else Object.assign(one, { state: 'stuck', problem: `Not sent. ${WORDS.notSent[answer] || `The computer answered ${answer}.`}` })
+  drawThread()
+  void next()
+}
+
+/** A file that a plan has laid ready for this phone. */
+function buildReady() {
+  const node = make('article', 'ask file')
+  const two = make('div', 'two')
+  const drop = button('no', 'Not now', () => done(node))
+  const save = button('yes', 'Save', () => void keep(node))
+  two.append(drop, save)
+  const problem = make('p', 'problem')
+  problem.hidden = true
+  node.append(make('h2'), make('p', 'why'), problem, two)
+  return node
+}
+
+function fillReady(node, file) {
+  node.file = file
+  node.children[0].textContent = file.name
+  showReady(node)
+  if (file.size <= AT_ONCE && !fetched.has(file.id)) void fetchReady(node)
+}
+
+function showReady(node, problem = '') {
+  const { id, size: bytes } = node.file
+  const here = fetched.get(id)
+  node.children[1].textContent = `A file for this phone, ${size(bytes)}`
+  node.children[2].textContent = problem
+  node.children[2].hidden = !problem
+  const save = node.querySelector('.yes')
+  save.disabled = here !== undefined && !(here instanceof Blob)
+  save.textContent = here instanceof Blob ? 'Save' : here === undefined ? 'Fetch' : `Fetching… ${here}%`
+}
+
+async function fetchReady(node) {
+  const { id, name, size: bytes } = node.file
+  const parts = []
+  fetched.set(id, 0)
+  showReady(node)
+  try {
+    for (let number = 0; number * PIECE < bytes || number === 0; number += 1) {
+      const piece = await ask('GET', `/ready/${id}/${number}`, '')
+      if (!piece.ok) throw new Error(`The computer answered ${piece.status}`)
+      parts.push(await piece.arrayBuffer())
+      fetched.set(id, Math.min(100, Math.round(((number + 1) * PIECE * 100) / Math.max(1, bytes))))
+      showReady(node)
+    }
+    fetched.set(id, new Blob(parts, { type: KINDS[name.split('.').pop().toLowerCase()] || 'application/octet-stream' }))
+    showReady(node)
+  } catch (error) {
+    console.warn(error)
+    fetched.delete(id)
+    showReady(node, 'It could not be fetched. The file may have changed.')
+  }
+}
+
+/** Saving needs a touch of its own: a phone opens its sheet for a file only right after one. */
+async function keep(node) {
+  const { id, name } = node.file
+  const blob = fetched.get(id)
+  if (!(blob instanceof Blob)) return fetchReady(node)
+  const file = new File([blob], name, { type: blob.type })
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] })
+    } catch (error) {
+      // The sheet was closed without choosing anything: the file stays ready.
+      if (error.name === 'AbortError') return
+      console.warn(error)
+      return showReady(node, 'This phone did not take it.')
+    }
+  } else {
+    const way = make('a')
+    way.href = URL.createObjectURL(blob)
+    way.download = name
+    way.click()
+    setTimeout(() => URL.revokeObjectURL(way.href), 60000)
+  }
+  await done(node)
+}
+
+async function done(node) {
+  fetched.delete(node.file.id)
+  node.remove()
+  await send('/taken', { file: node.file.id })
 }
 
 // -- a plan that runs, and its questions ------------------------------------------------------------
@@ -645,7 +820,9 @@ async function forget() {
 function alone() {
   picture = {}
   mine = []
-  for (const id of ['said', 'plans', 'asks']) $(id).replaceChildren()
+  sending = []
+  fetched.clear()
+  for (const id of ['said', 'plans', 'asks', 'ready']) $(id).replaceChildren()
   $('app').removeAttribute('data-orders')
   $('computer').textContent = ''
   $('more').hidden = $('drawer').hidden = true
@@ -690,6 +867,8 @@ function furnish() {
   }))
   $('power').replaceChildren(...power)
   $('ends-no').addEventListener('click', () => give('Cancel the shut down'))
+  $('attach').addEventListener('click', () => $('files').click())
+  $('files').addEventListener('change', pick)
   setInterval(() => picture.ends && drawEnd(), 1000)
   const view = window.visualViewport
   for (const event of ['resize', 'scroll']) (view || window).addEventListener(event, fit)

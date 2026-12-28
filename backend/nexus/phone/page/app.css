@@ -184,6 +184,10 @@ textarea::placeholder { color: var(--faint); opacity: 1; }
 textarea:focus-visible { border-color: var(--cyan); }
 button.send { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; margin: 0; border-radius: 50%; }
 button.send:disabled { opacity: 1; background: var(--raised); color: var(--faint); }
+button.side { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; margin: 0 -.15rem 0 -.35rem; border-radius: 50%; background: transparent; color: var(--soft); }
+.side svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentcolor; stroke-width: 1.8; stroke-linecap: round; }
+.ask.file { border-color: var(--line-strong); }
+.ask.file .yes { background: var(--cyan); }
 .send svg { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentcolor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 button { transition: transform .14s cubic-bezier(.23, 1, .32, 1); }
 button:active:not(:disabled) { transform: scale(.97); }

@@ -4,6 +4,7 @@ import { QR } from '@/components/QR'
 import { Button, Card, cx, Switch } from '@/components/ui'
 import { api, call } from '@/lib/api'
 import { when } from '@/lib/format'
+import { allowed, MAY } from '@/lib/phone'
 import type { PhoneLink, PhoneMay, PhoneRow } from '@/lib/types'
 import { attempt, seePhone, useStore } from '@/state/store'
 
@@ -75,12 +76,6 @@ function TrustStep({ phone, onNext }: { phone: PhoneLink; onNext: () => void }) 
   )
 }
 
-/** What a phone may be allowed besides watching, and what each of it means. The later ones stand on the first. */
-const MAY: { what: PhoneMay; label: string; detail: string }[] = [
-  { what: 'order', label: 'give orders', detail: 'It writes to NEXUS as you do here, stops what runs, and says yes to what can be taken back. Anything else still needs a yes at this computer.' },
-  { what: 'power', label: 'switch this computer off', detail: 'It puts it to sleep, restarts it or shuts it down after a second touch on the phone. What is not saved in a program is lost then.' },
-]
-
 /** One switch for each of them. Who may not give orders may only watch, so the others wait for that one. */
 function Permissions({ who, may, disabled, onChange }: { who: string; may: PhoneMay[]; disabled?: boolean; onChange: (may: PhoneMay[]) => void }) {
   return (
@@ -92,11 +87,7 @@ function Permissions({ who, may, disabled, onChange }: { who: string; may: Phone
   )
 }
 
-/** “It sees what NEXUS is doing, and may give orders and switch this computer off.” */
-const told = (may: PhoneMay[]): string => {
-  const words = MAY.filter(({ what }) => may.includes(what)).map(({ label }) => label)
-  return words.length ? `It sees what NEXUS is doing, and may ${new Intl.ListFormat('en').format(words)}.` : 'It sees what NEXUS is doing, and nothing more.'
-}
+const told = (may: PhoneMay[]): string => `It sees what NEXUS is doing, and ${may.length ? `may ${allowed(may)}` : 'nothing more'}.`
 
 /** Step two: the code, and then the question that only this computer can answer. */
 function PairStep({ phone, onDone }: { phone: PhoneLink; onDone: () => void }) {
