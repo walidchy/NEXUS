@@ -63,7 +63,7 @@ class Host(ABC):
         return shutil.which(name)
 
     async def open_in_editor(self, folder: Path, chosen: str = "auto") -> str:
-        editor = self.editor(chosen)
+        editor = await asyncio.to_thread(self.editor, chosen)
         if editor is None:
             await self.open_path(folder)
             return self.files_label

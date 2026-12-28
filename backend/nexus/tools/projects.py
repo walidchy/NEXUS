@@ -419,7 +419,7 @@ class ProjectOpen(Tool[OpenParams]):
         if not place.path.exists():
             raise ToolError(f"The folder {place.path} is gone.")
         wanted = _editor(params.editor)
-        if wanted and box.host.editor(wanted) is None:
+        if wanted and await asyncio.to_thread(box.host.editor, wanted) is None:
             raise ToolError(f"{params.editor} was not found on this computer, or it cannot be told to open a folder.")
         try:
             app = await box.host.open_in_editor(place.path, wanted or box.settings.current.editor)

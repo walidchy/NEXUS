@@ -1,43 +1,48 @@
-"""What really happens on Windows: a page in Chrome and in Edge, a folder in VS Code, and a song on YouTube."""
+"""What really happens on Windows: whole orders, in the words somebody says them."""
 
 import asyncio
 import subprocess
 import sys
+import tempfile
 import time
+import winreg
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
-from nexus.domain.language.known import program_of
+from nexus.bootstrap import build
 from nexus.infrastructure.hands import current_hands
 from nexus.infrastructure.hosts import current_host
-from nexus.infrastructure.recent import _listed, _settings_of_programs, _workspaces, opened_lately
-from nexus.infrastructure.web import Web, WebError
+from nexus.infrastructure.hosts.windows import _installed
+
+NO_WELCOME = {
+    r"SOFTWARE\Policies\Google\Chrome": {"BrowserSignin": 0, "PromotionalTabsEnabled": 0, "DefaultBrowserSettingEnabled": 0, "PrivacySandboxPromptEnabled": 0, "PrivacySandboxAdTopicsEnabled": 0, "PrivacySandboxSiteEnabledAdsEnabled": 0, "PrivacySandboxAdMeasurementEnabled": 0},
+    r"SOFTWARE\Policies\Microsoft\Edge": {"HideFirstRunExperience": 1, "BrowserSignin": 0, "StartupBoostEnabled": 0},
+}
 
 
-def titles(word: str) -> list[str]:
-    found = [f"{one.app}: {one.title}" for one in current_hands().windows()]
-    return [title for title in found if word.casefold() in title.casefold()]
+def windows() -> list[str]:
+    return [f"{one.app}: {one.title}" for one in current_hands().windows() if "Compute" not in one.title]
 
 
-async def until(what: str, word: str, seconds: float = 30) -> bool:
+async def until(what: str, app: str, seconds: float = 30) -> bool:
     began = time.monotonic()
     while time.monotonic() - began < seconds:
-        if any(what.casefold() in title.casefold() for title in titles(word)):
-            print(f"  seen after {time.monotonic() - began:.1f} s: {titles(word)}")
+        if hit := [one for one in windows() if one.casefold().startswith(app) and what.casefold() in one.casefold()]:
+            print(f"  SEEN after {time.monotonic() - began:.1f} s: {hit}")
             return True
         await asyncio.sleep(0.5)
-    print(f"  NOT SEEN: {what!r}. Windows: {[(one.app, one.title) for one in current_hands().windows()]}")
+    print(f"  NOT SEEN: {what!r} in {app}. Windows: {windows()}")
     return False
 
 
 def shell(line: str) -> str:
-    done = subprocess.run(["powershell", "-NoProfile", "-Command", line], capture_output=True, text=True)
-    return done.stdout + (f"\nERROR {done.stderr[:800]}" if done.stderr.strip() else "")
+    done = subprocess.run(["powershell", "-NoProfile", "-Command", line], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return (done.stdout or "") + (f"\nERROR {done.stderr[:800]}" if (done.stderr or "").strip() else "")
 
 
 PLAYING = (
-    "Add-Type -AssemblyName System.Runtime.WindowsRuntime;"
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8;Add-Type -AssemblyName System.Runtime.WindowsRuntime;"
     "$m=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime];"
     "$as=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1"
     " -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0];"
@@ -49,51 +54,51 @@ PLAYING = (
 
 
 async def main() -> None:
-    host = current_host()
-    began = time.monotonic()
-    apps = host.applications()
-    print(f"{len(apps)} programs in {time.monotonic() - began:.1f} s")
-    known = {k.id: app for app in apps if (k := program_of(app.file, app.package, app.name))}
-    print({id: (app.name, app.path[-70:], app.file) for id, app in known.items() if id in {"chrome", "edge", "firefox", "code"}})
-    for files in (("chrome.exe",), ("msedge.exe",), ("firefox.exe",), ("code.exe",), ("nothing-here.exe",)):
+    for place, values in NO_WELCOME.items():
+        with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, place) as key:
+            for name, value in values.items():
+                winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, value)
+    first = Path.home() / "AppData/Local/Google/Chrome/User Data/First Run"
+    first.parent.mkdir(parents=True, exist_ok=True)
+    first.write_text("")
+    for turn in ("cold", "warm"):
         began = time.monotonic()
-        print(files, "->", host._program(files), f"{time.monotonic() - began:.2f} s")
-    print("editor:", host.editor())
-    for id, file in (("chrome", "chrome.exe"), ("edge", "msedge.exe")):
-        print(id)
-        await host.open_address(f"https://example.org/?for={id}", known[id])
-        await until("Example Domain", "chrome" if id == "chrome" else "edge")
-        lines = shell(f"Get-CimInstance Win32_Process -Filter \"name='{file}'\" | Select-Object -Expand CommandLine").splitlines()
-        print("  the page is in:", [line[:200] for line in lines if "example.org" in line][:3])
+        found = _installed()
+        print(f"{len(found)} program files, {turn}: {time.monotonic() - began:.2f} s; Code.exe -> {found.get('code.exe')}")
     folder = Path.home() / "Desktop" / "Look at me"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "package.json").write_text("{}")
-    print("VS Code:", await host.open_in_editor(folder))
+    (folder / "package.json").write_text('{"name": "look-at-me", "scripts": {"dev": "vite"}}')
+    # Somebody opens a folder in VS Code by hand.
+    code = current_host().editor()
+    print("editor:", code)
+    subprocess.Popen([code[0], str(folder)])
     await until("Look at me", "code", 60)
-    user = _settings_of_programs() / "Code" / "User"
-    for _ in range(40):
-        if any(path == folder.resolve() for path, _ in opened_lately()):
-            break
-        await asyncio.sleep(1)
-    print("  opened lately:", opened_lately())
-    print("  from its places:", list(_workspaces(user / "workspaceStorage")))
-    print("  from its list:", list(_listed(user / "globalStorage" / "state.vscdb")))
-    web, found = Web(), []
+    nexus = build(Path(tempfile.mkdtemp()))
+    await nexus.start()
+    await asyncio.sleep(8)
     try:
-        for wanted in ("blinding lights the weeknd", "saad lamjarred lm3allem", "lofi hip hop"):
+        print("projects:", [(one.name, one.path) for one in nexus.projects.all()])
+        for said, what, app in (
+            ("Open YouTube in Google Chrome, not in Microsoft Edge", "YouTube", "chrome"),
+            ("open github.com in Edge", "GitHub", "msedge"),
+            ("open YouTube in Chrome, not Edge, and play the song Blinding Lights", "Blinding Lights", "chrome"),
+            ("7el liya YouTube f Chrome machi f Edge w khdem Saad Lamjarred Lm3allem", "Lamjarred", "chrome"),
+            ("open the project Look at me in VS Code", "Look at me", "code"),
+        ):
+            print(">>", said)
             began = time.monotonic()
-            found = await web.videos(wanted)
-            print(wanted, "->", len(found), [(one.id, one.title, one.by) for one in found[:3]], f"{time.monotonic() - began:.1f} s")
-    except WebError as error:
-        print("YouTube:", error)
-    if found:
-        await host.open_address(f"https://www.youtube.com/watch?v={found[0].id}", known["chrome"])
-        await until("YouTube", "chrome", 30)
-        await asyncio.sleep(10)
-        print("  ", titles("chrome"))
-    await web.close()
-    began = time.monotonic()
-    print("what plays:", shell(PLAYING).strip() or "(nothing)", f"{time.monotonic() - began:.1f} s")
+            reply = await nexus.operator.submit(said)
+            await nexus.operator.wait()
+            plan = nexus.plans.get(reply.plan["id"]) if reply.plan else None
+            told = [m["text"] for m in nexus.conversations.messages(reply.conversation)][-1:]
+            print(f"  {time.monotonic() - began:.1f} s |", told, "|", [(s.tool, str(s.state), s.title, s.error) for s in plan.steps] if plan else None)
+            await until(what, app)
+            if "play" in said or "khdem" in said:
+                await asyncio.sleep(8)
+                print("  plays:", shell(PLAYING).strip() or "(nothing)")
+    finally:
+        await nexus.close()
+    print("all windows:", windows())
 
 
 asyncio.run(main())

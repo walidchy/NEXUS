@@ -177,11 +177,17 @@ def manner(language: Language, spoken: bool, small: bool = False, asked: str = "
     if named is None:
         named = _darija(spoken, asked) if not small else "simple French"
     if spoken:
-        return f"Answer in {named}, in one or two short sentences that will be read aloud."
+        told = f"Answer in {named}, in one or two short sentences that will be read aloud."
+        return told if small else f"{told} {_HEARD}"
     told = f"Answer in {named}, in a few short sentences, unless a long text is asked for."
     return f"{told} {_AWAY}" if away else told
 
 
+# Somebody with an accent asks for one thing, one word of it is written as another, and something else is done.
+_HEARD = (
+    "The request was spoken, and a word of it may be written wrongly: where one makes no sense, take the one that sounds "
+    "like it and does, such as the name of a program, a site or a project here."
+)
 _AWAY = (
     "It was sent from a phone, away from the computer: what you find out has to stand in your answer, and something is "
     "opened on the computer only when that is what was asked."

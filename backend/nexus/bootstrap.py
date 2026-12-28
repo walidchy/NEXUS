@@ -176,9 +176,10 @@ class Nexus:
         self.shell.configure(chosen.shortcut, chosen.stop_shortcut, chosen.start_with_system)
 
     async def _look_around(self) -> None:
-        """What is on this computer: its programs, and the projects somebody works on."""
+        """What is on this computer: its programs, the projects somebody works on, and the editor for them."""
         await asyncio.to_thread(self.refresh_applications)
         await self.operator.look_for_projects()
+        await asyncio.to_thread(self.box.host.editor, self.settings.current.editor)
 
     def refresh_applications(self) -> None:
         try:

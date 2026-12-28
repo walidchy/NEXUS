@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import ClassVar
 
@@ -19,6 +20,8 @@ from nexus.infrastructure.hosts.base import Application, Host, HostError
 log = logging.getLogger(__name__)
 
 _NOISE = re.compile(r"(?i)uninstall|désinstall|readme|release notes|documentation|website|\bhelp\b|\baide\b")
+# Seconds before the folders for programs are gone through again for one that was not there.
+_LOOKS_AGAIN = 60.0
 # Asks Windows for its own list of the Start menu. Nothing of the user goes into this line.
 _START_APPS = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"
 
@@ -28,8 +31,10 @@ class WindowsHost(Host):
     files_label = "File Explorer"
 
     def __init__(self) -> None:
-        # Program files that were found once.
+        # Program files that were found once, and every one that lay in the folders for programs at the last look.
         self._found: dict[str, str] = {}
+        self._installed: dict[str, str] = {}
+        self._looked = float("-inf")
 
     async def open_path(self, path: Path) -> None:
         if sys.platform != "win32":
@@ -130,12 +135,21 @@ class WindowsHost(Host):
     def _program(self, files: tuple[str, ...]) -> str | None:
         """Where one of these program files lies: as Windows was told, or in the usual folders for programs."""
         for file in files:
-            if file not in self._found or not Path(self._found[file]).is_file():
-                if (found := _told_to_windows(file) or _among_the_programs(file)) is None:
-                    continue
+            if (known := self._found.get(file)) and Path(known).is_file():
+                return known
+            if found := _told_to_windows(file) or self._among_the_programs(file):
                 self._found[file] = found
-            return self._found[file]
+                return found
         return None
+
+    def _among_the_programs(self, file: str) -> str | None:
+        """Going through these folders takes seconds, so one look answers for every program for a minute."""
+        if (at := self._installed.get(file.casefold())) and Path(at).is_file():
+            return at
+        if time.monotonic() - self._looked < _LOOKS_AGAIN:
+            return None
+        self._installed, self._looked = _installed(), time.monotonic()
+        return self._installed.get(file.casefold())
 
     # The step of a volume key is 2%, so fifty presses down reach zero for certain.
     _KEYS: ClassVar[dict[str, int]] = {
@@ -281,17 +295,28 @@ def _told_to_windows(file: str) -> str | None:
     return None
 
 
-def _among_the_programs(file: str) -> str | None:
-    """`Microsoft VS Code/Code.exe` in one of the folders for programs, at most three folders deep."""
+def _installed() -> dict[str, str]:
+    """The program files in the folders for programs, such as `Microsoft VS Code/Code.exe`, at most three folders deep.
+
+    Of two with one name counts the one of this user, and then the one that lies less deep.
+    """
     own, shared = os.environ.get("LOCALAPPDATA"), ("ProgramFiles", "ProgramFiles(x86)")
     roots = [Path(own) / "Programs"] if own else []
     roots += [Path(folder) for name in shared if (folder := os.environ.get(name))]
+    found: dict[str, str] = {}
     for root in roots:
-        for depth in ("*", "*/*", "*/*/*"):
-            with contextlib.suppress(OSError):
-                if found := min(root.glob(f"{depth}/{file}"), default=None):
-                    return str(found)
-    return None
+        level = [str(root)]
+        for depth in range(4):
+            below = list[str]()
+            for folder in level:
+                with contextlib.suppress(OSError), os.scandir(folder) as entries:
+                    for entry in sorted(entries, key=lambda one: one.name.casefold()):
+                        if entry.is_dir(follow_symlinks=False):
+                            below.append(entry.path)
+                        elif depth and entry.name.casefold().endswith(".exe"):
+                            found.setdefault(entry.name.casefold(), entry.path)
+            level = below
+    return found
 
 
 def behind(shortcut: Path) -> str | None:

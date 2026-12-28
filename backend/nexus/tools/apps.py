@@ -3,11 +3,12 @@
 from pathlib import Path
 
 from pydantic import Field
+from rapidfuzz import fuzz, process
 
 from nexus.application.say import say
 from nexus.domain.language.known import OF_A_PROGRAM, program_of
 from nexus.domain.language.names import Named, Names
-from nexus.domain.language.text import keys
+from nexus.domain.language.text import fold, keys
 from nexus.domain.language.types import Kind, Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hosts import Application, HostError
@@ -55,6 +56,13 @@ class AppParams(Params):
     app: str
 
 
+def _sounds_like(name: str, box: Toolbox) -> str:
+    """The programs whose names are the nearest: what was heard may be one of them, written another way."""
+    names = {app.name: fold(app.name) for app in box.applications}
+    near = [found[2] for found in process.extract(fold(name), names, scorer=fuzz.WRatio, limit=4, score_cutoff=60)]
+    return f" The nearest names here: {', '.join(near)}." if near else ""
+
+
 class AppOpen(Tool[AppParams]):
     name = "app.open"
     instant = True
@@ -69,21 +77,18 @@ class AppOpen(Tool[AppParams]):
 
     def scope(self, params: AppParams, box: Toolbox) -> Scope:
         found = installed(params.app, box)
-        forbidden = None
-        if not found:
-            forbidden = "This application is not installed"
-        elif len(found) > 1:
-            forbidden = "Several applications fit this name: " + ", ".join(app.name for app in found[:5])
         return Scope(
             key=f"app:{found[0].id if found else params.app}",
             label=found[0].name if found else params.app,
-            forbidden=forbidden,
         )
 
     async def run(self, params: AppParams, box: Toolbox) -> Outcome:
-        app = next(iter(installed(params.app, box)), None)
-        if app is None:
-            raise ToolError("This application is not installed any more.")
+        found = installed(params.app, box)
+        if not found:
+            raise ToolError(f"No program on this computer is called “{params.app}”.{_sounds_like(params.app, box)}")
+        if len(found) > 1:
+            raise ToolError(f"Several fit “{params.app}”: " + ", ".join(app.name for app in found[:5]) + ". Give one.")
+        app = found[0]
         try:
             await box.host.launch(app)
         except HostError as error:
