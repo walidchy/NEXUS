@@ -9,75 +9,13 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+env:
+  # The run whose voices are used: they were said and heard there.
+  CALLS: '52334862792'
 
 jobs:
-  calls:
-    name: Say and hear (${{ matrix.part }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7]
-    defaults:
-      run:
-        working-directory: scripts/wake
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - run: pip install "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
-      - name: Fetch
-        run: python gather.py DATA voices speech sounds music television rooms
-        env:
-          HF_HUB_DISABLE_PROGRESS_BARS: '1'
-      - name: Say
-        run: |
-          rm -rf DATA/packed
-          python -c "import speak, pathlib; speak.mixed(pathlib.Path('DATA/voices'))"
-          for k in 0 1 2 3; do
-            part=$(( ${{ matrix.part }} * 4 + k ))
-            ( python speak.py DATA/voices DATA/said $part/32 wake && python speak.py DATA/voices DATA/said-fi9 $part/32 fi9 ) &
-          done
-          wait
-      - name: Hear
-        run: |
-          mkdir -p DATA/feat
-          for k in 0 1 2 3; do
-            part=$(( ${{ matrix.part }} * 4 + k ))
-            ( python hear.py calls DATA/said/voices-$part DATA DATA/feat/calls-$part.npz && python hear.py calls DATA/said-fi9/voices-$part DATA DATA/feat/fi9-$part.npz ) &
-          done
-          wait
-          ls -la DATA/feat
-      - name: Keep the voices that are only to test with
-        run: |
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          import numpy as np
-          for path in [*Path("DATA/said").glob("*.npz"), *Path("DATA/said-fi9").glob("*.npz")]:
-              rows, store = json.loads(path.with_suffix(".json").read_text()), np.load(path)
-              kept = [k for k, row in enumerate(rows) if row["test"] and row["phrase"]]
-              sounds = np.split(store["sound"], store["ends"][:-1])
-              out = Path("DATA/test") / path.parent.name / path.name
-              out.parent.mkdir(parents=True, exist_ok=True)
-              np.savez_compressed(out, sound=np.concatenate([sounds[k] for k in kept] or [np.zeros(0, np.int16)]), ends=np.cumsum([len(sounds[k]) for k in kept]))
-              out.with_suffix(".json").write_text(json.dumps([rows[k] for k in kept], ensure_ascii=False))
-          PY
-      - uses: actions/upload-artifact@v7
-        with:
-          name: calls-${{ matrix.part }}
-          path: scripts/wake/DATA/feat
-          retention-days: 2
-          compression-level: 0
-      - uses: actions/upload-artifact@v7
-        with:
-          name: test-${{ matrix.part }}
-          path: scripts/wake/DATA/test
-          retention-days: 2
-          compression-level: 0
-
   rest:
     name: Hear everything else
     runs-on: ubuntu-24.04
@@ -90,7 +28,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg && pip install numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
       - name: Fetch
         run: python gather.py DATA speech talk sounds music television && rm -rf DATA/packed && du -sh DATA/*
         env:
@@ -113,7 +51,7 @@ jobs:
 
   learn:
     name: Learn (${{ matrix.detector }}, ${{ matrix.width }})
-    needs: [calls, rest]
+    needs: rest
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
@@ -132,9 +70,14 @@ jobs:
       - run: pip install numpy onnxruntime jax optax
       - uses: actions/download-artifact@v8
         with:
-          pattern: '{calls-*,rest}'
+          name: rest
           path: scripts/wake/feat
-          merge-multiple: true
+      - name: Fetch the calls
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          until [ "$(gh api repos/${{ github.repository }}/actions/runs/$CALLS/artifacts --jq '[.artifacts[] | select(.name | startswith("calls-"))] | length')" = 8 ]; do sleep 60; done
+          gh run download $CALLS -R ${{ github.repository }} -p 'calls-*' -D calls && mv calls/*/* feat/ && ls feat
       - name: Learn
         run: |
           ls feat | wc -l
