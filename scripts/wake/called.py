@@ -7,6 +7,7 @@
     python called.py last DATA <models> [folder of the detectors]       and with a third one, when everything has been chosen
     python called.py near DATA <models> [folder of the detectors]       sentences made to be mistaken for a call
     python called.py owner DATA <models> [folder of the detectors]      calls and hours, by a NEXUS that has learned a voice
+    python called.py darija DATA <models> [folder of the detectors]     calls and hours, with the hearing for Darija
 
 `<models>` is the models folder of an installed NEXUS, for the hearing. DATA is what `gather.py` and `speak.py` made. The
 detectors are those of NEXUS, or `wake.npz` and `fi9.npz` in a folder of their own.
@@ -34,7 +35,7 @@ from nexus.infrastructure.downloads import Downloads
 from nexus.infrastructure.sound import BLOCK, RATE, Pcm
 from nexus.voice import assistant
 from nexus.voice.engine import _PAUSE, detector, is_call, voiced
-from nexus.voice.hearing import Parakeet
+from nexus.voice.hearing import Fihria, Parakeet
 from nexus.voice.owner import Numbers, Owner
 from nexus.voice.wake import MODELS, Ears, Head, Heard, Listener
 
@@ -57,16 +58,20 @@ class Wakes:
 class Hearing:
     """The detector, and the hearing for what it is not sure of."""
 
-    def __init__(self, models: Path, detectors: Path = MODELS, phrases: tuple[str, ...] = PHRASES) -> None:
+    def __init__(
+        self, models: Path, detectors: Path = MODELS, phrases: tuple[str, ...] = PHRASES, hears: str = "european"
+    ) -> None:
         known = [Head.load(detectors / name) for name in ("wake.npz", "fi9.npz")]
-        sure = assistant.levels(known, phrases)
+        sure = assistant.levels(known, phrases, hears)
         self._listeners = {
             knows: Listener(
                 Ears(), known, sure, dict.fromkeys(sure, assistant._PERHAPS_MINE if knows else assistant._PERHAPS)
             )
             for knows in (False, True)
         }
-        self._reads, self.voices = Parakeet(Downloads(models, Bus())), Owner(Downloads(models, Bus()))
+        downloads = Downloads(models, Bus())
+        self._reads = Fihria(downloads) if hears == "darija" else Parakeet(downloads)
+        self.voices = Owner(downloads)
         self._notices = detector(_PAUSE)
         self.read, self.one_level = 0, False
 
@@ -101,7 +106,8 @@ class Hearing:
             if heard and assistant.worth_reading(heard, now, self._read_at):
                 self._read_at.append(now)
                 self.read += 1
-                text = self._reads.read(np.concatenate(self._past).astype(np.float32) / 32768, "")
+                sound = np.concatenate(self._past).astype(np.float32) / 32768
+                text = self._reads.read(sound, assistant.expected(heard))
                 if is_call(text, heard.score):
                     yield Wakes(now, heard.phrase, False, heard.score, text)
 
@@ -130,9 +136,11 @@ _read: Said | None = None
 _room: list[np.ndarray] = []
 
 
-def _begin(data: Path, models: Path, detectors: Path, phrases: tuple[str, ...] = PHRASES) -> None:
+def _begin(
+    data: Path, models: Path, detectors: Path, phrases: tuple[str, ...] = PHRASES, hears: str = "european"
+) -> None:
     global _hearing, _said, _read
-    _hearing = Hearing(models, detectors, phrases)
+    _hearing = Hearing(models, detectors, phrases, hears)
     _said = Said(*sorted((data / "said").glob("voices-*.npz")), *sorted((data / "said-fi9").glob("voices-*.npz")))
     _read = Said(*sorted((data / "said-read").glob("voices-*.npz")))
     _room[:] = []
@@ -180,10 +188,15 @@ def chosen(data: Path, phrases: tuple[str, ...] = PHRASES) -> dict[tuple[str, st
 
 
 def calls(
-    data: Path, models: Path, detectors: Path, softer: Iterable[float] = (0.0,), phrases: tuple[str, ...] = PHRASES
+    data: Path,
+    models: Path,
+    detectors: Path,
+    softer: Iterable[float] = (0.0,),
+    phrases: tuple[str, ...] = PHRASES,
+    hears: str = "european",
 ) -> None:
     by = chosen(data, phrases)
-    with Pool(os.cpu_count(), _begin, (data, models, detectors, phrases)) as pool:
+    with Pool(os.cpu_count(), _begin, (data, models, detectors, phrases, hears)) as pool:
         for less, one_level in [(less, one) for less in softer for one in ((False, True) if less else (False,))]:
             how = f", {less:.0f} dB softer{', brought to one level' if one_level else ''}" if less else ""
             print(f"heard at once and in all, of a hundred calls{how}")
@@ -244,6 +257,7 @@ def hours(
     owner: Reader | None = None,
     sets: dict[str, str] = SETS,
     phrases: tuple[str, ...] = PHRASES,
+    hears: str = "european",
 ) -> None:
     jobs = []
     for name, folder in sets.items():
@@ -251,7 +265,7 @@ def hours(
         np.random.default_rng(5).shuffle(paths)  # type: ignore[arg-type]
         jobs += [(name, paths[part::4], 3600 * 9, owner) for part in range(4) if paths]
     total = 0.0
-    with Pool(os.cpu_count(), _begin, (data, models, detectors, phrases)) as pool:
+    with Pool(os.cpu_count(), _begin, (data, models, detectors, phrases, hears)) as pool:
         rows = pool.map(_followed, jobs, 1)
     for name in sets:
         mine = [row for row in rows if row[0] == name]
@@ -375,6 +389,9 @@ if __name__ == "__main__":
         calls(first, second, own, (-10.0, -20.0, -30.0))
     elif what == "owner":
         owner(first, second, own)
+    elif what == "darija":
+        calls(first, second, own, hears="darija")
+        hours(first, second, own, hears="darija")
     elif what == "near":
         near(first, second, own)
     elif what in {"more", "last"}:

@@ -675,7 +675,8 @@ class Assistant:
 
     async def _read_call(self, heard: Heard, past: list[Pcm]) -> None:
         try:
-            said = await self._engine.transcribe(np.concatenate(past).astype(np.float32) / np.float32(32768))
+            sound = np.concatenate(past).astype(np.float32) / np.float32(32768)
+            said = await self._engine.transcribe(sound, expected(heard))
         except Exception:
             log.exception("What may have been a call could not be read")
             return
@@ -1915,6 +1916,12 @@ def worth_reading(heard: Heard, now: float, read_at: Sequence[float]) -> bool:
     a television would ask all day."""
     often = len(read_at) == _LOOKS and now - read_at[0] < _LOOKS_IN
     return heard.known or heard.score >= HALF_SURE or not often
+
+
+def expected(heard: Heard) -> str:
+    """The name that the hearing is told, when the detector was sure of it and only somebody who had been speaking spoke
+    against it. The hearing for Darija writes it more often then."""
+    return "" if not heard.early else "Nexus" if "nexus" in heard.phrase else "Jarvis"
 
 
 def question(steps: list[Any], language: Language, aloud: bool = False) -> str:
