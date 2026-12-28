@@ -228,14 +228,16 @@ class WindowWrite(_Change[WriteParams]):
         return params.text
 
     def title(self, params: WriteParams, box: Toolbox, language: Language) -> str:
-        work, control, text = at_work(box), self._field(params, box), params.text
-        if control.key in view.FILE_FIELD:
+        work, control = at_work(box), self._field(params, box)
+        try:
             text = self._text(params, control, box)
-        app = called(work.home, box)
+        except Forbidden:
+            text = params.text  # it is refused, and shown with what was asked for
+        app, text = called(work.home, box), brief(" ".join(text.split()), 60)
         if _wants_a_new_page(work, control):
-            return say("window.write_new", language, text=brief(text, 60), app=app)
+            return say("window.write_new", language, text=text, app=app)
         where = brief(control.label, 60) or say("window.field", language)
-        return say(self.name, language, text=brief(text, 60), field=where, app=app)
+        return say(self.name, language, text=text, field=where, app=app)
 
     def scope(self, params: WriteParams, box: Toolbox) -> Scope:
         work, control = at_work(box), self._field(params, box)
@@ -458,7 +460,11 @@ class WindowSave(_Change[SaveParams]):
         return not re.search(r"[\\/]", said) and fold(Path(said).stem) in fold(work.home.title)
 
     def title(self, params: SaveParams, box: Toolbox, language: Language) -> str:
-        file, app = self._file(params, box), called(at_work(box).home, box)
+        app = called(at_work(box).home, box)
+        try:
+            file = self._file(params, box)
+        except Forbidden:
+            file = Path(params.file)
         if file is None:
             return say(self.name, language, app=app)
         return say("window.save_as", language, app=app, name=file.name, folder=file.parent.name)

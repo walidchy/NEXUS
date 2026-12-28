@@ -42,6 +42,7 @@ _GOES_ON = re.compile(
     r"\b(?:the|my|this|that|la|le|ma|mon|cette|ce) (?:open |current )?(?:notes?|files?|texts?|documents?|page|letter|"
     r"fichiers?|textes?|lettre)\b|اضف|زيد|كمل"
 )
+_IN_QUOTES = re.compile(r"[\"“”«»]|(?:^|\s)['‘].+['’](?:$|\W)")
 # “Can you write …?” is a request, “can you tell me …?” is a question, and so is one that begins like one.
 _POLITELY = re.compile(
     r"^\W*(?:please |(?:can|could|would|will) you (?:please )?|(?:peux|pourrais)[- ]tu |tu (?:peux|pourrais) |"
@@ -117,6 +118,13 @@ def is_a_question(asked: str) -> bool:
     said = fold(asked)
     wanted = _POLITELY.sub("", said)
     return _A_QUESTION.search(wanted) is not None or (wanted == said and said.rstrip().endswith(("?", "؟")))
+
+
+def how_to_write(asked: str) -> str:
+    """For “write a shopping list”, whose content is left to the model. Without it, the model writes “Shopping list”, or asks
+    the user what is to stand in it. What is given word for word needs nothing."""
+    left = _TO_WRITE.search(fold(asked)) and not _IN_QUOTES.search(asked)
+    return " Write out every line of a text yourself." if left else ""
 
 
 def goes_on(asked: str) -> bool:

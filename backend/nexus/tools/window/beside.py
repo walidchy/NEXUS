@@ -14,7 +14,7 @@ from nexus.domain.language.text import find_phrase, keys
 from nexus.infrastructure.hands import HandsError, Window
 from nexus.infrastructure.hosts import Application
 from nexus.tools.base import Toolbox
-from nexus.tools.window import limits
+from nexus.tools.window import ahead, limits
 
 # “How do I print in Notepad?” wants to be told, and not to be shown.
 _HOW = re.compile(r"(?i)^\W*(?:how|comment|kif|kifach|kifash|kifach|كيف|كيفاش)\b")
@@ -76,7 +76,7 @@ class Beside:
                 steps = "Begin with window_read." if is_open else "Begin with app_open, then window_read."
                 state = "is open on this computer" if is_open else "is a program on this computer"
                 self.program = program
-                return f"\n\n[{program} {state}. {steps}]"
+                return f"\n\n[{program} {state}. {steps}{ahead.how_to_write(asked)}]"
         if windows and _WINDOW & set(said):
             return "\n\n[This is about the window of the program in front. Begin with window_read.]"
         return ""

@@ -12,13 +12,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from evals.real import ended_afterwards
+from evals.real import ended_afterwards, real_host
 from evals.screen import ScreenHost
 from evals.tasks import TASKS, Task
 from evals.world import CannedWeb, World, furnish
 from nexus.bootstrap import Nexus, build
 from nexus.infrastructure.hands import current_hands
-from nexus.infrastructure.hosts import current_host
 from nexus.providers.base import LanguageModel
 from nexus.security import Approval
 from tests.fakes import FakeHands, FakeHost
@@ -80,7 +79,7 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
     began = time.perf_counter()
     with _as_user(home), ended_afterwards() if task.real else contextlib.nullcontext():
         screen, web = task.screen(home) if task.screen else None, CannedWeb()
-        host = current_host() if task.real else ScreenHost(screen) if screen else FakeHost()
+        host = real_host() if task.real else ScreenHost(screen) if screen else FakeHost()
         hands = current_hands() if task.real else screen or FakeHands()
         if task.before:
             task.before(home)
