@@ -7,16 +7,19 @@ import os
 import shutil
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from evals.post import ANSWERS, FEED, KEY, ME, POST, Post
+from evals.real import ended_afterwards, real_host
 from evals.screen import ScreenHost
 from evals.tasks import TASKS, Task
 from evals.world import CannedWeb, World, furnish
 from nexus.application.day import Day
 from nexus.bootstrap import Nexus, build
+from nexus.infrastructure.hands import current_hands
 from nexus.providers.base import LanguageModel
 from nexus.security import Approval
 from tests.fakes import FakeHands, FakeHost
@@ -78,9 +81,10 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
     home = base / "home"
     furnish(home)
     began = time.perf_counter()
-    with _as_user(home):
+    with _as_user(home), ended_afterwards() if task.real else contextlib.nullcontext():
         screen = task.screen(home) if task.screen else None
-        host, hands = ScreenHost(screen) if screen else FakeHost(), screen or FakeHands()
+        host = real_host() if task.real else ScreenHost(screen) if screen else FakeHost()
+        hands = current_hands() if task.real else screen or FakeHands()
         web, post = CannedWeb(ANSWERS), Post()
         if task.before:
             task.before(home)
@@ -93,7 +97,7 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
             web=web,
             day=lambda settings, secrets, web: Day(settings, secrets, web, post.open),
         )
-        control = control or screen is not None
+        control = control or task.real or screen is not None
         nexus.settings.update(
             {"trust": "full", "trust_chosen": True, "interface": {"name": "Walid"}, "desktop_control": control}
         )
@@ -155,6 +159,7 @@ async def every(
     tell: Any = print,
     but: list[str] | None = None,
     times: int = 1,
+    tasks: Sequence[Task] = TASKS,
     control: bool = False,
 ) -> list[Result]:
     """Every task that is wanted, as often as it is wanted. A small model does not do the same thing twice."""
@@ -162,7 +167,7 @@ async def every(
     # One folder for every task, emptied in between: a model on this computer keeps what it has read of its
     # instructions as long as they do not change, and the path of the user's folder is part of them.
     base = Path(tempfile.gettempdir()) / "nexus-eval"
-    for task in TASKS:
+    for task in tasks:
         if (only and task.id not in only and task.kind not in only) or (but and task.kind in but):
             continue
         for _ in range(times):
