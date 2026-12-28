@@ -18,19 +18,29 @@ from nexus.domain.language.verbs import bones, skeleton
 _ACTS = {
     "make, create": "sawb sayeb saweb",
     "do, make": "dir dirli derti dert drti dart diri dirou derna",
-    "run, start": "khdem khedem kheddem",
+    "run, start": "khdem khedem kheddem lansi lanci demari dmari",
     "open": "7ell 7el 7elli fte7",
     "close": "sedd sed ghle9",
     "put": "7ett 7et 7ott 7ot",
     "remove": "7yed 7iyed 7eyed zewwel zowel",
-    "delete": "mse7 mes7",
-    "search": "9elleb 9eleb 9leb",
-    "find": "l9a l9ali l9it l9iti",
-    "read": "9ra 9rali",
+    "delete": "mse7 mes7 msse7 m7i m7a me7i",
+    "search": "9elleb 9eleb 9lb",
+    "search, or turn into": "9leb",
+    "find": "l9a l9ali l9it l9iti l9ina",
+    "read": "9ra 9rali 9rit 9riti 9rina",
     "write": "kteb ktebli",
     "send": "sift sifet",
     "change": "bedel beddel",
-    "move": "7ewwel 7ewel",
+    "move, or convert": "7ewwel 7ewel",
+    "copy": "nsekh nse5 copi copier",
+    "sort, put in order": "nedem neddem rangi organizi",
+    "bring back, restore": "rejje3 rejja3",
+    "take out": "kherrej kherej khrrej",
+    "make bigger": "kebber keber",
+    "make smaller": "sgher segher seghher",
+    "make empty": "khwi khewwi",
+    "download, or put down": "nezzel nezel",
+    "remove a program": "desinstali desinstaller",
     "move or copy": "nqel n9el nta9el",
     "give the name": "semmi smmi smi",
     "show": "werri wri werrini wrini",
@@ -79,7 +89,7 @@ _MEANS = {
     "make, fix": "9ad 9added",
     "running, working": "khddam khedam kheddam",
     "add, more": "zid zidli",
-    "less": "n9es ne99es",
+    "less, lower": "n9es ne99es",
     "the rent": "lkra kra",
     "remind me": "fekkerni fekerni",
     "for me": "liya lia",
@@ -107,7 +117,7 @@ _MEANS = {
     "so that": "bach",
     "until, also": "7ta",
     "before": "9bel",
-    "after": "be3d mora",
+    "after": "be3d b3d mora",
     "there is": "kayn kayna kaynin",
     "there is not": "makaynch",
     "now": "daba",
@@ -142,6 +152,15 @@ _MEANS = {
     "some, a": "chi",
     "one, a": "wa7ed we7da wahda wa7da",
     "a lot": "bzaf bezzaf",
+    "kind, type": "no3 nou3 now3 naw3",
+    "kinds": "anwa3",
+    "double, there twice": "mkerrer mkerrera mkerrin tkerrer tkerrerou kaytkerrer",
+    "file": "fichi",
+    "files": "fichiyat fichiyet milafat",
+    "folders": "dossiyat dosiyat",
+    "the background": "fond lfond khelfiya",
+    "copy, version": "noskha nskha noss5a",
+    "owner of": "moul mol moula",
     "money": "flous lflous",
     "price": "taman ttaman",
     "the capital": "l3asima",
@@ -184,6 +203,8 @@ _WHO = re.compile(r"^(?:gha|ka)?[nty](?=.{2})")
 _NOW = re.compile(r"^(?:gha|ka|ta)(?=.{3})")
 # “It” and “them” at the end of an act: `mse7ha`, `beddelhom`.
 _WHOM = (("hom", " them"), ("ha", " it"), ("ih", " it"), ("eh", " it"), ("h", " it"))
+# What was done: `ktebt`, `mse7ti`, `7ettina`, `siftou`.
+_DONE = re.compile(r"(?:ina|iti|it|iw|tou|tiw|ti|at|na|ou|w|t)$")
 _NOT = re.compile(r"^ma[- ]?(.{3,})ch$")
 # “The”, and the small words that Arabic letters write together with the next one: `flmdina`, `فالمدينة`.
 _BEFORE = [("fl", "in the "), ("bl", "with the "), ("wl", "and the "), ("l", "the "), ("f", "in "), ("w", "and ")]
@@ -218,6 +239,9 @@ def meaning_of(word: str) -> str | None:
         rest = word.removesuffix(letters)
         if rest != word and len(rest) >= 3 and (found := _act(rest) or (_exactly(rest) if len(rest) >= 3 else None)):
             return found + whom
+    rest = _DONE.sub("", word)
+    if rest != word and len(rest) >= 3 and (found := _exactly(rest)):
+        return found
     if (without := _NOT.match(word)) and (found := meaning_of(without[1])):
         return f"not {found}"
     for letters, meaning in _BEFORE:

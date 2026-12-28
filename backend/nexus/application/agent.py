@@ -19,6 +19,7 @@ Three things are decided here and not by the model:
   nothing has changed since.
 """
 
+import ast
 import asyncio
 import json
 import logging
@@ -49,7 +50,7 @@ from nexus.security.audit import AuditTrail
 from nexus.security.places import Forbidden
 from nexus.security.redaction import redact
 from nexus.tools.base import Registry, Toolbox, ToolError
-from nexus.tools.shell import shell_name
+from nexus.tools.shell import missed, shell_name
 
 log = logging.getLogger(__name__)
 Tell = Callable[[str | None], None]
@@ -81,7 +82,12 @@ _FIRST = (
 # The second time, after it did neither.
 _NOW = "Do this now: call the right tool first, and answer after its result."
 # For a model that was taught little of it.
-_DARIJA = "The user writes Moroccan Darija. In Latin letters, digits are sounds: 3 is ع, 7 is ح, 9 is ق."
+_DARIJA = (
+    "The user writes Moroccan Darija. In Latin letters, digits in a word are sounds: 3 is ع, 7 is ح, 9 is ق. "
+    "A number alone is a number."
+)
+# Asked for the whole of it, a small model kept 25 of 32 requests whole. Asked only to say it in French, 19.
+_SAY_IT = "Say this whole request in French, with every part of it:"
 _IN_FRENCH = "En français : «"
 # In words. What is longer is a text and no request, and saying it twice would take a minute.
 _A_SENTENCE = 60
@@ -167,8 +173,8 @@ class Agent:
             "computer_do. An e-mail: mail_draft.",
             "- Programs, code, git, npm, pip, which version of something is installed, something that has to happen "
             "every day, and whatever no other tool does: shell_run.",
-            "- Anything to work out, like a sum, a percentage, the days between two dates or the numbers in a file: "
-            "code_run, with a short script that prints the result. Do not do it in your head.",
+            "- Anything to work out, like a sum, a percentage, the days between two dates or the numbers in a file you "
+            "have read: code_run, with a short script that prints the result. Do not do it in your head.",
             "- Weather, news, prices, results, the newest version of something: web_search, then read one result with "
             "web_fetch and answer from it. These change every day.",
             "",
@@ -245,7 +251,7 @@ class Agent:
 
         A model of a few billion numbers answers in French what it calls impossible in Darija, and with the meaning
         of the words beside it, it says one in the other well. So it does that first, in one short line, and is then
-        asked in French. The user's own words stay beside it, for the names in them.
+        asked in French.
         """
         small = isinstance(model, LocalModel)
         manner = self.manner(language, spoken, model.private)
@@ -260,7 +266,7 @@ class Agent:
         # The beginning of the answer is written for it: it goes on from there, and does not reach for a tool.
         turns: list[Turn] = [
             *before,
-            {"role": "user", "content": f"{asked}\n\n[{_in_darija(asked)} Say this request in French.]"},
+            {"role": "user", "content": f"[{_in_darija(asked)}]\n\n{_SAY_IT}\n\n{asked}"},
             {"role": "assistant", "content": _IN_FRENCH},
         ]
         said = ""
@@ -271,7 +277,10 @@ class Agent:
             if "»" in said:
                 break
         said = said.removeprefix(_IN_FRENCH).partition("»")[0].strip(" «\n")
-        return said if said and "\n" not in said else ""
+        if not said or "\n" in said or _plainly(said) == _plainly(asked):
+            return ""
+        lost = [name for name in _names(asked) if _plainly(name) not in _plainly(said)]
+        return f"{said} ({', '.join(lost)})" if lost else said
 
     async def get_ready(self) -> None:
         """After an update, or with a new model, the instructions are ones it has never read. That is done once, in
@@ -405,6 +414,8 @@ class Agent:
                             private, outside = private or "private" in brought, outside or "outside" in brought
                             if "outside" in brought or step.data.get("named_outside"):
                                 result = quoted(result)
+                            if then := self._registry.get(step.tool).then:
+                                result = f"{result}\n{then}"
                         seen[key] = changes
                         refused = refused or (
                             step is not None and step.state is StepState.REFUSED and step.decision == "ask"
@@ -430,7 +441,8 @@ class Agent:
         Small models end too early, each in its own way: a change they asked for is not there; they say that they
         cannot answer a question about cooking, or cannot run the script they have just written; they explain how
         something is done, or offer to do it, to whoever asked them to do it; they find the file and offer to read it;
-        or they say that it is done, and never asked for a tool.
+        they say that a file is not there, and it lies one folder further; or they say that it is done, and never
+        asked for a tool.
         """
         if left:
             return _look_again(left), False
@@ -444,6 +456,8 @@ class Agent:
             return _NOTHING_DONE, True
         if not changed and _COULD_LOOK.search(text):
             return _LOOK_THEN, False
+        if there := [path for path in missed(text, self._box) if not _says_where(text, path)]:
+            return f"There is {' and '.join(map(str, there[:3]))}. Go on with that, and answer my request.", False
         # A tool that failed is a reason to say that it cannot. After tools that all worked, it is a habit.
         well = bool(plan.steps) and all(step.state in SATISFIED for step in plan.steps)
         return _YOU_CAN if well and _HELPLESS.search(text) else "", False
@@ -530,6 +544,11 @@ class Agent:
             return None, f"FAILED: there is no tool called {name}. Use one of the tools you were given."
         arguments = self._placed(plan, name, call["arguments"])
         try:
+            if name == "shell.run" and _is_python(code := str(arguments.get("command", ""))):
+                # A real model gave a script of twenty lines to the shell, and read that `if` is a syntax error.
+                folder = self._box.places.locate(str(arguments.get("folder") or "~"))
+                name, arguments = "code.run", {"code": f"import os\nos.chdir({str(folder)!r})\n{code}"}
+            arguments = _what_was_quoted(name, arguments, plan.request)
             if (
                 name == "files.write"
                 and arguments.get("mode", "create") == "create"
@@ -552,6 +571,8 @@ class Agent:
         `notes.txt` is the only file of that name in the user's folders. A new one goes beside the file this task
         has last read or written, or in Documents: in the user's own folder nobody finds it again.
         """
+        if name == "shell.run":
+            return self._from_there(arguments)
         said, places = str(arguments.get("path", "")).strip(), self._box.places
         if name not in _ONE_FILE or not said or re.search(r"[\\/~%$]", said) or places.known(said.casefold()):
             return arguments
@@ -569,6 +590,20 @@ class Agent:
             places.home / "Documents",
         )
         return {**arguments, "path": str(last / said)}
+
+    def _from_there(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """`python Documents/words.py`, to be run in Documents, is `python words.py` there."""
+        try:
+            folder = self._box.places.locate(str(arguments.get("folder") or "~"))
+        except Forbidden:
+            return arguments  # the step itself says why
+
+        def seen_from_there(said: re.Match[str]) -> str:
+            path = Path(said[0])
+            twice = path.parts[0] == folder.name and not (folder / path).exists() and (folder.parent / path).is_file()
+            return str(path.relative_to(folder.name)) if twice else said[0]
+
+        return {**arguments, "command": _A_PATH.sub(seen_from_there, str(arguments.get("command", "")))}
 
     def _has_read(self, plan: Plan, arguments: dict[str, Any]) -> bool:
         """Whether this task knows all of the file it is about to write: it read it whole, or made it."""
@@ -642,6 +677,64 @@ class Agent:
         if not text and not parts:
             text = say("agent.silent_done" if done else "agent.silent", language)
         return ("\n\n" if not spoken else " ").join(part for part in [text, *parts] if part)
+
+
+# What has to be in a request whatever the language: a file, a path, an address, a number, a word with a capital letter
+# in the middle of the sentence, and the one word that is asked about after a colon.
+_A_NAME = re.compile(
+    r"[^\s,;:!?()«»\"]*\w[./\\]\w[^\s,;:!?()«»\"]*|\b\d[\d:.,]*\d\b|(?<!\S)\d(?!\S)"
+    r"|(?<=[^\W_] )[A-Z][\w-]+|(?<=: )[^\W\d_]+$"
+)
+
+
+def _names(asked: str) -> list[str]:
+    return list(dict.fromkeys(found.rstrip(".") for found in _A_NAME.findall(asked)))
+
+
+def _plainly(text: str) -> str:
+    return re.sub(r"(?<=\d)[\s\u202f\u00a0]+(?=\d)", "", text).casefold()
+
+
+_A_PATH = re.compile(r"[^\s\"'`;|&<>]+[\\/][^\s\"'`;|&<>]+")
+
+
+def _says_where(text: str, path: Path) -> bool:
+    """“notes.txt is not in Downloads, it is in Documents”: a file that was not found in one place and was in another."""
+    folder = re.escape(path.parent.name)
+    at = (
+        rf"\b(?:in|inside|under|dans|sous)\b[^.\n]{{0,20}}\b{folder}\b(?![\\/]\w)|\b{folder}[\\/]{re.escape(path.name)}"
+    )
+    return bool(re.search(at, text, re.I))
+
+
+_TEXT_OF = {"files.edit": "new", "files.write": "text"}
+_QUOTED = re.compile(r"«\s*([^«»]+?)\s*»|“([^“”]+)”|\"([^\"]+)\"")
+
+
+def _what_was_quoted(name: str, arguments: dict[str, Any], request: str) -> dict[str, Any]:
+    """The text that belongs in a file, where a model wrote the whole request into it.
+
+    “Add « buy bread » at the end of notes.txt” was added to notes.txt, all of it, by a real model.
+    """
+    field = _TEXT_OF.get(name)
+    if field is None or fold(str(arguments.get(field, ""))) != fold(request):
+        return arguments
+    quoted = [next(filter(None, found)) for found in _QUOTED.findall(request)]
+    if len(quoted) != 1:
+        raise ToolError(f"`{field}` is the request itself. Send only the text that belongs in the file.")
+    return {**arguments, field: quoted[0]}
+
+
+def _is_python(command: str) -> bool:
+    """A script, and no command line. One `import` alone is also a program that takes pictures of the screen."""
+    lines = (line.strip() for line in command.splitlines())
+    first = next((line for line in lines if line and not line.startswith("#")), "")
+    if not first.startswith(("import ", "from ")):
+        return False
+    try:
+        return len(ast.parse(command).body) > 1
+    except (SyntaxError, ValueError):
+        return False
 
 
 def _in_darija(asked: str) -> str:
@@ -814,20 +907,25 @@ _CHANGED = r"created|made|written|wrote|saved|moved|copied|deleted|renamed|insta
 _CHANGÉ = r"créé|écrit|enregistré|déplacé|copié|supprimé|renommé|installé|ajouté|modifié|mis"
 
 
-def _claim(english: str, french: str) -> re.Pattern[str]:
-    return re.compile(
-        r"^\W*(?:ok\W+|okay\W+|sure\W+|done\W+|d'accord\W+|voilà\W+|c'est fait\W+)?(?:"
+_POLITELY = r"(?:ok\W+|okay\W+|sure\W+|done\W+|d'accord\W+|voilà\W+|c'est fait\W+)?"
+
+
+def _i_have(english: str, french: str) -> str:
+    return (
         rf"(?:i(?:'ve| have)? (?:just |now |already |successfully )?(?:{english})"
         rf"|j'ai (?:bien |déjà )?(?:{french}))\b[^\n]{{0,80}}?(?:\b{_THINGS}|\w\.\w{{1,5}}\b)"
-        rf"|(?:the|your|le|la|votre|ton) {_THINGS}[^\n]{{0,60}}? (?:has been|have been|a été|a bien été) \w+\b"
-        r"(?! (?:par|by) | (?:en|in) \d))",
-        re.I,
     )
 
 
-_CLAIMS = _claim(f"{_CHANGED}|opened|started|set", f"{_CHANGÉ}|fait|ouvert|lancé")
-# After a look at something, "I have opened the file" is no lie. "I have added the line" is one.
-_CLAIMS_A_CHANGE = _claim(_CHANGED, _CHANGÉ)
+_CLAIMS = re.compile(
+    rf"^\W*{_POLITELY}(?:{_i_have(f'{_CHANGED}|opened|started|set', f'{_CHANGÉ}|fait|ouvert|lancé')}"
+    rf"|(?:the|your|le|la|votre|ton) {_THINGS}[^\n]{{0,60}}? (?:has been|have been|a été|a bien été) \w+\b"
+    r"(?! (?:par|by) | (?:en|in) \d))",
+    re.I,
+)
+# After a look at something, in any of its sentences. "I have opened the file" is then no lie, and "the project has been
+# updated" may be what the page said, as may be what stands in quotes. "I have added the line" is a lie.
+_CLAIMS_A_CHANGE = re.compile(rf"(?:^|[.!?:]\s|\n)[^\w\"“«']*{_POLITELY}{_i_have(_CHANGED, _CHANGÉ)}", re.I)
 # An order to do something here, and an answer that says how it is done or asks whether it should be. "How do I install
 # it?" is no order, and "write a function that…" wants to read one.
 _ORDER = re.compile(

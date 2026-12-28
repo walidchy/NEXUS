@@ -177,6 +177,11 @@ def test_what_is_said_aloud_is_the_beginning_of_what_was_written(written: str, s
         ("بغيت تقلب ليا على دروس", {"بغيت = I want", "تقلب = search", "ليا = for me"}),
         ("علاش البيسي تقيل", {"علاش = why", "تقيل = slow"}),
         ("ghadi njib tsawer", {"ghadi = will", "njib = get", "tsawer = pictures"}),
+        ("rejje3 les fichiers li msse7t lbare7", {"rejje3 = bring back", "msse7t = delete", "lbare7 = yesterday"}),
+        ("fin 7ettina dakchi li ktebti", {"7ettina = put", "ktebti = write"}),
+        ("قلب ليا على فندق", {"قلب = search", "ليا = for me"}),
+        ("قلبي كيضرني", {"قلبي = heart"}),
+        ("7iyed li tkerrerou, 3la 7sab no3 dyalhom", {"tkerrerou = double", "no3 = kind"}),
     ],
 )
 def test_the_words_of_darija_are_given_their_meaning(said: str, known: set[str]) -> None:
