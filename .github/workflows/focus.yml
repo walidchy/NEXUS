@@ -10,5 +10,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - run: cargo run --release
+      - run: cargo build --release
+        working-directory: probe
+      - run: python front.py
         working-directory: probe
