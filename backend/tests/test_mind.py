@@ -43,9 +43,9 @@ async def told(nexus: Nexus, text: str, channel: str = "typed") -> str:
 async def test_an_application_that_a_model_invents_is_not_opened(tmp_path: Path) -> None:
     nexus, model, host = with_model(tmp_path, [("app.open", {"app": "SuperVirusTool"})], "It is not installed.")
     said = await told(nexus, "I feel like some chaos today, start whatever does that")
-    assert said == "One step did not work: Open SuperVirusTool. This application is not installed."
+    assert said == "One step did not work: Open SuperVirusTool. No program on this computer is called “SuperVirusTool”."
     assert host.opened == []
-    assert model.results()[0].startswith("NOT ALLOWED: This application is not installed.")
+    assert model.results()[0].startswith("FAILED: No program on this computer is called “SuperVirusTool”.")
 
 
 async def test_an_application_is_opened_by_the_name_people_call_it(tmp_path: Path) -> None:

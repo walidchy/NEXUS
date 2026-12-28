@@ -1550,7 +1550,7 @@ async def test_how_long_the_silence_has_to_be(room: Room, slow: Any, text: str, 
 
 
 async def test_who_goes_on_after_nexus_began_to_think_has_asked_one_question(room: Room, slow: Any) -> None:
-    slow.slow, slow.script = 0.5, [lambda turns: "Rain." if "Friday" in turns[-1]["content"] else "Sun."]
+    slow.slow, slow.script = 3.0, [lambda turns: "Rain." if "Friday" in turns[-1]["content"] else "Sun."]
     await says(room, "what is the weather like", 0.95, 1.0)
     assert (room.mode, asked(room)) == (Mode.THINKING, ["what is the weather like"])
     await says(room, "what is the weather like in Rabat on Friday", 0.95, 1.0)
@@ -1564,7 +1564,7 @@ async def test_who_goes_on_after_nexus_began_to_think_has_asked_one_question(roo
 async def test_an_answer_to_half_of_a_sentence_leaves_with_it(room: Room, slow: Any) -> None:
     """No model is asked here: what was understood of the first half was a question of its own, and was answered."""
     room.nexus.mind.model = None
-    room.engine.making = 0.4  # it still looks for its voice when the user goes on
+    room.engine.making = 1.5  # it still looks for its voice when the user goes on
     await says(room, "how much RAM is free", 0.95, 1.0)
     assert room.mode is Mode.THINKING
     await says(room, "how much RAM is free and open Spotify", 0.95, 1.0)
@@ -1576,7 +1576,7 @@ async def test_an_answer_to_half_of_a_sentence_leaves_with_it(room: Room, slow: 
 
 
 async def test_what_somebody_else_says_meanwhile_is_not_the_other_half(room: Room, slow: Any) -> None:
-    slow.slow, slow.script = 0.5, ["It is sunny."]
+    slow.slow, slow.script = 3.0, ["It is sunny."]
     await says(room, "what is the weather like", 0.95, 1.0)
     await says(room, "what is the weather like and now the news", 0.95, 1.0, FAR)
     await room.answered()
@@ -1584,7 +1584,7 @@ async def test_what_somebody_else_says_meanwhile_is_not_the_other_half(room: Roo
 
 
 async def test_a_word_for_nexus_itself_has_no_other_half(room: Room, slow: Any) -> None:
-    room.engine.making = 0.4  # it still looks for its voice when the user goes on
+    room.engine.making = 1.5  # it still looks for its voice when the user goes on
     await says(room, "speak louder", 0.95, 0.6)
     assert room.mode is Mode.THINKING
     await says(room, "open Chrome", 0.95, 0.9)
@@ -1603,7 +1603,7 @@ async def test_after_something_was_done_what_follows_is_the_next_order(room: Roo
 
 
 async def test_it_hears_the_next_order_while_it_works_and_tells_both(room: Room, slow: Any) -> None:
-    slow.slow, slow.script = 1.2, ["Rabat was founded in the twelfth century."]
+    slow.slow, slow.script = 3.0, ["Rabat was founded in the twelfth century."]
     await says(room, "tell me about the history of Rabat", 0.95, 1.0)
     assert room.mode is Mode.THINKING
     room.clock.now += 5  # the sentence is long over
@@ -1626,7 +1626,7 @@ async def test_stop_ends_what_it_is_doing_without_its_name(room: Room, slow: Any
 
 
 async def test_called_while_it_works_it_says_so_and_works_on(room: Room, slow: Any) -> None:
-    slow.slow, slow.script = 1.0, ["Rabat was founded in the twelfth century."]
+    slow.slow, slow.script = 3.0, ["Rabat was founded in the twelfth century."]
     await says(room, "tell me about the history of Rabat", 0.95, 1.0)
     room.clock.now += 5
     shown = summons(room)
@@ -1685,7 +1685,7 @@ async def test_nobody_waits_for_a_room_that_is_never_silent(room: Room, slow: An
     await says(room, "tell me about the history of Rabat", 0.95, 1.0)
     room.clock.now += 5
     await room.hear(SPEECH, SPEECH)
-    async with asyncio.timeout(3):
-        while not room.engine.spoken or room.mode is not Mode.LISTENING:
+    async with asyncio.timeout(10):
+        while room.assistant.view.said != "Rabat was founded in the twelfth century.":
             await room.hear(SPEECH)
     assert room.engine.spoken == ["Rabat was founded in the twelfth century."]

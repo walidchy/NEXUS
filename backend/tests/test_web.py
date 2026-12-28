@@ -5,7 +5,7 @@ import base64
 import httpx
 import pytest
 
-from nexus.infrastructure.web import Web, WebError, bing_results, duckduckgo_results, readable
+from nexus.infrastructure.web import Video, Web, WebError, bing_results, duckduckgo_results, readable, youtube_results
 
 PAGE = """<!doctype html><html><head><title>  Tauri 2.9
  released </title><style>p{color:red}</style><script>alert(1)</script></head>
@@ -154,3 +154,40 @@ async def test_a_search_that_cannot_be_made_says_why() -> None:
 
     with pytest.raises(WebError, match="cannot be reached"):
         await web(handle).search("anything")
+
+
+# -- a song by its name ---------------------------------------------------------------------------
+
+_SONG = (
+    '{"videoRenderer":{"videoId":"4NRXx6U8ABQ","thumbnail":{"thumbnails":[{"url":"https://i.ytimg.com/x.jpg"}]},'
+    '"title":{"runs":[{"text":"The Weeknd - Blinding Lights (Official \\"Video\\")"}],"accessibility":{}},'
+    '"longBylineText":{"runs":[{"text":"TheWeekndVEVO","navigationEndpoint":{"browseEndpoint":{}}}]},'
+    '"lengthText":{"simpleText":"4:23"}}}'
+)
+_CLIP = '{"reelItemRenderer":{"videoId":"SHORTSHORTS","headline":{"simpleText":"Blinding lights #shorts"}}}'
+_OTHER = (
+    '{"videoRenderer":{"videoId":"fHI8X4OXluQ","title":{"runs":[{"text":"Blinding "},{"text":"Lights"}]},'
+    '"ownerText":{"runs":[{"text":"Somebody"}]}}}'
+)
+VIDEOS = f'<html><script>var ytInitialData = {{"contents":[{_CLIP},{_SONG},{_OTHER},{_SONG}]}};</script></html>'
+
+
+def test_the_first_video_for_a_song_is_found_and_short_clips_are_not() -> None:
+    assert youtube_results(VIDEOS) == [
+        Video("4NRXx6U8ABQ", 'The Weeknd - Blinding Lights (Official "Video")', "TheWeekndVEVO"),
+        Video("fHI8X4OXluQ", "Blinding Lights", "Somebody"),
+    ]
+    assert youtube_results("<html>Before you continue to YouTube</html>") == []
+
+
+async def test_a_song_is_looked_for_once_and_without_cookies_of_anybody() -> None:
+    asked: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        return httpx.Response(200, html=VIDEOS)
+
+    found = await web(handle).videos("blinding lights & more")
+    assert found[0].id == "4NRXx6U8ABQ" and len(asked) == 1
+    assert str(asked[0].url) == "https://www.youtube.com/results?search_query=blinding+lights+%26+more"
+    assert asked[0].headers["cookie"] == "SOCS=CAI"

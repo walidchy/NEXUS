@@ -7,7 +7,7 @@ type Level = Settings['trust']
 /** How much NEXUS does without asking first. The rules themselves are in the service: `nexus.security.policy`. */
 export const LEVELS: { id: Level; name: string; detail: string }[] = [
   { id: 'full', name: 'Full access', detail: 'NEXUS does what you ask at once. It asks one time before what cannot be undone: deleting for good, closing a program, sending something out, or a change outside your own folders.' },
-  { id: 'ask', name: 'Ask before changes', detail: 'NEXUS shows each change and waits for your yes. Looking, reading and searching need no answer.' },
+  { id: 'ask', name: 'Ask before changes', detail: 'NEXUS shows each change and waits for your yes. Looking, searching, opening something and playing music need no answer.' },
   { id: 'read', name: 'Look only', detail: 'NEXUS reads, searches and answers. It changes nothing on this computer.' },
 ]
 

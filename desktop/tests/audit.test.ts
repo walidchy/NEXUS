@@ -38,6 +38,7 @@ describe('the sealed log, in words', () => {
     expect(told('task.finished', { state: 'completed', rounds: 3, tools: 2, first_ms: 900, took_ms: 4210 })).toBe('2 tools in 4.2 s')
     expect(told('conversations.expired', { count: 4 })).toBe('4 with their plans')
     expect(told('project.edited', { project: 'p1', role: 'backend', command: ['npm', 'run', 'dev'] })).toBe('npm run dev')
+    expect(told('projects.found', { projects: ['sentinel', 'shop'] })).toBe('sentinel, shop')
     expect(told('phone.paired', { phone: 'p1', name: 'Walid’s iPhone', address: '192.168.1.20' })).toBe('Walid’s iPhone')
     expect(told('phone.allowed', { phone: 'p1', name: 'Walid’s iPhone', may: ['see', 'order'] })).toBe('Walid’s iPhone may give orders')
     expect(told('phone.allowed', { phone: 'p1', name: 'Walid’s iPhone', may: ['see'] })).toBe('Walid’s iPhone may only watch')

@@ -299,9 +299,13 @@ def _step(row: ExecutionStep) -> Step:
 
 
 class Projects(Repository):
+    # Under this name the settings keep the folders of projects that were removed: NEXUS does not find them again.
+    _LEFT_OUT = "projects.left_out"
+
     def save(self, project: Project) -> Project:
         """Add a project or refresh it. Entries the user edited keep their values."""
         with self.database.session() as session:
+            self._leave_out(session, project.path, False)
             row = session.scalars(select(ProjectRow).where(ProjectRow.path == project.path)).one_or_none()
             if row is None:
                 id = self._free_id(session, project.id)
@@ -384,9 +388,12 @@ class Projects(Repository):
             session.flush()
             return _project(row)
 
-    def touch(self, id: str) -> None:
+    def touch(self, id: str, at: str | None = None) -> None:
+        """It was used now, or at this moment. What was used later since then stays so."""
+        at = at or stamp()
+        older = ProjectRow.used_at.is_(None) | (ProjectRow.used_at < at)
         with self.database.session() as session:
-            session.execute(update(ProjectRow).where(ProjectRow.id == id).values(used_at=stamp()))
+            session.execute(update(ProjectRow).where(ProjectRow.id == id, older).values(used_at=at))
 
     def last_used(self) -> str | None:
         with self.database.session() as session:
@@ -402,8 +409,21 @@ class Projects(Repository):
             row = session.get(ProjectRow, id)
             if row is None:
                 return False
+            self._leave_out(session, row.path, True)
             session.delete(row)
             return True
+
+    def left_out(self) -> frozenset[str]:
+        with self.database.session() as session:
+            row = session.get(Setting, self._LEFT_OUT)
+            return frozenset(row.value["paths"]) if row else frozenset()
+
+    def _leave_out(self, session: Session, path: str, gone: bool) -> None:
+        row = session.get(Setting, self._LEFT_OUT)
+        paths = set(row.value["paths"]) if row else set()
+        if (path in paths) != gone:
+            paths ^= {path}
+            session.merge(Setting(key=self._LEFT_OUT, value={"paths": sorted(paths)}))
 
 
 def _project(row: ProjectRow) -> Project:

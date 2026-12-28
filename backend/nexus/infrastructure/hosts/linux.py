@@ -64,11 +64,10 @@ class LinuxHost(Host):
         return sorted(found.values(), key=lambda app: app.name.casefold())
 
     async def launch(self, application: Application) -> None:
-        # `%U` and its relatives stand for files to open. There are none here.
-        argv = [part for part in shlex.split(application.path) if not part.startswith("%")]
-        if not argv:
-            raise HostError(f"{application.name} has no command to start.")
-        await self.spawn(argv)
+        await self.spawn(_command(application))
+
+    async def start_with(self, application: Application, what: str) -> None:
+        await self.spawn([*_command(application), what])
 
     async def set_volume(self, action: str, amount: float) -> int | None:
         if shutil.which("wpctl"):
@@ -108,6 +107,14 @@ class LinuxHost(Host):
 
     async def stop_service(self, service: str) -> str:
         return await self._control("stop", service)
+
+
+def _command(application: Application) -> list[str]:
+    # `%U` and its relatives stand for what is to be opened, which comes last.
+    argv = [part for part in shlex.split(application.path) if not part.startswith("%")]
+    if not argv:
+        raise HostError(f"{application.name} has no command to start.")
+    return argv
 
 
 def _read_entry(path: Path) -> Application | None:
