@@ -20,14 +20,20 @@ const cores = cpus().length
 const port = 9333
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 const say = (what: string): void => console.log(`${(performance.now() / 1000).toFixed(0).padStart(5)} s  ${what}`)
+/** What went wrong, and why: a request that failed says only in its cause who refused it. */
+const words = (error: unknown): string => (error instanceof Error && error.cause instanceof Error ? `${error} (${error.cause})` : String(error))
 /** Asks again every half second until there is an answer. */
 async function until<T>(what: string, look: () => Promise<T | undefined | null | false>, patience = 60): Promise<T> {
   say(`waiting for ${what}`)
+  let problem = ''
   for (const began = performance.now(); performance.now() - began < patience * 1000; await pause(500)) {
-    const found = await look().catch(() => undefined)
-    if (found) return found
+    const found = await look().catch((error: unknown) => void (problem = words(error)))
+    if (found) {
+      if (problem) say(`${what} came after: ${problem}`)
+      return found
+    }
   }
-  throw new Error(`Waited in vain for ${what}`)
+  throw new Error(`Waited in vain for ${what}. ${problem}`)
 }
 
 // -- Windows ---------------------------------------------------------------------------------
@@ -233,7 +239,7 @@ try {
     if (!answer.ok) throw new Error(`${method} ${path}: ${answer.status} ${await answer.text()}`)
     return (await answer.json()) as T
   }
-  about['version'] = (await api<{ version: string }>('GET', '/state')).version
+  about['version'] = (await until('the service to answer', () => api<{ version: string }>('GET', '/state'))).version
   about['graphics'] = await ask('main', `(() => { const gl = document.createElement('canvas').getContext('webgl2'); const info = gl?.getExtension('WEBGL_debug_renderer_info'); return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'none' })()`)
   about['window'] = await ask('main', '[innerWidth, innerHeight, devicePixelRatio]')
   console.log(JSON.stringify(about))
@@ -326,7 +332,7 @@ try {
   note({ state: 'the small window called again', first_picture_ms: await awake('small', () => press(CONTROL, ALT, SPACE)) })
 } catch (error) {
   process.exitCode = 1
-  say(String(error))
+  say(words(error))
   say(await shell(`Get-Process NEXUS, msedgewebview2, nexus-service, pwsh -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.ProcessName) window $($_.MainWindowHandle) hung $([Native.Screen]::IsHungAppWindow($_.MainWindowHandle)) $($_.CPU) s" }`).catch(String))
 } finally {
   writeFileSync('cost.json', JSON.stringify({ ...about, results }, null, 2))
