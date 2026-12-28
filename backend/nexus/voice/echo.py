@@ -136,7 +136,9 @@ class Lateness:
 
 # -- the way through the room -----------------------------------------------------------------
 
-_BINS = np.arange(HOP + 1, dtype=np.float32)
+# Every third pitch is enough to see that the clocks run apart.
+_THIRD = slice(1, None, 3)
+_BINS = np.arange(HOP + 1, dtype=np.float32)[_THIRD]
 
 
 class Filter:
@@ -160,7 +162,7 @@ class Filter:
         self._last = np.zeros(HOP, np.float32)
         self._rest = np.full(HOP + 1, 1e-3, np.float32)
         self._doubt = np.full(shape, self._START, np.float32)
-        self._half = 0
+        self._turn = 0
 
     def doubt(self) -> None:
         """Something has changed: learn quickly again, from what is known already."""
@@ -168,31 +170,33 @@ class Filter:
 
     def step(self, far: Wave, near: Wave) -> tuple[Wave, Wave, float]:
         """What is left of `near`, what was taken away, and how many samples the two clocks ran apart in this step."""
-        latest = np.fft.rfft(np.concatenate([self._last, far])).astype(np.complex64)
+        latest = np.fft.rfft(np.concatenate([self._last, far]))
         self._last = far
         self._far[1:] = self._far[:-1].copy()
         self._far[0] = latest
         own = np.fft.irfft((self.way * self._far).sum(axis=0))[HOP:].astype(np.float32)
         left = near - own
-        error = np.fft.rfft(np.concatenate([np.zeros(HOP, np.float32), left])).astype(np.complex64)
+        error = np.fft.rfft(np.concatenate([np.zeros(HOP, np.float32), left]))
         self._rest = self._SMOOTHED * self._rest + (1 - self._SMOOTHED) * _power(error)
         loud = _power(self._far)
         gain = self._doubt / (0.5 * (self._doubt * loud).sum(axis=0) + self._SHARE * self._rest + 1e-6)
-        # A way through the room has no samples from before it began. That is put right for half of it at a time.
         change = gain * np.conj(self._far) * error
-        some = slice(self._half, None, 2)
-        self._half = 1 - self._half
-        kept = np.fft.irfft(self.way[some] + change[some])
-        kept[:, HOP:] = 0
-        change[some] = np.fft.rfft(kept) - self.way[some]
-        known = _power(self.way)
-        turned = float((_BINS * (change.imag * self.way.real - change.real * self.way.imag)).sum())
-        firm = float((_BINS * _BINS * known).sum()) * 2 * np.pi / _FFT
+        known, turned = _power(self.way), 0.0
+        self._turn = (self._turn + 1) % 4
+        if self._turn % 2:
+            # A way through the room has no samples from before it began. That is put right for half of it at a time.
+            some = slice(self._turn // 2, None, 2)
+            kept = np.fft.irfft(self.way[some] + change[some])
+            kept[:, HOP:] = 0
+            change[some] = np.fft.rfft(kept) - self.way[some]
+        elif float(far @ far) > 1e-6 * HOP:
+            was, by = self.way[:, _THIRD], change[:, _THIRD]
+            firm = float((known[:, _THIRD] * _BINS * _BINS).sum()) * 2 * np.pi / _FFT
+            turned = 2 * float(((by.imag * was.real - by.real * was.imag) * _BINS).sum()) / max(firm, 1e-3)
         self.way += change
-        self._doubt = (
-            self._STAYS * np.clip(1 - 0.5 * gain * loud, 0, 1) * self._doubt + (1 - self._STAYS) * known + 1e-9
-        ).astype(np.float32)
-        return left, own, turned / firm if firm > 1e-3 and float(far @ far) > 1e-6 * HOP else 0.0
+        self._doubt *= self._STAYS * np.maximum(1 - 0.5 * gain * loud, 0)
+        self._doubt += (1 - self._STAYS) * known + 1e-9
+        return left, own, turned
 
 
 def _power(spectrum: Any) -> Any:
@@ -237,17 +241,19 @@ class Apart:
     def forget(self) -> None:
         self._kept = np.zeros(self._parts["keep_b"].shape, np.float32)
 
-    def hear(self, seen: Wave) -> tuple[Wave, float]:
-        """One row of `looks`. Returns how much of each band is somebody else, and how likely it is that they speak."""
-        part = self._parts
-        value = np.maximum(((seen - part["mean"]) / part["scale"]) @ part["in_w"] + part["in_b"], 0)
-        both = np.concatenate([value, self._kept])
-        keep = _chance(both @ part["keep_w"] + part["keep_b"])
-        use = _chance(both @ part["use_w"] + part["use_b"])
-        fresh = np.tanh(np.concatenate([value, use * self._kept]) @ part["new_w"] + part["new_b"])
-        self._kept = np.asarray(keep * self._kept + (1 - keep) * fresh, np.float32)
-        told = _chance(np.concatenate([value, self._kept]) @ part["out_w"] + part["out_b"])
-        return told[1:], float(told[0])
+    def hear(self, seen: Wave) -> tuple[Wave, Wave]:
+        """Rows of `looks`, one after the other. For each, how much of each band is somebody else, and how likely it is
+        that they speak."""
+        part, both = self._parts, []
+        for value in np.maximum(((seen - part["mean"]) / part["scale"]) @ part["in_w"] + part["in_b"], 0):
+            known = np.concatenate([value, self._kept])
+            keep = _chance(known @ part["keep_w"] + part["keep_b"])
+            use = _chance(known @ part["use_w"] + part["use_b"])
+            fresh = np.tanh(np.concatenate([value, use * self._kept]) @ part["new_w"] + part["new_b"])
+            self._kept = np.asarray(keep * self._kept + (1 - keep) * fresh, np.float32)
+            both.append(np.concatenate([value, self._kept]))
+        told = _chance(np.stack(both) @ part["out_w"] + part["out_b"])
+        return told[:, 1:], told[:, 0]
 
 
 def _chance(value: Any) -> Any:
@@ -307,16 +313,15 @@ class Echo:
             return Left(block)
         near = np.asarray(block / 32768, np.float32)
         spectra, seen = self.look(near)
-        told = [self._tells.hear(row) for row in seen]
-        shares = np.stack([share for share, _ in told]) @ BANDS.T
-        halves = np.fft.irfft(spectra * shares).astype(np.float32) * SHAPE
+        shares, chances = self._tells.hear(seen)
+        halves = np.fft.irfft(spectra * (shares @ BANDS.T)).astype(np.float32) * SHAPE
         sound = halves[:, :HOP] + np.concatenate([self._half[None], halves[:-1, HOP:]])
         self._half = halves[-1, HOP:]
         whole = np.clip(np.round(sound.reshape(-1) * 32768), -32768, 32767).astype(np.int16)
         # One moment is no voice. What counts is the last tenth of a second, wherever a block happens to end.
-        self._chances = np.concatenate([self._chances, [chance for _, chance in told]])
+        self._chances = np.concatenate([self._chances, chances])
         lately = np.convolve(self._chances, np.ones(_LATELY) / _LATELY, "valid")
-        self._chances = self._chances[len(told) :]
+        self._chances = self._chances[len(chances) :]
         return Left(whole, float(lately.max()))
 
     # -- the time -----------------------------------------------------------------------------
@@ -349,8 +354,8 @@ class Echo:
         return self.at_work
 
     def _find(self, count: int) -> None:
-        """Look for how late the echo is: at every block until it is known, and now and then after that."""
-        if self._late_by is not None and self._looked % 4:
+        """Look for how late the echo is: at every block until it is known, and twice a second or less after that."""
+        if self._late_by is not None and self._looked % 8:
             self._looked += 1
             return
         found = self._late.look(self._played, self._now + count)
