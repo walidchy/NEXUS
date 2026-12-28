@@ -1,11 +1,11 @@
 """The allowlist: every tool, once."""
 
-from nexus.tools import apps, closing, computer, files, machine, mind, projects, services, shell, system, web
+from nexus.tools import apps, closing, computer, files, machine, mind, playing, projects, services, shell, system, web
 from nexus.tools.base import Registry
 
 
 def build_registry() -> Registry:
-    from nexus.tools import desktop
+    from nexus.tools import desktop, window
 
     return Registry(
         [
@@ -22,6 +22,7 @@ def build_registry() -> Registry:
             apps.AppOpen(),
             closing.AppClose(),
             apps.WebOpen(),
+            playing.MediaPlay(),
             apps.FolderOpen(),
             apps.FilesOpen(),
             machine.MachineReport(),
@@ -55,5 +56,6 @@ def build_registry() -> Registry:
             mind.RemindSet(),
             mind.ExplainError(),
             *desktop.TOOLS,
+            *window.TOOLS,
         ]
     )

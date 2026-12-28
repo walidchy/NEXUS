@@ -4,11 +4,12 @@ import { Boundary } from '@/components/Boundary'
 import { Rail, TitleBar, Toasts } from '@/components/Frame'
 import { Loading } from '@/components/ui'
 import { useStill } from '@/lib/motion'
+import { shell } from '@/lib/shell'
 import { hush, hushVoice, listen, useVoice, voiceAnswer } from '@/lib/voice'
 import { Boot, Recovery } from '@/screens/Boot'
 import { Center } from '@/screens/Center'
 import { Welcome } from '@/screens/Welcome'
-import { enterImmersive, followAddress, type Screen, start, stop, stopEverything, useStore } from '@/state/store'
+import { enterImmersive, followAddress, open, type Screen, start, stop, stopEverything, useStore } from '@/state/store'
 
 const pages: Record<Exclude<Screen, 'center'>, ReturnType<typeof lazy>> = {
   conversation: lazy(() => import('@/screens/Conversation')),
@@ -69,6 +70,11 @@ export function App() {
   useEffect(() => {
     void start()
     return stop
+  }, [])
+  useEffect(() => {
+    // Called by voice, the window comes with the page that shows what is heard and said, whatever was open in it.
+    const off = shell.on('front', () => open('center'))
+    return () => void off.then((end) => end())
   }, [])
   useEffect(() => {
     document.documentElement.dataset['motion'] = still ? 'reduced' : 'full'

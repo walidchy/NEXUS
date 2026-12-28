@@ -20,13 +20,14 @@ def test_the_detectors_work_on_sound_made_here() -> None:
         "Sound to numbers",
         "Two claps",
         "Wake phrases",
+        "End of a sentence",
         "Cost of waiting for a call",
         "Sound system",
         "Microphone",
         "Phone Link",
         "Tools and time zones",
     ]
-    for name in ("Speech library", "Sound to numbers", "Two claps", "Wake phrases"):
+    for name in ("Speech library", "Sound to numbers", "Two claps", "Wake phrases", "End of a sentence"):
         assert found[name].fine, found[name].detail
         assert found[name].needed
     assert "hey_jarvis, wake_up_jarvis, hey_nexus, fi9_jarvis" in found["Wake phrases"].detail
@@ -35,7 +36,7 @@ def test_the_detectors_work_on_sound_made_here() -> None:
     assert cost.fine and not cost.needed, cost.detail
     assert float(cost.detail.split("which is ")[1].split("%")[0]) < 50
     assert found["Phone Link"].fine and found["Phone Link"].needed, found["Phone Link"].detail
-    assert "7 files of the page" in found["Phone Link"].detail
+    assert "8 files of the page" in found["Phone Link"].detail
     # A computer may have no microphone. That is said, and it is not a fault of the program.
     assert not found["Microphone"].needed
     assert found["Sound system"].needed == (sys.platform == "win32")
@@ -48,6 +49,7 @@ def test_a_detector_left_out_of_the_build_fails_the_check(tmp_path: Path, monkey
     assert not found["Two claps"].fine
     assert "not part of this build" in found["Two claps"].detail
     assert not found["Wake phrases"].fine
+    assert "not part of this build" in found["End of a sentence"].detail
     assert not found["Cost of waiting for a call"].fine
     answer = CliRunner().invoke(app, ["selftest"])
     assert answer.exit_code == 1

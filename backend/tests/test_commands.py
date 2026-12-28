@@ -30,6 +30,9 @@ CHANGES = [
     "mkdir shop",
     "echo hi > out.txt",
     "git add . && git commit -m first",
+    # What a commit is called is no password, and no command.
+    'git commit -am "Add the password page, and delete the token"',
+    "git commit -m 'Shutdown button'",
     "curl https://api.github.com/repos/tauri-apps/tauri/releases/latest",
     "curl https://example.org/data.json | python -m json.tool",
     "code .",
@@ -61,6 +64,11 @@ ASKED = [
     ("sudo apt install jq", "changes how the computer"),
     ('setx PATH "%PATH%;C:\\tools"', "changes how the computer"),
     ("git push origin main", "sends something out"),
+    # With its options before the verb, git is git.
+    ('git -C "C:\\my dev\\shop" push', "sends something out"),
+    ("git --no-pager push origin main", "sends something out"),
+    ("git -C shop clean -fd", "deletes"),
+    ("git -C shop reset --hard HEAD~1", "deletes"),
     ("curl -X POST https://example.org/api -d a=1", "sends something out"),
     ("Invoke-RestMethod https://example.org -Method Post -Body $b", "sends something out"),
     ("scp report.pdf me@example.org:/tmp", "sends something out"),

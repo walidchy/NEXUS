@@ -16,6 +16,30 @@ from nexus.security.secrets import SecretStore
 from tests.fakes import HOME, OFFICE, FakeListen, FakeNetwork, FakePhone
 
 
+class NoOrders:
+    """Stands where NEXUS takes orders from, and only writes down what would have been asked of it."""
+
+    def __init__(self) -> None:
+        self.given: list[tuple[str, str, str]] = []
+        self.answers: list[tuple[str, str, str, str, bool]] = []
+        self.stopped: list[tuple[str, str]] = []
+        self.problem: Exception | None = None
+
+    async def give(self, phone: dict[str, Any], order: str, text: str) -> None:
+        self.given.append((phone["name"], order, text))
+        if self.problem:
+            raise self.problem
+
+    def answer(self, phone: dict[str, Any], plan: str, step: str, seal: str, yes: bool) -> None:
+        self.answers.append((phone["name"], plan, step, seal, yes))
+        if self.problem:
+            raise self.problem
+
+    async def stop(self, phone: dict[str, Any], plan: str) -> bool:
+        self.stopped.append((phone["name"], plan))
+        return True
+
+
 class Desk:
     """Everything a link needs, with nothing of a real computer in it."""
 
@@ -25,6 +49,7 @@ class Desk:
         self.network = FakeNetwork(*(cards or (HOME,)), routers=routers)
         self.listen = FakeListen()
         self.picture: dict[str, Any] = {"computer": "desk", "said": []}
+        self.orders = NoOrders()
         self.tray: list[tuple[bool, int]] = []
         self.link = self.start()
 
@@ -37,7 +62,8 @@ class Desk:
             self.bus,
             self.audit,
             Notifications(self.database),
-            lambda: self.picture,
+            lambda _phone, orders: {**self.picture, "orders": orders},
+            self.orders,  # type: ignore[arg-type]
             network=self.network,
             computer="DESKTOP-Walid",
             listen=self.listen,
@@ -47,13 +73,13 @@ class Desk:
     def kinds(self) -> list[str]:
         return [entry.kind for entry in reversed(self.audit.read(100))]
 
-    def pair(self, phone: FakePhone, link: PhoneLink | None = None) -> str:
+    def pair(self, phone: FakePhone, link: PhoneLink | None = None, orders: bool = False) -> str:
         """The whole of pairing, with the click at the desk."""
         link = link or self.link
         link.open_pairing()
         assert link.pairing is not None
         link.asked(link.pairing.ask(link.pairing.code, phone.name, phone.raw, "192.168.1.50"))
-        link.answer(True)
+        link.answer(True, orders)
         phone.id, phone.door = str(link.pairing.phone), link.door
         return phone.id
 
@@ -374,6 +400,43 @@ async def test_a_removed_phone_is_gone_and_what_it_had_open_is_told_to_stop(desk
     assert watching.is_set() and desk.link.view.phones == []
     assert desk.kinds()[-1] == "phone.removed" and desk.audit.read(1)[0].body["by"] == "desk"
     assert not desk.link.remove(id)
+
+
+async def test_the_desk_says_at_the_pairing_whether_a_phone_may_give_orders(desk: Desk) -> None:
+    await desk.link.turn_on()
+    desk.pair(FakePhone("The phone of a guest"))
+    desk.pair(FakePhone(), orders=True)
+    assert [(row.name, row.orders) for row in desk.link.view.phones] == [
+        ("The phone of a guest", False),
+        ("Walid's iPhone", True),
+    ]
+    may = [entry.body["may"] for entry in desk.audit.read(20) if entry.kind == "phone.paired"]
+    assert may == [["see", "order"], ["see"]]
+
+
+async def test_what_a_phone_may_do_is_changed_at_the_desk_and_written_down(desk: Desk) -> None:
+    await desk.link.turn_on()
+    id = desk.pair(FakePhone())
+    before = desk.link.view.revision
+    assert desk.link.allow(id, True) and desk.link.view.phones[0].orders and desk.link.view.revision > before
+    assert desk.link.allow(id, False) and not desk.link.view.phones[0].orders
+    last, first = desk.audit.read(2)
+    assert (first.kind, first.body["name"], first.body["may"]) == ("phone.allowed", "Walid's iPhone", ["see", "order"])
+    assert last.body["may"] == ["see"]
+    # A phone that was removed is not brought back by it.
+    desk.link.remove(id)
+    assert not desk.link.allow(id, True) and desk.link.view.phones == []
+
+
+@pytest.mark.parametrize(
+    ("orders", "told"),
+    [(False, "It can see what NEXUS is doing."), (True, "It can see what NEXUS is doing, and give orders.")],
+)
+async def test_the_notice_says_what_the_phone_that_came_may_do(desk: Desk, orders: bool, told: str) -> None:
+    await desk.link.turn_on()
+    id = desk.pair(FakePhone(), orders=orders)
+    desk.link.joined(id)
+    assert [note["body"] for note in Notifications(desk.database).recent()] == [told]
 
 
 async def test_a_phone_that_watches_is_shown_and_announced_once_a_day(desk: Desk) -> None:

@@ -6,7 +6,7 @@ as doubt: with any doubt the reading may miss the point, and somebody else is as
 """
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 
@@ -16,6 +16,7 @@ from nexus.domain.language.frame import SMALL, Frame, frame, without_tail
 from nexus.domain.language.known import PLAYERS
 from nexus.domain.language.names import Match, Named
 from nexus.domain.language.numbers import with_digits
+from nexus.domain.language.sounds import bones
 from nexus.domain.language.text import Word, find_phrase, keys, original, quoted
 from nexus.domain.language.things import (
     ABSENT,
@@ -121,7 +122,7 @@ class Grammar:
         said, text = text, _without_preamble(with_digits(text))
         read = tokens_of(text, self.things.knows)
         self._darija = read.darija
-        tokens = without_wake_word(list(read.words))
+        tokens = self.without_the_other(without_wake_word(list(read.words)))
         language = language_in(tokens)
         trigger: Trigger | None = None
         found = find_trigger(tokens)
@@ -135,6 +136,8 @@ class Grammar:
         for clause in self._clauses(tokens):
             language = clause.language or language
             part = self._read_clause(text, clause, mentioned, recent)
+            if played := self._played_next(text, clause, part, whole.goals):
+                part = played
             if clause.frame.refuses and part.goals:
                 refused += part.goals
                 continue
@@ -143,12 +146,29 @@ class Grammar:
         return Understanding(
             text=said,
             language=language_in(read.words, fallback=language),
-            goals=tuple(_joined(list(dict.fromkeys(whole.goals)))),
+            goals=tuple(_joined(list(dict.fromkeys(whole.goals)), self.things.is_browser)),
             unclear=tuple(_answered(whole.unclear, whole.goals)),
             doubt=tuple(dict.fromkeys(whole.doubt)),
             refused=tuple(refused),
             trigger=trigger,
         )
+
+    def without_the_other(self, tokens: list[Word]) -> list[Word]:
+        """`open YouTube in Chrome, not in Edge`: the program that is not wanted is no part of the order."""
+        said = [word.key for word in tokens]
+        for index in range(1, len(said)):
+            if said[index] not in _NOT:
+                continue
+            at = index + 1
+            while at < len(said) and said[at] in _BEFORE_A_NAME:
+                at += 1
+            other = next((match for match in self.things.programs(said[at : at + 3]) if match.start == 0), None)
+            if other is None:
+                continue
+            while index and (tokens[index - 1].is_break or said[index - 1] in lex.JOINERS | _BUT):
+                index -= 1
+            return self.without_the_other([*tokens[:index], *tokens[at + other.end :]])
+        return tokens
 
     def _has_order(self, before: Sequence[Word], after: Sequence[Word]) -> bool:
         """A schedule needs a command beside it. "What happens every day?" is a question."""
@@ -512,34 +532,54 @@ class Grammar:
 
     def _play(self, text: str, body: list[Word], source: str) -> _Read:
         """`play Imagine on YouTube`, `tle9 liya chi musique`."""
-        place, words = self._where([word for word in body if word.key not in lex.TO_LISTEN])
+        place, used, words = self._where([word for word in body if word.key not in lex.TO_LISTEN])
+        if place and place.kind is Kind.APP:
+            place, used = None, place
         said = [word.key for word in words]
-        if place and not self.things.left(said):
-            return _Read.goal(Verb.OPEN, source, target=place)
+        if (place or used) and not self.things.left(said):
+            return _Read.goal(Verb.OPEN, source, target=place or used, using=used if place else None)
         if not self.things.left([key for key in said if key not in lex.MUSIC_WORDS | {"chi", "some", "something"}]):
             before = next(
                 (goal.text for goal in reversed(self.catalogue.context.last) if goal.verb is Verb.SEARCH), None
             )
             if before:
-                return _Read.goal(Verb.PLAY, source, target=place, text=before)
-            return _Read.why(source, "no_song", Goal(verb=Verb.PLAY, target=place, source=source))
+                return _Read.goal(Verb.PLAY, source, target=place, using=used, text=before)
+            return _Read.why(source, "no_song", Goal(verb=Verb.PLAY, target=place, using=used, source=source))
         found = self.things.named(said)
         if found.target and found.target.kind in {Kind.SITE, Kind.APP} and not self.things.left(said, found.spent):
             return _Read.goal(Verb.OPEN, source, target=found.target)
         wanted = quoted(source) or _strip_filler(text, words, extra=lex.MUSIC_WORDS | _MADE_BY)
-        return _Read.goal(Verb.PLAY, source, target=place, text=wanted)
+        return _Read.goal(Verb.PLAY, source, target=place, using=used, text=wanted)
 
     def _played_there(self, text: str, segment: Sequence[Word], source: str) -> _Read | None:
         """« Mets Drake sur Spotify », when nothing here goes by that name: it is to be played, whatever the verb."""
-        place, words = self._where(list(segment))
+        place, _, words = self._where(list(segment))
         if place and place.id in PLAYERS and self.things.left([word.key for word in words]):
             return self._play(text, list(segment), source)
         return None
 
+    def _played_next(self, text: str, clause: _Clause, part: _Read, before: Sequence[Goal]) -> _Read | None:
+        """« Ouvre YouTube et mets Drake », “w khdem Cheb Khaled”: where music plays, a name is something to play,
+        whatever the verb, unless it is exactly the name of something here."""
+        opened = before[-1] if before and before[-1].verb is Verb.OPEN else None
+        if opened is None or opened.target is None or opened.target.id not in PLAYERS:
+            return None
+        first = next((bones(word.key) for word in clause.whole[clause.frame.end :]), "")
+        if clause.verb not in {Verb.START, Verb.OPEN} or first not in _PUTS_ON:
+            return None
+        weak = all(goal.target and goal.target.kind in {Kind.SITE, Kind.APP} for goal in part.goals)
+        if not weak or {item.reason for item in part.unclear} - {"unknown_target", "ambiguous"}:
+            return None
+        said = [word.key for word in clause.body]
+        found = self.things.named(said)
+        if not self.things.left(said) or (found.score >= 100 and not self.things.left(said, found.spent)):
+            return None
+        return self._play(text, list(clause.body), original(text, clause.whole))
+
     def _look(self, text: str, verb: Verb, clause: _Clause, source: str, recent: list[Target]) -> _Read:
         """On the web, on one website, in the user's files, or for a project."""
         body = list(clause.body)
-        place, words = self._where(body)
+        place, used, words = self._where(body)
         said = [word.key for word in words]
         in_files = next((phrase for phrase in _OWN_FILES if find_phrase(said, phrase) >= 0), None)
         on_web = next((phrase for phrase in _WEB if find_phrase(said, phrase) >= 0), None)
@@ -551,7 +591,6 @@ class Grammar:
         if maybe and not place and not in_files and (project := self._find_project(said, words, text, source)):
             return project
         wanted = quoted(source) or _strip_filler(text, words, extra={"about", "sur", "3la"})
-        used = None
         if place is None and self.things.points([word.key for word in clause.whole]):
             place = next((target for target in recent if self._can_search(target)), None)
             wanted = quoted(source) or _strip_filler(text, [word for word in words if word.key not in _POINTS])
@@ -584,8 +623,13 @@ class Grammar:
     def _can_search(self, target: Target) -> bool:
         return target.kind is Kind.SITE or self.things.is_browser(target)
 
-    def _where(self, body: list[Word]) -> tuple[Target | None, list[Word]]:
-        """`cats on YouTube` → YouTube and `cats`. `YouTube for cats` says the same."""
+    def _where(self, body: list[Word]) -> tuple[Target | None, Target | None, list[Word]]:
+        """`cats on YouTube` → YouTube and `cats`. `YouTube for cats` says the same. With it, the browser to use."""
+        used, end = self.things.used([word.key for word in body])
+        if self.things.is_browser(used):
+            body = body[:end]
+        else:
+            used = None
         said = [word.key for word in body]
         places = frozenset({Kind.SITE, Kind.APP})
         for index in range(len(said)):
@@ -606,10 +650,10 @@ class Grammar:
                 found = page
             end = max(named) + 1
             if (follows and end >= len(said) - 1) or (follows and index == 0):
-                return found.target, body[:index] + body[end:]
+                return found.target, used, body[:index] + body[end:]
             if leads and end < len(said) and said[end] in {"for", "pour", "3la"}:
-                return found.target, body[end + 1 :]
-        return None, body
+                return found.target, used, body[end + 1 :]
+        return None, used, body
 
     def _find_project(self, said: list[str], words: Sequence[Word], text: str, source: str) -> _Read | None:
         """`find my Sentinel AI project`, and not `find the notes about Sentinel`."""
@@ -887,7 +931,19 @@ def _segments(body: Sequence[Word]) -> list[list[Word]]:
     return [segment for segment in segments if segment]
 
 
+# Verbs that start and open anything, and after “open YouTube and…” put on what they name.
+_PUTS_ON = frozenset(
+    bones(verb)
+    for verb in (
+        *("start", "run", "launch", "put", "lance", "lancer", "démarre", "mets", "mets-moi"),
+        *("khdem", "demarri", "lansi", "chghel", "dir", "7ot", "jib"),
+    )
+)
 _WAIT = frozenset(["no", "non", "lla", "nope", "wait", "actually", "rather", "plutot"])
+# “…, not in Edge”, « pas dans Edge », “machi f Edge”, and what may stand before the name.
+_NOT = frozenset(["not", "pas", "machi", "mashi", "mchi"])
+_BUT = frozenset(["but", "mais", "walakin", "wlakin", "instead"])
+_BEFORE_A_NAME = frozenset(["in", "on", "with", "using", "the", "dans", "sur", "avec", "le", "la", "l", "f", "fi", "b"])
 
 
 def _after_correction(body: Sequence[Word]) -> tuple[Word, ...]:
@@ -897,19 +953,30 @@ def _after_correction(body: Sequence[Word]) -> tuple[Word, ...]:
     return tuple(rest) if rest else tuple(body)
 
 
-def _joined(goals: list[Goal]) -> list[Goal]:
+def _joined(goals: list[Goal], is_browser: Callable[[Target | None], bool]) -> list[Goal]:
     """`open YouTube and search for cats` is one page to open, not two."""
     kept: list[Goal] = []
     for goal in goals:
         before = kept[-1] if kept else None
-        same = before and before.verb is Verb.OPEN and before.target in {goal.target, goal.using}
-        if goal.verb in {Verb.SEARCH, Verb.PLAY} and before and same:
+        opened = before.target if before and before.verb is Verb.OPEN else None
+        if before and opened and goal.verb in {Verb.SEARCH, Verb.PLAY} and opened in {goal.target, goal.using}:
             kept[-1] = goal.model_copy(update={"using": goal.using or before.using})
+        elif before and opened and _plays_there(opened, goal):
+            # “Open YouTube in Chrome and play this song”: there, and in that browser.
+            there = Target(kind=Kind.SITE, id=opened.id, label=opened.label)
+            kept[-1] = goal.model_copy(update={"target": there, "using": goal.using or before.using})
+        elif opened and goal.verb is Verb.PLAY and is_browser(opened):
+            # “Open Chrome and play this song” opens it with the page.
+            kept[-1] = goal.model_copy(update={"using": goal.using or opened})
         elif goal.verb is Verb.OPEN and before and before.verb is Verb.FIND and before.target == goal.target:
             kept[-1] = goal
         else:
             kept.append(goal)
     return kept
+
+
+def _plays_there(place: Target, goal: Goal) -> bool:
+    return goal.verb is Verb.PLAY and goal.target is None and place.id in PLAYERS
 
 
 def _answered(unclear: list[Unclear], goals: list[Goal]) -> list[Unclear]:

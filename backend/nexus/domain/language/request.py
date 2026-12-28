@@ -9,7 +9,12 @@ This is for what was heard, in the languages the hearing knows. It decides nothi
 
 import re
 
-from nexus.domain.language.text import fold
+from nexus.domain.language.arabic import is_arabic
+from nexus.domain.language.text import fold, keys
+from nexus.domain.language.tokens import tokens_of
+from nexus.domain.language.tongue import speaks_darija
+from nexus.domain.language.types import Verb
+from nexus.domain.language.verbs import alike, in_darija
 
 # What a sentence may begin with before it says anything: “OK, and now make it shorter”.
 _BEGINS = re.compile(
@@ -25,7 +30,8 @@ _ASKS = re.compile(
 _WANTS = re.compile(
     r"(?:tell|show|give|explain|translate|write|rewrite|read|make|create|find|search|open|close|start|stop|pause|play|send"
     r"|save|move|copy|rename|delete|remove|add|turn|switch|set|check|compare|summari[sz]e|convert|calculate|count|list"
-    r"|describe|repeat|remind|remember|forget|download|install|build|fix|change|edit|continue|draw|define|spell|print|zip"
+    r"|describe|repeat|remind|remember|forget|download|install|build|fix|change|edit|continue|go on|keep going|carry on"
+    r"|draw|define|spell|print|zip"
     r"|organi[sz]e|sort|clean|undo|redo|suggest|recommend|choose|update|run|test|shorten|correct|improve|finish|generate"
     r"|prepare|plan|schedule|cancel|i(?: want| need|'d like| would like) (?:you to|to (?:know|see|learn|understand)))\b"
     r"|(?:dis|dites|montre|donne|explique|traduis|ecris|reecris|lis|fais|cree|trouve|cherche|recherche|ouvre|ferme|lance"
@@ -40,7 +46,53 @@ _WANTS = re.compile(
 )
 
 
+# The same in Darija, in one spelling: in Arabic letters it is written by its consonants. What may stand first,
+_BEGINS_IN_DARIJA = frozenset(
+    keys("w wa ou iwa aywa iyeh ah la lla safi daba tani yallah 3afak ok okay merci chokran bon ghir mzyan zwin")
+)
+# what asks,
+_ASKS_IN_DARIJA = frozenset(
+    keys("wach chno chnou achno 3lach kifach fin fayn ch7al chkoun imta fo9ach ach chmen ina bchhal")
+)
+# and what is asked for. “Chouf”, “sir”, “aji”, “jib” and “tsenna” are said to people.
+_WANTS_IN_DARIJA = frozenset(
+    keys(
+        "kteb zid kemmel beddel 7eyyed mse7 sawb sob sayeb 9elleb l9a 7ell sedd khdem chghel tle9 7bes tfi ch3el 3awed terjem "
+        "lkhes chre7 goul werrini 9ra 7seb sifet nsekh 7ewwel sme3ni fekkerni jme3 9ad resem 3tini 3tani khtaser fsser "
+        "kopi copyi modifi corrigi testi commiti pushi installi telechargi supprimi ajouti generi analysi resumi enregistri "
+        "verifi programmi deployi demari lansi creyi continui organisi traduisi expliqui"
+    )
+)
+# “Bghitek tkteb…”, “t9der t3tini…”, “khassek tbeddel…”: a wish, said to whoever listens.
+_WISHES_IN_DARIJA = frozenset(keys("bghitek bghitk t9der te9der khassek khasek momkin"))
+
+
+# Without a digit in them, only these words are Darija for certain.
+_FOR_CERTAIN = frozenset({"kemmel", "kmel", "kml", "zid", "zidi"})
+_ENDS = ("liya", "hom", "ha", "ho", "li", "h", "")
+
+
+def _said_in_darija(sentence: str) -> bool:
+    words = tokens_of(sentence, lambda _: False).words
+    said = [word.key for word in words if not word.is_break]
+    while said and any(alike(said[0], word) for word in _BEGINS_IN_DARIJA):
+        said.pop(0)
+    if not said or not (is_arabic(sentence) or speaks_darija(words) or said[0] in _FOR_CERTAIN):
+        return False
+    first, *rest = said
+    # “Dir liya…”, “7ot liya…”: said to people as well, and then there is more behind it than a word.
+    if any(alike(first, word) for word in ("dir", "7ot")):
+        return bool(rest)
+    if any(alike(first, word) for word in _ASKS_IN_DARIJA | _WISHES_IN_DARIJA):
+        return True
+    # `وزيد` is “and add”, `ترجمها` is “translate it”: one word each, as they are written.
+    forms = {form.removesuffix(end) for form in (first, first.removeprefix("w")) for end in _ENDS}
+    return any(alike(form, word) for form in forms if len(form) >= 2 for word in _WANTS_IN_DARIJA)
+
+
 def said_to_an_assistant(sentence: str) -> bool:
+    if _said_in_darija(sentence):
+        return True
     text = _BEGINS.sub("", fold(sentence).strip())
     if not text:
         return False
@@ -66,3 +118,41 @@ def only_asks(sentence: str) -> bool:
     """Whether somebody wants to know something, and wants nothing done. This one is for what is typed as well."""
     text = _BEGINS.sub("", fold(sentence).strip())
     return bool(_ONLY_ASKS.match(text)) and not _POLITE_ORDER.search(text)
+
+
+# -- what the user asked for in so many words --------------------------------------------------------
+#
+# A task that has read a page asks before it changes anything: the page may have asked for it. These two tell what the
+# user asked for himself.
+
+_WRITES = frozenset(
+    keys(
+        "write save put make create store export copy list note écris écrire écris-moi enregistre enregistrer mets crée "
+        "créer fais sauvegarde exporte liste copie dir 7ot 7et enregistri sjel sejjel jme3"
+    )
+)
+_DOCUMENTS = frozenset(
+    keys(
+        "file document doc docx word excel xlsx csv spreadsheet table notes report txt text folder letter "
+        "fichier fichiers tableau rapport lettre dossier texte bloc-notes lfichier ldossier lword lexcel wer9a"
+    )
+)
+
+
+def wants_a_document(request: str) -> bool:
+    """“Look it up and write it in a Word file”, « cherche et mets-le dans un tableau », “9elleb w ktebha f fichier”."""
+    said = {word.key for word in tokens_of(request, lambda _: False).words}
+    said |= {key.removeprefix("l-") for key in said} | {key[1:] for key in said if key.startswith("w")}
+    writes = said & _WRITES or any(verb is Verb.CREATE for key in said for _, verb in in_darija(key))
+    return bool(writes and said & _DOCUMENTS)
+
+
+_PUSHES = re.compile(
+    r"\b(?:push|pushe|pushes|pushi|pushih|pushiha|pouche|pousse|pousser|boch|pouch)\b"
+    r"(?![\s-]*(?:up|button|bouton|notif\w*|message|the button))|(?<!\w)و?(?:بوش|پوش|بوشي|بوشيه|بوشيها)(?!\w)"
+)
+
+
+def wants_a_push(request: str) -> bool:
+    """“Commit and push”: the user wants the work of a project to go to its server, and says so."""
+    return bool(_PUSHES.search(fold(request)))

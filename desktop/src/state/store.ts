@@ -221,6 +221,12 @@ async function refresh(): Promise<void> {
   }
 }
 
+/** Somebody is in the middle of a sentence here. */
+const writing = (): boolean => {
+  const field = document.activeElement
+  return (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.value.trim() !== ''
+}
+
 const bump = (name: keyof Store['changes']): void => set(({ changes }) => ({ changes: { ...changes, [name]: changes[name] + 1 } }))
 
 export function receive(event: LiveEvent): void {
@@ -241,12 +247,22 @@ export function receive(event: LiveEvent): void {
     }
     case 'message.added': {
       const message = event.data
+      if (message.channel === 'phone' && message.conversation !== get().chat && !writing()) {
+        // The user writes from the phone, away from this window. It shows that conversation when they come back.
+        set({ chat: message.conversation, messages: [message], piece: '' })
+        void openChat(message.conversation)
+        void loadChats()
+        break
+      }
       set((state) => {
         if (state.chat && message.conversation !== state.chat) return {}
-        const known = state.messages.some(({ id }) => id === message.id)
+        const at = state.messages.findIndex(({ id }) => id === message.id)
+        // A line that is there already comes again with another text when the user went on with the sentence it holds.
+        // What was answered to its first half is gone.
+        const changed = at >= 0 && state.messages[at]?.text !== message.text
         return {
           chat: message.conversation,
-          messages: known ? state.messages : [...state.messages, message],
+          messages: at < 0 ? [...state.messages, message] : changed ? [...state.messages.slice(0, at), message] : state.messages,
           ...(message.role === 'nexus' ? { piece: '' } : {}),
         }
       })
@@ -353,7 +369,9 @@ export async function openChat(id: string | null): Promise<void> {
     set({ chat: null, messages: [] })
     return
   }
-  set({ chat: id, messages, piece: '' })
+  // What was said while the lines were on their way is newer than they are.
+  const last = messages.at(-1)?.created_at ?? ''
+  set((state) => ({ chat: id, messages: [...messages, ...(state.chat === id ? state.messages.filter((message) => message.created_at > last) : [])], piece: '' }))
   const wanted = [...new Set(messages.map((message) => message.data.plan).filter((plan) => plan !== undefined))].slice(-12)
   const missing = wanted.filter((plan) => !get().plans[plan])
   const plans = await Promise.all(missing.map((plan) => api.get<Plan>(`/plans/${plan}`).catch(() => null)))
@@ -384,7 +402,8 @@ export function warm(): void {
 
 export const cancelPlan = (id: string): Promise<unknown> => attempt(api.post(`/plans/${id}/cancel`))
 
-export const answer = (plan: Plan, step: Plan['steps'][number], choice: 'once' | 'hour' | 'always' | 'refuse'): Promise<unknown> =>
+export type Choice = 'once' | 'task' | 'hour' | 'always' | 'refuse'
+export const answer = (plan: Plan, step: Plan['steps'][number], choice: Choice): Promise<unknown> =>
   attempt(api.post(`/plans/${plan.id}/steps/${step.id}/answer`, { choice, fingerprint: step.fingerprint }))
 
 /** Everything stops: plans, and every program NEXUS started. */

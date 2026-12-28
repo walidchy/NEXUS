@@ -78,8 +78,9 @@ class Microphone:
     def devices(self) -> list[str]:
         return ["The room"]
 
-    def open(self, device: str, hear: Callable[[Pcm], None], lost: Callable[[], None]) -> None:
+    def open(self, device: str, hear: Callable[[Pcm], None], lost: Callable[[], None], plain: Any = None) -> bool:
         self.hear, self.opened = hear, self.opened + 1
+        return False
 
     def close(self) -> None:
         self.hear = None
@@ -300,7 +301,7 @@ async def test_a_whole_conversation_without_touching_anything(room: Room) -> Non
     # An order. No name, no click.
     room.say("What is consuming my RAM?")
     await room.until("hearing the question", lambda: "ram" in room.view.heard.lower(), 15)
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     await room.rests()
 
     # A second one, still without the name.
@@ -343,7 +344,7 @@ async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room) -> None
 
     stops, sounds = room.loudspeaker.stopped, len(room.loudspeaker.began)
     room.say("What is consuming my RAM?")
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     await asyncio.sleep(1.0)
     began, seconds = room.loudspeaker.began[sounds]
     assert began + seconds - time.monotonic() > 1.5, "the name has to fall into the middle of a sentence"
@@ -357,7 +358,7 @@ async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room) -> None
     room.say("Open my downloads folder.")
     await room.until("opening the folder", lambda: any(path.endswith("Downloads") for path in room.host.opened), 20)
     await room.rests()
-    assert not any("of memory" in sentence for sentence in room.said[said:])
+    assert not any("Memory is" in sentence for sentence in room.said[said:])
 
 
 async def test_the_microphone_is_closed_the_moment_it_is_turned_off(room: Room) -> None:
@@ -412,7 +413,7 @@ async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room
     await room.rests()
 
     room.say("What is consuming my RAM?")
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     answer = room.view.said
     await room.rests()
     spoken = room.loudspeaker.seconds
@@ -428,7 +429,6 @@ async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room
     room.say("Keep listening.")
     await room.until("staying in the conversation", lambda: room.view.staying)
     await room.rests()
-    # Longer than the eight seconds after an answer, and longer than what is said still counts as said to NEXUS.
     await asyncio.sleep(14)
     assert room.view.mode is Mode.LISTENING, "it went to sleep although it was told to stay"
 
@@ -465,12 +465,13 @@ async def made_ahead(room: Room) -> None:
 
 
 async def test_called_again_in_an_open_conversation_it_shows_itself_and_answers_again(
-    room: Room, capsys: pytest.CaptureFixture[str]
+    room: Room, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """What Walid met with 0.2.0. NEXUS listens on after the first call, so a second call found it awake: no
     window came, nothing was said, and it looked deaf. The words of an answer also stood on the screen for a
     second or two before its voice began. With 0.6 “Wake up Jarvis” did nothing, and “turn off” left the window.
     """
+    monkeypatch.setattr("nexus.voice.assistant._OPEN", 8.0)  # it rests after 45 s of silence, and a test need not
     await made_ahead(room)
     summons = lambda: room.told.count("summon")  # noqa: E731
 
@@ -484,11 +485,11 @@ async def test_called_again_in_an_open_conversation_it_shows_itself_and_answers_
     await room.rests()
 
     room.say("What is consuming my RAM?")
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     answer = room.first_sound_after(room.ended)
     await room.rests()
 
-    # For eight seconds after an answer it listens on, and whoever calls it then sees it and is answered.
+    # After an answer it listens on, and whoever calls it then sees it and is answered.
     shown, said = summons(), len(room.said)
     await asyncio.sleep(3)
     assert room.view.mode is Mode.LISTENING
@@ -528,6 +529,65 @@ async def test_called_again_in_an_open_conversation_it_shows_itself_and_answers_
         print(f"\n      its voice began {first:.2f} s after the end of the first “Hey Jarvis”, and {again:.2f} s after")
         print(f"      “Hey, wake up”; an answer began {answer:.2f} s after the end of the question, in this room")
     assert first < 1.2, "a call is answered at once: nothing has to be read for it"
+
+
+def before_word(nexus: Nexus, line: Wave, word: str) -> tuple[Wave, Wave]:
+    """A sentence in two, before one of its words, and with the melody of a sentence that goes on. The hearing says where
+    the word begins."""
+    with nexus.voice._hearing:
+        ears = nexus.voice._load_ears()
+        stream = ears._recogniser.create_stream()  # type: ignore[attr-defined]
+        stream.accept_waveform(RATE, np.concatenate([line, np.zeros(RATE // 2, np.float32)]))
+        ears._recogniser.decode_stream(stream)  # type: ignore[attr-defined]
+    written = ""
+    for token, at in zip(stream.result.tokens, stream.result.timestamps, strict=True):
+        if token.startswith((" ", "▁")) and word.lower().startswith(token.strip(" ▁").lower()):
+            cut = int((at - 0.04) * RATE)
+            return line[:cut], line[cut:]
+        written += token
+    pytest.fail(f"“{word}” was not found in “{written}”")
+
+
+async def test_who_looks_for_a_word_is_not_cut_off_and_is_heard_while_it_works(
+    room: Room, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With 0.7 a pause of 0.6 s ended a sentence, and while NEXUS worked it heard nothing but its name."""
+    await made_ahead(room)
+    room.say("Hey Jarvis.")
+    await room.until("greeting", lambda: room.view.mode is Mode.SPEAKING, 8)
+    await room.rests()
+
+    first, second = before_word(room.nexus, room.lines["What is consuming my RAM?"], "my")
+    pause = 1.0
+    room.air.add(room.air.person, first, 0.1)
+    room.air.add(room.air.person, second, 0.1 + len(first) / RATE + pause)
+    ended = time.monotonic() + 0.1 + (len(first) + len(second)) / RATE + pause
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
+    answer = room.first_sound_after(ended)
+    await room.rests()
+    chat = room.nexus.conversations.messages(room.view.conversation)
+    asked = [line["text"] for line in chat if line["role"] == "user"]
+    assert len(asked) == 1 and "consuming my ram" in asked[0].lower(), asked
+
+    # A task that takes a while. The next order needs no name, and is carried out before the task is over.
+    from tests.fakes import ScriptedModel
+
+    model = ScriptedModel("The task is over.")
+    model.slow = 9.0
+    room.nexus.mind.model = model
+    room.nexus.settings.update({"trust": "full"})
+    working = asyncio.create_task(room.nexus.assistant._order("write a poem about the sea", None))
+    room.nexus.assistant._turn = working
+    room.nexus.assistant._change(Mode.THINKING)
+    await asyncio.sleep(4)
+    room.say("Open my downloads folder.")
+    await room.until("opening the folder", lambda: any(path.endswith("Downloads") for path in room.host.opened), 20)
+    assert not any("task is over" in said for said in room.said), "it did both, one after the other"
+    await room.until("telling the end of the task", lambda: "task is over" in room.view.said, 20)
+    with capsys.disabled():
+        print(
+            f"\n      a sentence with a pause of {pause} s was heard as one; its answer began {answer:.2f} s after its end"
+        )
 
 
 async def test_a_word_said_in_one_breath_with_the_name_is_obeyed(room: Room) -> None:

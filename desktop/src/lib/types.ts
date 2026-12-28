@@ -24,6 +24,9 @@ export interface Step {
   decision: 'allow' | 'ask' | 'deny'
   reason: string
   rememberable: boolean
+  /** What a yes for the whole task covers beside this step, and the folder it stays in. Empty when it is asked for itself. */
+  spreads: '' | 'files' | 'commands'
+  within: string
   allowed: boolean
   state: StepState
   attempts: number
@@ -41,7 +44,7 @@ export interface Plan {
   conversation: string
   request: string
   language: Language
-  origin: { channel: 'typed' | 'voice' | 'automation'; by: 'grammar' | 'model'; automation: string | null }
+  origin: { channel: 'typed' | 'voice' | 'automation' | 'phone'; by: 'grammar' | 'model'; automation: string | null }
   state: PlanState
   steps: Step[]
   unclear: Unclear[]
@@ -74,8 +77,10 @@ export interface Message {
   role: 'user' | 'nexus'
   text: string
   language: Language
-  channel: 'typed' | 'voice'
+  channel: 'typed' | 'voice' | 'phone'
   data: {
+    /** The name of the phone it was written on. */
+    device?: string
     plan?: string
     unclear?: Unclear[]
     suggestion?: string
@@ -183,9 +188,6 @@ export interface Memory {
   importance: number
   pinned: boolean
   created_at: string
-  used_at: string | null
-  uses?: number
-  expires_at?: string | null
 }
 
 export interface Permission {
@@ -216,6 +218,9 @@ export interface AuditEntry {
 }
 
 export interface AuditCheck { intact: boolean; entries: number; head: string; broken_at: number | null; reason: string | null }
+
+/** A copy of the database. */
+export interface Backup { name: string; created_at: string; bytes: number }
 
 export interface Notice {
   id: string
@@ -259,6 +264,8 @@ export interface Settings {
     speaker: string
     /** What the user speaks. Darija has a hearing of its own, which reads the French and English words in it too. */
     hears: Hears
+    /** The window that comes when NEXUS is called by its name or with claps. */
+    shows: 'small' | 'full'
   }
   alerts: { enabled: boolean }
   /** Days a conversation is kept after its last word. 0 keeps it until it is deleted. */
@@ -296,8 +303,8 @@ export interface Update {
   checked_at: string
 }
 
-/** A phone that was paired at the desk. */
-export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean }
+/** A phone that was paired at the desk. `orders` is whether it may give any, and not only watch. */
+export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean; orders: boolean }
 
 /** Phone Link: whether a phone can reach NEXUS, where, and who is paired. */
 export interface PhoneLink {
@@ -340,7 +347,7 @@ export interface VoiceReport {
   calls: { all: number; phrase: number; claps: number; dropped: number; with_request: number; without_request: number; without_request_per_hour: number | null }
   windows: number
   spoken: number
-  heard: { sentences: number; seconds: number; to_nexus: number; why: Record<string, number> }
+  heard: { sentences: number; seconds: number; paused: number; to_nexus: number; why: Record<string, number> }
   latency_ms: Record<'call_to_window' | 'call_to_sound' | 'speech_end_to_text' | 'speech_end_to_reply' | 'speech_end_to_voice', Spread | null>
   rest: { readings: number; cpu: number | null; cpu_max: number | null; memory_mb: number | null }
 }
@@ -369,7 +376,7 @@ export interface Diagnosis {
     state: PlanState
     reply: string
     by: 'grammar' | 'model'
-    channel: 'typed' | 'voice' | 'automation'
+    channel: 'typed' | 'voice' | 'automation' | 'phone'
     created_at: string
     finished_at: string | null
     /** `checked` is true when the step was looked at again after it ran. */
@@ -401,7 +408,9 @@ export interface Assistant {
 }
 
 /** What a trial of the wake phrases and the claps has counted so far. */
-export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; seconds: number; loudest: number; quietest: number }
+export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; missed: Missed; seconds: number; loudest: number; quietest: number }
+/** What spoke against the last two sounds that were nearly two claps. */
+export type Missed = 'unlike' | 'apart' | 'before' | 'between' | 'after' | 'room' | ''
 
 export type Why = 'credit' | 'key' | 'busy' | 'offline' | 'request' | 'other'
 
@@ -433,8 +442,11 @@ export interface VoiceStatus {
   voice: boolean
   /** The service has a microphone and a loudspeaker of its own, so it works with the window closed. */
   native?: boolean
-  people: { id: string; name: string; kind: 'woman' | 'man'; pitch: number }[]
+  people: Person[]
 }
+
+/** One of the voices. `pack` is the part of the program that he comes with. */
+export interface Person { id: string; name: string; kind: 'woman' | 'man'; pitch: number; pack: string; accent: string }
 
 export interface MachineFacts { host: string; system: string; processor: string; cores: number; threads: number; memory: number }
 

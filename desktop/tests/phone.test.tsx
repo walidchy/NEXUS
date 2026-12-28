@@ -4,7 +4,7 @@ import jsQR from 'jsqr'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QR } from '@/components/QR'
 import Phone from '@/screens/Phone'
-import type { PhoneLink } from '@/lib/types'
+import type { PhoneLink, PhoneRow } from '@/lib/types'
 import { receive, seePhone, useStore } from '@/state/store'
 
 vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
@@ -46,6 +46,9 @@ describe('the code a phone reads from the screen', () => {
   })
 })
 
+/** A phone in the list of the service. */
+const paired = (more: Partial<PhoneRow> = {}): PhoneRow => ({ id: 'phone_1', name: 'Walid’s iPhone', paired_at: '2026-12-26T12:00:00Z', seen_at: null, connected: false, orders: false, ...more })
+
 let revision = 0
 /** Each state is later than the one before, as the service numbers them. */
 const link = (more: Partial<PhoneLink> = {}): PhoneLink => ({
@@ -55,7 +58,7 @@ const link = (more: Partial<PhoneLink> = {}): PhoneLink => ({
 
 describe('phone link in the window', () => {
   it('follows what the service says, word for word', () => {
-    const phones = [{ id: 'phone_1', name: 'Walid’s iPhone', paired_at: '2026-12-26T12:00:00Z', seen_at: null, connected: true }]
+    const phones = [paired({ connected: true })]
     receive({ type: 'phone.changed', at: '', data: link({ phones }) })
     expect(useStore.getState().phone).toMatchObject({ state: 'on', address: '192.168.1.20', phones: [{ name: 'Walid’s iPhone', connected: true }] })
     receive({ type: 'phone.changed', at: '', data: link({ enabled: false, state: 'off', address: null, card: null }) })
@@ -64,7 +67,7 @@ describe('phone link in the window', () => {
 
   it('does not let an answer that was on its way undo the news of a later change', () => {
     const answer = link()
-    const news = link({ phones: [{ id: 'phone_1', name: 'Walid’s iPhone', paired_at: '2026-12-26T12:00:00Z', seen_at: null, connected: true }] })
+    const news = link({ phones: [paired({ connected: true })] })
     receive({ type: 'phone.changed', at: '', data: news })
     expect(seePhone(answer)).toBe(true)
     expect(useStore.getState().phone?.phones).toHaveLength(1)
@@ -100,9 +103,9 @@ describe('the page of Phone Link in Settings', () => {
 
   it('says what it opens before anything is on, and offers nothing else', async () => {
     await show(link({ enabled: false, state: 'off', address: null, card: null, fingerprint: null }))
-    expect(screen.getByRole('switch', { name: 'Let a phone on this network see NEXUS' }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByRole('switch', { name: 'Let a phone on this network reach NEXUS' }).getAttribute('aria-checked')).toBe('false')
     expect(screen.getByText(/nothing of NEXUS listens on the network/)).toBeDefined()
-    expect(screen.getByText(/It cannot give orders/)).toBeDefined()
+    expect(screen.getByText(/gives orders if you let it/)).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Add a phone' })).toBeNull()
     expect(screen.queryByText('Certificate')).toBeNull()
     expect(calls()).toEqual([])
@@ -125,15 +128,18 @@ describe('the page of Phone Link in Settings', () => {
   })
 
   it.each([
-    ['elsewhere', 'This is another network than the one where Phone Link was turned on. It stays closed here.', true],
-    ['public', 'Windows treats this network as a public place, and Phone Link only opens on a network of your own.', false],
-    ['no_network', 'This computer is not on a home or office network right now.', false],
-    ['port', 'Another program is using the port of Phone Link.', false],
-  ] as const)('closed because of %s: it says why, and no phone can be added', async (state, problem, here) => {
+    ['elsewhere', 'This is another network than the one where Phone Link was turned on. It stays closed here.', 'Use it on this network', 'POST /phone/on'],
+    ['public', 'Windows treats this network as a public place, so Phone Link stays closed on it.', 'Open that page in Windows', 'POST /phone/network'],
+    ['no_network', 'This computer is not on a home or office network right now.', null, null],
+    ['port', 'Another program is using the port of Phone Link.', null, null],
+  ] as const)('closed because of %s: it says why, what can be done, and no phone can be added', async (state, problem, way, call) => {
     await show(link({ state, problem, address: null, card: null }))
     expect(status()).toContain(problem)
     expect(screen.queryByRole('button', { name: 'Add a phone' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Use it on this network' }) !== null).toBe(here)
+    const ways = within(screen.getByRole('status')).queryAllByRole('button')
+    expect(ways.map((button) => button.textContent)).toEqual(way ? [way] : [])
+    if (way) await userEvent.click(ways[0]!)
+    expect(calls()).toEqual(call ? [call] : [])
   })
 
   it('warns when the key of the certificate will not outlive this start', async () => {
@@ -142,20 +148,31 @@ describe('the page of Phone Link in Settings', () => {
   })
 
   it('lists the paired phones with what each may do, and removes one only after a second click', async () => {
-    const phones = [
-      { id: 'phone_1', name: 'Walid’s iPhone', paired_at: '2026-12-26T12:00:00Z', seen_at: null, connected: true },
-      { id: 'phone_2', name: 'An old iPad', paired_at: '2026-12-20T12:00:00Z', seen_at: null, connected: false },
-    ]
-    await show(link({ phones }))
+    await show(link({ phones: [paired({ connected: true, orders: true }), paired({ id: 'phone_2', name: 'An old iPad' })] }))
     const rows = screen.getAllByRole('listitem')
     expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining('Walid’s iPhone'), expect.stringContaining('An old iPad')])
     expect(rows[0]?.textContent).toContain('Watching now')
-    expect(rows[0]?.textContent).toContain('It may see, and nothing more.')
+    expect(rows[0]?.textContent).toContain('It sees what NEXUS is doing, and may give orders.')
     expect(rows[1]?.textContent).toContain('Not seen yet')
+    expect(rows[1]?.textContent).toContain('It may see, and nothing more.')
     await userEvent.click(within(rows[1]!).getByRole('button', { name: 'Remove' }))
     expect(calls()).toEqual([])
     await userEvent.click(within(rows[1]!).getByRole('button', { name: 'Remove' }))
     expect(calls()).toEqual(['DELETE /phone/phones/phone_2'])
+  })
+
+  it('lets a phone give orders, and takes that back, with one switch', async () => {
+    await show(link({ phones: [paired()] }))
+    const orders = screen.getByRole('switch', { name: 'Walid’s iPhone may give orders' })
+    expect(orders.getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText(/Anything else still needs a yes at this computer/)).toBeDefined()
+    next = link({ phones: [paired({ orders: true })] })
+    await userEvent.click(orders)
+    await waitFor(() => expect(orders.getAttribute('aria-checked')).toBe('true'))
+    next = link({ phones: [paired()] })
+    await userEvent.click(orders)
+    await waitFor(() => expect(orders.getAttribute('aria-checked')).toBe('false'))
+    expect(calls()).toEqual(['PATCH /phone/phones/phone_1 {"orders":true}', 'PATCH /phone/phones/phone_1 {"orders":false}'])
   })
 
   it('adds a phone in two steps: the certificate with its fingerprint, then the code', async () => {
@@ -172,7 +189,10 @@ describe('the page of Phone Link in Settings', () => {
     expect(calls()).toEqual(['POST /phone/welcome', 'DELETE /phone/welcome', 'POST /phone/pairing'])
   })
 
-  it('shows the six digits of a phone that asks, and pairs it only on the yes', async () => {
+  it.each([
+    [true, /Walid’s iPhone is paired\. It can see what NEXUS is doing, and give it orders\./],
+    [false, /Walid’s iPhone is paired\. It can see what NEXUS is doing, and nothing more\./],
+  ])('shows the six digits of a phone that asks, and pairs it only on the yes (orders: %s)', async (orders, told) => {
     const asked = { state: 'asked', page: 'https://192.168.1.20:8722/#0AB1-C2DE', code: '0AB1-C2DE', seconds: 120, tries: 5, request: { name: 'Walid’s iPhone', address: '192.168.1.50', digits: '493201' } } as const
     await show(link())
     next = link({ welcome: { page: 'http://192.168.1.20:8723/ticket', seconds: 900 } })
@@ -183,10 +203,14 @@ describe('the page of Phone Link in Settings', () => {
     expect(question.textContent).toContain('Walid’s iPhone gave the code and asks to be paired.')
     expect(within(question).getByLabelText('Six digits to compare').textContent).toBe('493 201')
     expect(question.textContent).toContain('only if they are these')
-    next = link({ pairing: { ...asked, state: 'paired' }, phones: [{ id: 'phone_1', name: 'Walid’s iPhone', paired_at: '2026-12-26T12:00:00Z', seen_at: null, connected: false }] })
+    // What it may do is on the screen before the yes, and one click changes it.
+    const may = within(question).getByRole('switch', { name: 'It may give orders' })
+    expect(may.getAttribute('aria-checked')).toBe('true')
+    if (!orders) await userEvent.click(may)
+    next = link({ pairing: { ...asked, state: 'paired' }, phones: [paired({ orders })] })
     await userEvent.click(within(question).getByRole('button', { name: 'They are the same: pair it' }))
-    expect(await screen.findByText(/Walid’s iPhone is paired\. It can see what NEXUS is doing, and nothing more\./)).toBeDefined()
-    expect(calls().at(-1)).toBe('POST /phone/pairing/answer {"yes":true}')
+    expect(await screen.findByText(told)).toBeDefined()
+    expect(calls().at(-1)).toBe(`POST /phone/pairing/answer {"yes":true,"orders":${orders}}`)
   })
 
   it('makes a new certificate only after it has said what that costs', async () => {

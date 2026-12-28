@@ -4,6 +4,7 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -16,7 +17,7 @@ from sqlalchemy.engine import CursorResult, Engine, Result
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from nexus.domain.clock import now
+from nexus.domain.clock import now, stamp
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 KEEP_BACKUPS = 10
@@ -96,11 +97,14 @@ class Database:
         if self.path is None or not self.backups.is_dir():
             return []
         files = sorted(
-            self.backups.glob("nexus-*.sqlite3"),
-            key=lambda file: file.stat().st_mtime,
+            ((file.stat(), file.name) for file in self.backups.glob("nexus-*.sqlite3")),
+            key=lambda found: found[0].st_mtime,
             reverse=True,
         )
-        return [{"name": file.name, "size": file.stat().st_size, "modified": file.stat().st_mtime} for file in files]
+        return [
+            {"name": name, "created_at": stamp(datetime.fromtimestamp(facts.st_mtime, UTC)), "bytes": facts.st_size}
+            for facts, name in files
+        ]
 
     def backup(self, label: str = "manual") -> Path:
         """A consistent copy, even while NEXUS is writing."""

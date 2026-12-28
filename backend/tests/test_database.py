@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
+from nexus.domain.clock import now
 from nexus.infrastructure.database import Database, RestoreError
 from nexus.infrastructure.database.repositories import Conversations, SettingsTable, full_text, raw
 from nexus.infrastructure.database.tables import Base
@@ -69,7 +71,7 @@ def test_settings_of_another_version_keep_what_still_makes_sense(database: Datab
         },
     )
     found = SettingsStore(table).current
-    assert (found.voice.speed, found.voice.speaker) == (1.2, "atlas")
+    assert (found.voice.speed, found.voice.speaker) == (1.2, "george")
     assert found.project_roots == ["/code", "/work"]
     assert found.alerts == Alerts()
     assert found.editor == "code"
@@ -99,7 +101,7 @@ def test_the_knobs_of_an_older_version_are_let_go_and_the_choices_are_kept(datab
     assert (found.alerts.enabled, found.retention.conversations_days, found.trust) == (False, 90, "full")
     assert set(found.voice.model_dump()) == {
         "microphone", "speak", "wake_word", "phrases", "claps", "greeting", "chime", "device", "speed", "volume", "hears",
-        "speaker",
+        "speaker", "shows",
     }  # fmt: skip
 
 
@@ -279,7 +281,13 @@ def test_only_a_healthy_backup_is_restored(database: Database, tmp_path: Path) -
 def test_old_backups_make_room(database: Database) -> None:
     for _ in range(13):
         database.backup()
-    assert len(database.list_backups()) == 10
+    listed = database.list_backups()
+    assert len(listed) == 10
+    # The newest first, with the names the window reads.
+    newest = listed[0]
+    assert set(newest) == {"name", "created_at", "bytes"} and newest["bytes"] > 0
+    assert abs((datetime.fromisoformat(newest["created_at"]) - now()).total_seconds()) < 60
+    assert [copy["created_at"] for copy in listed] == sorted((copy["created_at"] for copy in listed), reverse=True)
 
 
 @pytest.mark.parametrize("query", ["", '"', "a AND", "NEAR(", "drop table; --", "élan vital", "a*b", "-x", "c++"])

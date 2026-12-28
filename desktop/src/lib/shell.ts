@@ -53,4 +53,5 @@ export const shell = {
 }
 
 export interface Taken { call: boolean; stop: boolean }
-type Heard = 'overlay' | 'called' | 'dismiss' | 'update-failed'
+/** `front`: NEXUS was called, and the large window came for it. */
+type Heard = 'overlay' | 'called' | 'dismiss' | 'front' | 'update-failed'

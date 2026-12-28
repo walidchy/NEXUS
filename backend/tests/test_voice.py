@@ -15,6 +15,7 @@ from nexus.application.say import PHRASES
 from nexus.bootstrap import Nexus
 from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.types import Verb
+from nexus.settings import readable
 from nexus.voice.darija import _LOANS, in_arabic_script
 from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, spoken, to_wav, trimmed
 from nexus.voice.hearing import _NOISE
@@ -317,7 +318,87 @@ async def test_nexus_understands_its_own_voice(nexus: Nexus, said: str, language
 
 
 def test_every_voice_has_its_own_name() -> None:
-    assert len({person.id for person in PEOPLE}) == len(PEOPLE) == 10
+    assert len({person.id for person in PEOPLE}) == len(PEOPLE) == 11
+    assert PEOPLE[-1].name == "George", "the ten before him stand in the order of their model"
+
+
+class FakeGeorge:
+    pack, loaded = "voice-george", False
+
+    def __init__(self) -> None:
+        self.ready, self.said = True, list[str]()
+
+    def load(self) -> None:
+        self.loaded = True
+
+    def close(self) -> None:
+        self.loaded = False
+
+    def say(self, text: str, speed: float) -> np.ndarray:
+        self.said.append(text)
+        return np.full(2400, 0.2, np.float32)
+
+
+async def test_george_speaks_english_and_the_other_languages_stay_as_they_were(
+    nexus: Nexus, speaking: FakeVoice, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    george = FakeGeorge()
+    monkeypatch.setattr(nexus.voice, "_george", george)
+    voice = nexus.voice
+    assert nexus.settings.current.voice.speaker == "george"
+    assert [voice.who(language) for language in ("en", "fr", "ary")] == ["george", "atlas", "atlas"]
+    _, rate = await voice.sound("Memory is at 91%.", "en")
+    await voice.sound("La mémoire est à 91 %.", "fr")
+    assert (george.said, rate) == (["Memory is at 91 percent."], 24_000)
+    assert speaking.made == ["La mémoire est à 91 pour cent."]
+
+    # Until his part is on this computer, the voice there was says everything, and what it said is not taken for his.
+    george.ready = False
+    assert voice.who("en") == "atlas" and not voice.ready("Memory is at 91%.", "en")
+    nexus.settings.update({"voice": {"speaker": "vega"}})
+    george.ready = True
+    assert voice.who("en") == "vega"
+
+
+def test_the_voice_that_will_speak_next_is_read_first(nexus: Nexus, monkeypatch: pytest.MonkeyPatch) -> None:
+    george, read = FakeGeorge(), list[str]()
+    monkeypatch.setattr(nexus.voice, "_george", george)
+    monkeypatch.setattr(nexus.voice, "_load_ears", lambda: None)
+    monkeypatch.setattr(nexus.voice._ending, "load", lambda: None)
+    monkeypatch.setattr(nexus.voice, "_load_voice", lambda: read.append("supertonic"))
+    monkeypatch.setattr(nexus.downloads, "ready", lambda pack: True)
+    nexus.voice.warm()
+    assert george.loaded and nexus.voice.loaded and read == []
+    nexus.voice.release()
+    assert not george.loaded
+    nexus.settings.update({"voice": {"hears": "darija"}})  # and the answers are in Darija
+    nexus.voice.warm()
+    assert not george.loaded and read == ["supertonic"]
+
+
+def test_george_takes_the_place_of_a_voice_that_nobody_chose() -> None:
+    assert readable({"written": 8, "voice": {"speaker": "atlas"}}).voice.speaker == "george"
+    assert readable({"written": 8, "voice": {"speaker": "nova"}}).voice.speaker == "nova"
+    assert readable({"written": 9, "voice": {"speaker": "atlas"}}).voice.speaker == "atlas", "that one was chosen"
+
+
+def test_a_thousand_with_its_comma_is_no_fraction() -> None:
+    assert spoken("1,250 files and 3,5", "en") == "1250 files and 3 point 5"
+    assert spoken("3,5 Go", "fr") == "3 virgule 5 gigas"
+
+
+@pytest.mark.skipif(not MODELS, reason="NEXUS_TEST_MODELS is not set")
+async def test_what_george_says_is_understood(nexus: Nexus) -> None:
+    nexus.downloads.folder = Path(str(MODELS))
+    assert nexus.voice.who("en") == "george"
+    for said in (
+        "Your project is open in VS Code.",
+        "GitHub says that all checks passed.",
+        "Everything is up to date.",
+    ):
+        sound, rate = await nexus.voice.sound(said, "en")
+        slower = np.interp(np.arange(0, len(sound), rate / 16_000), np.arange(len(sound)), sound).astype(np.float32)
+        assert (await nexus.voice.transcribe(slower)).text == said
 
 
 def test_a_build_without_the_wake_detector_still_starts(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:

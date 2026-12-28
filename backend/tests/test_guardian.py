@@ -145,10 +145,15 @@ def test_no_choice_reaches_what_is_never_done(level: Trust) -> None:
 
 
 def test_a_model_is_trusted_less_than_the_user() -> None:
-    """Where every change is asked, a model's change is asked although the same one from the user would run."""
-    proposed = Origin(by="model")
-    assert trusting("ask").decide("x", Risk.LOW, SCOPE, TYPED, instant=True).kind == "allow"
-    assert trusting("ask").decide("x", Risk.LOW, SCOPE, proposed, instant=True).kind == "ask"
+    """What is seen at once and harmless runs for both: with a model thinking, every page that was asked for used to
+    wait for a yes. A permission that was kept for a change covers what the user says, and not what a model proposes."""
+    proposed, policy = Origin(by="model"), trusting("ask")
+    assert policy.decide("x", Risk.LOW, SCOPE, TYPED, instant=True).kind == "allow"
+    assert policy.decide("x", Risk.LOW, SCOPE, proposed, instant=True).kind == "allow"
+    policy._grant("x", SCOPE, None)
+    assert policy.decide("x", Risk.LOW, SCOPE, TYPED).kind == "allow"
+    assert policy.decide("x", Risk.LOW, SCOPE, proposed).kind == "ask"
+    assert policy.decide("x", Risk.SENSITIVE, SCOPE, proposed, instant=True).kind == "ask"
     assert trusting("ask").decide("x", Risk.READ_ONLY, SCOPE, proposed).kind == "allow"
     assert trusting("full").decide("x", Risk.SENSITIVE, SCOPE, proposed).kind == "allow"
     assert trusting("full").decide("x", Risk.DESTRUCTIVE, SCOPE, proposed).kind == "ask"

@@ -220,7 +220,8 @@ async def test_a_task_stops_after_its_share_of_rounds_and_says_so(desk: Desk) ->
     desk.model.script.append("I looked many times and did not finish.")
     plan, answer = await desk.ask("look for something in my documents, however long it takes")
     assert plan is not None and len(plan.steps) == MAX_ROUNDS and plan.state is PlanState.FAILED
-    assert answer.endswith(f"I stopped after {MAX_ROUNDS} rounds of work, and it is not finished.")
+    assert f"I stopped after {MAX_ROUNDS} rounds of work, and it is not finished." in answer
+    assert answer.endswith("Say “go on”, and I continue.")
     assert "Do not ask for any tool" in desk.model.asked[-1][-1]["content"]
     assert desk.model.offered[-1] == desk.model.offered[0], "without the list it would have to read everything again"
 

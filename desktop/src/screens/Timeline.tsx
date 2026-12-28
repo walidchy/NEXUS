@@ -1,4 +1,4 @@
-import { BellRing, Clock3, Mic, X } from 'lucide-react'
+import { BellRing, Clock3, Mic, Smartphone, X } from 'lucide-react'
 import { useState } from 'react'
 import { Guardian, type Rules } from '@/components/Guardian'
 import { PlanCard } from '@/components/PlanCard'
@@ -91,6 +91,7 @@ function Plans() {
                           <span className="min-w-0 flex-1 truncate text-body">{plan.request}</span>
                           {plan.origin.channel === 'voice' && <Mic size={15} className="text-faint" aria-label="Spoken" />}
                           {plan.origin.channel === 'automation' && <Clock3 size={15} className="text-faint" aria-label="Automation" />}
+                          {plan.origin.channel === 'phone' && <Smartphone size={15} className="text-faint" aria-label="From a phone" />}
                           <span className={cx('w-24 shrink-0 text-right text-note', end.tone)}>{PLAN_STATE[plan.state]}</span>
                           <span className="num w-18 shrink-0 text-right whitespace-nowrap text-faint">{took(plan.created_at, plan.finished_at ?? plan.created_at)}</span>
                         </button>

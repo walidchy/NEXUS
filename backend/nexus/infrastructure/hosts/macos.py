@@ -36,6 +36,9 @@ class MacHost(Host):
     async def launch(self, application: Application) -> None:
         await self.spawn(["/usr/bin/open", "-a", application.path])
 
+    async def start_with(self, application: Application, what: str) -> None:
+        await self.spawn(["/usr/bin/open", "-a", application.path, what])
+
     async def _control(self, verb: str, service: str) -> str:
         brew = shutil.which("brew")
         if brew is None:

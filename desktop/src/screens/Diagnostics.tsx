@@ -83,7 +83,7 @@ export default function Diagnostics() {
               <ul className="border-t border-line pt-2.5 text-note text-soft">
                 {last.steps.map((step, index) => <li key={index} className="flex justify-between gap-3 py-0.5"><span className="truncate">{step.title}</span><span className={cx('shrink-0', step.state === 'failed' ? 'text-red' : 'text-faint')}>{standing(step.state, step.checked)}</span></li>)}
               </ul>
-              <p className="text-note text-faint">{when(last.finished_at ?? last.created_at)}, {last.channel === 'voice' ? 'spoken' : last.channel}, read by the {last.by}</p>
+              <p className="text-note text-faint">{when(last.finished_at ?? last.created_at)}, {{ typed: 'typed', voice: 'spoken', automation: 'automation', phone: 'from a phone' }[last.channel]}, read by the {last.by}</p>
             </div>
           )}
         </Card>
@@ -92,7 +92,7 @@ export default function Diagnostics() {
         <p className="max-w-read text-note text-pretty text-soft">Counted from what the voice wrote down about itself in the last seven days: every call, every sentence it read, what it took for itself, and how long each stage took. No sound is kept, and no words.</p>
         <dl className="mt-4">
           <Reading name="Calls">{voice.calls.all ? `${voice.calls.all}, of which ${voice.calls.without_request} with no request after them${voice.calls.without_request_per_hour === null ? '' : ` (${voice.calls.without_request_per_hour} an hour)`}` : 'None yet'}</Reading>
-          <Reading name="Sentences read">{voice.heard.sentences ? `${voice.heard.sentences}, of which ${voice.heard.to_nexus} taken for NEXUS` : 'None yet'}</Reading>
+          <Reading name="Sentences read">{voice.heard.sentences ? `${voice.heard.sentences}, of which ${voice.heard.to_nexus} taken for NEXUS and ${voice.heard.paused} with a pause in the middle` : 'None yet'}</Reading>
           <Reading name="From a call to the first sound">{took(voice.latency_ms.call_to_sound)}</Reading>
           <Reading name="From the end of a sentence to the first word aloud">{took(voice.latency_ms.speech_end_to_voice)}</Reading>
           <Reading name="At rest">{voice.rest.cpu === null ? 'Not measured yet' : `${voice.rest.cpu}% of one processor core, ${voice.rest.memory_mb} MB`}</Reading>

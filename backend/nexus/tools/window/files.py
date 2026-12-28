@@ -1,0 +1,57 @@
+"""Where a file goes that a program saves, and whether it has come there."""
+
+import glob
+import re
+import time
+from itertools import count
+from pathlib import Path
+
+from nexus.domain.language.text import keys
+from nexus.tools.base import Toolbox
+
+_FOLDERS = {
+    "desktop": "Desktop",
+    "bureau": "Desktop",
+    "documents": "Documents",
+    "downloads": "Downloads",
+    "telechargements": "Downloads",
+    "pictures": "Pictures",
+    "images": "Pictures",
+}
+
+
+def folder_in(asked: str) -> str:
+    """The folder that a request names for a file: “save it on my desktop”."""
+    said = keys(asked)
+    return next((folder for word, folder in _FOLDERS.items() if word in said), "")
+
+
+def place(said: str, asked: str, box: Toolbox) -> Path:
+    """A place for a file, from what a model writes. A name alone would go into whatever folder the dialog happens to
+    show, and nobody could say where it is."""
+    name = said.strip().strip("\"'“”") or "name.txt"
+    whole = name if re.search(r"[\\/]", name) else str(box.places.home / (folder_in(asked) or "Documents") / name)
+    return box.places.locate(whole, change=True)
+
+
+def there(file: Path) -> Path | None:
+    """This file, or one that a program has given an ending: “list” becomes “list.txt”."""
+    return file if file.is_file() else next(iter(sorted(file.parent.glob(f"{glob.escape(file.name)}.*"))), None)
+
+
+def free(file: Path) -> Path:
+    """The first name like this one that is not taken: “list (2).txt”."""
+    return next(name for number in count(2) if not there(name := file.with_stem(f"{file.stem} ({number})")))
+
+
+def comes(file: Path, began: float, seconds: float) -> Path | None:
+    """The file that a program was told to save, once it is in its place."""
+    until = time.monotonic() + seconds
+    while True:
+        found = there(file)
+        # The clock of a disk may be coarser than that of the computer.
+        if found and found.stat().st_mtime >= began - 2:
+            return found
+        if time.monotonic() >= until:
+            return None
+        time.sleep(0.1)

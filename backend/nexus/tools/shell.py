@@ -23,11 +23,12 @@ from pydantic import ConfigDict, Field
 
 from nexus.application.say import say
 from nexus.domain.clock import now
+from nexus.domain.language.request import wants_a_push
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hosts import HostError
 from nexus.infrastructure.supervisor import Run
-from nexus.security.commands import Rating, rate, rate_script
+from nexus.security.commands import Rating, only_pushes, rate, rate_script
 from nexus.security.places import Forbidden
 from nexus.security.policy import Scope
 from nexus.security.redaction import redact
@@ -120,6 +121,7 @@ class ShellParams(Params):
 class ShellRun(Tool[ShellParams]):
     name = "shell.run"
     risk = Risk.SENSITIVE
+    spreads = "commands"
     summary = "Run one command line and read its output."
     params = ShellParams
     offered = True
@@ -137,6 +139,9 @@ class ShellRun(Tool[ShellParams]):
 
     def risk_of(self, params: ShellParams) -> Risk:
         return self._rating(params).risk
+
+    def asked_for(self, params: ShellParams, request: str) -> bool:
+        return only_pushes(params.command) and wants_a_push(request)
 
     @staticmethod
     def _rating(params: ShellParams) -> Rating:
@@ -167,6 +172,7 @@ class ShellRun(Tool[ShellParams]):
             label=label,
             forbidden=forbidden,
             outside=not looks and not box.places.own(folder),
+            within=str(box.places.ground(folder)),
         )
 
     async def run(self, params: ShellParams, box: Toolbox) -> Outcome:
@@ -344,6 +350,7 @@ class CodeParams(Params):
 class CodeRun(Tool[CodeParams]):
     name = "code.run"
     risk = Risk.SENSITIVE
+    spreads = "commands"
     summary = (
         "Run a short Python script and read what it prints. For arithmetic, dates, counting, or working "
         "through data. It has the standard library (csv, json, statistics) and no pandas. Paths start in the "
@@ -380,6 +387,7 @@ class CodeRun(Tool[CodeParams]):
             key="code:python",
             label=f"{label} — {rating.why}" if rating.risk is Risk.DESTRUCTIVE else label,
             forbidden=forbidden,
+            within=str(box.places.home),
         )
 
     async def run(self, params: CodeParams, box: Toolbox) -> Outcome:

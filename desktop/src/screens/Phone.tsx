@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2 } from 'lucide-react'
+import { Check, CircleAlert, ExternalLink, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { QR } from '@/components/QR'
 import { Button, Card, cx, Switch } from '@/components/ui'
@@ -75,23 +75,27 @@ function TrustStep({ phone, onNext }: { phone: PhoneLink; onNext: () => void }) 
   )
 }
 
+/** What a phone that gives orders can do, and what stays here. */
+const MAY = 'It writes to NEXUS as you do here, stops what runs, and says yes to what can be taken back. Anything else still needs a yes at this computer.'
+
 /** Step two: the code, and then the question that only this computer can answer. */
 function PairStep({ phone, onDone }: { phone: PhoneLink; onDone: () => void }) {
   const pairing = phone.pairing
   const left = useSeconds(pairing?.seconds)
   const [busy, setBusy] = useState(false)
+  const [orders, setOrders] = useState(true)
   if (!pairing) return null
   const answer = async (yes: boolean): Promise<void> => {
     setBusy(true)
-    await post('/phone/pairing/answer', { yes })
+    await post('/phone/pairing/answer', { yes, orders: yes && orders })
     setBusy(false)
   }
   const again = <Button icon={RefreshCw} onClick={() => void post('/phone/pairing')}>A new code</Button>
   if (pairing.state === 'paired') {
     return (
       <div className="grid gap-3" role="status">
-        <p className="flex items-center gap-2 text-body text-cyan"><Check size={16} aria-hidden />{pairing.request?.name ?? 'The phone'} is paired. It can see what NEXUS is doing, and nothing more.</p>
-        <p className="text-note text-soft">You can remove it below at any moment. From then on its key is worth nothing.</p>
+        <p className="flex items-center gap-2 text-body text-cyan"><Check size={16} aria-hidden />{pairing.request?.name ?? 'The phone'} is paired. It can see what NEXUS is doing{orders ? ', and give it orders' : ', and nothing more'}.</p>
+        <p className="text-note text-soft">You can change that below, or remove the phone at any moment. From then on its key is worth nothing.</p>
         <div><Button tone="main" onClick={onDone}>Done</Button></div>
       </div>
     )
@@ -104,6 +108,7 @@ function PairStep({ phone, onDone }: { phone: PhoneLink; onDone: () => void }) {
           <output className="figure rounded-row border border-line-strong bg-void/50 px-5 py-3.5 tracking-widest text-cyan" aria-label="Six digits to compare">{pairing.request.digits.slice(0, 3)} {pairing.request.digits.slice(3)}</output>
           <p className="max-w-brief text-note text-soft">The phone shows six digits too. Say yes <b className="font-medium text-ink">only if they are these</b>. If the phone shows other digits, or none, somebody else used the code: refuse.</p>
         </div>
+        <div className="border-y border-line"><Switch on={orders} disabled={busy} label="It may give orders" detail={MAY} onChange={setOrders} /></div>
         <div className="flex flex-wrap items-center gap-2">
           <Button tone="main" disabled={busy} onClick={() => void answer(true)}>They are the same: pair it</Button>
           <Button tone="bad" disabled={busy} onClick={() => void answer(false)}>Refuse</Button>
@@ -135,16 +140,20 @@ function PairStep({ phone, onDone }: { phone: PhoneLink; onDone: () => void }) {
 
 function Row({ row }: { row: PhoneRow }) {
   const [sure, setSure] = useState(false)
+  const allow = async (orders: boolean): Promise<void> => void seePhone(await attempt(api.patch<PhoneLink>(`/phone/phones/${row.id}`, { orders })))
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line py-3 first:border-0">
-      <Smartphone size={17} className={row.connected ? 'text-cyan' : 'text-faint'} aria-hidden />
-      <div className="min-w-40 flex-1">
-        <p className="text-body font-medium">{row.name}</p>
-        <p className="text-note text-soft">{row.connected ? <span className="text-cyan">Watching now</span> : row.seen_at ? `Last seen ${when(row.seen_at)}` : 'Not seen yet'}. Paired {when(row.paired_at)}. It may see, and nothing more.</p>
+    <li className="border-t border-line pt-3 first:border-0">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Smartphone size={17} className={row.connected ? 'text-cyan' : 'text-faint'} aria-hidden />
+        <div className="min-w-40 flex-1">
+          <p className="text-body font-medium">{row.name}</p>
+          <p className="text-note text-soft">{row.connected ? <span className="text-cyan">Watching now</span> : row.seen_at ? `Last seen ${when(row.seen_at)}` : 'Not seen yet'}. Paired {when(row.paired_at)}. {row.orders ? 'It sees what NEXUS is doing, and may give orders.' : 'It may see, and nothing more.'}</p>
+        </div>
+        {sure ? (
+          <span className="flex items-center gap-2 text-body">Remove it? <Button small tone="bad" onClick={() => void attempt(api.remove(`/phone/phones/${row.id}`))}>Remove</Button><Button small tone="ghost" onClick={() => setSure(false)}>Keep</Button></span>
+        ) : <Button small tone="ghost" icon={Trash2} onClick={() => setSure(true)}>Remove</Button>}
       </div>
-      {sure ? (
-        <span className="flex items-center gap-2 text-body">Remove it? <Button small tone="bad" onClick={() => void attempt(api.remove(`/phone/phones/${row.id}`))}>Remove</Button><Button small tone="ghost" onClick={() => setSure(false)}>Keep</Button></span>
-      ) : <Button small tone="ghost" icon={Trash2} onClick={() => setSure(true)}>Remove</Button>}
+      <div className="sm:pl-8.5"><Switch on={row.orders} label={`${row.name} may give orders`} detail={MAY} onChange={(on) => void allow(on)} /></div>
     </li>
   )
 }
@@ -189,8 +198,8 @@ export default function Phone() {
         <Switch
           on={phone.enabled}
           disabled={busy}
-          label="Let a phone on this network see NEXUS"
-          detail="Off, nothing of NEXUS listens on the network. On, one door opens on this network only, for phones you have paired at this computer. A paired phone sees what NEXUS is doing. It cannot give orders."
+          label="Let a phone on this network reach NEXUS"
+          detail="Off, nothing of NEXUS listens on the network. On, one door opens on this network only, for phones you have paired at this computer. A paired phone sees what NEXUS is doing, and gives orders if you let it."
           onChange={(wanted) => void turn(wanted)}
         />
         <div className="border-t border-line pt-3.5 text-note" role="status" aria-live="polite" data-phone={phone.state}>
@@ -200,6 +209,7 @@ export default function Phone() {
             <div className="flex flex-wrap items-center gap-3">
               <p className="flex items-center gap-2 text-amber"><CircleAlert size={15} aria-hidden />{phone.problem}</p>
               {phone.state === 'elsewhere' && <Button small disabled={busy} onClick={() => void turn(true)}>Use it on this network</Button>}
+              {phone.state === 'public' && <Button small icon={ExternalLink} onClick={() => void attempt(api.post('/phone/network'))}>Open that page in Windows</Button>}
             </div>
           )}
           {!phone.kept && phone.fingerprint && <p className="mt-2 text-amber">This computer has no credential store that NEXUS can use, so the key of the certificate lasts until NEXUS closes. After that every phone has to trust this computer again.</p>}

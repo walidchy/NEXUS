@@ -81,7 +81,7 @@ def strangers(grammar: Grammar, text: str) -> list[str]:
     services = service_names()
     return [
         key
-        for key in (word.key for word in without_wake_word(list(read.words)))
+        for key in (word.key for word in grammar.without_the_other(without_wake_word(list(read.words))))
         if not (
             key in written.LISTED
             or key in _SIGNS
@@ -115,15 +115,18 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     listed = [goal for goal in goals if goal.verb is Verb.ABOUT and goal.text == "automations"]
     own = all(goal.verb in _OWN_WORDS | _NOTHING_ELSE or goal in [*motions, *listed] for goal in goals)
     read = written.tokens_of(with_digits(reading.text), grammar.things.knows)
-    said = {word.key for word in read.words}
+    words = grammar.without_the_other(list(read.words))
+    said = {word.key for word in words}
     # "List" means the projects when nothing else is named. "Which files are in my downloads?" names something else.
     if any(goal.verb is Verb.LIST for goal in goals) and not said & (lex.PROJECT_WORDS | _RUNS):
         return False
-    joined = sum(1 for word in read.words if word.key in lex.JOINERS)
+    joined = sum(1 for word in words if word.key in lex.JOINERS)
     if joined >= len(goals) and not own:
         return False
     named = {key for goal in [*folders, *motions] for key in keys(goal.text or "")}
     named |= {key for goal in goals for target in (goal.target, goal.using) for key in things.spelled(target)}
+    # An address that is spelled out is its own name.
+    named |= {goal.target.label.casefold() for goal in goals if goal.target and goal.target.kind is Kind.ADDRESS}
     named |= _NAMING if folders else frozenset()
     return own or not set(strangers(grammar, reading.text)) - named
 

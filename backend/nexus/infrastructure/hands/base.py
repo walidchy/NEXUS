@@ -4,13 +4,21 @@ Windows describes its buttons and fields to screen readers. NEXUS reads the same
 it needs no video of the screen and no model to find a button.
 """
 
+import re
+import threading
 from abc import ABC, abstractmethod
+from collections.abc import Collection
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import ClassVar
 
 from rapidfuzz import fuzz
 
 from nexus.domain.language.text import fold
+
+# Work on another window goes on in a thread, which nobody can end from outside. Whoever waits for it sets this one when
+# the work is not wanted any more, and the thread looks at it between two letters.
+UNWANTED: ContextVar[threading.Event | None] = ContextVar("unwanted", default=None)
 
 
 class HandsError(Exception):
@@ -35,6 +43,23 @@ class Control:
     top: int = 0
     width: int = 0
     height: int = 0
+    # What `look` adds. The text of a field or the choice of a list, and never that of a password.
+    value: str = ""
+    # `on`, `off` or `mixed` for a box, `chosen` for one of several, `closed` or `open` for what shows more of itself.
+    state: str = ""
+    # A page to write on, and no line of a form.
+    long: bool = False
+    # The name the program itself gives it, which is the same in every language.
+    key: str = ""
+    # What a list can be put to, where the program says so without opening it.
+    choices: tuple[str, ...] = ()
+    # It is a part of the window that has to be scrolled to. It can be pressed all the same.
+    beyond: bool = False
+
+    @property
+    def label(self) -> str:
+        """The name as it is read on the screen: “&Save\\tCtrl+S” of an older program is “Save”."""
+        return " ".join(re.sub(r"&(?=\S)", "", self.name.partition("\t")[0]).split())
 
     @property
     def center(self) -> tuple[int, int]:
@@ -63,6 +88,8 @@ WRITABLE = frozenset({"edit", "document", "combobox"})
 class Hands(ABC):
     # Whether the windows of other applications can be reached on this system at all.
     reach: ClassVar[bool] = True
+    # How long a window takes to answer, next to a real one. A pretend one answers at once.
+    pace: ClassVar[float] = 1.0
 
     @abstractmethod
     def windows(self) -> list[Window]:
@@ -70,6 +97,18 @@ class Hands(ABC):
 
     @abstractmethod
     def controls(self, window: int) -> list[Control]: ...
+
+    def look(self, window: int) -> list[Control]:
+        """The same with what the fields hold and how the boxes stand, and without the frame that every window has."""
+        return self.controls(window)
+
+    def active(self, window: int, others: Collection[int] = ()) -> Window:
+        """The dialog that is open over this window, or one that the program has opened beside it, or else the window
+        itself. `others` are windows of the same program that have nothing to do with it."""
+        found = next((one for one in self.windows() if one.id == window), None)
+        if found is None:
+            raise HandsError("This window was closed.")
+        return found
 
     @abstractmethod
     def show(self, window: int, state: str) -> None:
@@ -82,7 +121,12 @@ class Hands(ABC):
     def press(self, window: int, control: Control) -> None: ...
 
     @abstractmethod
-    def write(self, window: int, text: str, control: Control | None) -> None: ...
+    def write(self, window: int, text: str, control: Control | None) -> None:
+        """Type at the place of the cursor, in this field if one is named."""
+
+    @abstractmethod
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
+        """Type into this field, in place of what it holds or after it."""
 
     @abstractmethod
     def keys(self, window: int, combination: str) -> None: ...
@@ -95,8 +139,9 @@ class Hands(ABC):
         """Where the mouse is. If the user moves it, NEXUS lets go."""
 
     def interrupted(self) -> bool:
-        """Whether Escape is held down right now."""
-        return False
+        """Whether to let go at once: the task was stopped, or the user holds Escape down."""
+        unwanted = UNWANTED.get()
+        return unwanted is not None and unwanted.is_set()
 
     def target(self, name: str = "") -> Window:
         """The window in front, or the first one whose title or application matches."""
@@ -169,6 +214,8 @@ class NoHands(Hands):
     def press(self, window: int, control: Control) -> None: ...
 
     def write(self, window: int, text: str, control: Control | None) -> None: ...
+
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None: ...
 
     def keys(self, window: int, combination: str) -> None: ...
 

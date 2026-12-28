@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Cpu, Maximize2, Minimize2, Square } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Lines } from '@/components/Answer'
 import { Offered } from '@/components/Automations'
 import { BetterMind } from '@/components/Brain'
@@ -15,7 +15,7 @@ import { MOVE } from '@/lib/motion'
 import type { Memory, Message, Phase, Run } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { corePhase, useVoice } from '@/lib/voice'
-import { attempt, enterImmersive, open, openChat, order, stopEverything, useStore } from '@/state/store'
+import { enterImmersive, open, openChat, order, stopEverything, useStore } from '@/state/store'
 
 const SAYS: Record<Phase, string> = {
   idle: 'Ready',
@@ -140,31 +140,13 @@ function Programs({ runs }: { runs: Run[] }) {
   )
 }
 
-function Starters() {
-  const [orders, setOrders] = useState<string[]>([])
-  useEffect(() => {
-    void attempt(api.get<{ id: string; name: string; tasks: { role: string }[] }[]>('/projects')).then((projects) => {
-      const ready = projects?.find((project) => project.tasks.some((task) => task.role === 'backend'))
-      setOrders([ready ? `Prepare ${ready.name}` : 'Open my browser', 'Why is my computer slow?', 'What can you do?'])
-    })
-  }, [])
-  return (
-    <div className="mb-4 flex flex-wrap justify-center gap-2">
-      {orders.map((text) => (
-        <button key={text} type="button" onClick={() => void order(text)} className="glass press h-9 rounded-full px-4 text-note text-soft hover:border-line-strong hover:text-ink">{text}</button>
-      ))}
-    </div>
-  )
-}
-
 export function Center() {
-  const { phase: working, immersive, messages, piece, assistant } = useStore((state) => state)
+  const { phase: working, immersive, assistant } = useStore((state) => state)
   const phase = corePhase(working, assistant)
   const plan = useStore((state) => (state.current ? state.plans[state.current] : undefined))
   const all = useStore((state) => state.runs)
   const runs = useMemo(() => Object.values(all).filter((run) => run.state === 'running'), [all])
   const [picked, setPicked] = useState<string | null>(null)
-  const quiet = !messages.length && !piece
   // A memory is kept by a plan like any other, so the end of one is the moment to count again.
   const finished = useStore((state) => state.changes.timeline)
   const [memories] = useLoad(() => api.get<Memory[]>('/memories'), 'kept', finished)
@@ -196,7 +178,7 @@ export function Center() {
           )}
           <div className={cx('min-w-0 flex-1', !immersive && (plan ? 'lg:pr-96' : 'xl:pr-69'))}>
             <div className="pointer-events-auto mx-auto max-w-180">
-              {quiet ? <Starters /> : <Caption />}
+              <Caption />
               <BetterMind />
               <VoiceLine />
               <CommandBar />

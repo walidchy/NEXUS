@@ -28,6 +28,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "project.status": ("Read the state of {name}", "Lire l'état de {name}", "Nchouf l-7ala dyal {name}"),
     "app.open": ("Open {name}", "Ouvrir {name}", "N7ell {name}"),
     "web.open": ("Open {name} in the browser", "Ouvrir {name} dans le navigateur", "N7ell {name} f navigateur"),
+    "media.play": ("Play “{name}” on {where}", "Mettre « {name} » sur {where}", "Ntle9 “{name}” f {where}"),
     "folder.open": ("Open the folder {name}", "Ouvrir le dossier {name}", "N7ell dossier {name}"),
     "process.check": ("Check whether {name} is running", "Vérifier si {name} tourne", "Nchouf wach {name} khddam"),
     "app.close": ("Close {name}", "Fermer {name}", "Nsedd {name}"),
@@ -144,6 +145,30 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "desktop.maximise": ("Maximise {app}", "Agrandir {app}", "Nkebber {app}"),
     "desktop.close": ("Close the window of {app}", "Fermer la fenêtre de {app}", "Nsedd l-fenetre dyal {app}"),
     "desktop.read": ("Read the window of {app}", "Lire la fenêtre de {app}", "N9ra l-fenetre dyal {app}"),
+    "window.read": ("Read the window of {app}", "Lire la fenêtre de {app}", "N9ra l-fenetre dyal {app}"),
+    "window.press": ("Press “{name}” in {app}", "Appuyer sur « {name} » dans {app}", "Nbrek 3la “{name}” f {app}"),
+    "window.write": (
+        "Write “{text}” into “{field}” of {app}",
+        "Écrire « {text} » dans « {field} » de {app}",
+        "Nkteb “{text}” f “{field}” dyal {app}",
+    ),
+    "window.write_new": (
+        "Write “{text}” on a new page of {app}",
+        "Écrire « {text} » sur une nouvelle page de {app}",
+        "Nkteb “{text}” f werqa jdida dyal {app}",
+    ),
+    "window.save": (
+        "Save what is open in {app}",
+        "Enregistrer ce qui est ouvert dans {app}",
+        "N7fed li me7loul f {app}",
+    ),
+    "window.save_as": (
+        "Save it from {app} as {name} in {folder}",
+        "L'enregistrer depuis {app} sous {name} dans {folder}",
+        "N7fed li f {app} b smiyt {name} f {folder}",
+    ),
+    "window.front": ("the program in front", "l'application au premier plan", "l-programme li l-9ddam"),
+    "window.field": ("a field without a name", "un champ sans nom", "khana bla smiya"),
     # Replies
     "done": ("Done. {facts}", "C'est fait. {facts}", "Safi. {facts}"),
     "done_plain": ("Done.", "C'est fait.", "Safi."),
@@ -174,6 +199,25 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Il me faut d'abord ton autorisation.",
         "Khassni l-idn dyalek lwel.",
     ),
+    # From a phone
+    "phone.yes": ("Yes", "Oui", "Iyeh"),
+    "phone.no": ("No", "Non", "La"),
+    "phone.at_desk": (
+        "This one needs a yes at the computer.",
+        "Pour ça, il faut un oui sur l'ordinateur.",
+        "Hadi khassha iyeh mn l-PC.",
+    ),
+    "phone.screen": (
+        "Reading the screen is turned off, and it is turned on at the computer only.",
+        "La lecture de l'écran est désactivée, et ne s'active que sur l'ordinateur.",
+        "9rayt l-ecran metfiya, w katch3el ghir mn l-PC.",
+    ),
+    "phone.automation": (
+        "It changes something each time, so it is turned on at the computer. It is there in this conversation.",
+        "Elle change quelque chose à chaque fois, donc elle s'active sur l'ordinateur. Elle t'y attend dans cette "
+        "conversation.",
+        "Hadi katbeddel chi 7aja kol merra, donc katch3el mn l-PC. Ghadi tel9aha f had l-conversation.",
+    ),
     # Called by voice
     "wake.yes": ("Yes{name}?", "Oui{name} ?", "N3am{name}?"),
     "wake.here": ("I'm here{name}.", "Je suis là{name}.", "Ana hna{name}."),
@@ -182,6 +226,17 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "I need your permission: {steps}. Shall I?",
         "Il me faut ton autorisation : {steps}. J'y vais ?",
         "Khassni l-idn dyalek: {steps}. Ndirha?",
+    ),
+    # One yes for the whole task: every file, or every command, in that place.
+    "wake.ask_files": (
+        "I need your permission to change files in {place}. Shall I?",
+        "Il me faut ton autorisation pour modifier des fichiers dans {place}. J'y vais ?",
+        "Khassni l-idn dyalek bach nbeddel l-fichiers f {place}. Ndirha?",
+    ),
+    "wake.ask_commands": (
+        "I need your permission to run commands in {place}. Shall I?",
+        "Il me faut ton autorisation pour lancer des commandes dans {place}. J'y vais ?",
+        "Khassni l-idn dyalek bach nkheddem commandat f {place}. Ndirha?",
     ),
     "wake.on_screen": (
         "This one needs a click on the screen: {step}.",
@@ -198,7 +253,14 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Le micro est coupé. Tu peux le rallumer depuis l'icône près de l'horloge, ou dans la fenêtre.",
         "L-micro tsedd. T9der t3awed tch3lou mn l-icône 7da sa3a, wla f l-window.",
     ),
-    "working": ("On it.", "Je m'en occupe.", "Khddam 3liha."),
+    # Aloud, and only when a task takes long without a word.
+    "still.moment": ("One moment.", "Un instant.", "Wa7ed d9i9a."),
+    "still.on_it": ("Still working on it.", "J'y travaille encore.", "Mazal khddam 3liha."),
+    "still.longer": (
+        "This one takes a little longer.",
+        "Celle-ci prend un peu plus de temps.",
+        "Hadi katakhod chwiya dyal lwa9t.",
+    ),
     # What NEXUS says itself at the end of a task a model carried out. A model's words never stand in for these.
     "agent.model_failed": (
         "The language model did not answer. {problem}",
@@ -250,14 +312,14 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "agent.you_said_no": ("You said no to it.", "Vous avez dit non.", "Ma bghitihach."),
     "agent.was_done": ("What was done: {steps}.", "Ce qui a été fait : {steps}.", "Li tdar: {steps}."),
     "agent.stopped_steps": (
-        "I stopped after {count} rounds of work, and it is not finished.",
-        "Je me suis arrêté après {count} tours de travail, et ce n'est pas terminé.",
-        "7best mn b3d {count} dyal l-marrat, w mazal ma salat.",
+        "I stopped after {count} rounds of work, and it is not finished. Say “go on”, and I continue.",
+        "Je me suis arrêté après {count} tours de travail, et ce n'est pas terminé. Dis « continue », et je reprends.",
+        "7best mn b3d {count} dyal l-marrat, w mazal ma salat. Gol “kemmel”, w nkemmel.",
     ),
     "agent.stopped_time": (
-        "I stopped because it was taking too long, and it is not finished.",
-        "Je me suis arrêté car c'était trop long, et ce n'est pas terminé.",
-        "7best 7it tawlat bezzaf, w mazal ma salat.",
+        "I stopped because it was taking too long, and it is not finished. Say “go on”, and I continue.",
+        "Je me suis arrêté car c'était trop long, et ce n'est pas terminé. Dis « continue », et je reprends.",
+        "7best 7it tawlat bezzaf, w mazal ma salat. Gol “kemmel”, w nkemmel.",
     ),
     "agent.cut": (
         "Your text was longer than this model can read at once, so I left out a part in the middle.",
@@ -410,6 +472,13 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "L-{role} dyal {name} khddam.",
     ),
     "fact.opened": ("{name} is open.", "{name} est ouvert.", "{name} me7loul."),
+    "fact.opened_in": ("{name} is open in {app}.", "{name} est ouvert dans {app}.", "{name} me7loul f {app}."),
+    "fact.plays": ("Here is “{name}”, on {where}.", "Voici « {name} », sur {where}.", "Ha “{name}”, f {where}."),
+    "fact.found_there": (
+        "{where} shows what it has for “{name}”. Press play there.",
+        "{where} montre ce qu'il a pour « {name} ». Appuie sur lecture.",
+        "{where} kayban fih dakchi li 3endou 3la “{name}”. Daba khassek twerrek 3la play.",
+    ),
     "fact.searched": (
         "I opened a search for “{text}”.",
         "J'ai lancé une recherche pour « {text} ».",
@@ -517,9 +586,9 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Processeur f {value}%. {name} howa li kayakol kter, {share}%.",
     ),
     "fact.memory": (
-        "{value}% of the {total} GB of memory are used, {free} GB are free. {name} uses the most, {used} GB.",
-        "{value} % des {total} Go de mémoire sont utilisés, {free} Go sont libres. {name} en utilise le plus, {used} Go.",
-        "Mkheddma {value}% mn {total} GB dyal RAM, ba9i {free} GB. {name} howa li kayakol kter, {used} GB.",
+        "Memory is {value}% full, {free} GB of {total} GB are free. {name} uses the most, {used} GB.",
+        "La mémoire est pleine à {value} %, {free} Go sur {total} sont libres. {name} en utilise le plus, {used} Go.",
+        "RAM 3amra b {value}%, ba9i {free} GB mn {total} GB. {name} howa li kayakol kter, {used} GB.",
     ),
     "fact.disk": (
         "The disk is {value}% full, {free} GB are free.",
@@ -783,9 +852,9 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Ah, l micro tfi. Ch3lo f Settings, f Voice.",
     ),
     "about.identity": (
-        "I'm NEXUS — an assistant that runs on your own computer, understands what you ask and does it, step by step.",
-        "Je suis NEXUS — un assistant qui tourne sur ton ordinateur, comprend ce que tu demandes et le fait, étape par étape.",
-        "Ana NEXUS — assistant li kaykhdem f l PC dyalek, kayfhem li katgoul w kaydiro, khetwa b khetwa.",
+        "I'm NEXUS. I run on your own computer, understand what you ask and do it, step by step.",
+        "Je suis NEXUS. Je tourne sur ton ordinateur, je comprends ce que tu demandes et je le fais, étape par étape.",
+        "Ana NEXUS. Kankhdem f l PC dyalek, kanfhem li katgoul w kandiro, khetwa b khetwa.",
     ),
     "about.version": (
         "This is NEXUS {version}.",

@@ -1,5 +1,5 @@
 import { motion } from 'motion/react'
-import { CloudAlert, FileText, Mic, Plus, Trash2 } from 'lucide-react'
+import { CloudAlert, FileText, Mic, Plus, Smartphone, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Answer } from '@/components/Answer'
 import { Offered } from '@/components/Automations'
@@ -49,20 +49,20 @@ function Line({ message, card, picked, onPick }: { message: Message; card: boole
       <div className="flex justify-end">
         <div className="max-w-[80%] rounded-card rounded-br-tag bg-raised px-4 py-2.5">
           <p dir="auto" className="selectable text-body break-words whitespace-pre-line">{message.text}</p>
-          <p className="mt-1 flex items-center justify-end gap-1.5 text-meta text-faint">{message.channel === 'voice' && <Mic size={13} aria-label="Spoken" />}<span className="num">{time(message.created_at)}</span></p>
+          <p className="mt-1 flex items-center justify-end gap-1.5 text-meta text-faint">{message.channel === 'voice' && <Mic size={13} aria-label="Spoken" />}{message.channel === 'phone' && <><Smartphone size={13} aria-hidden />{message.data.device ?? 'A phone'}</>}<span className="num">{time(message.created_at)}</span></p>
         </div>
       </div>
     )
   return (
     <div className="max-w-[88%]">
       {notice && <p className="mb-2 flex items-start gap-2 text-note text-pretty text-amber"><CloudAlert size={15} className="mt-0.5 shrink-0" aria-hidden />{notice}</p>}
-      {by ? <Answer text={message.text} /> : <p dir="auto" className="selectable max-w-read text-body break-words whitespace-pre-line">{message.text}</p>}
+      {by ? <Answer text={message.text} /> : message.text && <p dir="auto" className="selectable max-w-read text-body break-words whitespace-pre-line">{message.text}</p>}
       {by && <p className="mt-1 text-note text-faint">Written by {by}</p>}
       {offer && <OfferedPack id={offer} />}
       {suggestion && <Button className="mt-2.5" onClick={() => void order(suggestion)}>Yes, {suggestion}</Button>}
       {automation?.workflow && <Offered offer={automation} className="mt-2.5 max-w-read" />}
       {sources && sources.length > 0 && <ul className="mt-3 grid gap-1.5">{sources.map((source, index) => <Source key={source.id} passage={source} number={index + 1} />)}</ul>}
-      {plan && <PlanCard plan={plan} picked={picked} onPick={onPick} className="mt-3 max-h-115 rounded-card border border-line bg-graphite" />}
+      {plan && <PlanCard plan={plan} picked={picked} onPick={onPick} className={cx('max-h-115 rounded-card border border-line bg-graphite', message.text && 'mt-3')} />}
     </div>
   )
 }
@@ -112,7 +112,6 @@ export default function Conversation() {
               <div className="flex flex-1 flex-col justify-end pb-4">
                 <p className="wide text-display font-medium text-balance">Say what you need</p>
                 <p className="mt-3 max-w-brief text-body text-pretty text-soft">In English, French or Darija. NEXUS shows its plan, does it, and checks that it worked. What it may do without asking is yours to choose, under Settings.</p>
-                <div className="mt-6 flex flex-wrap gap-2">{['Prepare my project', 'Which process is using port 3000?', 'Find my invoices'].map((text) => <Button key={text} onClick={() => void order(text)}>{text}</Button>)}</div>
               </div>
             )}
             {messages.map((message) => (

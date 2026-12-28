@@ -45,6 +45,16 @@ describe('permission', () => {
     expect(screen.queryByRole('button', { name: 'For an hour' })).toBeNull()
   })
 
+  it('can be given once for all files of a project, until the task ends', async () => {
+    const shop = 'C:\\Users\\me\\code\\shop'
+    show([step('a', { state: 'waiting', risk: 'sensitive', rememberable: false, spreads: 'files', within: shop, reason: 'Proposed by the language model' })])
+    expect(screen.getByText('~\\code\\shop').closest('p')!.textContent).toBe('Proposed by the language model. One yes can be for all files in ~\\code\\shop until this task ends.')
+    await userEvent.click(screen.getByRole('button', { name: 'Allow in this task' }))
+    expect(calls()).toEqual([{ url: '/plans/plan_1/steps/a/answer', body: { choice: 'task', fingerprint: 'print-a' } }])
+    expect(screen.getByRole('button', { name: 'Only this step' })).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull()
+  })
+
   it('for a whole plan leaves out what cannot be undone and what was already allowed', async () => {
     show([
       step('a', { state: 'waiting' }), step('b', { needs: ['a'] }), step('c', { allowed: true }),

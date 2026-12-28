@@ -95,7 +95,8 @@ def threads(cores: hardware.Cores) -> tuple[int, int]:
     keep the processor busy for little. A slow core does about half of what a fast one does: two of them stand in for
     each fast one that is missing. More than half of the processor is never taken.
 
-    A small processor needs all it has: with three threads of four it wrote 0.84 times as fast (`scripts/threads.py`).
+    A small processor needs all it has: on five kinds of servers with two cores, three threads of four wrote between 0.84
+    and 1.04 times as fast as all of them (`scripts/threads.py`).
     """
     if cores.threads <= 4:
         return cores.threads, cores.threads

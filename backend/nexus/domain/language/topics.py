@@ -73,7 +73,7 @@ def volume(said: Sequence[str]) -> Volume | None:
     if not words & _SOUND and alone is None:
         return None
     number = next((float(match.group(1)) for key in said if (match := re.fullmatch(r"(\d{1,3})%?", key))), None)
-    if alone == "unmute" or (words & _SOUNDING and not words & (_LOUDER | _QUIETER) and number is None):
+    if alone == "unmute" or (_sounds_again(said) and not words & (_LOUDER | _QUIETER) and number is None):
         return Volume("unmute")
     step = 5.0 if words & _A_BIT else 25.0 if words & _A_LOT else 10.0
     by = "by" in words or "de" in words or "b" in words
@@ -92,6 +92,17 @@ def volume(said: Sequence[str]) -> Volume | None:
         return Volume("mute")
     return None
 
+
+def _sounds_again(said: Sequence[str]) -> bool:
+    """“Turn the music on” and “turn on the sound”. In “play some music on Spotify”, “on” says where."""
+    words = [key for key in said if key not in {",", ".", "!"}]
+    if set(words) & (_SOUNDING - {"on"}):
+        return True
+    at = words.index("on") if "on" in words else -1
+    return at >= 0 and (all(key in lex.FILLER for key in words[at + 1 :]) or (at > 0 and words[at - 1] in _SWITCHED))
+
+
+_SWITCHED = _set("turn switch put")
 
 # -- what plays right now ---------------------------------------------------------------------
 

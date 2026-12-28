@@ -41,7 +41,10 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
     Verb.START: {
         EN: ("start", "run", "launch", "boot", "boot up", "turn on", "fire up", "bring up"),
         FR: ("démarre", "démarrer", "lance", "lancer", "exécute", "allume", "fais tourner"),
-        ARY: ("khdem", "khedem", "demarri", "demari", "dimari", "lanci", "lansi", "ch3el", "cha3el", "kheddem"),
+        ARY: (
+            *("khdem", "khedem", "demarri", "demari", "dimari", "lanci", "lansi", "ch3el", "cha3el", "kheddem"),
+            *("chghel", "cheghel", "chegghel"),
+        ),
     },
     Verb.STOP: {
         EN: (

@@ -25,8 +25,16 @@ class SoundError(Exception):
 
 
 class Microphone(Protocol):
-    def open(self, device: str, hear: Callable[[Pcm], None], lost: Callable[[], None]) -> None:
-        """`hear` gets a block of 16 kHz sound at a time, on a thread of the audio system."""
+    def open(
+        self,
+        device: str,
+        hear: Callable[[Pcm], None],
+        lost: Callable[[], None],
+        plain: Callable[[Pcm], None] | None = None,
+    ) -> bool:
+        """`hear` gets a block of 16 kHz sound at a time, on a thread of the audio system.
+
+        `plain` gets the same sound as it was before the computer cleaned it. True when there is a way to that."""
 
     def close(self) -> None: ...
 
@@ -56,9 +64,14 @@ def available() -> bool:
     return True
 
 
+# What PortAudio calls `eStreamOptionRaw`: Windows leaves out the effects of the driver. sounddevice has no word for it.
+_RAW = 1
+
+
 class SystemMicrophone:
     def __init__(self) -> None:
         self._stream: Any = None
+        self._plain: Any = None
         self._lock = threading.Lock()
 
     def devices(self) -> list[str]:
@@ -71,16 +84,19 @@ class SystemMicrophone:
         ]
         return list(dict.fromkeys(names))
 
-    def open(self, device: str, hear: Callable[[Pcm], None], lost: Callable[[], None]) -> None:
+    def open(
+        self,
+        device: str,
+        hear: Callable[[Pcm], None],
+        lost: Callable[[], None],
+        plain: Callable[[Pcm], None] | None = None,
+    ) -> bool:
         library = _library()
         self.close()
         if self._stream is None:
             # A headset plugged in after the start is only seen after this.
             library._terminate()
             library._initialize()
-
-        def ready(block: Any, frames: int, time: Any, status: Any) -> None:
-            hear(np.frombuffer(block, dtype=np.int16).copy())
 
         closing = threading.Event()
 
@@ -95,22 +111,74 @@ class SystemMicrophone:
                 device=_chosen(library, device),
                 channels=1,
                 dtype="int16",
-                callback=ready,
+                callback=_to(hear),
                 finished_callback=ended,
             )
             stream.start()
         except (library.PortAudioError, ValueError) as error:
             raise SoundError(_reason(error)) from error
+        beside = self._open_plain(library, device, plain) if plain else None
         with self._lock:
-            self._stream, self._closing = stream, closing
+            self._stream, self._closing, self._plain = stream, closing, beside
+        return beside is not None
+
+    def _open_plain(self, library: Any, device: str, hear: Callable[[Pcm], None]) -> Any:
+        """The same microphone a second time, as Windows gives it to a program that wants no cleaning.
+
+        A laptop takes out of the sound what is not a voice. That helps the hearing, but to a cleaner two claps are noise:
+        of the pairs that the detector knows, RNNoise leaves one in ten close by and none from further away. A driver that
+        has no such way says so, and then there is only the cleaned sound."""
+        number = _in_wasapi(library, device)
+        if number is None:
+            return None
+        try:
+            settings = library.WasapiSettings(auto_convert=True)
+            settings._streaminfo.streamOption = _RAW
+            stream = library.RawInputStream(
+                samplerate=RATE,
+                blocksize=BLOCK,
+                device=number,
+                channels=1,
+                dtype="int16",
+                callback=_to(hear),
+                extra_settings=settings,
+            )
+            stream.start()
+        except (library.PortAudioError, ValueError, TypeError, AttributeError) as error:
+            log.info("The microphone cannot be heard without its cleaning: %s", error)
+            return None
+        return stream
 
     def close(self) -> None:
         with self._lock:
             stream, self._stream = self._stream, None
-        if stream is not None:
+            beside, self._plain = self._plain, None
+        for line in filter(None, (beside, stream)):
             self._closing.set()
-            stream.abort()
-            stream.close()
+            line.abort()
+            line.close()
+
+
+def _to(hear: Callable[[Pcm], None]) -> Callable[..., None]:
+    def ready(block: Any, frames: int, time: Any, status: Any) -> None:
+        hear(np.frombuffer(block, dtype=np.int16).copy())
+
+    return ready
+
+
+def _in_wasapi(library: Any, name: str) -> int | None:
+    """The number under which the newer sound system of Windows knows this microphone. Elsewhere there is none."""
+    host = next((number for number, api in enumerate(library.query_hostapis()) if "WASAPI" in api["name"]), None)
+    if host is None:
+        return None
+    chosen = _chosen(library, name)
+    if chosen is None:
+        usual = int(library.query_hostapis(host)["default_input_device"])
+        return usual if usual >= 0 else None
+    # The older one, through which the microphone is opened, cuts every name off after 31 letters.
+    devices = enumerate(library.query_devices())
+    same = (number for number, found in devices if found["hostapi"] == host and str(found["name"]).startswith(name))
+    return next((number for number in same if library.query_devices(number)["max_input_channels"] > 0), None)
 
 
 def _chosen(library: Any, name: str) -> int | None:

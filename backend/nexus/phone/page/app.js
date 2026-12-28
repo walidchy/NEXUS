@@ -1,6 +1,9 @@
 // The page a phone shows. It keeps one thing: a key that was made on this phone and cannot be copied out
 // of it. Every message to the computer is signed with that key. Nothing here is built from text the
 // computer sent: what it says is put on the page as plain words.
+//
+// A phone that may only watch sees the state of the computer. One that may give orders has a line to write on: the
+// order is read, judged and carried out by the computer, and what a phone may say yes to is decided there too.
 'use strict'
 
 const $ = (id) => document.getElementById(id)
@@ -30,6 +33,16 @@ const WORDS = {
     awaiting_approval: 'Waiting for a yes at the computer',
     executing: 'Working',
     verifying: 'Checking the result',
+  },
+  // For a phone that gives orders, the microphone of the computer is beside the point.
+  orders: { ready: 'Ready', yours: 'Waiting for your yes', theirs: 'Needs you at the computer', listening: 'Listening at the computer', hearing: 'Listening at the computer', speaking: 'Speaking at the computer' },
+  notTaken: {
+    400: 'NEXUS could not read this.',
+    401: 'This phone is no longer paired.',
+    403: 'This phone may only watch now. It was changed at the computer.',
+    413: 'This is too long to send.',
+    429: 'That was a lot at once. Wait a moment.',
+    500: 'Something went wrong on the computer. The details are in its log.',
   },
   refused: {
     wrong: 'That is not the code on the computer. Look again, and mind 0 and O, 1 and I.',
@@ -212,73 +225,316 @@ async function pair(event) {
   }
 }
 
-// -- watching -------------------------------------------------------------------------------------
+// -- the picture ----------------------------------------------------------------------------------
 
-let watching = null
-let following = false
+/** What the computer said last: whole once, and since then only what changed in it. */
+let picture = {}
+/** What changes the mood of each picture of the core. */
+let cores = []
+/** What was written here and is not in the picture yet. */
+let mine = []
 
-function draw(picture) {
-  $('computer').textContent = picture.computer
-  const busy = WORDS.phase[picture.phase]
-  $('core').dataset.voice = picture.voice
-  $('core').dataset.phase = picture.phase
-  $('doing').textContent = busy || WORDS.voice[picture.voice] || 'Resting'
-  $('doing-more').textContent = busy ? '' : WORDS.voiceMore[picture.voice] || ''
+function make(kind, className, words) {
+  const node = document.createElement(kind)
+  if (className) node.className = className
+  if (words !== undefined) node.textContent = words
+  return node
+}
+
+function button(className, words, then) {
+  const node = make('button', className, words)
+  node.type = 'button'
+  node.addEventListener('click', then)
+  return node
+}
+
+/** Put these things in this place, in this order. What is there already stays the same node: a finger may be on it. */
+function place(parent, items, key, build, fill) {
+  const there = new Map([...parent.children].map((node) => [node.dataset.key, node]))
+  const nodes = items.map((item) => {
+    const name = key(item)
+    const node = there.get(name) || build()
+    const shows = JSON.stringify(item)
+    if (node.shows !== shows) {
+      node.dataset.key = name
+      node.shows = shows
+      fill(node, item)
+    }
+    return node
+  })
+  const kept = new Set(nodes)
+  for (const node of [...parent.children]) if (!kept.has(node)) node.remove()
+  nodes.forEach((node, at) => {
+    if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] || null)
+  })
+}
+
+function take(news, whole) {
+  if (news.page && news.page !== document.documentElement.dataset.page && sessionStorage.getItem('page') !== news.page) {
+    // NEXUS was updated. The page that belongs to it is loaded, once, and a half written order is kept.
+    sessionStorage.setItem('page', news.page)
+    sessionStorage.setItem('draft', $('text').value)
+    location.reload()
+    return
+  }
+  picture = whole ? news : { ...picture, ...news }
+  draw()
+}
+
+function draw() {
+  const { orders, phase, voice, vitals, plans, said } = picture
+  const asks = plans.flatMap((plan) => (plan.asks || []).map((ask) => ({ ...ask, plan: plan.id })))
+  $('app').toggleAttribute('data-orders', orders)
+  $('order').hidden = $('more').hidden = !orders
+  $('where').textContent = picture.computer
+
+  const colour = phase === 'awaiting_approval' ? 'asks' : !orders && (voice === 'error' || phase === 'failed') ? 'wrong' : 'calm'
+  const mood = WORDS.phase[phase] || voice === 'thinking' ? 'works' : voice === 'speaking' ? 'speaks' : voice === 'listening' || voice === 'hearing' ? 'listens' : 'rest'
+  for (const change of cores) change(mood, colour)
+  const busy = orders && phase === 'awaiting_approval' ? WORDS.orders[asks.some((ask) => ask.here) ? 'yours' : 'theirs'] : WORDS.phase[phase]
+  const words = busy || (orders ? WORDS.orders[voice] || WORDS.orders.ready : WORDS.voice[voice] || 'Resting')
+  $('doing').textContent = words
+  $('doing-more').textContent = busy ? '' : WORDS.voiceMore[voice] || ''
+  // Where there is a conversation, the state stands under the name, as in any list of people one writes to.
+  $('computer').textContent = orders ? words : picture.computer
 
   for (const name of ['cpu', 'memory', 'disk', 'battery']) {
-    const value = picture.vitals[name]
+    const value = vitals[name]
     $(name).textContent = value === null ? '–' : `${value}%`
     $(`${name}-bar`).style.width = `${value === null ? 0 : Math.min(100, value)}%`
     const high = name === 'battery' ? value !== null && value <= 15 : value !== null && value >= 90
     $(`${name}-bar`).toggleAttribute('data-high', high)
   }
-  $('battery-box').hidden = picture.vitals.battery === null
-  if (picture.vitals.battery !== null && picture.vitals.charging) $('battery').textContent += ' ⚡'
+  $('battery-box').hidden = vitals.battery === null
+  if (vitals.battery !== null && vitals.charging) $('battery').textContent += ' ⚡'
 
-  const plans = picture.plans.map((plan) => {
-    const box = document.createElement('article')
-    box.className = 'plan'
-    const title = document.createElement('h2')
-    title.textContent = plan.request
-    const steps = document.createElement('ol')
-    for (const step of plan.steps) {
-      const line = document.createElement('li')
-      line.dataset.state = step.state
-      line.textContent = step.title
-      steps.append(line)
-    }
-    box.append(title, steps)
-    return box
-  })
-  $('plans').replaceChildren(...plans)
-
-  const said = picture.said.map((line) => {
-    const bubble = document.createElement('p')
-    bubble.dataset.by = line.by
-    bubble.textContent = line.text
-    return bubble
-  })
-  $('said').replaceChildren(...said)
+  // What was written here is shown at once, until the computer shows it as a line of the conversation.
+  for (const line of said) {
+    const at = line.by === 'user' ? mine.findIndex((order) => order.state !== 'lost' && !order.before.includes(line.id)) : -1
+    if (at < 0) continue
+    mine.splice(at, 1)
+    for (const order of mine) order.before.push(line.id)
+  }
+  drawThread()
+  // A plan of one step that asks says the same twice: the question is enough.
+  const shown = plans.filter((plan) => !orders || plan.steps.length > 1 || !plan.asks.length)
+  place($('plans'), shown, (plan) => plan.id || plan.request, buildPlan, fillPlan)
+  place($('asks'), orders ? asks : [], (ask) => `${ask.plan} ${ask.step} ${ask.seal}`, buildAsk, fillAsk)
+  settle()
 }
+
+// -- the conversation -------------------------------------------------------------------------------
+
+/** Whether the end of the conversation is in sight. Whoever scrolled up to read is left there. */
+let atEnd = true
+
+function drawThread() {
+  const lines = (picture.said || []).map((line, at) => ({ ...line, key: line.id || String(at) }))
+  if (picture.orders && picture.writing) lines.push({ by: 'nexus', text: picture.writing, key: 'writing' })
+  if (picture.orders) for (const { name, text, state, problem } of mine) lines.push({ by: 'user', text, state, problem, key: name })
+  place($('said'), lines, (line) => line.key, buildLine, fillLine)
+  $('empty').hidden = !picture.orders || lines.length > 0
+}
+
+function buildLine() {
+  const node = make('div', 'line')
+  node.append(make('p'), make('div', 'chips'))
+  return node
+}
+
+function fillLine(node, line) {
+  const [words, chips] = node.children
+  node.dataset.by = line.by
+  node.dataset.state = line.state || ''
+  words.textContent = line.text
+  const buttons = (line.choices || []).map((choice) => button('chip', choice.label, () => give(choice.say)))
+  if (line.state === 'sending') chips.replaceChildren(make('span', 'quiet', 'Sending…'))
+  else if (line.state === 'lost') {
+    const order = mine.find((other) => other.name === line.key)
+    const drop = () => {
+      mine = mine.filter((other) => other !== order)
+      drawThread()
+    }
+    chips.replaceChildren(make('span', 'problem', line.problem), button('chip', 'Send again', () => deliver(order)), button('chip', 'Delete', drop))
+  } else chips.replaceChildren(...buttons)
+}
+
+/** Stay at the end while something is added there. A long answer stops at its first line, where reading begins. */
+function settle() {
+  const thread = $('thread')
+  if (!atEnd || !picture.orders) return
+  const last = $('said').lastElementChild
+  const reads = last && last.dataset.by === 'nexus' && !$('plans').children.length ? last.offsetTop - 12 : Infinity
+  thread.scrollTop = Math.min(reads, thread.scrollHeight - thread.clientHeight)
+}
+
+// -- giving an order --------------------------------------------------------------------------------
+
+function give(words) {
+  const text = words.trim()
+  if (!text) return
+  const before = (picture.said || []).map((line) => line.id)
+  const order = { name: base64(crypto.getRandomValues(new Uint8Array(18))), text, state: 'sending', problem: '', before }
+  mine.push(order)
+  atEnd = true
+  void deliver(order)
+}
+
+/** An answer that does not come is asked for again. The computer knows the order by its name, and does it once. */
+async function deliver(order) {
+  Object.assign(order, { state: 'sending', problem: 'Not sent. The computer did not answer.' })
+  drawThread()
+  settle()
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt) await pause(attempt * 1500)
+    const quick = new AbortController()
+    const clock = setTimeout(() => quick.abort(), 15000)
+    try {
+      const answer = await ask('POST', '/order', JSON.stringify({ order: order.name, text: order.text }), quick.signal)
+      if (answer.ok) {
+        order.state = 'taken'
+        // It went into a conversation that this phone does not show, such as a yes to a question of the desk.
+        setTimeout(() => {
+          mine = mine.filter((other) => other !== order)
+          drawThread()
+        }, 5000)
+        return drawThread()
+      }
+      order.problem = WORDS.notTaken[answer.status] || `The computer answered ${answer.status}.`
+      if (answer.status !== 429) break
+    } catch (error) {
+      console.warn(error)
+    } finally {
+      clearTimeout(clock)
+    }
+  }
+  order.state = 'lost'
+  drawThread()
+  settle()
+}
+
+function write(event) {
+  event.preventDefault()
+  give($('text').value)
+  $('text').value = ''
+  grow()
+  $('text').focus()
+}
+
+/** The line to write on is as high as what is written, up to a few lines. */
+function grow() {
+  const field = $('text')
+  field.style.height = 'auto'
+  field.style.height = `${field.scrollHeight + 2}px`
+  $('send').disabled = !field.value.trim()
+}
+
+// -- a plan that runs, and its questions ------------------------------------------------------------
+
+function buildPlan() {
+  const node = make('article', 'plan')
+  const head = make('header')
+  const stop = button('stop', 'Stop', async () => {
+    stop.disabled = true
+    stop.textContent = 'Stopping…'
+    if ((await send('/stop', { plan: node.plan })) === 200) return
+    stop.disabled = false
+    stop.textContent = 'Stop'
+  })
+  head.append(make('h2'), stop)
+  node.append(head, make('ol'))
+  return node
+}
+
+function fillPlan(node, plan) {
+  node.plan = plan.id
+  const [head, steps] = node.children
+  head.children[0].textContent = plan.request
+  head.children[1].hidden = !plan.id
+  steps.hidden = !plan.steps.length
+  place(steps, plan.steps.map((step, at) => ({ ...step, at })), (step) => String(step.at), () => make('li'), (line, step) => {
+    line.dataset.state = step.state
+    line.textContent = step.title
+  })
+}
+
+/** Milliseconds in which a question that has just come takes no answer: the finger was meant for the one before. */
+const SETTLING = 600
+
+function buildAsk() {
+  const node = make('article', 'ask')
+  const say = (yes) => async () => {
+    if (performance.now() - node.since < SETTLING || node.dataset.said) return
+    node.dataset.said = yes ? 'yes' : 'no'
+    const { plan, step, seal } = node.ask
+    const answer = await send('/answer', { plan, step, seal, yes })
+    if (answer === 200 || answer === 410) return
+    // It did not arrive, or it is not for a phone to say. The question stays, with the reason.
+    delete node.dataset.said
+    if (answer === 403) node.dataset.here = 'false'
+    else node.querySelector('.problem').hidden = false
+  }
+  const two = make('div', 'two')
+  two.append(button('no', 'No', say(false)), button('yes', 'Yes, do it', say(true)))
+  const problem = make('p', 'problem', 'Not sent. Try again.')
+  problem.hidden = true
+  node.append(make('h2'), make('p', 'touches'), make('p', 'why'), make('p', 'why'), make('p', 'desk', 'This one needs a yes at the computer.'), problem, two)
+  return node
+}
+
+function fillAsk(node, ask) {
+  node.ask = ask
+  node.since = performance.now()
+  node.dataset.here = String(ask.here)
+  const [title, touches, why, covers] = node.children
+  title.textContent = ask.title
+  touches.textContent = ask.touches
+  touches.hidden = !ask.touches || ask.touches === ask.title
+  why.textContent = ask.why
+  covers.textContent = `A yes is for the other files in ${ask.covers}, too, until this task is done.`
+  covers.hidden = !ask.covers || !ask.here
+  node.querySelector('.no').textContent = ask.here ? 'No' : 'No, leave it'
+}
+
+/** One small message. Returns how the computer answered, or 0 when it did not. */
+async function send(path, body) {
+  const quick = new AbortController()
+  const clock = setTimeout(() => quick.abort(), 10000)
+  try {
+    return (await ask('POST', path, JSON.stringify(body), quick.signal)).status
+  } catch (error) {
+    console.warn(error)
+    return 0
+  } finally {
+    clearTimeout(clock)
+  }
+}
+
+// -- watching -------------------------------------------------------------------------------------
+
+let watching = null
+let following = false
 
 async function follow(signal) {
   const response = await ask('GET', '/stream', '', signal)
   if (response.status === 401) return 'unknown'
   if (!response.ok) throw new Error(`The computer answered ${response.status}`)
   link('live', 'Live')
+  $('lost').hidden = true
   if (!response.body) {
     // A browser that cannot read an answer as it arrives asks again every few seconds instead.
     await response.text().catch(() => {})
     for (;;) {
       const once = await ask('GET', '/state', '', signal)
       if (once.status === 401) return 'unknown'
-      if (once.ok) draw(await once.json())
+      if (once.ok) take(await once.json(), true)
       await pause(3000)
     }
   }
   const reader = response.body.getReader()
   const letters = new TextDecoder()
   let rest = ''
+  let first = true
   let silence = setTimeout(() => watching && watching.abort(), 45000)
   try {
     for (;;) {
@@ -291,7 +547,8 @@ async function follow(signal) {
       for (let cut = rest.indexOf('\n'); cut >= 0; cut = rest.indexOf('\n')) {
         const line = rest.slice(0, cut)
         rest = rest.slice(cut + 1)
-        if (line) draw(JSON.parse(line))
+        if (line) take(JSON.parse(line), first)
+        if (line) first = false
       }
     }
   } finally {
@@ -305,6 +562,7 @@ async function watch() {
   following = true
   $('computer').textContent = me.computer
   show('watch')
+  fit()
   try {
     for (let wait = 1000; me && !document.hidden; wait = Math.min(wait * 2, 8000)) {
       watching = new AbortController()
@@ -314,7 +572,7 @@ async function watch() {
         if (ended === 'unknown') {
           me = null
           await kept(null)
-          link('', '')
+          alone()
           return trouble(
             'This phone is no longer paired',
             'It was removed at the computer, or the computer has a new certificate. Pair it again from Settings, Phone.',
@@ -329,7 +587,7 @@ async function watch() {
       watching = null
       if (!me || document.hidden) return
       link('lost', 'Not reachable')
-      $('doing-more').textContent = 'Is the computer on, on this Wi-Fi, with Phone Link turned on?'
+      $('lost').hidden = false
       await pause(wait)
     }
   } finally {
@@ -357,14 +615,65 @@ async function forget() {
   }
   if (me === leaving) me = null
   await kept(null)
+  alone()
   offerPairing('')
+}
+
+/** Nothing of the computer stays on the page of a phone that is not paired with it. */
+function alone() {
+  picture = {}
+  mine = []
+  for (const id of ['said', 'plans', 'asks']) $(id).replaceChildren()
+  $('app').removeAttribute('data-orders')
+  $('computer').textContent = ''
+  $('more').hidden = $('drawer').hidden = true
+  $('text').value = ''
+  link('', '')
+}
+
+// -- the size of the screen -------------------------------------------------------------------------
+
+/** The page is as high as what is free above the keyboard. An iPhone says that only through the visual viewport. */
+function fit() {
+  const view = window.visualViewport
+  const free = view ? view.height : innerHeight
+  document.documentElement.style.setProperty('--free', `${Math.round(free)}px`)
+  document.documentElement.style.setProperty('--up', `${Math.round(view ? view.offsetTop : 0)}px`)
+  $('app').toggleAttribute('data-keyboard', innerHeight - free > 120)
+  settle()
+}
+
+function furnish() {
+  cores = [...document.querySelectorAll('.core')].map((canvas) => core(canvas))
+  $('order').addEventListener('submit', write)
+  $('text').addEventListener('input', grow)
+  $('text').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) write(event)
+  })
+  $('thread').addEventListener('scroll', () => {
+    const { scrollHeight, scrollTop, clientHeight } = $('thread')
+    const last = $('said').lastElementChild
+    // At the end, or at the first line of a long answer, where the page itself stopped.
+    atEnd = scrollHeight - scrollTop - clientHeight < 60 || (last !== null && Math.abs(last.offsetTop - 12 - scrollTop) < 4)
+  }, { passive: true })
+  $('more').addEventListener('click', () => {
+    $('drawer').hidden = !$('drawer').hidden
+    $('more').setAttribute('aria-expanded', String(!$('drawer').hidden))
+    settle()
+  })
+  for (const one of document.querySelectorAll('[data-forget]')) one.addEventListener('click', forget)
+  const view = window.visualViewport
+  for (const event of ['resize', 'scroll']) (view || window).addEventListener(event, fit)
+  $('text').value = sessionStorage.getItem('draft') || ''
+  sessionStorage.removeItem('draft')
+  grow()
 }
 
 // -- start ----------------------------------------------------------------------------------------
 
 async function start() {
   $('pair-form').addEventListener('submit', pair)
-  $('forget').addEventListener('click', forget)
+  furnish()
   document.addEventListener('visibilitychange', () => (document.hidden ? rest() : me && watch()))
   if (!window.isSecureContext || !window.crypto || !crypto.subtle || !window.indexedDB) {
     return trouble(

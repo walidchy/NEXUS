@@ -3,17 +3,18 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, quote_plus
 
 from nexus.domain.clock import new_id, stamp
 from nexus.domain.language import control
-from nexus.domain.language.known import WEB_SEARCH, Site, program_of, site
+from nexus.domain.language.known import program_of, site
+from nexus.domain.language.request import wants_a_document
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Verb
 from nexus.domain.plan import SATISFIED, Origin, Plan, Risk, Step, order
 from nexus.infrastructure.detect import Project
 from nexus.security.commands import Rating, rate_file
-from nexus.security.policy import Policy, fingerprint
-from nexus.tools.base import Params, Registry, Toolbox, ToolError
+from nexus.security.policy import Policy, Scope, fingerprint
+from nexus.tools.base import Params, Registry, Tool, Toolbox, ToolError
+from nexus.tools.playing import found_on
 
 # Why a step that would otherwise just run is shown first. Both are said to the user as they are.
 AFTER_OUTSIDE = "NEXUS read text from outside in this task, so it shows every change first"
@@ -104,7 +105,8 @@ class Planner:
                 risk = script.risk
                 scope = scope.model_copy(update={"label": f"{scope.label} — {script.why}"})
         caution = None
-        if "outside" in read and (found.free or found.lasting or risk in {Risk.SENSITIVE, Risk.DESTRUCTIVE}):
+        changes = found.free or found.lasting or risk in {Risk.SENSITIVE, Risk.DESTRUCTIVE}
+        if "outside" in read and changes and not self._wanted(plan, found, valid, scope):
             # A page can ask for a file to be written as easily as for a command to be run, or for something to
             # be remembered, which every later task would then be told.
             caution = AFTER_OUTSIDE
@@ -119,8 +121,18 @@ class Planner:
             plan.origin,
             enabled=tool not in self.disabled,
             approved_ahead=fingerprint(tool, clean, scope.key) in approved,
-            instant=found.instant,
+            # After a page was read, what a model wants to open may be what the page wants to be opened.
+            instant=found.instant and not (plan.origin.by == "model" and "outside" in read),
+            asked_for=plan.origin.channel in {"typed", "voice"} and found.asked_for(valid, plan.request),
             caution=caution,
+        )
+        # A model takes a task apart into many steps. One yes can be for all of its changes in one place.
+        spreads = bool(
+            decision.kind == "ask"
+            and plan.origin.by == "model"
+            and risk is not Risk.DESTRUCTIVE
+            and scope.within
+            and not scope.outside
         )
         return Step(
             id=id,
@@ -135,7 +147,17 @@ class Planner:
             decision=decision.kind,
             reason=decision.reason,
             rememberable=decision.rememberable,
+            careful=caution is not None,
+            spreads=found.spreads if spreads else "",
+            within=scope.within if spreads and found.spreads else "",
         )
+
+    def _wanted(self, plan: Plan, tool: Tool[Any], params: Params, scope: Scope) -> bool:
+        """“Look it up and write it in a Word file”: the user asked for a new document, and this is one. No page has to
+        have asked for it."""
+        if scope.forbidden or scope.outside or not wants_a_document(plan.request):
+            return False
+        return tool.adds(params, self._box)
 
     @staticmethod
     def _written_here(plan: Plan, params: Params) -> Rating | None:
@@ -244,37 +266,27 @@ class Planner:
     def _search(self, goal: Goal) -> list[_Draft]:
         """On one website if it has a search box, otherwise on the web."""
         where = site(goal.target.id) if goal.target and goal.target.kind is Kind.SITE else None
-        words = (goal.text or "").strip()
+        words, using = (goal.text or "").strip(), self._browser(goal.using)
         if not words:
-            return [
-                _Draft(
-                    "web.open",
-                    {
-                        "address": where.address if where else "https://www.google.com/",
-                        "label": where.name if where else "Google",
-                    },
-                )
-            ]
-        label = f"{where.name}: {words}" if where else words
-        return [_Draft("web.open", {"address": self._found_on(where, words), "label": label[:80]})]
-
-    def _found_on(self, where: Site | None, words: str) -> str:
-        """The address that looks for these words: in the program itself when it is installed, or on its site."""
-        programs = (program_of(app.file, app.package, app.name) for app in self._box.applications)
-        inside = next((known.search for known in programs if known and where and known.name == where.name), "")
-        template = inside or (where.search if where else "") or WEB_SEARCH
-        # A plus sign stands for a space only behind a question mark.
-        spelled = quote_plus(words) if "?" in template else quote(words, safe="")
-        return template.replace("{}", spelled)
+            address, label = (where.address, where.name) if where else ("https://www.google.com/", "Google")
+        else:
+            address, label = found_on(where, words, self._box), f"{where.name}: {words}" if where else words
+        return [_Draft("web.open", {"address": address, "label": label[:80], **using})]
 
     def _play(self, goal: Goal) -> list[_Draft]:
         """Music or a video, on the site named or on YouTube by default."""
         where = site(goal.target.id) if goal.target and goal.target.kind is Kind.SITE else site("youtube")
         assert where is not None
-        words = (goal.text or "").strip()
+        words, using = (goal.text or "").strip(), self._browser(goal.using)
         if not words:
-            return [_Draft("web.open", {"address": where.address, "label": where.name})]
-        return [_Draft("web.open", {"address": self._found_on(where, words), "label": f"{where.name}: {words}"[:80]})]
+            return [_Draft("web.open", {"address": where.address, "label": where.name, **using})]
+        return [_Draft("media.play", {"what": words, "on": where.id, **using})]
+
+    def _browser(self, wanted: Target | None) -> dict[str, str]:
+        """The browser a page is to be opened in, when one was named."""
+        app = next((app for app in self._box.applications if wanted and app.id == wanted.id), None)
+        known = program_of(app.file, app.package, app.name) if app else None
+        return {"browser": app.id} if app and known and known.role == "browser" else {}
 
     def _project(self, id: str) -> Project:
         project = self._box.projects.get(id)
@@ -385,20 +397,13 @@ class Planner:
             case Kind.APP:
                 return [_Draft("app.open", {"app": id})]
             case Kind.ADDRESS:
-                return [_Draft("web.open", {"address": id, "label": label})]
+                return [_Draft("web.open", {"address": id, "label": label, **self._browser(using)})]
             case Kind.PATH:
                 return [_Draft("folder.open", {"path": id})]
             case Kind.SITE:
                 where = site(id)
-                return [
-                    _Draft(
-                        "web.open",
-                        {
-                            "address": where.address if where else f"https://{id}",
-                            "label": where.name if where else label,
-                        },
-                    )
-                ]
+                address, name = (where.address, where.name) if where else (f"https://{id}", label)
+                return [_Draft("web.open", {"address": address, "label": name, **self._browser(using)})]
             case Kind.TASK:
                 project_id, role = id.split(":", 1)
                 project = self._project(project_id)

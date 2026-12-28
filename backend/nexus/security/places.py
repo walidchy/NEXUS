@@ -4,6 +4,8 @@ import os
 import re
 from pathlib import Path
 
+from nexus.infrastructure.detect import MANIFESTS
+
 # Folders that hold keys, sessions or other programs' data.
 _PRIVATE = {
     ".ssh",
@@ -50,13 +52,20 @@ def is_secret(path: Path) -> bool:
 
 
 class Places:
-    """The user's own folders, plus the ones added in settings."""
+    """The user's own folders, plus the ones added in settings, and where the projects are."""
 
-    def __init__(self, roots: list[Path], home: Path | None = None, data: Path | None = None) -> None:
+    def __init__(
+        self,
+        roots: list[Path],
+        home: Path | None = None,
+        data: Path | None = None,
+        projects: list[Path] | None = None,
+    ) -> None:
         self.home = (home or Path.home()).resolve()
         self._data = data.resolve() if data else None
         personal = [self.home / name for name in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos")]
-        self.roots = [path.resolve() for path in (*personal, *roots)]
+        self._projects = [path.resolve() for path in projects or []]
+        self.roots = [path.resolve() for path in (*personal, *roots)] + self._projects
 
     def known(self, name: str) -> Path | None:
         """`downloads`, `documents`… as used in a sentence."""
@@ -163,8 +172,25 @@ class Places:
             raise Forbidden("NEXUS does not edit its own records.")
 
     def own(self, path: Path) -> bool:
-        """Whether a path lies in the user's own folder, or in one they added."""
-        return any(path == root or root in path.parents for root in (self.home, *self.roots))
+        """Whether a path lies in the user's own folder, in one they added, or where they keep their projects."""
+        return any(path == root or root in path.parents for root in (self.home, *self.roots, *self._of_projects()))
+
+    def _of_projects(self) -> list[Path]:
+        """`C:\\dev`, when `C:\\dev\\shop` is a project: whoever keeps one there puts the next one beside it."""
+        beside = {path.parent for path in self._projects}
+        shared = {self.home.parent, *_system_folders()}
+        return [folder for folder in beside if folder != folder.parent and folder not in shared]
+
+    def ground(self, path: Path) -> Path:
+        """The project that a file or a folder is a part of, or else the folder it lies in."""
+        folder = path if path.is_dir() else path.parent
+        ends = {self.home, *(self.home / name.title() for name in _EVERYONES)}
+        for place in (folder, *folder.parents):
+            if place in ends or place == place.parent:
+                break
+            if place in self._projects or any((place / name).exists() for name in (".git", *MANIFESTS)):
+                return place
+        return folder
 
     def check(self, path: Path) -> None:
         root = next((root for root in self.roots if path == root or root in path.parents), None)

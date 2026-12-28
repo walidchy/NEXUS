@@ -10,6 +10,7 @@ import base64
 import binascii
 import html
 import ipaddress
+import json
 import re
 import socket
 from collections.abc import Awaitable, Callable
@@ -56,6 +57,15 @@ def _public(address: str) -> bool:
         return ipaddress.ip_address(address.split("%")[0]).is_global
     except ValueError:
         return False
+
+
+@dataclass(frozen=True, slots=True)
+class Video:
+    """One on YouTube, with the name of its channel."""
+
+    id: str
+    title: str
+    by: str
 
 
 class Web:
@@ -165,6 +175,15 @@ class Web:
     async def _bing(self, query: str) -> list[Result]:
         _, headers, body = await self._get(f"https://www.bing.com/search?q={quote_plus(query)}&setlang=en")
         return bing_results(_decoded(body, headers))
+
+    async def videos(self, wanted: str) -> list[Video]:
+        """What YouTube has for these words, the best first."""
+        # Where a page about cookies would come first, this answers it with no.
+        no_cookies = {"Cookie": "SOCS=CAI"}
+        _, headers, body = await self._get(
+            f"https://www.youtube.com/results?search_query={quote_plus(wanted)}", headers=no_cookies
+        )
+        return youtube_results(_decoded(body, headers))
 
 
 def _literal(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -297,3 +316,29 @@ def bing_results(page: str) -> list[Result]:
         if target:
             found.append(Result(_plain(link.group(2)), target, _plain(snippet.group(1)) if snippet else ""))
     return found
+
+
+_VIDEO = re.compile(r'"videoRenderer":\{"videoId":"([\w-]{11})"')
+
+
+def youtube_results(page: str) -> list[Video]:
+    """The page draws itself from data that comes along with it. Short clips and advertisements are other kinds there."""
+    found: dict[str, Video] = {}
+    marks = list(_VIDEO.finditer(page))
+    for at, mark in enumerate(marks):
+        about = page[mark.end() : marks[at + 1].start() if at + 1 < len(marks) else mark.end() + 20_000]
+        title, by = _said(about, "title"), _said(about, "ownerText") or _said(about, "longBylineText")
+        found.setdefault(mark[1], Video(mark[1], title or "", by or ""))
+    return [video for video in found.values() if video.title]
+
+
+def _said(about: str, field: str) -> str | None:
+    """The words of a field, which may be in several pieces."""
+    runs = re.search(rf'"{field}":\{{"runs":(\[.*?\}}\])', about)
+    if runs is None:
+        return None
+    try:
+        return "".join(str(run["text"]) for run in json.loads(runs[1]))
+    except (ValueError, KeyError, TypeError):
+        first = re.search(r'"text":("(?:[^"\\]|\\.)*")', runs[1])
+        return str(json.loads(first[1])) if first else None

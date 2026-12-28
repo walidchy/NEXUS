@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from evals.screen import Screen
 from evals.world import World
 
 Use = tuple[str, dict[str, object]]
@@ -31,6 +32,10 @@ class Task:
     before: Callable[[Path], object] | None = None
     # A task that has not ended by then is counted as failed. A laptop's model needs its time.
     seconds: float = 420
+    # The programs that are open, for a task in the windows of other programs. "Desktop control" is turned on for it.
+    screen: Callable[[Path], Screen] | None = None
+    # It is done in the real programs of this computer. See `real.py`.
+    real: bool = False
 
 
 _NO = re.compile(
