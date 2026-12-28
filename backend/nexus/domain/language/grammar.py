@@ -16,6 +16,7 @@ from nexus.domain.language.frame import SMALL, Frame, frame, without_tail
 from nexus.domain.language.known import PLAYERS
 from nexus.domain.language.names import Match, Named
 from nexus.domain.language.numbers import with_digits
+from nexus.domain.language.sounds import bones
 from nexus.domain.language.text import Word, find_phrase, keys, original, quoted
 from nexus.domain.language.things import (
     ABSENT,
@@ -135,6 +136,8 @@ class Grammar:
         for clause in self._clauses(tokens):
             language = clause.language or language
             part = self._read_clause(text, clause, mentioned, recent)
+            if played := self._played_next(text, clause, part, whole.goals):
+                part = played
             if clause.frame.refuses and part.goals:
                 refused += part.goals
                 continue
@@ -555,6 +558,24 @@ class Grammar:
             return self._play(text, list(segment), source)
         return None
 
+    def _played_next(self, text: str, clause: _Clause, part: _Read, before: Sequence[Goal]) -> _Read | None:
+        """« Ouvre YouTube et mets Drake », “w khdem Cheb Khaled”: where music plays, a name is something to play,
+        whatever the verb, unless it is exactly the name of something here."""
+        opened = before[-1] if before and before[-1].verb is Verb.OPEN else None
+        if opened is None or opened.target is None or opened.target.id not in PLAYERS:
+            return None
+        first = next((bones(word.key) for word in clause.whole[clause.frame.end :]), "")
+        if clause.verb not in {Verb.START, Verb.OPEN} or first not in _PUTS_ON:
+            return None
+        weak = all(goal.target and goal.target.kind in {Kind.SITE, Kind.APP} for goal in part.goals)
+        if not weak or {item.reason for item in part.unclear} - {"unknown_target", "ambiguous"}:
+            return None
+        said = [word.key for word in clause.body]
+        found = self.things.named(said)
+        if not self.things.left(said) or (found.score >= 100 and not self.things.left(said, found.spent)):
+            return None
+        return self._play(text, list(clause.body), original(text, clause.whole))
+
     def _look(self, text: str, verb: Verb, clause: _Clause, source: str, recent: list[Target]) -> _Read:
         """On the web, on one website, in the user's files, or for a project."""
         body = list(clause.body)
@@ -910,6 +931,14 @@ def _segments(body: Sequence[Word]) -> list[list[Word]]:
     return [segment for segment in segments if segment]
 
 
+# Verbs that start and open anything, and after “open YouTube and…” put on what they name.
+_PUTS_ON = frozenset(
+    bones(verb)
+    for verb in (
+        *("start", "run", "launch", "put", "lance", "lancer", "démarre", "mets", "mets-moi"),
+        *("khdem", "demarri", "lansi", "chghel", "dir", "7ot", "jib"),
+    )
+)
 _WAIT = frozenset(["no", "non", "lla", "nope", "wait", "actually", "rather", "plutot"])
 # “…, not in Edge”, « pas dans Edge », “machi f Edge”, and what may stand before the name.
 _NOT = frozenset(["not", "pas", "machi", "mashi", "mchi"])
@@ -929,15 +958,16 @@ def _joined(goals: list[Goal], is_browser: Callable[[Target | None], bool]) -> l
     kept: list[Goal] = []
     for goal in goals:
         before = kept[-1] if kept else None
-        same = before and before.verb is Verb.OPEN and before.target in {goal.target, goal.using}
-        if goal.verb in {Verb.SEARCH, Verb.PLAY} and before and same:
+        opened = before.target if before and before.verb is Verb.OPEN else None
+        if before and opened and goal.verb in {Verb.SEARCH, Verb.PLAY} and opened in {goal.target, goal.using}:
             kept[-1] = goal.model_copy(update={"using": goal.using or before.using})
-        elif goal.verb is Verb.PLAY and before and before.verb is Verb.OPEN and _plays_there(before.target, goal):
+        elif before and opened and _plays_there(opened, goal):
             # “Open YouTube in Chrome and play this song”: there, and in that browser.
-            kept[-1] = goal.model_copy(update={"target": before.target, "using": goal.using or before.using})
-        elif goal.verb is Verb.PLAY and before and before.verb is Verb.OPEN and is_browser(before.target):
+            there = Target(kind=Kind.SITE, id=opened.id, label=opened.label)
+            kept[-1] = goal.model_copy(update={"target": there, "using": goal.using or before.using})
+        elif opened and goal.verb is Verb.PLAY and is_browser(opened):
             # “Open Chrome and play this song” opens it with the page.
-            kept[-1] = goal.model_copy(update={"using": goal.using or before.target})
+            kept[-1] = goal.model_copy(update={"using": goal.using or opened})
         elif goal.verb is Verb.OPEN and before and before.verb is Verb.FIND and before.target == goal.target:
             kept[-1] = goal
         else:
@@ -945,8 +975,8 @@ def _joined(goals: list[Goal], is_browser: Callable[[Target | None], bool]) -> l
     return kept
 
 
-def _plays_there(place: Target | None, goal: Goal) -> bool:
-    return goal.target is None and place is not None and place.kind is Kind.SITE and place.id in PLAYERS
+def _plays_there(place: Target, goal: Goal) -> bool:
+    return goal.verb is Verb.PLAY and goal.target is None and place.id in PLAYERS
 
 
 def _answered(unclear: list[Unclear], goals: list[Goal]) -> list[Unclear]:

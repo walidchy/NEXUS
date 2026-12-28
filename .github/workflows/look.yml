@@ -24,3 +24,9 @@ jobs:
         timeout-minutes: 8
         env:
           PYTHONIOENCODING: utf-8
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 1

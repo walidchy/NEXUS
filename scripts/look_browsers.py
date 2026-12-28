@@ -8,6 +8,8 @@ import time
 import winreg
 from pathlib import Path
 
+from PIL import ImageGrab
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from nexus.bootstrap import build
@@ -79,11 +81,10 @@ async def main() -> None:
     try:
         print("projects:", [(one.name, one.path) for one in nexus.projects.all()])
         for said, what, app in (
-            ("Open YouTube in Google Chrome, not in Microsoft Edge", "YouTube", "chrome"),
-            ("open github.com in Edge", "GitHub", "msedge"),
             ("open YouTube in Chrome, not Edge, and play the song Blinding Lights", "Blinding Lights", "chrome"),
             ("7el liya YouTube f Chrome machi f Edge w khdem Saad Lamjarred Lm3allem", "Lamjarred", "chrome"),
-            ("open the project Look at me in VS Code", "Look at me", "code"),
+            ("فتح لي يوتيوب في كروم ماشي في ايدج وبلاي السونغ بلايندينغ لايتس", "YouTube - Google", "chrome"),
+            ("play Imagine by John Lennon in Edge", "Imagine", "msedge"),
         ):
             print(">>", said)
             began = time.monotonic()
@@ -93,9 +94,12 @@ async def main() -> None:
             told = [m["text"] for m in nexus.conversations.messages(reply.conversation)][-1:]
             print(f"  {time.monotonic() - began:.1f} s |", told, "|", [(s.tool, str(s.state), s.title, s.error) for s in plan.steps] if plan else None)
             await until(what, app)
-            if "play" in said or "khdem" in said:
-                await asyncio.sleep(8)
-                print("  plays:", shell(PLAYING).strip() or "(nothing)")
+            await asyncio.sleep(10)
+            print("  windows:", windows())
+            print("  plays:", shell(PLAYING).strip() or "(nothing)")
+            pictures = Path(__file__).resolve().parents[1] / "pictures"
+            pictures.mkdir(exist_ok=True)
+            ImageGrab.grab().save(pictures / f"{len(list(pictures.iterdir()))}.png")
     finally:
         await nexus.close()
     print("all windows:", windows())
