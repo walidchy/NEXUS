@@ -8,6 +8,7 @@ import { LOOKS, progress } from '@/core/pose'
 import { MOVE, QUICK, SETTLE, useStill } from '@/lib/motion'
 import { shell } from '@/lib/shell'
 import type { Assistant } from '@/lib/types'
+import { Letter, sends } from '@/components/Letter'
 import { Covers, TrustOffer } from '@/components/Trust'
 import { VoiceLine } from '@/components/Voice'
 import { corePhase, hush, isAwake, useVoice, voiceAnswer } from '@/lib/voice'
@@ -166,11 +167,11 @@ export function Overlay() {
                 {plan && waiting && (
                   <>
                     {/* What the yes is for, then the yes. */}
-                    <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-note text-soft"><span className="min-w-0 truncate" title={waiting.scope_label}>{waiting.scope_label}</span><RiskTag risk={waiting.risk} /></p>
+                    {sends(waiting) ? <Letter step={waiting} className="mt-2" /> : <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-note text-soft"><span className="min-w-0 truncate" title={waiting.scope_label}>{waiting.scope_label}</span><RiskTag risk={waiting.risk} /></p>}
                     <Covers step={waiting} />
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                       {waiting.within && <Button small tone="amber" onClick={() => void answer(plan, waiting, 'task')}>Allow in this task</Button>}
-                      <Button small tone={waiting.within ? 'plain' : 'amber'} onClick={() => void answer(plan, waiting, 'once')}>{waiting.within ? 'Only this step' : 'Allow once'}</Button>
+                      <Button small tone={waiting.within ? 'plain' : 'amber'} onClick={() => void answer(plan, waiting, 'once')}>{sends(waiting) ? 'Send it' : waiting.within ? 'Only this step' : 'Allow once'}</Button>
                       {waiting.rememberable && <Button small onClick={() => void answer(plan, waiting, 'hour')}>For an hour</Button>}
                       <Button small tone="ghost" onClick={() => void answer(plan, waiting, 'refuse')}>Refuse</Button>
                     </div>

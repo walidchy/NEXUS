@@ -165,7 +165,7 @@ export function WhoThinks() {
       )}
       <p className={cx('flex items-start gap-2 border-t border-line pt-3.5 text-body text-pretty', stays ? 'text-soft' : 'text-amber')}>
         {stays ? <CloudOff size={15} className="mt-1 shrink-0" aria-hidden /> : <KeyRound size={15} className="mt-1 shrink-0" aria-hidden />}
-        {provider === 'none' ? 'Nothing leaves this computer.' : stays ? `${mind.label}. ${mind.ready ? 'Ready, and nothing leaves this computer.' : 'Not ready yet.'}` : `What you ask, and what NEXUS reads to carry it out (files, pages, the output of commands), is sent to ${service}. Passwords and keys are removed first.`}
+        {provider === 'none' ? 'Nothing leaves this computer.' : stays ? `${mind.label}. ${mind.ready ? 'Ready, and nothing leaves this computer.' : 'Not ready yet.'}` : `What you ask, and what NEXUS reads to carry it out (files, pages, e-mails, the output of commands), is sent to ${service}. Passwords and keys are removed first.`}
       </p>
       {online && <Service key={provider} provider={provider} mind={mind} saved={saved} tried={tried} onTried={setTried} />}
       {provider !== 'none' && <Here mind={mind} name={saved.name} standing={online} />}

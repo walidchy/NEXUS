@@ -45,6 +45,16 @@ describe('permission', () => {
     expect(screen.queryByRole('button', { name: 'For an hour' })).toBeNull()
   })
 
+  it('shows an e-mail whole before it is sent', async () => {
+    const text = 'Hello Ahmed,\n\nThursday at 10 is fine.\n\nWalid'
+    show([step('a', { state: 'waiting', tool: 'mail.send', risk: 'destructive', rememberable: false, params: { to: 'ahmed@example.com', subject: 'Re: Thursday', text, answers: 1 } })])
+    expect(screen.getByText('ahmed@example.com')).toBeDefined()
+    expect(screen.getByText('Re: Thursday')).toBeDefined()
+    expect(screen.getByText(/Thursday at 10 is fine/).textContent).toBe(text)
+    await userEvent.click(screen.getByRole('button', { name: 'Send it' }))
+    expect(calls()).toEqual([{ url: '/plans/plan_1/steps/a/answer', body: { choice: 'once', fingerprint: 'print-a' } }])
+  })
+
   it('can be given once for all files of a project, until the task ends', async () => {
     const shop = 'C:\\Users\\me\\code\\shop'
     show([step('a', { state: 'waiting', risk: 'sensitive', rememberable: false, spreads: 'files', within: shop, reason: 'Proposed by the language model' })])

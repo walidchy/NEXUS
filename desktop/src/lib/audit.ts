@@ -18,6 +18,7 @@ export const KINDS: Record<string, string> = {
   'settings.desktop_control': 'Desktop control', 'settings.automations_paused': 'Automations paused',
   'settings.keep_heard': 'Words of the voice written down',
   'conversations.cleared': 'Conversations deleted', 'conversations.expired': 'Old conversations let go',
+  'day.mail': 'Mailbox', 'day.calendar': 'Calendar',
   'secret.saved': 'Key saved', 'secret.removed': 'Key removed', 'mind.chosen': 'Who thinks', 'download.started': 'Download started', 'update.installed': 'Update installed',
   'phone.on': 'Phone Link turned on', 'phone.off': 'Phone Link turned off',
   'phone.certificate': 'Certificate made', 'phone.certificate.renewed': 'New certificate made',
@@ -51,5 +52,6 @@ export function told(kind: string, body: Record<string, unknown>): string {
   if (Array.isArray(body['projects'])) return body['projects'].join(', ')
   for (const key of ['request', 'scope', 'summary', 'error', 'name', 'tool', 'folder', 'pack', 'address', 'reason'] as const) if (typeof body[key] === 'string' && body[key]) return body[key]
   if (typeof body['enabled'] === 'boolean') return body['enabled'] ? 'Turned on' : 'Turned off'
+  if (typeof body['connected'] === 'boolean') return body['connected'] ? 'Connected' : 'Disconnected'
   return ''
 }
