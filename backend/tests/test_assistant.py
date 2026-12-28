@@ -111,8 +111,35 @@ class FakeSession:
         return np.zeros(int(seconds * RATE), np.float32)
 
 
+class FakeOwner:
+    """The voice NEXUS belongs to. How much a voice is `like` it is said by the test."""
+
+    def __init__(self) -> None:
+        self.known, self.like, self.problem = False, 1.0, ""
+
+    async def get(self) -> str:
+        return self.problem
+
+    def sentences(self, language: str) -> tuple[str, ...]:
+        return ("Hey Jarvis, one.", "Wake up Jarvis, two.", "Hey Jarvis, three.")
+
+    def study(self, sound: np.ndarray, named: bool, before: list[Any]) -> tuple[Any, str]:
+        return (np.ones(4), "") if named else (None, "Once more, please.")
+
+    def keep(self, prints: list[Any]) -> None:
+        assert len(prints) == 3
+        self.known = True
+
+    def forget(self) -> None:
+        self.known = False
+
+    def alike(self, sound: np.ndarray) -> float | None:
+        return self.like if self.known else None
+
+
 class FakeEngine:
     def __init__(self) -> None:
+        self.owner = FakeOwner()
         self.next: list[str] = []
         self.ears = self.voice = True
         self.spoken: list[str] = []
@@ -1508,7 +1535,135 @@ async def test_without_the_hearing_only_a_clear_call_counts(room: Room) -> None:
     assert room.mode is Mode.SLEEPING and room.engine.next == ["Hey Jarvis"]
 
 
-# -- what sounds like a call -------------------------------------------------------------------------------------
+# -- the voice of its owner ---------------------------------------------------------------------------------------
+
+
+async def test_it_learns_a_voice_from_three_sentences_and_none_of_them_wakes_it(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    await room.assistant.learn()
+    await room.settle()
+    steps = []
+    for said in ("Hey Jarvis, one.", "Wake up Jarvis, two.", "Hey Jarvis, three."):
+        lesson = room.assistant.view.lesson
+        assert lesson is not None and lesson.state == "listening"
+        steps.append((lesson.step, lesson.of, lesson.sentence))
+        room.engine.next.append(said)
+        await room.hear(CALL, SPEECH, SPEECH, 0)
+        await room.settle()
+        assert room.mode is Mode.SLEEPING and summons(room) == 0
+    assert steps == [(1, 3, "Hey Jarvis, one."), (2, 3, "Wake up Jarvis, two."), (3, 3, "Hey Jarvis, three.")]
+    assert (room.assistant.view.lesson, room.assistant.view.knows_you) == (None, True)
+    room.clock.now += 5
+    await room.hear(CALL)
+    assert room.mode is Mode.LISTENING, "and then it is called as ever"
+    await room.assistant.sleep()
+    await room.assistant.unlearn()
+    assert not room.assistant.view.knows_you and not room.engine.owner.known
+
+
+async def test_a_sentence_that_was_not_the_one_is_asked_for_again(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    await room.assistant.learn()
+    await room.settle()
+    room.engine.next.append("and now the weather")
+    await room.hear(SPEECH, SPEECH, 0)
+    await room.settle()
+    lesson = room.assistant.view.lesson
+    assert lesson is not None and (lesson.step, lesson.problem) == (1, "Once more, please.")
+
+
+async def test_a_lesson_that_nobody_reads_ends_by_itself_and_teaches_nothing(room: Room, monkeypatch: Any) -> None:
+    monkeypatch.setattr("nexus.voice.assistant._SAY_WITHIN", 0.05)
+    await room.set(microphone=True, wake_word=True)
+    await room.assistant.learn()
+    async with asyncio.timeout(5):
+        while room.assistant.view.lesson:
+            await asyncio.sleep(0.01)
+    view = room.assistant.view
+    assert (view.knows_you, view.mode, view.microphone) == (False, Mode.SLEEPING, True)
+    assert view.problem.startswith("Nothing was said")
+
+
+@pytest.mark.parametrize("ends", ["the microphone is turned off", "it is stopped by hand", "it is called by hand"])
+async def test_a_lesson_can_be_left_at_any_moment(room: Room, ends: str) -> None:
+    await room.set(microphone=True, wake_word=True)
+    await room.assistant.learn()
+    await room.settle()
+    if ends == "the microphone is turned off":
+        await room.set(microphone=False)
+        assert room.microphone.hear is None
+    elif ends == "it is stopped by hand":
+        await room.assistant.unlearn()
+        assert room.mode is Mode.SLEEPING
+    else:
+        await room.assistant.wake("shortcut")
+        assert room.mode is Mode.LISTENING
+    await room.settle()
+    assert (room.assistant.view.lesson, room.assistant.view.knows_you) == (None, False)
+
+
+async def test_a_lesson_needs_the_microphone_and_the_hearing(room: Room) -> None:
+    with pytest.raises(VoiceError, match="microphone is off"):
+        await room.assistant.learn()
+    await room.set(microphone=True)
+    room.engine.ears = False
+    with pytest.raises(VoiceError, match="Hearing is not installed"):
+        await room.assistant.learn()
+    assert room.assistant.view.lesson is None
+
+
+async def test_a_network_that_cannot_be_fetched_is_said_and_changes_nothing(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.engine.owner.problem = "The download stopped. Check the connection and try again."
+    await room.assistant.learn()
+    await room.settle()
+    view = room.assistant.view
+    assert (view.lesson, view.knows_you, view.problem) == (None, False, room.engine.owner.problem)
+
+
+@pytest.mark.parametrize(("read", "wakes"), [("Hey Jarvis.", True), ("Hey, charge us.", False)])
+async def test_a_call_in_another_voice_is_read_before_it_counts(room: Room, read: str, wakes: bool) -> None:
+    """A guest still calls it, a moment later. A television that says something like its name does not."""
+    room.engine.owner.known, room.engine.owner.like = True, 0.05
+    await room.set(microphone=True, wake_word=True)
+    room.engine.next.append(read)
+    await room.hear(0, 0, CALL, 0, 0, 0)
+    await room.settle()
+    assert room.engine.next == []
+    assert (room.mode is not Mode.SLEEPING) is wakes
+
+
+async def test_what_its_owner_may_have_called_is_read_however_often_there_was_something(room: Room) -> None:
+    room.engine.owner.known, room.engine.owner.like = True, 0.05
+    await room.set(microphone=True, wake_word=True)
+    for _ in range(8):
+        room.engine.next.append("The service is down.")
+        await room.hear(PERHAPS, 0)
+        await room.settle()
+        room.clock.now += 5
+    assert len(room.engine.next) == 2, "a television is read six times in ten minutes"
+    room.engine.next[:], room.engine.owner.like = ["Hey Jarvis."], 0.9
+    await room.hear(PERHAPS, 0)
+    await room.settle()
+    assert room.mode is not Mode.SLEEPING
+
+
+@pytest.mark.parametrize(
+    ("score", "like", "becomes"),
+    [
+        (0.97, None, "a call"),
+        (0.85, None, "read"),
+        (0.15, None, "nothing"),
+        (0.85, 0.6, "a call"),  # its owner
+        (0.15, 0.6, "read"),
+        (0.97, 0.1, "read"),  # a guest, or a television
+        (0.97, 0.3, "a call"),  # it cannot be told
+        (0.15, 0.1, "nothing"),
+    ],
+)
+def test_what_a_voice_adds_to_something_like_a_call(score: float, like: float | None, becomes: str) -> None:
+    found = weighed(Heard("hey_jarvis", score, sure=score >= 0.95), like)
+    assert ("nothing" if found is None else "a call" if found.sure else "read") == becomes
 
 
 @pytest.mark.parametrize(
@@ -1522,9 +1677,9 @@ def test_who_calls_begins_to_speak(before: int, speech: float, alone: bool) -> N
 
 
 def test_a_clear_call_in_the_middle_of_a_sentence_is_read_when_its_name_is_over() -> None:
-    found = weighed(Heard("hey_jarvis", 0.97), alone=False)
+    found = weighed(Heard("hey_jarvis", 0.97), None, alone=False)
     assert found == Heard("hey_jarvis", 0.97, sure=False, known=True, early=True)
-    assert weighed(Heard("hey_jarvis", 0.97), alone=True).sure
+    assert weighed(Heard("hey_jarvis", 0.97), 0.6, alone=False) == found, "whoever said it"
 
 
 @pytest.mark.parametrize(
@@ -1562,7 +1717,7 @@ def test_what_is_hardly_like_a_call_is_read_six_times_in_ten_minutes_at_most() -
     assert not worth_reading(faint, 60.0, read_at)
     assert worth_reading(faint, 700.0, read_at) and worth_reading(faint, 60.0, deque([0.0], maxlen=6))
     assert worth_reading(likely, 60.0, read_at), "what is more likely a call than not is always read"
-    assert worth_reading(replace(faint, known=True), 60.0, read_at), "and so is a clear one in the middle of a sentence"
+    assert worth_reading(replace(faint, known=True), 60.0, read_at), "and so is the voice of its owner"
 
 
 def test_the_better_the_hearing_knows_the_name_the_more_waits_for_it() -> None:
@@ -1570,6 +1725,22 @@ def test_the_better_the_hearing_knows_the_name_the_more_waits_for_it() -> None:
     european, darija, none = (levels(known, phrases, hears) for hears in ("european", "darija", ""))
     assert set(european) == set(darija) == set(none) == set(phrases)
     assert all(none[name] < darija[name] <= european[name] for name in phrases)
+
+
+async def test_a_voice_that_is_known_allows_nothing(room: Room, shop: str) -> None:
+    """What needs a yes needs it from everybody: a voice can be imitated, and recorded, and played again."""
+    room.engine.owner.known, room.engine.owner.like = True, 1.0
+    await awake(room)
+    room.engine.next.append("start the backend of shop")
+    await room.quiet(0.5)
+    await room.hear(SPEECH, SPEECH, 0)
+    async with asyncio.timeout(5):
+        while not room.assistant.view.asking:
+            await asyncio.sleep(0.01)
+    (plan,) = room.nexus.runner.active
+    assert not any(step.allowed for step in plan.steps)
+    assert not room.nexus.supervisor.runs
+    await room.nexus.runner.stop_everything()
 
 
 # -- a call is answered at once ----------------------------------------------------------------------------------
