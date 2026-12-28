@@ -193,7 +193,7 @@ def _to_an_option(listed: list[Control], asked: str, pressed: frozenset[str]) ->
     if likeness and control:
         done = control.state == ("off" if _TURNED_OFF.search(fold(asked)) else "on")
         if not done and (control.label not in pressed or control.role == "checkbox"):
-            return f"Your next call: window_press(what: {number})"
+            return f"Your next call: window_press(what: {_as_said(number, control)})"
         if done and (keeps := _first(listed, _BUTTONS, _KEEPS)):
             return f"{number} is {control.state} now, and not kept yet. Your next call: window_press(what: {keeps})"
         if done:
@@ -203,9 +203,9 @@ def _to_an_option(listed: list[Control], asked: str, pressed: frozenset[str]) ->
         if control.label in pressed:
             continue
         if control.role in _BUTTONS | {"menuitem"} and _OPTIONS.search(fold(control.label)):
-            return f"Options are behind a menu here. Your next call: window_press(what: {number})"
+            return f"Options are behind a menu here. Your next call: window_press(what: {_as_said(number, control)})"
         if control.role == "tab" and not control.state:
-            return f"There is more on the next page. Your next call: window_press(what: {number})"
+            return f"There is more on the next page. Your next call: window_press(what: {_as_said(number, control)})"
     return ""
 
 
@@ -236,7 +236,15 @@ def _the_file(listed: list[Control], home: Path, file: Path | None = None) -> st
     )
 
 
-def _first(listed: list[Control], roles: Iterable[str], words: re.Pattern[str]) -> int:
-    """The number of the first of these with such a name, or 0."""
+def _first(listed: list[Control], roles: Iterable[str], words: re.Pattern[str]) -> str:
+    """The first of these with such a name, the way a tool takes it, or nothing."""
     numbered = enumerate(listed, start=1)
-    return next((at for at, one in numbered if one.role in roles and words.search(fold(one.label))), 0)
+    return next((_as_said(at, one) for at, one in numbered if one.role in roles and words.search(fold(one.label))), "")
+
+
+def _as_said(number: int, control: Control) -> str:
+    """`"4. Save"`: a small model goes on when it reads the name with the number, and stops at a number alone. Whoever
+    made the window chose the name, so nothing gets through here but a few plain words."""
+    name = control.label.removesuffix("...").strip()
+    plain = re.fullmatch(r"[\w' &/-]{1,40}", name) and len(name.split()) <= 5
+    return f'"{number}. {name}"' if plain else str(number)

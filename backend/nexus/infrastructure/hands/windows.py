@@ -46,6 +46,8 @@ _INVOKE, _TOGGLE, _SELECT, _EXPAND, _TEXT = 10000, 10015, 10010, 10005, 10014
 # The bar of the title, scroll bars and their handles, and the head of a table: they are around everything, and say nothing.
 _FRAME = frozenset({50014, 50027, 50034, 50037})
 _COMBOBOX, _EDIT, _DOCUMENT, _LIST = 50003, 50004, 50030, 50008
+# The Start menu, and the search that opens with it.
+_OVER_ALL = frozenset({"startmenuexperiencehost", "searchhost", "searchapp"})
 # How much of a text is read. A model that runs on this computer holds little more.
 _LETTERS = 6000
 _VK = {
@@ -223,8 +225,13 @@ class WindowsHands(Hands):
         self._front(window)
 
     def _front(self, window: int) -> None:
-        if user32.GetForegroundWindow() == window:
+        front = user32.GetForegroundWindow()
+        if front == window:
             return
+        if _program(_process(front)).casefold() in _OVER_ALL:
+            # Nothing comes in front of the Start menu and its search until they are closed, which Escape does.
+            _send([_key(_VK["esc"]), _key(_VK["esc"], flags=2)])
+            time.sleep(0.3)
         # Windows lets only that program choose the window in front from which the last input came. The mouse that moves by
         # nothing is input, and so is a tap on Alt, which some programs take for a call of their menu.
         for nudge in ([_mouse(0x0001)], [_key(0x12), _key(0x12, flags=2)]):

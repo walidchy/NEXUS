@@ -74,6 +74,8 @@ def clear_the_screen() -> None:
         except psutil.Error:
             name = "?"
         say("in front:", front, module._title(front), name)
+        if name.casefold() in {"searchhost.exe", "startmenuexperiencehost.exe"}:
+            break
         if name.casefold() not in {"wwahost.exe", "useroobebroker.exe", "cloudexperiencehostbroker.exe", "applicationframehost.exe"}:
             break
         psutil.Process(who).kill()
