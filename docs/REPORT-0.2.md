@@ -147,13 +147,14 @@ The last three, and everything behind them, are in [`scripts/wake/README.md`](..
 - **Called once, it listens on, with a rule for it.** For twelve seconds after its own words, whatever is said
   is for NEXUS. After that only its name, an order it knows, or a word for itself counts. The rest of the room
   is not answered, not shown, and not kept. The conversation ended by itself after a minute until 26 December.
-  Walid asked for one call and a NEXUS that stays, so that is how it comes now, and the minute is a setting.
+  In use, one call and a NEXUS that stays is what is wanted, so that is how it comes now, and the minute is a
+  setting.
 - **One change of state at a time.** A block of sound, a setting and a request from the window no longer
   interleave. That is what closed finding 8.
 - **The voice may change small settings** (how loud, how fast, which language it answers in) and nothing that
   matters.
 - **How much is asked is chosen once.** The first specification said that what cannot be undone is confirmed
-  every time. Walid asked for permission given once instead of a question for every order. Both are there now:
+  every time. In use, a question for every order is too many, and permission given once is wanted too. Both are there now:
   “Ask me first” is the old rule, “Do what I ask” asks only for what cannot be undone and takes a spoken yes, and
   “Never ask” asks nothing. Two things no choice changes. What is never allowed stays refused. And an order
   that was only overheard, without the name of NEXUS and a while after its last answer, is asked before it
@@ -176,17 +177,17 @@ The last three, and everything behind them, are in [`scripts/wake/README.md`](..
 
 ## The first trial on a real computer
 
-On 26 December Walid ran it on his own computer. The microphone did not open:
+On 26 December it ran on a real computer for the first time. The microphone did not open:
 `The microphone did not open: No input device matching 'default'`.
 
-His settings came from 0.1, where the window recorded through the browser, and they still held the word a browser
+Its settings came from 0.1, where the window recorded through the browser, and they still held the word a browser
 uses for the usual microphone. The service handed that word to the sound library as the name of a device, and no
 microphone of Windows is called that. No test had a list of devices as Windows reports it, so none could see it.
 
 The service now looks the chosen microphone up itself, in the list it shows in the settings, and opens it by its
 number. A name that fits nothing opens the usual microphone (`infrastructure/sound.py`, `test_sound.py`). The
 tests use a list of devices as Windows gives it, with one microphone under three sound systems, and they fail on
-the old code. **Not yet tried again on his computer.** That a named microphone could not be opened either is
+the old code. **Not yet tried again on that computer.** That a named microphone could not be opened either is
 read from how the library looks names up. It was not seen.
 
 ## Spoken Darija: what was tried
