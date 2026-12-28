@@ -216,7 +216,7 @@ class House:
         from nexus.voice.assistant import Mode
         from tests.fakes import FakeHands, FakeHost
 
-        self.clock, self.air, self.mode, host = Clock(), Air(room, seed), Mode, FakeHost()
+        self.clock, self.air, self.mode, host = Clock(), Air(room, seed, 1500), Mode, FakeHost()
         self.microphone = RoomMicrophone(self.air)
         self.loudspeaker = RoomLoudspeaker(self.air, echo, seed=seed, later=self.clock.later)
         self.nexus = build(

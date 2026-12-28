@@ -84,11 +84,10 @@ def other_clock(sound: Wave, apart: float) -> Wave:
 class Air:
     """What reaches the microphone: the person, the loudspeaker, both as the room answers them, and a hum."""
 
-    LONG = 600 * RATE
-
-    def __init__(self, room: str = "office", seed: int = 5) -> None:
+    def __init__(self, room: str = "office", seed: int = 5, seconds: int = 600) -> None:
+        """There is air for so many seconds."""
         self._person, self._laptop = response(room, "person"), response(room, "laptop")
-        self.person, self.played = np.zeros(self.LONG, np.float32), np.zeros(self.LONG, np.float32)
+        self.person, self.played = np.zeros((2, seconds * RATE), np.float32)
         self.at = 0
         self._hum = np.random.default_rng(seed)
 
@@ -161,7 +160,7 @@ class RoomLoudspeaker:
         self._bend = SmallLoudspeaker(seed)
         self._chance = np.random.default_rng(seed)
         # What was handed to the device, on the clock of the device, since the line was opened at `_opened`.
-        self._line = np.zeros(air.LONG, np.float32)
+        self._line = np.zeros_like(air.played)
         self._opened = self._told = self._quiet = 0
         self._open = False
 

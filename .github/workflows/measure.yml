@@ -44,9 +44,9 @@ jobs:
         run: |
           export NEXUS_TEST_MODELS="$(python -c 'from pathlib import Path; print(Path("../models").resolve())')"
           failed=0
-          for one in $(python -m pytest tests/test_room.py --collect-only -q | grep '::' | sed 's/ .*//' | sort -u); do
+          for one in $(sed -n 's/^async def \(test_[a-z_0-9]*\).*/\1/p' tests/test_room.py); do
             echo "::group::$one"
-            python -m pytest "$one" -o faulthandler_timeout=400 -s || failed=1
+            python -m pytest "tests/test_room.py::$one" -o faulthandler_timeout=400 -s || failed=1
             echo "::endgroup::"
           done
           exit $failed
