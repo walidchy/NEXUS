@@ -4,31 +4,14 @@ import type { Phase, Plan } from '@/lib/types'
 import { useStore } from '@/state/store'
 import Flat from './Flat'
 import { LOOKS, type Preset, progress, satellites } from './pose'
+import { lookAgain, renderer } from './renderer'
 
 const Scene = lazy(() => import('./Scene'))
 
-/** Names of what draws where there is no graphics card, or none that works: the processor, one dot after another. */
-const ON_THE_PROCESSOR = /swiftshader|llvmpipe|softpipe|software|basic render/i
-
-let works: boolean | null = null
-/**
- * A software renderer counts as no 3D: it would keep a laptop busy to draw the same picture. So does a graphics card
- * that cannot add up light in half numbers, which the glow is made of.
- */
+/** The flat picture can be asked for in the address, and so can the scene where the processor would draw it. */
 function has3D(): boolean {
-  if (works !== null) return works
-  if (new URLSearchParams(location.search).has('flat')) return (works = false)
-  try {
-    const gl = document.createElement('canvas').getContext('webgl2')
-    const info = gl?.getExtension('WEBGL_debug_renderer_info')
-    const name = info ? String(gl?.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''
-    const glows = Boolean(gl?.getExtension('EXT_color_buffer_float') ?? gl?.getExtension('EXT_color_buffer_half_float'))
-    works = glows && (!ON_THE_PROCESSOR.test(name) || new URLSearchParams(location.search).has('scene'))
-    gl?.getExtension('WEBGL_lose_context')?.loseContext()
-  } catch {
-    works = false
-  }
-  return works
+  const asked = new URLSearchParams(location.search)
+  return !asked.has('flat') && (renderer().works || (renderer().processor && asked.has('scene')))
 }
 
 class Guard extends Component<{ children: ReactNode; onFail: () => void }, { failed: boolean }> {
@@ -73,7 +56,7 @@ export function Core({ phase, plan, onPick, picked, labels = true, kept = 0, sma
   const around = useMemo(() => satellites(plan), [plan])
   // The graphics card went away. What draws after a crash may be the processor, so the next core looks again.
   const fall = useCallback(() => {
-    works = null
+    lookAgain()
     setStep('flat')
   }, [])
   const lag = useCallback(() => setStep((down = preset === 'balanced' ? 'light' : 'flat')), [preset])
