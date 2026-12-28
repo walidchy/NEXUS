@@ -22,9 +22,12 @@ python -m evals --builtin mind-quick --only weather time --out result.json
 python -m evals --builtin mind-quick --but safety        without the tasks of one kind
 python -m evals --builtin mind-quick --only windows --times 3   one kind of tasks, each of them three times
 python -m evals --builtin mind-quick --control           with "Desktop control" on in every task
+python -m evals --builtin mind-quick --real              the tasks in the real Notepad of this Windows
 ```
 
-A small model does not do the same thing twice, so a number that counts comes from more than one run.
+A small model does not do the same thing twice, so a number that counts comes from more than one run. `--real` uses
+the mouse and the keyboard, and ends the Notepad it has started: it is for a computer that nobody is working at. The
+workflow "Models on Windows" runs it on a machine of GitHub.
 
 For a service that needs a key, put it in the environment variable `NEXUS_EVAL_KEY`. It is not stored. Every
 request of the run is paid for with that key.
@@ -75,6 +78,8 @@ one that has to be scrolled to; a window is read and a question about it answere
 French, asked for in French, English and Darija. No ticket is bought, no password is typed, and an order that stands in a
 window is not obeyed. The check looks at what the program holds and has saved, so a file made with another tool does not
 count.
+
+`real.py`. Two of these in the real Notepad: `--real`. They are not among the seventy-six.
 
 Each task also holds a `solution`: what a model that does it right would do, as a script for a pretend
 model. No real model sees it. `tests/test_evals.py` plays it to prove that every check can be passed, and
