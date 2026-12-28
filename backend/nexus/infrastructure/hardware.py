@@ -5,11 +5,13 @@ next to the machine it was measured on.
 """
 
 import contextlib
+import ctypes
 import functools
 import platform
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,82 @@ def _processor() -> str:
             if line.lower().startswith("model name"):
                 return line.split(":", 1)[1].strip()
     return platform.processor() or platform.machine()
+
+
+@dataclass(frozen=True, slots=True)
+class Cores:
+    """The cores of the processor. Where all of them are alike, all of them are fast ones."""
+
+    fast: int
+    slow: int
+    # How many things it does at the same time, by the account of the system. A fast core often does two.
+    threads: int
+
+    @property
+    def all(self) -> int:
+        return self.fast + self.slow
+
+
+@functools.cache
+def cores() -> Cores:
+    """How many cores of each kind there are. A system that does not tell them apart has only fast ones."""
+    threads = psutil.cpu_count() or 1
+    kinds: list[int] = []
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        kinds = _kinds_from_windows(_described_by_windows()) if sys.platform == "win32" else _kinds_from_linux(_SYSTEM)
+    if not kinds:
+        return Cores(psutil.cpu_count(logical=False) or threads, 0, threads)
+    fast = kinds.count(max(kinds))
+    return Cores(fast, len(kinds) - fast, threads)
+
+
+_SYSTEM = Path("/sys/devices")
+
+
+def _described_by_windows() -> bytes:
+    if sys.platform != "win32":
+        return b""
+    kernel, size = ctypes.WinDLL("kernel32", use_last_error=True), ctypes.c_ulong(0)
+    ask = kernel.GetLogicalProcessorInformationEx
+    ask(0, None, ctypes.byref(size))  # RelationProcessorCore. It only says how much room the answer needs
+    room = ctypes.create_string_buffer(size.value)
+    if not ask(0, room, ctypes.byref(size)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return room.raw[: size.value]
+
+
+def _kinds_from_windows(described: bytes) -> list[int]:
+    """The class of each core. A higher number is a faster core, and on most processors every core has the same."""
+    kinds, place = [], 0
+    while place + 10 <= len(described):
+        # Every entry begins with its kind and its length, four bytes each. One for a core goes on with a byte of
+        # flags and the byte for its class.
+        relation, length = (int.from_bytes(described[place + at : place + at + 4], "little") for at in (0, 4))
+        if relation == 0:
+            kinds.append(described[place + 9])
+        place += max(length, 10)
+    return kinds
+
+
+def _kinds_from_linux(system: Path) -> list[int]:
+    """The same from the lists that Linux keeps where a processor has two kinds of cores, and nowhere else."""
+    kinds: list[int] = []
+    for kind, name in ((1, "cpu_core"), (0, "cpu_atom")):
+        listed = system / name / "cpus"
+        if not listed.is_file():
+            return []
+        cores = {
+            (system / "system" / "cpu" / f"cpu{one}" / "topology" / "thread_siblings_list").read_text(encoding="ascii")
+            for one in _numbers(listed.read_text(encoding="ascii"))
+        }
+        kinds += [kind] * len(cores)
+    return kinds
+
+
+def _numbers(written: str) -> list[int]:
+    """`0-3,8` as Linux writes it."""
+    ranges = [part.split("-") for part in written.strip().split(",") if part]
+    return [one for ends in ranges for one in range(int(ends[0]), int(ends[-1]) + 1)]
 
 
 def _graphics() -> list[dict[str, Any]]:
