@@ -8,10 +8,17 @@ from pathlib import Path
 
 import pytest
 
+from nexus.application.instructions import FIRST
+from nexus.bootstrap import Nexus
 from nexus.domain.language.text import fold
 from nexus.infrastructure.hands import Control, Window
+from nexus.infrastructure.hosts import Application
+from nexus.providers.base import Turn
 from nexus.tools import desktop
 from nexus.tools.window import ahead, files, limits, texts, view
+from nexus.tools.window import tools as window_tools
+from nexus.tools.window.beside import Beside
+from tests.fakes import FakeHands
 
 HOME = Path("/home/u")
 
@@ -442,7 +449,90 @@ def test_the_name_of_a_file_closes_no_window(app: str, title: str) -> None:
 def test_every_arabic_word_is_written_the_way_names_are_compared() -> None:
     """Names are compared without their small marks. A pattern that holds one would never match."""
     patterns = [
-        found for module in (ahead, limits, desktop) for found in vars(module).values() if isinstance(found, re.Pattern)
+        found
+        for module in (ahead, limits, desktop, window_tools)
+        for found in vars(module).values()
+        if isinstance(found, re.Pattern)
     ]
     words = [word for found in patterns for word in re.findall(r"[\u0600-\u06ff]+", found.pattern)]
     assert len(words) > 20 and [word for word in words if fold(word) != word] == []
+
+
+# -- the line beside the request -----------------------------------------------------------------------
+
+
+def line(nexus: Nexus, asked: str) -> str:
+    beside = Beside(nexus.box)
+    return beside({"role": "user", "content": f"Answer in English. {FIRST}\n\n{asked}"}).strip()
+
+
+@pytest.fixture
+def with_notepad(nexus: Nexus, hands: FakeHands) -> Nexus:
+    nexus.box.applications[:] = [
+        Application("notepad", "Notepad", "notepad.exe", "notepad.exe"),
+        Application("photos", "Photos", "photos.exe", "photos.exe"),
+        Application("cmd", "Command Prompt", "cmd.exe", "cmd.exe"),
+        Application("chrome", "Google Chrome", "chrome.exe", "chrome.exe"),
+    ]
+    hands.open = [Window(8, "Budget 2026 - Paper", "paper"), Window(9, "Weather - Google Chrome", "chrome")]
+    return nexus
+
+
+@pytest.mark.parametrize(
+    ("asked", "told"),
+    [
+        (
+            "open Notepad and write a list",
+            "[Notepad is a program on this computer. Begin with app_open, then window_read.",
+        ),
+        ("write my number in the bloc-notes", "[Notepad is a program on this computer."),
+        ("turn on dark mode in Paper", "[Paper is open on this computer. Begin with window_read.]"),
+        ("what does the window say?", "[This is about the window of the program in front. Begin with window_read.]"),
+        ("open Photos and turn the first one", "[Photos is a program on this computer."),
+    ],
+)
+def test_a_request_about_a_program_gets_a_line(with_notepad: Nexus, asked: str, told: str) -> None:
+    assert line(with_notepad, asked).startswith(told)
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "how do I print in Notepad?",
+        "could you open Notepad for me, please?",
+        "lance le bloc-notes maintenant",
+        "what is the best notepad?",
+        "write a letter about paper planes",
+        "show me my photos from Fes",
+        "open the command prompt and type dir",
+        "search for shoes in Chrome",
+        "what is the weather like?",
+        "write a file notes.txt on my desktop",
+    ],
+)
+def test_other_requests_get_none(with_notepad: Nexus, asked: str) -> None:
+    assert line(with_notepad, asked) == ""
+
+
+def test_the_line_says_once_what_it_says(with_notepad: Nexus, hands: FakeHands) -> None:
+    """A turn is read again in every round. If its words changed, the model would have to read everything after it anew."""
+    beside = Beside(with_notepad.box)
+    turn: Turn = {"role": "user", "content": f"{FIRST}\n\nopen Notepad and write hello"}
+    first = beside(turn)
+    hands.open.insert(0, Window(10, "Untitled - Notepad", "notepad"))
+    assert first and beside(turn) == first
+    assert beside({"role": "user", "content": "The task is not done. Put it right."}) == ""
+    assert (beside.asked, beside.program) == ("open Notepad and write hello", "Notepad")
+
+
+def test_after_the_program_was_opened_its_window_is_read(with_notepad: Nexus) -> None:
+    def result(tool: str, content: str) -> Turn:
+        return {"role": "tool", "content": content, "call": {"id": "1", "name": tool, "arguments": {"app": "Notepad"}}}
+
+    beside = Beside(with_notepad.box)
+    opened = result("app.open", "OK. Opened Notepad. Notepad is open.")
+    assert beside(opened) == "", "nobody has asked for anything in it"
+    beside({"role": "user", "content": f"{FIRST}\n\nopen Notepad and write hello"})
+    assert beside(opened) == '\nYour next call: window_read(app: "Notepad")'
+    assert beside(result("app.open", "FAILED: No program is called Notepad.")) == ""
+    assert beside(result("files.read", "OK. hello")) == ""
