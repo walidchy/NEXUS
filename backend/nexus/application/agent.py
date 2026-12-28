@@ -573,6 +573,8 @@ class Agent:
         """
         if name == "shell.run":
             return self._from_there(arguments)
+        if name in {"files.move", "files.copy"} and not arguments.get("only"):
+            arguments = self._out_of_it(plan, arguments)
         said, places = str(arguments.get("path", "")).strip(), self._box.places
         if name not in _ONE_FILE or not said or re.search(r"[\\/~%$]", said) or places.known(said.casefold()):
             return arguments
@@ -590,6 +592,18 @@ class Agent:
             places.home / "Documents",
         )
         return {**arguments, "path": str(last / said)}
+
+    def _out_of_it(self, plan: Plan, arguments: dict[str, Any]) -> dict[str, Any]:
+        """“Move bill.txt from my downloads” is about that file, where a real model asked for the whole of Downloads."""
+        places = self._box.places
+        try:
+            folder = places.locate(str(arguments.get("path", "")))
+        except Forbidden:
+            return arguments  # the step itself says why
+        if folder != places.home and folder not in places.roots:
+            return arguments
+        named = [file for file in _A_FILE.findall(plan.request) if (folder / file).is_file()]
+        return {**arguments, "only": ", ".join(named)} if named else arguments
 
     def _from_there(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """`python Documents/words.py`, to be run in Documents, is `python words.py` there."""
@@ -696,6 +710,7 @@ def _plainly(text: str) -> str:
 
 
 _A_PATH = re.compile(r"[^\s\"'`;|&<>]+[\\/][^\s\"'`;|&<>]+")
+_A_FILE = re.compile(r"[\w()-]+(?:\.[\w()-]+)*\.\w{1,5}\b")
 
 
 def _says_where(text: str, path: Path) -> bool:

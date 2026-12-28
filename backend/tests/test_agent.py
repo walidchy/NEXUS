@@ -975,6 +975,16 @@ def test_a_command_line_is_no_script(command: str) -> None:
     assert not _is_python(command)
 
 
+async def test_a_file_named_in_the_request_is_taken_out_of_its_folder(desk: Desk) -> None:
+    downloads = desk.home / "Downloads"
+    for name in ("bill.txt", "photo.jpg"):
+        (downloads / name).write_text(name)
+    desk.plays([("files.move", {"path": "Downloads", "destination": "Documents"})], "It is there.")
+    plan, _ = await desk.ask("put bill.txt from downloads into my documents, would you")
+    assert states(plan) == [("files.move", "done")]
+    assert (desk.home / "Documents" / "bill.txt").is_file() and (downloads / "photo.jpg").is_file()
+
+
 async def test_a_path_that_names_its_folder_again_is_read_from_there(desk: Desk) -> None:
     """A real model ran `python Documents/words.py` in Documents, and gave up when nothing was found there."""
     (desk.home / "Documents" / "notes.txt").write_text("three")
