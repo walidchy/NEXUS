@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use service::{Ask, Connection, Service};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -48,6 +48,7 @@ async fn restart_service(app: AppHandle, service: Shared<'_>) -> Result<(), Stri
     tauri::async_runtime::spawn_blocking(move || {
         service.stop();
         service.start(&app);
+        surfaces::tell_again(&app);
     })
     .await
     .map_err(|error| error.to_string())
@@ -70,6 +71,12 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
 #[tauri::command]
 fn open_main(app: AppHandle) {
     surfaces::show_main(&app);
+}
+
+/// The small window has faded out. It goes, and its page rests until it is called again.
+#[tauri::command]
+fn leave(window: WebviewWindow) -> Result<(), String> {
+    surfaces::vanish(&window).map_err(|error| error.to_string())
 }
 
 /// For a window that opens after the keys were registered, and so missed the news.
@@ -188,6 +195,7 @@ pub fn run() {
             restart_service,
             pick_folder,
             open_main,
+            leave,
             shortcuts,
             show_ring
         ])
@@ -199,18 +207,21 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
-            let WindowEvent::CloseRequested { api, .. } = event else {
-                return;
-            };
-            if window.label() == surfaces::MAIN {
-                // Only the large window closes, which gives its memory back. NEXUS goes on near the clock, and
-                // closed means quiet: its voice stops and the conversation is over.
+        .on_window_event(|window, event| match event {
+            WindowEvent::Resized(_) => surfaces::resized(window),
+            WindowEvent::Destroyed => surfaces::tell(window.app_handle()),
+            // Only the large window closes, which gives its memory back. NEXUS goes on near the clock, and closed
+            // means quiet: its voice stops and the conversation is over.
+            WindowEvent::CloseRequested { .. } if window.label() == surfaces::MAIN => {
                 tray::ask(window.app_handle(), Service::rest);
-            } else {
-                api.prevent_close();
-                let _ = window.hide();
             }
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                if let Some(window) = window.app_handle().get_webview_window(window.label()) {
+                    let _ = surfaces::vanish(&window);
+                }
+            }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("NEXUS could not open a window")
