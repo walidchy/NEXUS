@@ -86,6 +86,14 @@ class Conversations(Repository):
             ).all()
             return [_message(row) for row in reversed(rows)]
 
+    def last(self, id: str | None = None) -> tuple[str, str] | None:
+        """The latest conversation, or this one if it is still there, and when something was last said in it."""
+        query = select(Conversation.id, Conversation.updated_at)
+        query = query.where(Conversation.id == id) if id else query.order_by(Conversation.updated_at.desc()).limit(1)
+        with self.database.session() as session:
+            row = session.execute(query).first()
+            return (row[0], row[1]) if row else None
+
     def recent(self, limit: int = 50) -> list[dict[str, Any]]:
         with self.database.session() as session:
             counts = (
@@ -576,6 +584,15 @@ class Phones(Repository):
         )
         with self.database.session() as session:
             return bool(changed(session.execute(query)))
+
+    def allow(self, id: str, permissions: list[str]) -> bool:
+        """Say anew what this phone may do."""
+        with self.database.session() as session:
+            row = session.get(Phone, id)
+            if row is None:
+                return False
+            row.permissions = list(permissions)
+            return True
 
     def remove(self, id: str) -> bool:
         with self.database.session() as session:

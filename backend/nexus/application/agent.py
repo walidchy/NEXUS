@@ -157,6 +157,8 @@ class Agent:
         self._registry, self._planner, self._runner, self._mind = registry, planner, runner, mind
         self._box, self._audit, self._bus = box, audit, bus
         self._tell: dict[str, Tell | None] = {}
+        # What is written of an answer so far, by its conversation, for whoever looks while it is being written.
+        self.writing: dict[str, str] = {}
         # Called each time the model starts to think, so whoever shows the state can show it.
         self.thinking: Callable[[], None] = lambda: None
 
@@ -175,7 +177,14 @@ class Agent:
         return instructions.opening(self._box, model.needs_help)
 
     async def _as_asked(
-        self, model: LanguageModel, language: Language, before: list[Turn], asked: str, tools: list[Offer], spoken: bool
+        self,
+        model: LanguageModel,
+        language: Language,
+        before: list[Turn],
+        asked: str,
+        tools: list[Offer],
+        spoken: bool,
+        away: bool = False,
     ) -> Turn:
         """The request, the way this model is given it.
 
@@ -183,7 +192,7 @@ class Agent:
         of the words beside it, it says one in the other well. So it does that first, in one short line, and is then
         asked in French.
         """
-        manner = instructions.manner(language, spoken, model.needs_help, asked)
+        manner = instructions.manner(language, spoken, model.needs_help, asked, away)
         if not model.needs_help:
             return {"role": "user", "content": f"{manner}\n\n{asked}"}
         days = counted(asked, now().astimezone().date())
@@ -249,6 +258,7 @@ class Agent:
             return await self._work(plan, history, spoken)
         finally:
             self._tell.pop(plan.id, None)
+            self.writing.pop(plan.conversation, None)
 
     async def _work(self, plan: Plan, history: list[Turn], spoken: bool) -> Told:
         told, began, model = Told(), time.perf_counter(), self._mind.model
@@ -281,7 +291,8 @@ class Agent:
         if model.needs_help:
             before = [{**turn, "content": _in_short(turn["content"])} for turn in before[-_BEFORE[0] :]]
         before = [*self.opening(model), *before]
-        request = await self._as_asked(model, task.plan.language, before, asked, task.tools, task.spoken)
+        language, away = task.plan.language, task.plan.origin.channel == "phone"
+        request = await self._as_asked(model, language, before, asked, task.tools, task.spoken, away)
         task.talk = [*before, request]
 
     async def _go_on(self, task: _Task) -> None:
@@ -509,6 +520,7 @@ class Agent:
                     said, task.shown = len(ready), True
                 if not task.spoken:
                     task.shown = True
+                    self.writing[plan.conversation] = self.writing.get(plan.conversation, "") + piece
                     self._bus.publish("answer.piece", {"conversation": plan.conversation, "text": piece})
             else:
                 calls.append(piece)
@@ -532,8 +544,9 @@ class Agent:
 
     def _begin_again(self, task: _Task) -> None:
         if not task.spoken:
-            notice = f"{task.told.notice}\n\n" if task.told.notice else ""
-            self._bus.publish("answer.piece", {"conversation": task.plan.conversation, "text": notice, "again": True})
+            notice, chat = f"{task.told.notice}\n\n" if task.told.notice else "", task.plan.conversation
+            self.writing[chat] = notice
+            self._bus.publish("answer.piece", {"conversation": chat, "text": notice, "again": True})
 
     async def _last_words(self, task: _Task) -> str:
         """One more turn, in which the model has nothing left to do but talk.

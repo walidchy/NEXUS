@@ -44,6 +44,7 @@ from nexus.infrastructure.vision import Camera, Reader, Vision
 from nexus.infrastructure.web import Web
 from nexus.phone.link import PhoneLink
 from nexus.phone.network import Network
+from nexus.phone.orders import Orders
 from nexus.phone.sight import Sight
 from nexus.providers import LanguageModel, Mind
 from nexus.security import AuditTrail, Policy
@@ -267,6 +268,8 @@ def build(
     voice = VoiceEngine(downloads, settings)
     voice.reads = operator.reads
     shell = Shell()
+    # Whoever goes to the computer because the phone sent them there finds the question in front of them.
+    runner.on_desk = lambda: shell.summon("overlay")
     recorder = Recorder(None if in_memory else paths.logs, lambda: heard_is_kept(settings.current.keep_heard_until))
     assistant = Assistant(
         bus,
@@ -279,7 +282,8 @@ def build(
         loudspeaker or SystemLoudspeaker(),
         recorder=recorder,
     )
-    sight = Sight(monitor, runner, operator, assistant, conversations)
+    orders = Orders(operator, runner, conversations, audit)
+    sight = Sight(monitor, runner, operator, assistant, conversations, orders.thread)
     phone = PhoneLink(
         SettingsTable(database),
         Phones(database),
@@ -288,7 +292,7 @@ def build(
         audit,
         notifications,
         sight.now,
-        sight.forget,
+        orders,
         network,
         tray=shell.phone,
     )

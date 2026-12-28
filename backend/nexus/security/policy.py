@@ -45,11 +45,17 @@ class Decision(BaseModel):
 class Approval(BaseModel):
     choice: Choice
     fingerprint: str
-    channel: Literal["screen", "voice"] = "screen"
+    channel: Literal["screen", "voice", "phone"] = "screen"
+    # The name of the phone it came from.
+    device: str = ""
 
 
 class Mismatch(Exception):
     """An approval that does not fit the step it was given for."""
+
+
+class AtTheDesk(Mismatch):
+    """A yes from a phone, for a step that only the computer itself can allow."""
 
 
 def fingerprint(tool: str, params: dict[str, Any], scope: str, plan: str = "", step: str = "") -> str:

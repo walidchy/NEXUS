@@ -164,19 +164,27 @@ def note(box: Toolbox) -> str:
     return str(redact("\n".join(lines)))
 
 
-def manner(language: Language, spoken: bool, small: bool = False, asked: str = "") -> str:
+def manner(language: Language, spoken: bool, small: bool = False, asked: str = "", away: bool = False) -> str:
     """How this one answer is to be given. It stands before the request: after it, a small model wrote it again
     at the end of its answer.
 
     `small` is for a model that runs on a laptop. It writes Darija badly and French well, which the same user
     reads. A strong one writes it, in Arabic letters when they will be read aloud: the voice was made for them.
+    `away` is for a request from a phone: whoever wrote it does not see the screen of the computer.
     """
     named = {Language.ENGLISH: _ENGLISH, Language.FRENCH: _FRENCH}.get(language)
     if named is None:
         named = _darija(spoken, asked) if not small else "simple French"
     if spoken:
         return f"Answer in {named}, in one or two short sentences that will be read aloud."
-    return f"Answer in {named}, in a few short sentences, unless a long text is asked for."
+    told = f"Answer in {named}, in a few short sentences, unless a long text is asked for."
+    return f"{told} {_AWAY}" if away else told
+
+
+_AWAY = (
+    "It was sent from a phone, away from the computer: what you find out has to stand in your answer, and something is "
+    "opened on the computer only when that is what was asked."
+)
 
 
 def _darija(spoken: bool, asked: str) -> str:

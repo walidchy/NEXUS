@@ -76,7 +76,7 @@ class Origin(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    channel: Literal["typed", "voice", "automation"] = "typed"
+    channel: Literal["typed", "voice", "automation", "phone"] = "typed"
     by: Literal["grammar", "model"] = "grammar"
     automation: str | None = None
 
@@ -97,6 +97,8 @@ class Step(BaseModel):
     decision: Literal["allow", "ask", "deny"] = "ask"
     reason: Shown = ""
     rememberable: bool = False
+    # It is shown because of what this task has read before it, and not only because of what it does.
+    careful: bool = False
     # The user said yes before the step's turn came.
     allowed: bool = False
     state: StepState = StepState.PENDING

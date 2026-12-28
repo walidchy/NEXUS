@@ -135,6 +135,7 @@ class Planner:
             decision=decision.kind,
             reason=decision.reason,
             rememberable=decision.rememberable,
+            careful=caution is not None,
         )
 
     @staticmethod

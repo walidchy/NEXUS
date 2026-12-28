@@ -174,6 +174,25 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Il me faut d'abord ton autorisation.",
         "Khassni l-idn dyalek lwel.",
     ),
+    # From a phone
+    "phone.yes": ("Yes", "Oui", "Iyeh"),
+    "phone.no": ("No", "Non", "La"),
+    "phone.at_desk": (
+        "This one needs a yes at the computer.",
+        "Pour ça, il faut un oui sur l'ordinateur.",
+        "Hadi khassha iyeh mn l-PC.",
+    ),
+    "phone.screen": (
+        "Reading the screen is turned off, and it is turned on at the computer only.",
+        "La lecture de l'écran est désactivée, et ne s'active que sur l'ordinateur.",
+        "9rayt l-ecran metfiya, w katch3el ghir mn l-PC.",
+    ),
+    "phone.automation": (
+        "It changes something each time, so it is turned on at the computer. It is there in this conversation.",
+        "Elle change quelque chose à chaque fois, donc elle s'active sur l'ordinateur. Elle t'y attend dans cette "
+        "conversation.",
+        "Hadi katbeddel chi 7aja kol merra, donc katch3el mn l-PC. Ghadi tel9aha f had l-conversation.",
+    ),
     # Called by voice
     "wake.yes": ("Yes{name}?", "Oui{name} ?", "N3am{name}?"),
     "wake.here": ("I'm here{name}.", "Je suis là{name}.", "Ana hna{name}."),

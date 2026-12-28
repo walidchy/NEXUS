@@ -17,7 +17,7 @@ from nexus.domain.plan import FINISHED, SATISFIED, Evidence, Plan, PlanState, Ri
 from nexus.infrastructure.database.repositories import Plans
 from nexus.security.audit import AuditTrail
 from nexus.security.places import Forbidden
-from nexus.security.policy import Approval, Mismatch, Policy, Scope, fingerprint
+from nexus.security.policy import Approval, AtTheDesk, Mismatch, Policy, Scope, fingerprint
 from nexus.tools.base import Outcome, Params, Registry, Tool, Toolbox, ToolError
 
 log = logging.getLogger(__name__)
@@ -48,6 +48,8 @@ class Runner:
         self._active: dict[str, tuple[Plan, asyncio.Task[Any]]] = {}
         # Called after every change of a step, so the lifecycle can follow.
         self.on_change: Callable[[Plan], None] = lambda _plan: None
+        # Called when a step that a phone asked for begins to wait for the yes that only the computer can give.
+        self.on_desk: Callable[[], None] = lambda: None
 
     @property
     def active(self) -> list[Plan]:
@@ -269,6 +271,8 @@ class Runner:
         answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._answers[(plan.id, step.id)] = answer
         self._move(plan, step, StepState.WAITING)
+        if plan.origin.channel == "phone" and not self.from_afar(step):
+            self.on_desk()
         try:
             async with asyncio.timeout(self._patience):
                 return await answer
@@ -291,6 +295,8 @@ class Runner:
             raise Mismatch("This step is not waiting for an answer.")
         if early and (step.risk is Risk.DESTRUCTIVE or approval.choice == "refuse"):
             raise Mismatch("This step is confirmed when its turn comes.")
+        if approval.channel == "phone" and approval.choice != "refuse" and not self.from_afar(step):
+            raise AtTheDesk("This step needs a yes at the computer.")
         scope = Scope(key=step.scope, label=step.scope_label)
         allowed = self._policy.accept(
             approval, step.fingerprint, step.tool, step.risk, scope, rememberable=step.rememberable
@@ -302,6 +308,7 @@ class Runner:
                 "scope": step.scope_label,
                 "choice": approval.choice,
                 "channel": approval.channel,
+                **({"device": approval.device} if approval.device else {}),
                 "fingerprint": step.fingerprint,
             },
             plan_id,
@@ -312,6 +319,23 @@ class Runner:
         else:
             step.allowed = allowed
             self._publish(plan)
+
+    def from_afar(self, step: Step) -> bool:
+        """Whether a phone may say yes to this step: it can be taken back, and stays in the user's own folders.
+
+        A phone can be left on a table. What it allows by mistake has to be something that "undo that" repairs. What
+        has left this computer never can: with strangers' words and private data in hand, that needs the desk.
+        """
+        tool = self._registry.get(step.tool)
+        if step.risk is Risk.DESTRUCTIVE or (step.risk is Risk.SENSITIVE and type(tool).undo is Tool.undo):
+            return False
+        if step.careful and tool.sends:
+            return False
+        try:
+            scope: Scope = tool.scope(self._registry.validate(step.tool, step.params), self._box)
+        except (ToolError, Forbidden):
+            return False
+        return not scope.outside and not scope.forbidden
 
     # -- ending -------------------------------------------------------------------------------
 

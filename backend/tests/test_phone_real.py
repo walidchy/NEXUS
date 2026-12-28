@@ -124,7 +124,7 @@ async def test_from_pairing_to_the_live_picture_and_to_removal(home: Home) -> No
     async with await home.phone() as client:
         await home.pair(client, phone)
         state = await client.get("/state", headers=phone.header("GET", "/state"))
-        assert state.json() == {"computer": "DESKTOP-Walid", "voice": "sleeping", "said": []}
+        assert {"computer": "DESKTOP-Walid", "voice": "sleeping", "orders": False}.items() <= state.json().items()
         row = home.link.phones.all()[0]
         assert row["address"] == home.card.address  # where the phone really was, not 127.0.0.1
 
@@ -143,6 +143,21 @@ async def test_from_pairing_to_the_live_picture_and_to_removal(home: Home) -> No
                 assert [line async for line in lines] == []
         gone = await client.get("/state", headers=phone.header("GET", "/state"))
         assert (gone.status_code, gone.json()) == (401, {"error": "unknown"})
+
+
+async def test_an_order_of_two_thousand_letters_arrives_whole_and_the_answer_comes_back(home: Home) -> None:
+    phone = FakePhone()
+    async with await home.phone() as client:
+        await home.pair(client, phone)
+        assert home.link.allow(phone.id, True)
+        body = json.dumps({"order": "k3J9x_-0Qw8eRt5y", "text": "ش" * 2000}, ensure_ascii=False).encode()
+        taken = await client.post("/order", content=body, headers=phone.header("POST", "/order", body))
+        assert (taken.status_code, taken.json()) == (200, {"state": "taken"})
+        assert home.desk.orders.given == [("Walid's iPhone", "k3J9x_-0Qw8eRt5y", "ش" * 2000)]
+        # The desk takes the right back, and the next order is refused.
+        assert home.link.allow(phone.id, False)
+        refused = await client.post("/order", content=body, headers=phone.header("POST", "/order", body))
+        assert (refused.status_code, refused.json()) == (403, {"error": "permission"})
 
 
 async def test_a_phone_that_goes_away_is_noticed(home: Home) -> None:

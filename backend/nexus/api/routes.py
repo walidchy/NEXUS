@@ -929,15 +929,30 @@ async def phone_pairing_over(request: Request) -> dict[str, Any]:
 
 class Answer(Body):
     yes: bool
+    # Whether it may give orders, and not only watch.
+    orders: bool = False
 
 
 @router.post("/phone/pairing/answer", tags=["phone"])
 async def phone_pairing_answer(request: Request, body: Answer) -> dict[str, Any]:
     """The answer of the desk to a phone that gave the code. Nothing else pairs a phone."""
     try:
-        return _phone(nexus(request).phone.answer(body.yes))
+        return _phone(nexus(request).phone.answer(body.yes, body.orders))
     except LinkError as error:
         raise HTTPException(409, str(error)) from error
+
+
+class PhoneMay(Body):
+    orders: bool
+
+
+@router.patch("/phone/phones/{id}", tags=["phone"])
+async def phone_may(request: Request, id: str, body: PhoneMay) -> dict[str, Any]:
+    """Let a paired phone give orders, or only watch. It is asked at every message, so it counts at once."""
+    link = nexus(request).phone
+    if not link.allow(id, body.orders):
+        raise HTTPException(404, "This phone is not paired any more.")
+    return _phone(link.view)
 
 
 @router.delete("/phone/phones/{id}", tags=["phone"], status_code=204)
