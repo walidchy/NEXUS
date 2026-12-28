@@ -26,8 +26,9 @@ jobs:
       - name: End the first questions of a new Windows
         if: matrix.on == 'windows-11-arm'
         run: |
-          Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 20
+          Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName, MainWindowTitle | Format-Table -AutoSize
           Get-AppxPackage Microsoft.WindowsNotepad | Select-Object Name, Version, Architecture
       - run: pytest tests/test_windows_desktop.py -v --durations=8
         timeout-minutes: 8

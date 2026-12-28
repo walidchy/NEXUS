@@ -544,6 +544,8 @@ def with_notepad(nexus: Nexus, hands: FakeHands) -> Nexus:
             "[Notepad is a program on this computer. Begin with app_open, then window_read.",
         ),
         ("write my number in the bloc-notes", "[Notepad is a program on this computer."),
+        ("ouvre le bloc note et écris bonjour", "[Notepad is a program on this computer. Begin with app_open"),
+        ("kteb salam f lbloc-note", "[Notepad is a program on this computer. Begin with app_open"),
         ("turn on dark mode in Paper", "[Paper is open on this computer. Begin with window_read.]"),
         ("what does the window say?", "[This is about the window of the program in front. Begin with window_read.]"),
         ("open Photos and turn the first one", "[Photos is a program on this computer."),

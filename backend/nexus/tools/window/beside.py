@@ -134,12 +134,16 @@ def _elsewhere(app: Application) -> bool:
     return limits.of_window(Window(0, app.name, app.file.removesuffix(".exe") or app.name)) is not None
 
 
+def _as_one(words: tuple[str, ...]) -> tuple[str, ...]:
+    """“Bloc note” is heard and written as often as “bloc-notes”."""
+    return tuple(word.removesuffix("s") if len(word) > 3 else word for word in words)
+
+
 def _is_meant(name: str, said: tuple[str, ...]) -> bool:
     """Whether a request is about the window of this program, and does not only hold a word of its name."""
-    words = keys(name)
+    words, spoken = _as_one(keys(name)), _as_one(said)
     # In Darija the article is written in front of a name as one word with it: “f lbloc-notes”.
-    said = tuple(word[1:] if words and word == f"l{words[0]}" else word for word in said)
-    at = find_phrase(said, words)
+    at = find_phrase(tuple(word[1:] if words and word == f"l{words[0]}" else word for word in spoken), words)
     if at < 0:
         return False
     around = {*said[max(0, at - 4) : at], *said[at + len(words) : at + len(words) + 2]}
