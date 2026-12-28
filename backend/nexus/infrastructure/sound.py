@@ -7,7 +7,9 @@ detectors in memory. Nothing in this file writes to a disk.
 import logging
 import threading
 from collections.abc import Callable
+from math import gcd
 from typing import Any, Protocol
+from weakref import WeakSet
 
 import numpy as np
 
@@ -38,6 +40,10 @@ class Loudspeaker(Protocol):
         """Begins at once and calls `done` when the last sample is out, also after `stop`."""
 
     def stop(self) -> None: ...
+
+    def sent(self) -> Wave:
+        """What went out since somebody last asked, at 16 kHz and as loud as it was played. Silence counts too. While
+        the loudspeaker is closed there is nothing."""
 
 
 def _library() -> Any:
@@ -75,7 +81,9 @@ class SystemMicrophone:
         library = _library()
         self.close()
         if self._stream is None:
-            # A headset plugged in after the start is only seen after this.
+            # A headset plugged in after the start is only seen after this, and it takes every open line with it.
+            for line in list(_LINES):
+                line.close()
             library._terminate()
             library._initialize()
 
@@ -141,42 +149,167 @@ def _reason(error: Exception) -> str:
     return "The microphone could not be opened. Another program may be using it alone."
 
 
+def at_16k(sound: Wave, rate: int) -> Wave:
+    """The same sound with 16,000 samples a second, neither earlier nor later."""
+    if rate == RATE:
+        return sound
+    up, down = RATE // gcd(rate, RATE), rate // gcd(rate, RATE)
+    # Whole steps of both rates, with silence behind them, so that the end does not run into the beginning.
+    steps = len(sound) // down + 9
+    while _rough(steps):
+        steps += 1
+    spectrum = np.fft.rfft(sound, steps * down)[: steps * up // 2 + 1]
+    slower = np.fft.irfft(spectrum, steps * up) * (up / down)
+    return np.asarray(slower[: -(-len(sound) * up // down)], np.float32)
+
+
+def _rough(number: int) -> bool:
+    """Whether a number has factors that make a Fourier transform slow."""
+    for factor in (2, 3, 5):
+        while number % factor == 0:
+            number //= factor
+    return number > 1
+
+
+class _Piece:
+    """One sound on its way out."""
+
+    def __init__(self, sound: Wave, slow: Wave, done: Callable[[], None]) -> None:
+        self.sound, self.slow, self._done = sound, slow, done
+        self.begin: int | None = None
+        """The frame of the line it began with. Until the sound card asks for it, nobody knows."""
+        self.end = len(sound)
+        """How much of it goes out. Less than all of it, once it was stopped."""
+        self._over = threading.Lock()
+
+    def over(self) -> None:
+        if self._over.acquire(blocking=False):
+            self._done()
+
+
 class SystemLoudspeaker:
+    """A line to the loudspeaker that stays open between two sentences, and closes when nothing more is said.
+
+    A line that is opened anew for every sentence brings each of them back to the microphone after another time. As
+    long as it stays the same one, what was learned about the way through the room stays true (`nexus.voice.echo`).
+    """
+
+    _STAYS = 12.0  # seconds of silence, after which it closes by itself
+
     def __init__(self) -> None:
         self._stream: Any = None
         # Seconds a sound takes to leave, by the account of the device that last played one.
         self.latency = 0.0
         self._lock = threading.Lock()
+        self._rate = 0
+        self._piece: _Piece | None = None
+        self._pieces: list[_Piece] = []
+        self._out = self._told = self._still = 0
+        _LINES.add(self)
 
     def play(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
+        ready = np.clip(sound * volume, -1, 1).astype(np.float32)
+        piece = _Piece(ready, at_16k(ready, rate), done)
+        if self._stream is None or not self._stream.active or rate != self._rate:
+            self.close()
+            self._open(rate)
+        with self._lock:
+            before, self._piece = self._piece, piece
+            self._cut(before)
+            self._pieces.append(piece)
+        if before:
+            before.over()
+
+    def _open(self, rate: int) -> None:
         library = _library()
-        self.stop()
-        ready = np.clip(sound * volume, -1, 1).astype(np.float32).reshape(-1, 1)
-        place = 0
+        # A sound begins only where a frame of the line is a sample at 16 kHz too, so that `sent` is exact.
+        step = rate // gcd(rate, RATE)
 
         def fill(out: Any, frames: int, time: Any, status: Any) -> None:
-            nonlocal place
-            piece = ready[place : place + frames]
-            out[: len(piece)] = piece
-            out[len(piece) :] = 0
-            place += frames
-            if place >= len(ready):
+            out[:] = 0
+            over = None
+            with self._lock:
+                now, piece = self._out, self._piece
+                self._out += frames
+                self._still = 0 if piece else self._still + frames
+                if piece:
+                    if piece.begin is None:
+                        piece.begin = -(-now // step) * step
+                    at = now - piece.begin
+                    part = piece.sound[max(0, at) : max(0, at + frames)]
+                    out[max(0, -at) : max(0, -at) + len(part), 0] = part
+                    # The last sample was handed over, and has left once the device has gone through what it holds.
+                    if at + frames >= len(piece.sound) + int(self.latency * rate):
+                        self._piece, over = None, piece
+            if over:
+                over.over()
+            if self._still > self._STAYS * rate:
                 raise library.CallbackStop
+
+        def ended() -> None:
+            """The device went away, or nothing was said for a while."""
+            with self._lock:
+                piece, self._piece = self._piece, None
+            if piece:
+                piece.over()
 
         try:
             stream = library.OutputStream(
-                samplerate=rate, channels=1, dtype="float32", callback=fill, finished_callback=done, latency="low"
+                samplerate=rate,
+                blocksize=rate // 50,
+                channels=1,
+                dtype="float32",
+                callback=fill,
+                finished_callback=ended,
+                latency="low",
             )
+            with self._lock:
+                self._rate, self._pieces = rate, []
+                self._out = self._told = self._still = 0
             stream.start()
         except (library.PortAudioError, ValueError) as error:
             raise SoundError("No loudspeaker is connected.") from error
-        with self._lock:
-            self._stream = stream
-            self.latency = float(stream.latency)
+        self._stream, self.latency = stream, float(stream.latency)
 
     def stop(self) -> None:
+        """Silence from now on. What the device already holds, less than a tenth of a second, is still heard."""
         with self._lock:
-            stream, self._stream = self._stream, None
+            piece, self._piece = self._piece, None
+            self._cut(piece)
+        if piece:
+            piece.over()
+
+    def _cut(self, piece: _Piece | None) -> None:
+        if piece:
+            piece.end = 0 if piece.begin is None else min(piece.end, max(0, self._out - piece.begin))
+
+    def sent(self) -> Wave:
+        with self._lock:
+            if self._stream is None or not self._stream.active:
+                return np.zeros(0, np.float32)
+            upto = self._out * RATE // self._rate
+            told, self._told = self._told, upto
+            out = np.zeros(upto - told, np.float32)
+            for piece in self._pieces:
+                if piece.begin is None:
+                    continue
+                begin = piece.begin * RATE // self._rate - told
+                part = piece.slow[max(0, -begin) : max(0, min(piece.end * RATE // self._rate, len(out) - begin))]
+                out[max(0, begin) : max(0, begin) + len(part)] += part
+            self._pieces = [
+                piece
+                for piece in self._pieces
+                if piece.begin is None or (piece.begin + piece.end) * RATE // self._rate >= upto
+            ]
+            return out
+
+    def close(self) -> None:
+        self.stop()
+        stream, self._stream = self._stream, None
         if stream is not None:
             stream.abort()
             stream.close()
+
+
+_LINES: "WeakSet[SystemLoudspeaker]" = WeakSet()
+"""Every line there is. The sound library can only look for new devices when none of them is open."""

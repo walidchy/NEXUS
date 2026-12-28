@@ -1,11 +1,13 @@
-"""Opening the microphone of this computer: which one, and what happens when the chosen one is not there."""
+"""The microphone and the loudspeaker of this computer: which microphone, what happens when the chosen one is not there,
+and a line to the loudspeaker that stays open and knows what went through it."""
 
 from typing import Any
 
+import numpy as np
 import pytest
 
 from nexus.infrastructure import sound
-from nexus.infrastructure.sound import SoundError, SystemMicrophone
+from nexus.infrastructure.sound import RATE, SoundError, SystemLoudspeaker, SystemMicrophone, at_16k
 
 # What Windows reports: every microphone once for each of its sound systems, and the first system cuts long names.
 MME, DIRECT, WASAPI = 0, 1, 2
@@ -41,16 +43,48 @@ class Stream:
         self.library.closed += 1
 
 
+class Line:
+    """An open loudspeaker that takes its sound when a test says so."""
+
+    latency = 0.05
+
+    def __init__(self, library: "Library", **wanted: Any) -> None:
+        self.library, self.wanted, self.active, self.heard = library, wanted, False, np.zeros(0, np.float32)
+
+    def start(self) -> None:
+        self.active = True
+
+    def take(self, frames: int) -> np.ndarray:
+        """What the device gets when it asks for so many samples."""
+        out = np.full((frames, 1), 9.0, np.float32)
+        try:
+            self.wanted["callback"](out, frames, None, None)
+        except Library.CallbackStop:
+            self.active = False
+            self.wanted["finished_callback"]()
+        self.heard = np.concatenate([self.heard, out[:, 0]])
+        return out[:, 0]
+
+    def abort(self) -> None:
+        self.active = False
+
+    def close(self) -> None:
+        self.library.closed += 1
+
+
 class Library:
     """As much of the sound library as NEXUS uses."""
 
     class PortAudioError(Exception): ...
+
+    class CallbackStop(Exception): ...
 
     class default:
         hostapi = MME
 
     def __init__(self) -> None:
         self.streams: list[Stream] = []
+        self.lines: list[Line] = []
         self.closed = 0
 
     def query_devices(self) -> list[dict[str, Any]]:
@@ -63,7 +97,12 @@ class Library:
         self.streams.append(Stream(self, **wanted))
         return self.streams[-1]
 
-    def _terminate(self) -> None: ...
+    def OutputStream(self, **wanted: Any) -> Line:
+        self.lines.append(Line(self, **wanted))
+        return self.lines[-1]
+
+    def _terminate(self) -> None:
+        assert not any(line.active for line in self.lines), "the library is closed under an open loudspeaker"
 
     def _initialize(self) -> None: ...
 
@@ -122,3 +161,106 @@ def test_a_microphone_that_does_not_open_says_why(library: Library, monkeypatch:
     monkeypatch.setattr(Stream, "start", refuse)
     with pytest.raises(SoundError, match="No microphone is connected"):
         SystemMicrophone().open("", lambda block: None, lambda: None)
+
+
+# -- the loudspeaker --------------------------------------------------------------------------
+
+CD = 44_100
+
+
+def tone(seconds: float, rate: int, hertz: float = 440.0) -> np.ndarray:
+    return np.asarray(0.5 * np.sin(2 * np.pi * hertz * np.arange(int(seconds * rate)) / rate), np.float32)
+
+
+def test_two_sentences_go_through_one_line(library: Library) -> None:
+    """A line that is opened anew brings each sentence back to the microphone after another time."""
+    loudspeaker, over = SystemLoudspeaker(), []
+    loudspeaker.play(tone(0.1, CD), CD, 1.0, lambda: over.append(1))
+    line = library.lines[0]
+    for _ in range(20):
+        line.take(CD // 100)
+    loudspeaker.play(tone(0.1, CD), CD, 1.0, lambda: over.append(2))
+    for _ in range(20):
+        line.take(CD // 100)
+    assert (len(library.lines), over) == (1, [1, 2])
+
+
+def test_a_sound_is_over_when_its_last_sample_has_left(library: Library) -> None:
+    loudspeaker, over = SystemLoudspeaker(), []
+    loudspeaker.play(tone(0.1, CD), CD, 1.0, lambda: over.append(1))
+    for _ in range(10):
+        library.lines[0].take(CD // 100)
+    assert not over, "the device still holds the last twentieth of a second"
+    for _ in range(6):
+        library.lines[0].take(CD // 100)
+    assert over == [1]
+
+
+@pytest.mark.parametrize("rate", [CD, 24_000, RATE])
+def test_it_tells_what_went_out_sample_by_sample(library: Library, rate: int) -> None:
+    """The canceller subtracts this from the microphone, so it has to be what was heard, and not a moment beside it."""
+    loudspeaker = SystemLoudspeaker()
+    loudspeaker.play(tone(0.3, rate), rate, 0.8, lambda: None)
+    line, told = library.lines[0], []
+    for index, frames in enumerate((331, 882, 17, 1200, 640) * 12):
+        line.take(frames)
+        if index % 3 == 1:
+            told.append(loudspeaker.sent())
+        if index == 30:
+            loudspeaker.play(tone(0.2, rate, 700.0), rate, 0.5, lambda: None)
+    told.append(loudspeaker.sent())
+    whole = np.concatenate(told)
+    assert len(whole) == len(line.heard) * RATE // rate
+    slower = at_16k(line.heard, rate)[: len(whole)]
+    assert float(np.abs(whole - slower)[: len(slower)].max()) < 0.03
+    assert len(loudspeaker.sent()) == 0, "it is told once"
+
+
+def test_told_to_stop_it_is_silent_from_the_next_sample_on(library: Library) -> None:
+    loudspeaker, over = SystemLoudspeaker(), []
+    loudspeaker.play(tone(1.0, CD), CD, 1.0, lambda: over.append(1))
+    line = library.lines[0]
+    line.take(CD // 10)
+    loudspeaker.stop()
+    assert over == [1]
+    assert not line.take(CD // 10).any()
+    out = loudspeaker.sent()
+    assert out[: RATE // 11].any() and not out[RATE // 10 + 1 :].any(), "what was not played is not told"
+    loudspeaker.stop()
+    assert over == [1], "it is over once"
+
+
+def test_the_line_closes_when_nothing_more_is_said(library: Library) -> None:
+    loudspeaker = SystemLoudspeaker()
+    loudspeaker.play(tone(0.1, CD), CD, 1.0, lambda: None)
+    line = library.lines[0]
+    for _ in range(14):
+        if line.active:
+            line.take(CD)
+    assert not line.active
+    assert len(loudspeaker.sent()) == 0
+    loudspeaker.play(tone(0.1, CD), CD, 1.0, lambda: None)
+    assert len(library.lines) == 2 and library.closed == 1, "the old one was put away"
+
+
+def test_a_device_that_goes_away_does_not_leave_nexus_waiting(library: Library) -> None:
+    loudspeaker, over = SystemLoudspeaker(), []
+    loudspeaker.play(tone(1.0, CD), CD, 1.0, lambda: over.append(1))
+    library.lines[0].active = False
+    library.lines[0].wanted["finished_callback"]()
+    assert over == [1]
+
+
+def test_a_microphone_is_looked_for_with_no_line_open(library: Library) -> None:
+    """The sound library finds a new headset only when it is started again, and that takes open lines with it."""
+    loudspeaker = SystemLoudspeaker()
+    loudspeaker.play(tone(1.0, CD), CD, 1.0, lambda: None)
+    assert opened(library, "") is None
+    assert not library.lines[0].active
+
+
+def test_a_sound_at_another_rate_is_neither_early_nor_late() -> None:
+    slower = at_16k(tone(0.5, CD, 1000.0), CD)
+    wanted = tone(0.5, RATE, 1000.0)
+    assert len(slower) == len(wanted)
+    assert float(np.abs(slower - wanted)[200:-200].max()) < 0.01
