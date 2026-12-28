@@ -12,9 +12,9 @@ permissions:
   actions: read
 
 env:
-  # Half of the voices were said and heard in this run, and everything else in that one.
+  # The voices were said and heard in these two runs, half of them in each. The rooms are in the second.
   FIRST: '52334862792'
-  REST: '52336043602'
+  SECOND: '52346204011'
   GH_TOKEN: ${{ github.token }}
   HF_HUB_DISABLE_PROGRESS_BARS: '1'
 
@@ -23,126 +23,94 @@ defaults:
     working-directory: scripts/wake
 
 jobs:
-  half:
-    name: Learn from half (${{ matrix.detector }})
+  rest:
+    name: Hear what is no call (${{ matrix.what }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        detector: [wake, fi9]
-    steps: &learn
+        include:
+          - what: talk
+            fetch: talk
+          - what: music
+            fetch: music
+          - what: television
+            fetch: talk music
+          - what: noise
+            fetch: ''
+    steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install numpy onnxruntime jax optax
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg && pip install -q numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
+      - uses: actions/download-artifact@v8
+        with:
+          name: material
+          path: scripts/wake/ROOM
+          run-id: ${{ env.SECOND }}
+          github-token: ${{ github.token }}
       - name: Fetch
         run: |
-          gh run download $REST -R ${{ github.repository }} -n rest -D feat
-          gh run download $FIRST -R ${{ github.repository }} -p 'calls-*' -D calls
-          if [ -n "${{ matrix.width }}" ]; then gh run download ${{ github.run_id }} -R ${{ github.repository }} -p 'calls-*' -D calls; fi
-          mv calls/*/* feat/ && ls -la feat
+          mkdir -p DATA && cp -r ROOM/people ROOM/noise DATA/
+          if [ -n "${{ matrix.fetch }}" ]; then python gather.py DATA ${{ matrix.fetch }}; fi
+          if [ ${{ matrix.what }} = television ]; then python gather.py DATA television; fi
+          rm -rf DATA/packed DATA/*-test && du -sh DATA/*
+      - name: Hear
+        run: |
+          mkdir -p feat
+          what=${{ matrix.what }}
+          python hear.py people DATA/$what feat/$what.npy 12 &
+          python hear.py people DATA/$what feat/$what-hard.npy 12 ROOM &
+          if [ $what = noise ]; then
+            python hear.py people DATA/people feat/people.npy 12 &
+            python hear.py people DATA/people feat/people-hard.npy 12 ROOM &
+          else
+            python hear.py people DATA/$what feat/$what-harder.npy 12 ROOM &
+          fi
+          wait
+          ls -la feat
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rest-${{ matrix.what }}
+          path: scripts/wake/feat
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+  learn:
+    name: Learn (${{ matrix.detector }}, ${{ matrix.seed }})
+    needs: rest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        detector: [wake, fi9]
+        seed: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -q numpy onnxruntime jax optax
+      - name: Fetch
+        run: |
+          until [ "$(gh api repos/${{ github.repository }}/actions/runs/$SECOND/artifacts --jq '[.artifacts[] | select(.name | startswith("calls-"))] | length')" = 4 ]; do sleep 60; done
+          for run in $FIRST $SECOND; do gh run download $run -R ${{ github.repository }} -p 'calls-*' -D calls; done
+          gh run download ${{ github.run_id }} -R ${{ github.repository }} -p 'rest-*' -D rest
+          gh run download 52336043602 -R ${{ github.repository }} -n rest -D kept
+          mkdir -p feat && mv calls/*/* rest/*/* feat/ && mv kept/people-test.npy kept/noise-test.npy feat/ && ls -la feat | head -90
       - name: Learn
         run: |
           if [ "${{ matrix.detector }}" = wake ]; then python join.py feat/calls-*.npz all.npz; else python join.py feat/calls-*.npz feat/fi9-*.npz all.npz; fi
           rm feat/calls-*.npz feat/fi9-*.npz
-          python train.py all.npz feat/people.npy,feat/noise.npy,feat/music.npy,feat/television.npy,feat/talk.npy feat/people-test.npy feat/noise-test.npy out ${{ matrix.detector }} ${{ matrix.width || 256 }}
+          rest=$(ls feat/*.npy | grep -v test | paste -sd,)
+          python train.py all.npz "$rest" feat/people-test.npy feat/noise-test.npy out ${{ matrix.detector }} 160 ${{ matrix.seed }}
       - uses: actions/upload-artifact@v7
         with:
-          name: head-${{ matrix.detector }}-${{ matrix.width || 'half' }}
+          name: head-${{ matrix.detector }}-${{ matrix.seed }}
           path: scripts/wake/out
           if-no-files-found: error
           retention-days: 5
-
-  material:
-    name: Fetch the rooms and what is heard in them
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - run: pip install numpy scipy soundfile huggingface_hub onnx pyarrow
-      - run: python gather.py DATA speech sounds music television rooms && rm -rf DATA/packed DATA/*-test
-      - name: Keep what is used
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          import numpy as np
-          data = Path("DATA")
-          for path in sorted((data / "people").glob("*.wav"))[400:]:
-              path.unlink()
-          some = sorted([*(data / "music").glob("*.wav"), *(data / "television").glob("*.wav")])
-          for path in np.random.default_rng(7).permutation(some)[160:]:
-              path.unlink()
-          for path in (data / "rooms").glob("*air_phone*"):
-              path.unlink()
-          for folder in ("people", "noise", "music", "television", "rooms"):
-              count = len(list((data / folder).glob("*.wav")))
-              print(folder, count)
-              assert count
-          PY
-          du -sh DATA/*
-      - uses: actions/upload-artifact@v7
-        with:
-          name: material
-          path: scripts/wake/DATA
-          if-no-files-found: error
-          retention-days: 2
-          compression-level: 0
-
-  calls:
-    name: Say and hear (${{ matrix.part }})
-    needs: material
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 4, 7]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-      - run: pip install "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
-      - uses: actions/download-artifact@v8
-        with:
-          name: material
-          path: scripts/wake/DATA
-      - run: python gather.py DATA voices && rm -rf DATA/packed && python -c "import speak, pathlib; speak.mixed(pathlib.Path('DATA/voices'))"
-      - name: Say and hear
-        run: |
-          mkdir -p DATA/feat
-          for k in 0 1 2 3; do
-            part=$(( ${{ matrix.part }} * 4 + k ))
-            ( set -e
-              python speak.py DATA/voices DATA/said $part/32 wake > /dev/null 2>&1
-              python speak.py DATA/voices DATA/said-fi9 $part/32 fi9 > /dev/null 2>&1
-              python hear.py calls DATA/said/voices-$part DATA DATA/feat/calls-$part.npz
-              python hear.py calls DATA/said-fi9/voices-$part DATA DATA/feat/fi9-$part.npz ) &
-          done
-          wait
-          ls -la DATA/feat
-          [ "$(ls DATA/feat/*.npz | wc -l)" = 8 ]
-      - uses: actions/upload-artifact@v7
-        with:
-          name: calls-${{ matrix.part }}
-          path: scripts/wake/DATA/feat
-          if-no-files-found: error
-          retention-days: 2
-          compression-level: 0
-
-  learn:
-    name: Learn (${{ matrix.detector }}, ${{ matrix.width }})
-    needs: calls
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
-    strategy:
-      fail-fast: false
-      matrix:
-        detector: [wake, fi9]
-        width: [192, 320]
-    steps: *learn

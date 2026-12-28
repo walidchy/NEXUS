@@ -7,7 +7,7 @@ It leaves these folders there, or only those that were named:
     voices/       the voices that say the phrases (speak.py), from one release of sherpa-onnx, and one of Hugging Face
     people/       ordinary speech that holds no wake phrase, to train with   (LibriSpeech dev-clean)
     people-test/  the same, from other people, to test with                  (LibriSpeech test-clean)
-    talk/         people who speak French and Arabic, to train with          (FLEURS dev and train)
+    talk/         people who speak French, Arabic and English, to train with (FLEURS dev and train)
     talk-test/    the same, from other people, to test with                  (FLEURS test)
     darija-test/  Moroccans who mix in French and English, to test with      (DarijaCS-ASR-Eval)
     noise/        sounds of a home and a street, to train with               (ESC-50, folds 1 to 4)
@@ -193,8 +193,9 @@ def speech(root: Path) -> None:
 
 
 def talk(root: Path) -> None:
-    for language in ("fr_fr", "ar_eg"):
-        for part, folder, most in (("test", "talk-test", 9999), ("dev", "talk", 9999), ("train", "talk", 1200)):
+    test, learn = [("test", "talk-test", 9999)], [("dev", "talk", 9999), ("train", "talk", 1200)]
+    for language, parts in {"fr_fr": test + learn, "ar_eg": test + learn, "en_us": learn}.items():
+        for part, folder, most in parts:
             target = root / folder / language / part
             if target.is_dir() or not (packed := fetched(TALK.format(language, part), root / "packed" / f"{language}-{part}.tar.gz")):
                 continue
@@ -314,12 +315,14 @@ def hands(root: Path) -> None:
 
 
 def television(root: Path) -> None:
-    """People talking over music: as loud as it, and twice as loud as it. Half a minute each."""
+    """People talking over music: as loud as it, and twice as loud as it. Half a minute each, one after the other."""
     for people, songs, target, count in (
-        ("people", "music", "television", 240),
-        ("people-test", "music-test", "television-test", 60),
+        # What it learns from speaks three languages.
+        (("people", "talk"), "music", "television", 720),
+        (("people-test",), "music-test", "television-test", 60),
     ):
-        said, played = sorted((root / people).glob("*.wav")), sorted((root / songs).glob("*.wav"))
+        said = [path for folder in people for path in sorted((root / folder).rglob("*.wav"))]
+        played = sorted((root / songs).glob("*.wav"))
         if (root / target).is_dir() or not said or not played:
             continue
         chance = np.random.default_rng(13)

@@ -424,8 +424,10 @@ def judge(data: Path, network: Path, folder: str) -> None:
 
     with Pool(2) as pool:
         for where in ("room", folder):
-            count = 72 if where == "room" else min(300, len(pairs(data / folder, "farend_singletalk")))
-            alone = [told for told, _ in pool.map(_judged, [(data, network, where, index, None, 0.0) for index in range(count)])]
+            # An hour in rooms, and every device there is.
+            first, count = (1000, 360) if where == "room" else (0, len(pairs(data / folder, "farend_singletalk")))
+            jobs = [(data, network, where, index, None, 0.0) for index in range(first, first + count)]
+            alone = [told for told, _ in pool.map(_judged, jobs)]
             minutes = sum(map(len, alone)) * BLOCK / RATE / 60
             wrong = [_stops(told > level) for told in alone]
             print(f"{where}: {minutes:.0f} min of its own voice, taken for somebody {sum(wrong)} times, in {sum(map(bool, wrong))} of {count}")
@@ -475,6 +477,6 @@ if __name__ == "__main__":
         part_of, parts_of = (int(number) for number in (rest[0] if rest else "0/1").split("/"))
         scenes(Path(first), Path(second), part_of, parts_of, int(rest[1]) if len(rest) > 1 else 15_000)
     elif what == "teach":
-        teach(Path(first), Path(second), int(rest[0]) if rest else 12_000, int(rest[1]) if len(rest) > 1 else 80)
+        teach(Path(first), Path(second), int(rest[0]) if rest else 12_000, int(rest[1]) if len(rest) > 1 else 96)
     else:
         judge(Path(first), Path(second), rest[0] if rest else "devices-test")

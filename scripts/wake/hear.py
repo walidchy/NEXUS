@@ -2,6 +2,9 @@
 
     python hear.py calls <said/voices-0> DATA <out.npz> [copies]      the wake phrases, in rooms and noise
     python hear.py people <folder with .wav> <out.npy> [hours]        ordinary speech or noise, as it is
+    python hear.py people <folder with .wav> <out.npy> <hours> DATA   the same in rooms and noise, as the calls are heard
+
+The last one is needed as much as the others: a detector that hears only its calls through walls takes the walls for a call.
 """
 
 import json
@@ -65,6 +68,20 @@ class Room:
         sound += random.normal(0, 10 ** (random.uniform(-85, -62) / 20), len(sound)).astype(np.float32)
         return np.clip(sound * 32768, -32768, 32767).astype(np.int16), before + len(voice)
 
+    def ordinary(self, sound: np.ndarray) -> np.ndarray:
+        """Anything that is no call, the way `place` treats a call."""
+        random, sound = self.random, self._speed(sound.astype(np.float32) / 32768)
+        if random.random() < 0.7:
+            sound = self._echo(sound)
+        if random.random() < 0.6:
+            sound = self._microphone(sound)
+        if random.random() < 0.6:
+            around = self._played if self._played and random.random() < 0.5 else self._noises
+            sound = sound + self._some(around, len(sound), (float(np.sqrt((sound**2).mean())) + 1e-6) * 10 ** (-random.uniform(0, 26) / 20))
+        sound = sound / max(1e-4, float(np.abs(sound).max())) * 10 ** (random.uniform(-46, -3) / 20)
+        sound += random.normal(0, 10 ** (random.uniform(-85, -62) / 20), len(sound)).astype(np.float32)
+        return np.clip(sound * 32768, -32768, 32767).astype(np.int16)
+
     def _some(self, sounds: list[np.ndarray], length: int, level: float) -> np.ndarray:
         sound = sounds[self.random.integers(len(sounds))]
         start = self.random.integers(max(1, len(sound) - length))
@@ -98,11 +115,7 @@ class Room:
 
 
 def calls(part: Path, data: Path, target: Path, copies: int = 4) -> None:
-    ears, seed = Ears(), sum(part.name.encode())
-    noise, people = sorted((data / "noise").glob("*.wav")), sorted((data / "people").glob("*.wav"))[:400]
-    some = np.random.default_rng(7).permutation(sorted([*(data / "music").glob("*.wav"), *(data / "television").glob("*.wav")]))[:160]
-    lists = [[recording(path) for path in paths] for paths in (noise, people, some)]
-    room = Room(lists[0], lists[1], seed, lists[2], responses(data / "rooms"))
+    ears, room = Ears(), harder(data, sum(part.name.encode()))
     kept: dict[str, list] = {"x": [], "row": [], "clean": []}
     streams: dict[str, list] = {"x": [], "row": []}
     rows, store = json.loads(part.with_suffix(".json").read_text()), np.load(part.with_suffix(".npz"))
@@ -136,6 +149,14 @@ def calls(part: Path, data: Path, target: Path, copies: int = 4) -> None:
     target.with_suffix(".json").write_text(json.dumps(rows, ensure_ascii=False))
 
 
+def harder(data: Path, seed: int) -> Room:
+    """The rooms the detectors learn in."""
+    noise, people = sorted((data / "noise").glob("*.wav")), sorted((data / "people").glob("*.wav"))[:400]
+    some = np.random.default_rng(7).permutation(sorted([*(data / "music").glob("*.wav"), *(data / "television").glob("*.wav")]))[:160]
+    lists = [[recording(path) for path in paths] for paths in (noise, people, some)]
+    return Room(lists[0], lists[1], seed, lists[2], responses(data / "rooms"))
+
+
 def responses(folder: Path) -> list[np.ndarray]:
     """What measured rooms make of a click. The four rooms NEXUS itself is tested in are left out."""
     import soundfile
@@ -149,12 +170,14 @@ def responses(folder: Path) -> list[np.ndarray]:
     return found
 
 
-def people(folder: Path, target: Path, hours: float) -> None:
-    ears, seen, total = Ears(), [], 0
+def people(folder: Path, target: Path, hours: float, data: Path | None = None) -> None:
+    ears, seen, total, room = Ears(), [], 0, harder(data, sum(target.name.encode())) if data else None
     paths = sorted(folder.rglob("*.wav"))
     np.random.default_rng(3).shuffle(paths)
     for path in paths:
         sound = recording(path)
+        if room:
+            sound = room.ordinary(sound)
         seen.append(ears.embeddings(sound).astype(np.float16))
         total += len(sound)
         if total / RATE / 3600 >= hours:
@@ -167,4 +190,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "calls":
         calls(*(Path(name) for name in sys.argv[2:5]), *(int(number) for number in sys.argv[5:]))
     else:
-        people(Path(sys.argv[2]), Path(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 99)
+        people(Path(sys.argv[2]), Path(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 99, *(Path(name) for name in sys.argv[5:]))

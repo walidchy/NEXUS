@@ -1,6 +1,6 @@
 """Trains the head that knows the wake phrases, and measures it on people and rooms it has never met.
 
-    python train.py <calls.npz> <people.npy,noise.npy,...> <people-test.npy> <noise-test.npy> <out folder> [detector] [width]
+    python train.py <calls.npz> <people.npy,noise.npy,...> <people-test.npy> <noise-test.npy> <out folder> [detector] [width] [seed]
 
 A phrase that belongs to another detector is one more thing that this one must not answer to.
 
@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 from nexus.voice.wake import STEP, WINDOW, Head, Listener
 from phrases import DETECTORS
 
-STEPS, HOUR = 9000, 3600 * 16000 / STEP
+STEPS, HOUR, LEARNED = 14000, 3600 * 16000 / STEP, 0.85
 DETECTOR = sys.argv[6] if __name__ == "__main__" and len(sys.argv) > 6 else "wake"
 NAMES = DETECTORS[DETECTOR]
 WIDTH = int(sys.argv[7]) if __name__ == "__main__" and len(sys.argv) > 7 else 192
@@ -73,7 +73,7 @@ def train(calls, labels, weights, others, ordinary, seed=0) -> Head:
     chances = weights / weights.sum()
     key = jax.random.PRNGKey(seed + 1)
     for n in range(STEPS):
-        if n in (1500, 3000, 5000, 7000):  # what fooled it so far comes back more often
+        if n in (1500, 3000, 5000, 7000, 9000, 11500):  # what fooled it so far comes back more often
             hard = []
             for steps, _ in pools:
                 at = np.arange(0, len(steps) - WINDOW)
@@ -129,7 +129,10 @@ def all_scores(head: Head, steps: np.ndarray) -> np.ndarray:
 
 def main() -> None:
     store, rows = np.load(sys.argv[1]), json.loads(Path(sys.argv[1]).with_suffix(".json").read_text())
-    ordinary = np.concatenate([np.load(name) for name in sys.argv[2].split(",")])
+    # The end of each is not learned from. It says from which score on something is a call.
+    files = [np.load(name) for name in sys.argv[2].split(",")]
+    ordinary = np.concatenate([steps[: int(len(steps) * LEARNED)] for steps in files])
+    kept_back = np.concatenate([steps[int(len(steps) * LEARNED) :] for steps in files])
     people, noise, target = np.load(sys.argv[3]), np.load(sys.argv[4]), Path(sys.argv[5])
     test = np.array([row["test"] for row in rows])
     call_row, other_row = store["call_row"], store["other_row"]
@@ -144,9 +147,15 @@ def main() -> None:
     weights = np.array(shares)[places] / np.bincount(places)[places]
     others = store["others"][~test[other_row]]
     print(learn.sum(), "windows with a call,", len(others), "steps of near misses,", round(len(ordinary) / HOUR, 1), "hours of the rest")
-    head = train(store["calls"][learn], labels[learn], weights, others, ordinary)
+    head = train(store["calls"][learn], labels[learn], weights, others, ordinary, int(sys.argv[8]) if len(sys.argv) > 8 else 0)
     target.mkdir(parents=True, exist_ok=True)
     head.save(target / "head.npz")
+
+    chosen_with = all_scores(head, kept_back)
+    print(f"\nin {len(kept_back) / HOUR:.1f} h that were not learned from, calls by mistake:")
+    for n, name in enumerate(NAMES):
+        print(f"  {name:15}", "  ".join(f"{level}: {alarms(chosen_with[:, n], level)}" for level in (0.2, 0.5, 0.8, 0.9, 0.95, 0.98, 0.99)))
+    np.save(target / "kept-back.npy", chosen_with)
 
     speech, rooms = all_scores(head, people), all_scores(head, noise)
     near = all_scores(head, store["others"][test[other_row]])
