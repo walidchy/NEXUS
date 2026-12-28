@@ -314,7 +314,7 @@ async def test_an_early_answer_must_fit_the_step(nexus: Nexus, shop: str) -> Non
 async def test_what_was_found_in_the_files_is_shown_below_the_answer(nexus: Nexus, drive, home: Path) -> None:
     (home / "Documents" / "lease.md").write_text("# Lease\n\nThe rent is due on the fifth.\n")
     plan = await drive("search my files for rent")
-    assert plan.reply == "I found one passage in Lease."
+    assert plan.reply == "I found it in Lease: “The rent is due on the fifth.”"
     answer = nexus.conversations.messages(plan.conversation)[-1]
     (source,) = answer["data"]["sources"]
     assert (source["title"], source["excerpt"]["text"]) == ("Lease", "The rent is due on the fifth.")

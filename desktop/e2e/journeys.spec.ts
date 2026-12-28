@@ -125,8 +125,8 @@ test('a document is found by what is written in it, quoted, and cannot give orde
   await open(page, 'conversation')
   // Nobody has added a folder: the user's own ones are looked into when somebody asks.
   await say(page, 'search my files for rent')
-  await expect(page.getByText(/in Lease/).first()).toBeVisible()
-  await page.getByRole('button', { name: /Lease/ }).first().click()
+  await expect(page.getByText(/^I found it in Lease: “The rent is due on the fifth day of the month\./)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Lease/ })).toHaveAttribute('aria-expanded', 'true')
   await expect(page.locator('mark', { hasText: 'rent' })).toBeVisible()
   await accessible(page)
   // A question is not answered with a file. It takes a model, and that is what it says.

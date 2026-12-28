@@ -21,7 +21,8 @@ function Marked({ text, words }: { text: string; words: string[] }) {
 }
 
 function Source({ passage, number }: { passage: Passage; number?: number }) {
-  const [shown, setShown] = useState(false)
+  // The first place is open: what it says is what was asked for.
+  const [shown, setShown] = useState(number === 1)
   const where = passage.page ? `page ${passage.page}` : passage.first_line ? `line ${passage.first_line}` : ''
   return (
     <li className="rounded-row border border-line bg-graphite">

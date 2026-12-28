@@ -28,7 +28,7 @@ from send2trash import send2trash
 from nexus.application.knowledge import Look
 from nexus.application.say import say
 from nexus.domain.clock import now
-from nexus.domain.language.text import fold
+from nexus.domain.language.text import brief, fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure import documents, office
@@ -251,7 +251,7 @@ class FilesFind(Tool[FindParams]):
     async def run(self, params: FindParams, box: Toolbox) -> Outcome:
         named, files = await asyncio.to_thread(_by_name, box, params.text)
         look, found = Look([]), []
-        if not _is_a_name(params.text):
+        if not _is_a_name(params.text, named):
             seconds = _LOOKING_ON if named else _LOOKING_INSIDE
             look = await asyncio.to_thread(box.knowledge.look_inside, files, params.text, seconds)
             read = {row["path"] for row in look.passages}
@@ -262,20 +262,27 @@ class FilesFind(Tool[FindParams]):
             if look.left:
                 why += f" I looked inside the newest {look.looked} files. {look.left} more are too many for one look."
             raise ToolError(why)
-        facts, told = [], []
+        facts, told, summary = [], [], []
         if named:
             shown = ", ".join(path.name for path in named[:3])
             facts.append(Fact(key="fact.found_files", values={"count": len(named), "names": shown}))
             told.append("By name:\n" + "\n".join(f"{path}{_beside(path)}" for path in named))
-        titles = list(dict.fromkeys(row["title"] for row in found))
+            summary.append(f"{len(named)} by name")
         if found:
-            key = "fact.found_one" if len(found) == 1 else "fact.found"
-            facts.append(Fact(key=key, values={"count": len(found), "names": ", ".join(titles[:3])}))
             told.append("By content:\n" + "\n".join(f"{row['path']}: {row['excerpt']['text']}" for row in found))
-        if look.left:
-            facts.append(Fact(key="fact.looked_inside", values={"count": look.looked, "left": look.left}))
+            places = "one place" if len(found) == 1 else f"{len(found)} places"
+            where = len({row["path"] for row in found})
+            summary.append(f"{places} in {'one file' if where == 1 else f'{where} files'}")
+        if found and not named:
+            # What has the name is what was meant. What else holds the same words is only told to a model.
+            titles = ", ".join(list(dict.fromkeys(row["title"] for row in found))[:3])
+            words = brief(found[0]["excerpt"]["text"], _SAID)
+            key = "fact.found_one" if len(found) == 1 else "fact.found"
+            facts.append(Fact(key=key, values={"count": len(found), "names": titles, "text": words}))
+            if look.left:
+                facts.append(Fact(key="fact.looked_inside", values={"count": look.looked, "left": look.left}))
         return Outcome(
-            summary=f"{len(named)} files by name, {len(found)} passages in {len(titles)} files",
+            summary=", ".join(summary),
             facts=facts,
             data={"passages": found, "paths": [str(path) for path in named]},
             told="\n".join(told),
@@ -287,13 +294,16 @@ _THICKETS = frozenset({"node_modules", "__pycache__", "venv", "env", "site-packa
 _FOUND, _DEEP, _LOOKING, _TOP = 12, 6, 4.0, 25
 # Seconds for reading what is written in the files: when nothing has the name, and when something has.
 _LOOKING_INSIDE, _LOOKING_ON, _PASSAGES = 10.0, 1.5, 8
+# Letters of the first place that are read out with the answer.
+_SAID = 160
 # How much one zip may take in.
 _PACKED = 4_000_000_000
 
 
-def _is_a_name(text: str) -> bool:
-    """`*.pdf`, `check.py`: nobody asks for these by what is written in a file."""
-    return "*" in text or documents.kind_of(Path(text.strip())) is not None
+def _is_a_name(text: str, named: list[Path]) -> bool:
+    """`*.pdf`, `check.py`, and `cv` when a file is called just that: what is written in the files does not matter."""
+    said = fold(text).strip()
+    return "*" in said or documents.kind_of(Path(said)) is not None or any(fold(path.stem) == said for path in named)
 
 
 def _by_name(box: Toolbox, text: str) -> tuple[list[Path], list[tuple[Path, os.stat_result]]]:

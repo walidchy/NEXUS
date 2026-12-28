@@ -223,9 +223,21 @@ async def test_a_look_that_ran_out_of_time_says_what_is_left(free: Nexus, home: 
     assert "I looked inside the newest 0 files. 3 more are too many for one look." in (step.error or "")
 
 
-async def test_a_name_with_an_ending_is_not_looked_for_inside_the_files(free: Nexus, home: Path) -> None:
-    (home / "Documents" / "readme.md").write_text("Run check.py first.")
+async def test_what_is_a_name_is_not_looked_for_inside_the_files(free: Nexus, home: Path) -> None:
+    (home / "Documents" / "readme.md").write_text("Run check.py first. My cv is ready.")
     assert (await use(free, "files.find", text="check.py")).state is StepState.FAILED
+    (home / "Documents" / "CV.pdf").write_text("x")
+    step = await use(free, "files.find", text="cv")
+    assert ([Path(path).name for path in step.data["paths"]], step.data["passages"]) == (["CV.pdf"], [])
+
+
+async def test_what_has_the_name_is_the_answer_and_a_model_hears_of_the_rest(free: Nexus, home: Path) -> None:
+    (home / "Documents" / "rent 2026.txt").write_text("x")
+    (home / "Documents" / "lease.md").write_text("The rent is due on the fifth.")
+    step = await use(free, "files.find", text="rent")
+    assert [fact["key"] for fact in step.data["facts"]] == ["fact.found_files"]
+    assert "lease.md: The rent is due on the fifth." in step.told
+    assert step.summary == "1 by name, one place in one file"
 
 
 async def test_what_holds_keys_is_not_found(free: Nexus, home: Path) -> None:

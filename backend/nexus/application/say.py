@@ -482,9 +482,9 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "L9it {count} b smiythom: {names}.",
     ),
     "fact.found": (
-        "I found {count} passages in {names}.",
-        "J'ai trouvé {count} passages dans {names}.",
-        "L9it {count} passages f {names}.",
+        "I found it in {count} places, in {names}. The first one says: “{text}”",
+        "Je l'ai trouvé à {count} endroits, dans {names}. Le premier dit : « {text} »",
+        "L9itha f {count} d lblays, f {names}. Lowel kaygoul: “{text}”",
     ),
     "fact.looked_inside": (
         "I looked inside the newest {count} files. {left} more are too many for one look.",
@@ -492,9 +492,9 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "9ellebt f {count} fichiers, li jdad. B9aw {left}, bezzaf 3la merra we7da.",
     ),
     "fact.found_one": (
-        "I found one passage in {names}.",
-        "J'ai trouvé un passage dans {names}.",
-        "L9it passage wa7ed f {names}.",
+        "I found it in {names}: “{text}”",
+        "Je l'ai trouvé dans {names} : « {text} »",
+        "L9itha f {names}: “{text}”",
     ),
     "fact.organised": (
         "I sorted {count} files in {name}.",
