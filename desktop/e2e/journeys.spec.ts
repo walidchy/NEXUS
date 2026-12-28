@@ -168,7 +168,11 @@ test('memory keeps a fact and refuses a password', async ({ page }) => {
 })
 
 test('every action is in the sealed log', async ({ page }) => {
-  await open(page, 'guardian')
+  await open(page)
+  await page.getByRole('button', { name: 'History' }).click()
+  await expect(page.getByRole('radio', { name: 'What it did' })).toBeChecked()
+  await page.getByRole('radio', { name: 'Permissions' }).click()
+  await expect(page.getByText('What cannot be undone still asks every single time.')).toBeVisible()
   await accessible(page)
   await page.getByRole('radio', { name: 'What it can do' }).click()
   await expect(page.getByText(/^Close a program that is running, like chrome or word, the way its own button does\./)).toBeVisible()
@@ -177,6 +181,15 @@ test('every action is in the sealed log', async ({ page }) => {
   await expect(page.getByRole('cell', { name: 'You allowed' }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Check the seal' }).click()
   await expect(page.getByText(/nothing was changed/)).toBeVisible()
+})
+
+test('the readings of the Center open the machine screen, and lead back', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Open the machine screen' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Machine' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Screens' }).getByRole('button', { name: 'Center' })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('button', { name: 'Back to the Center' }).click()
+  await expect(page.getByLabel('What should NEXUS do?')).toBeVisible()
 })
 
 for (const screen of ['machine', 'automations', 'timeline', 'settings', 'settings/advanced', 'settings/phone', 'settings/diagnostics', 'settings/updates', 'conversation'])

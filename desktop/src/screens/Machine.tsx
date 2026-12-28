@@ -1,6 +1,6 @@
-import { Search, X } from 'lucide-react'
+import { ArrowLeft, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Card, cx, IconButton, INPUT, Loading, Meter, Screen, Trace } from '@/components/ui'
+import { Button, Card, cx, IconButton, INPUT, Loading, Meter, Screen, Trace } from '@/components/ui'
 import { api } from '@/lib/api'
 import { bytes, percent, rate, span } from '@/lib/format'
 import type { Port, Process } from '@/lib/types'
@@ -42,7 +42,7 @@ export default function Machine() {
     void order(`stop ${name}`)
   }
   return (
-    <Screen title="Machine" lead={`${machine.host}, ${machine.system}, ${machine.cores} cores and ${bytes(machine.memory)} of memory. On for ${span(last.uptime)}.`}>
+    <Screen title="Machine" actions={<Button icon={ArrowLeft} onClick={() => open('center')}>Back to the Center</Button>} lead={`${machine.host}, ${machine.system}, ${machine.cores} cores and ${bytes(machine.memory)} of memory. On for ${span(last.uptime)}.`}>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Reading name="Processor" value={percent(last.cpu)} values={lines.cpu} detail={`${last.processes} processes`} />
         <Reading name="Memory" value={percent(last.memory)} values={lines.memory} tone="var(--color-blue)" detail={`${bytes(last.memory_used)} of ${bytes(last.memory_total)} in use`} />

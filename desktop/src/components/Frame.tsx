@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  Bell, BookOpen, Brain, Command, Copy, Cpu, FolderGit2, History, MessagesSquare, Minus, Settings2, ShieldCheck, Smartphone, Workflow, X,
+  Bell, BookOpen, Brain, Command, Copy, FolderGit2, History, MessagesSquare, Minus, Settings2, Smartphone, Workflow, X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { api, inTauri } from '@/lib/api'
@@ -16,18 +16,20 @@ import { MicBadge } from './Voice'
 const PLACES: { screen: Screen; label: string; icon: typeof Command }[] = [
   { screen: 'center', label: 'Center', icon: Command },
   { screen: 'conversation', label: 'Conversation', icon: MessagesSquare },
-  { screen: 'machine', label: 'Machine', icon: Cpu },
   { screen: 'projects', label: 'Projects', icon: FolderGit2 },
   { screen: 'automations', label: 'Automations', icon: Workflow },
   { screen: 'knowledge', label: 'Library', icon: BookOpen },
   { screen: 'memory', label: 'Memory', icon: Brain },
   { screen: 'timeline', label: 'History', icon: History },
-  { screen: 'guardian', label: 'Guardian', icon: ShieldCheck },
   { screen: 'settings', label: 'Settings', icon: Settings2 },
 ]
 
+/** The screens that are reached from another one, which stays marked while they are open. */
+const INSIDE: Partial<Record<Screen, Screen>> = { machine: 'center' }
+
 export function Rail() {
-  const screen = useStore((state) => state.screen)
+  const shown = useStore((state) => state.screen)
+  const screen = INSIDE[shown] ?? shown
   return (
     <nav aria-label="Screens" className="quiet-scroll flex w-rail shrink-0 flex-col gap-0.5 border-r border-line bg-graphite px-2 py-2 max-md:w-14">
       {PLACES.map(({ screen: place, label, icon: Icon }) => {

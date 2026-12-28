@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Maximize2, Minimize2, Square } from 'lucide-react'
+import { Cpu, Maximize2, Minimize2, Square } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Lines } from '@/components/Answer'
 import { BetterMind } from '@/components/Brain'
@@ -180,6 +180,8 @@ export function Center() {
           <Status />
           <div className="pointer-events-auto flex gap-1">
             {runs.length > 0 && <Button small tone="ghost" icon={Square} onClick={() => void stopEverything()}>Stop everything</Button>}
+            {/* The readings open the machine screen. A narrow window has no room for them. */}
+            {!immersive && <IconButton icon={Cpu} label="This computer" className="xl:hidden" onClick={() => open('machine')} />}
             <IconButton icon={immersive ? Minimize2 : Maximize2} label={immersive ? 'Leave the immersive view (Esc)' : 'Immersive view (F)'} onClick={() => enterImmersive(!immersive)} />
           </div>
         </header>

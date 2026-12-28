@@ -1,12 +1,12 @@
-import { CheckCircle2, Download, OctagonX, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
+import { CheckCircle2, Download, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Button, Card, Choices, cx, Empty, Failure, IconButton, Loading, RISKS, Screen, Switch } from '@/components/ui'
+import { Button, Card, cx, Empty, Failure, IconButton, Loading, RISKS, Switch } from '@/components/ui'
 import { api, save } from '@/lib/api'
 import { named, told } from '@/lib/audit'
 import { plural, when } from '@/lib/format'
 import type { AuditCheck, AuditEntry, Guardian as Guards, Risk } from '@/lib/types'
 import { useLoad } from '@/lib/use'
-import { attempt, stopEverything, toast, useStore } from '@/state/store'
+import { attempt, toast, useStore } from '@/state/store'
 
 function Permissions({ guards, reload }: { guards: Guards; reload: () => void }) {
   const names = new Map(guards.tools.map((tool) => [tool.name, tool]))
@@ -92,20 +92,14 @@ function Audit() {
   )
 }
 
-export default function Guardian() {
-  const [tab, setTab] = useState<'permissions' | 'tools' | 'audit'>('permissions')
+export type Rules = 'permissions' | 'tools' | 'audit'
+
+/** What NEXUS may do, what it was allowed for good, and the sealed log of all of it. */
+export function Guardian({ show }: { show: Rules }) {
   const version = useStore((state) => state.changes.timeline)
   const [guards, reload] = useLoad(() => api.get<Guards>('/guardian'), 'guardian', version)
-  return (
-    <Screen
-      title="Guardian"
-      lead={`Every action passes here. ${RISKS.destructive.label}? Then it asks every single time, whatever you allowed before.`}
-      actions={<Button tone="bad" icon={OctagonX} onClick={() => void stopEverything()}>Stop everything</Button>}
-    >
-      <Choices label="Show" value={tab} onChange={setTab} options={[{ value: 'permissions', label: 'Permissions' }, { value: 'tools', label: 'What it can do' }, { value: 'audit', label: 'Audit log' }]} />
-      <div className="mt-6">
-        {tab === 'audit' ? <Audit /> : guards.state === 'loading' ? <Loading what="Reading the rules" /> : guards.state === 'failed' ? <Failure message={guards.message} retry={reload} /> : tab === 'permissions' ? <Permissions guards={guards.data} reload={reload} /> : <Tools guards={guards.data} reload={reload} />}
-      </div>
-    </Screen>
-  )
+  if (show === 'audit') return <Audit />
+  if (guards.state === 'loading') return <Loading what="Reading the rules" />
+  if (guards.state === 'failed') return <Failure message={guards.message} retry={reload} />
+  return show === 'permissions' ? <Permissions guards={guards.data} reload={reload} /> : <Tools guards={guards.data} reload={reload} />
 }

@@ -8,7 +8,7 @@ import type {
 } from '@/lib/types'
 
 const SCREENS = [
-  'center', 'conversation', 'machine', 'projects', 'automations', 'knowledge', 'memory', 'timeline', 'guardian', 'settings',
+  'center', 'conversation', 'machine', 'projects', 'automations', 'knowledge', 'memory', 'timeline', 'settings',
 ] as const
 export type Screen = (typeof SCREENS)[number]
 type Link = 'starting' | 'live' | 'lost' | 'refused'

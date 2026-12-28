@@ -1,5 +1,6 @@
 import { BellRing, Clock3, Mic, X } from 'lucide-react'
 import { useState } from 'react'
+import { Guardian, type Rules } from '@/components/Guardian'
 import { PlanCard } from '@/components/PlanCard'
 import { Choices, cx, Empty, Failure, Heading, IconButton, Loading, Screen } from '@/components/ui'
 import { LOOKS } from '@/core/pose'
@@ -7,7 +8,7 @@ import { api } from '@/lib/api'
 import { PLAN_STATE, plural, time, took, when } from '@/lib/format'
 import type { Notice, Plan, PlanState, StepState } from '@/lib/types'
 import { useLoad } from '@/lib/use'
-import { attempt, useStore } from '@/state/store'
+import { attempt, open, useStore } from '@/state/store'
 
 /** How a plan ended: the mark on the line, and the colour of the word. What went well stays quiet. */
 const ENDS: Record<PlanState, { look: StepState; tone: string }> = {
@@ -21,7 +22,25 @@ const ENDS: Record<PlanState, { look: StepState; tone: string }> = {
 }
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
 
+const TABS: Record<'plans' | Rules, { label: string; lead: string }> = {
+  plans: { label: 'What it did', lead: 'Every plan, what it did and what was seen afterwards.' },
+  permissions: { label: 'Permissions', lead: 'What you allowed for an hour or for good. What cannot be undone still asks every single time.' },
+  tools: { label: 'What it can do', lead: 'Everything NEXUS can do, by what it may cost. What you turn off here it cannot do at all.' },
+  audit: { label: 'Audit log', lead: 'Every order, every permission and every result, in a log that shows when somebody changes it.' },
+}
+
 export default function Timeline() {
+  const detail = useStore((state) => state.detail)
+  const tab = detail in TABS ? (detail as keyof typeof TABS) : 'plans'
+  return (
+    <Screen title="History" lead={TABS[tab].lead}>
+      <Choices label="Show" value={tab} onChange={(chosen) => open('timeline', chosen === 'plans' ? '' : chosen)} options={(Object.keys(TABS) as (keyof typeof TABS)[]).map((value) => ({ value, label: TABS[value].label }))} />
+      <div className="mt-6">{tab === 'plans' ? <Plans /> : <Guardian show={tab} />}</div>
+    </Screen>
+  )
+}
+
+function Plans() {
   const { changes, plans: live } = useStore((state) => state)
   const [state, setState] = useState<'all' | 'completed' | 'failed'>('all')
   const [chosen, setChosen] = useState<string | null>(null)
@@ -34,9 +53,12 @@ export default function Timeline() {
   const upcoming = reminders.state === 'ready' ? reminders.data.upcoming : []
   // The service gives the last hundred. More than that is not counted here.
   const count = plans.length === 100 ? 'The last 100 plans' : plural(plans.length, 'plan')
-  const lead = plans.length ? `${count}${state === 'completed' ? ' that finished' : state === 'failed' ? ' that did not finish' : ''}, each with what it did and what was seen afterwards.` : 'Every plan, what it did and what was seen afterwards.'
   return (
-    <Screen title="History" lead={lead} actions={<Choices label="Show" value={state} onChange={setState} options={[{ value: 'all', label: 'All' }, { value: 'completed', label: 'Done' }, { value: 'failed', label: 'Not finished' }]} />}>
+    <>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-note text-soft">{plans.length > 0 && `${count}${state === 'completed' ? ' that finished' : state === 'failed' ? ' that did not finish' : ''}`}</p>
+        <Choices label="How it ended" value={state} onChange={setState} options={[{ value: 'all', label: 'All' }, { value: 'completed', label: 'Done' }, { value: 'failed', label: 'Not finished' }]} />
+      </div>
       {upcoming.length > 0 && (
         <ul className="mb-8 flex flex-wrap gap-2" aria-label="Reminders">
           {upcoming.map((reminder) => (
@@ -82,6 +104,6 @@ export default function Timeline() {
           {shown && <div className="sticky top-0"><PlanCard key={shown.id} plan={shown} picked={picked} onPick={setPicked} className="max-h-[calc(100vh-14rem)] rounded-card border border-line bg-graphite" />{shown.reply && <p className="selectable mt-4 px-1 text-body whitespace-pre-line text-soft">{shown.reply}</p>}</div>}
         </div>
       )}
-    </Screen>
+    </>
   )
 }
