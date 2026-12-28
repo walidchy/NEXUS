@@ -31,6 +31,7 @@ from nexus.security.places import Forbidden
 from nexus.security.policy import Scope
 from nexus.security.redaction import redact
 from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
+from nexus.tools.powershell import for_powershell
 
 # What a model reads of the output: its beginning and its end. The middle of a long build says little.
 _HEAD, _TAIL = 1500, 4500
@@ -61,7 +62,6 @@ _NOT_THERE = re.compile(
 )
 _FILE = re.compile(r"[\w()-]+(?:\.[\w()-]+)*\.\w{1,5}\b")
 _NO_MODULE = re.compile(r"ModuleNotFoundError: No module named '(\w+)")
-_POWERSHELL = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
 
 
 def shell_name() -> str:
@@ -70,7 +70,7 @@ def shell_name() -> str:
 
 def _argv(command: str) -> tuple[str, ...]:
     if sys.platform == "win32":
-        return ("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _POWERSHELL + command)
+        return ("powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", for_powershell(command))
     return (shutil.which("bash") or "/bin/sh", "-c", command)
 
 
@@ -325,7 +325,8 @@ class CodeRun(Tool[CodeParams]):
     summary = (
         "Run a short Python script and read what it prints. For arithmetic, dates, counting, or working "
         "through data. It has the standard library (csv, json, statistics) and no pandas. Paths start in the "
-        "user's folder, like Documents/sales.csv. Other programs go through shell.run."
+        "user's folder, like Documents/sales.csv. The script is not kept: one that the user asks you to write is a "
+        "file, made with files.write. Other programs go through shell.run."
     )
     params = CodeParams
     offered = True
