@@ -35,7 +35,7 @@ from nexus.infrastructure.downloads import Downloads
 from nexus.infrastructure.sound import BLOCK, RATE, Pcm
 from nexus.voice import assistant
 from nexus.voice.engine import _PAUSE, detector, is_call, voiced
-from nexus.voice.hearing import Fihria, Parakeet
+from nexus.voice.hearing import Fihria, Parakeet, VoiceError
 from nexus.voice.owner import Numbers, Owner
 from nexus.voice.wake import MODELS, Ears, Head, Heard, Listener
 
@@ -107,7 +107,10 @@ class Hearing:
                 self._read_at.append(now)
                 self.read += 1
                 sound = np.concatenate(self._past).astype(np.float32) / 32768
-                text = self._reads.read(sound, assistant.expected(heard))
+                try:
+                    text = self._reads.read(sound, assistant.expected(heard))
+                except VoiceError:  # it is started anew
+                    text = self._reads.read(sound, assistant.expected(heard))
                 if is_call(text, heard.score):
                     yield Wakes(now, heard.phrase, False, heard.score, text)
 
@@ -129,6 +132,12 @@ def at_one_level(past: Iterable[Pcm]) -> Pcm:
 
 
 Reader = tuple[str, int, str]  # who read the three sentences of a lesson: the voice, which one of it, the language
+
+
+def workers(hears: str) -> int:
+    """The hearing for Darija is a program of its own, and each of these processes starts one."""
+    return 2 if hears == "darija" else os.cpu_count() or 1
+
 
 _hearing: Hearing | None = None
 _said: Said | None = None
@@ -196,7 +205,7 @@ def calls(
     hears: str = "european",
 ) -> None:
     by = chosen(data, phrases)
-    with Pool(os.cpu_count(), _begin, (data, models, detectors, phrases, hears)) as pool:
+    with Pool(workers(hears), _begin, (data, models, detectors, phrases, hears)) as pool:
         for less, one_level in [(less, one) for less in softer for one in ((False, True) if less else (False,))]:
             how = f", {less:.0f} dB softer{', brought to one level' if one_level else ''}" if less else ""
             print(f"heard at once and in all, of a hundred calls{how}")
@@ -265,7 +274,7 @@ def hours(
         np.random.default_rng(5).shuffle(paths)  # type: ignore[arg-type]
         jobs += [(name, paths[part::4], 3600 * 9, owner) for part in range(4) if paths]
     total = 0.0
-    with Pool(os.cpu_count(), _begin, (data, models, detectors, phrases, hears)) as pool:
+    with Pool(workers(hears), _begin, (data, models, detectors, phrases, hears)) as pool:
         rows = pool.map(_followed, jobs, 1)
     for name in sets:
         mine = [row for row in rows if row[0] == name]

@@ -15,3 +15,4 @@ elif what == "first":
     called.hours(data, models, called.MODELS, hears="darija")
 else:
     called.hours(data, models, called.MODELS, sets={n: f"more-test/{f}" for n, f in called.ANOTHER_DAY.items()}, hears="darija")
+# Two of these hearings at a time: each is a program of its own.
