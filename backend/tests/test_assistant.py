@@ -97,6 +97,9 @@ class FakeEngine:
         self.patience = 1
         # How long a sentence takes to make, and the hearing to read, in real seconds.
         self.making = self.reading = 0.0
+        # Cleared, the hearing reads until a test lets it end.
+        self.may_end = asyncio.Event()
+        self.may_end.set()
 
     def status(self) -> dict[str, Any]:
         return {"available": True, "ears": self.ears, "voice": self.voice}
@@ -113,6 +116,7 @@ class FakeEngine:
     async def transcribe(self, samples: np.ndarray, name: str = "") -> Understood:
         self.named.append(name)
         await asyncio.sleep(self.reading)
+        await self.may_end.wait()
         said = self.next.pop(0) if self.next else ""
         return Understood(said, "ary" if is_arabic(said) else "en", len(samples) / RATE)
 
@@ -989,11 +993,14 @@ async def test_what_only_sounded_like_a_call_wakes_nobody_and_is_told_to_nobody(
 async def test_an_order_in_the_same_breath_is_not_lost_while_the_call_is_read(room: Room) -> None:
     """On a slow computer the hearing is read from the disk first, and the user speaks on."""
     await room.set(microphone=True, wake_word=True)
-    room.engine.reading = 0.15
+    room.engine.may_end.clear()
     room.engine.next += ["Hey Jarvis", "how much RAM is free?"]
     await room.hear(0, PERHAPS, SPEECH, SPEECH, SPEECH, 0, 0)
     assert room.mode is Mode.SLEEPING, "still being read"
-    await asyncio.sleep(0.4)
+    room.engine.may_end.set()
+    async with asyncio.timeout(5):
+        while room.mode is Mode.SLEEPING:
+            await asyncio.sleep(0.005)
     await room.quiet(1)
     async with asyncio.timeout(10):
         while not any(
@@ -1195,13 +1202,14 @@ async def test_without_a_voice_the_answer_is_shown_at_once(room: Room) -> None:
 async def test_a_second_call_while_the_answer_is_on_its_way_does_not_start_it_over(room: Room) -> None:
     """A user who is not answered at once calls again. That used to throw away what NEXUS was about to say."""
     await awake(room)
-    room.engine.reading = 0.3
+    room.engine.may_end.clear()
     room.engine.next.append("how much RAM is free?")
     await room.quiet(0.5)
     await room.hear(SPEECH, SPEECH, 0)
     assert room.mode is Mode.THINKING
     await room.hear(CALL)
     assert room.mode is Mode.THINKING, "it is still reading the first sentence"
+    room.engine.may_end.set()
     await room.until(Mode.SPEAKING, Mode.LISTENING)
     await room.until(Mode.LISTENING)
     assert asked(room) == ["how much RAM is free?"]
