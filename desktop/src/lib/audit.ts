@@ -23,6 +23,7 @@ export const KINDS: Record<string, string> = {
   'phone.welcome.opened': 'Certificate page opened', 'phone.pairing.opened': 'Pairing code made',
   'phone.pairing.asked': 'A phone asked to be paired', 'phone.pairing.wrong_code': 'Wrong pairing code', 'phone.pairing.refused': 'You refused a phone',
   'phone.paired': 'Phone paired', 'phone.connected': 'Phone connected', 'phone.removed': 'Phone removed',
+  'phone.allowed': 'What a phone may do', 'phone.order': 'Order from a phone', 'phone.stop': 'Stopped from a phone',
 }
 
 /** What an entry is called. A finished step is called verified only when the entry holds what was seen. */
@@ -41,6 +42,7 @@ export function told(kind: string, body: Record<string, unknown>): string {
   if (kind === 'settings.trust') return `${level(body['before'])}, now ${level(body['now'])}`
   if (kind === 'update.installed') return `${String(body['from'])} to ${String(body['to'])}`
   if (kind.startsWith('conversations.')) return `${String(body['count'])} with their plans`
+  if (kind === 'phone.allowed') return `${String(body['name'])} ${Array.isArray(body['may']) && body['may'].includes('order') ? 'may give orders' : 'may only watch'}`
   if (kind === 'task.finished') return `${String(body['tools'])} tools in ${(Number(body['took_ms']) / 1000).toFixed(1)} s`
   if (Array.isArray(body['command'])) return body['command'].join(' ')
   for (const key of ['request', 'scope', 'summary', 'error', 'name', 'tool', 'folder', 'pack', 'address', 'reason'] as const) if (typeof body[key] === 'string' && body[key]) return body[key]

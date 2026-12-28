@@ -83,7 +83,7 @@ export default function Diagnostics() {
               <ul className="border-t border-line pt-2.5 text-note text-soft">
                 {last.steps.map((step, index) => <li key={index} className="flex justify-between gap-3 py-0.5"><span className="truncate">{step.title}</span><span className={cx('shrink-0', step.state === 'failed' ? 'text-red' : 'text-faint')}>{standing(step.state, step.checked)}</span></li>)}
               </ul>
-              <p className="text-note text-faint">{when(last.finished_at ?? last.created_at)}, {last.channel === 'voice' ? 'spoken' : last.channel}, read by the {last.by}</p>
+              <p className="text-note text-faint">{when(last.finished_at ?? last.created_at)}, {{ typed: 'typed', voice: 'spoken', automation: 'automation', phone: 'from a phone' }[last.channel]}, read by the {last.by}</p>
             </div>
           )}
         </Card>

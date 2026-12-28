@@ -1,5 +1,5 @@
 import { motion } from 'motion/react'
-import { CloudAlert, FileText, Mic, Plus, Trash2 } from 'lucide-react'
+import { CloudAlert, FileText, Mic, Plus, Smartphone, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Answer } from '@/components/Answer'
 import { Offered } from '@/components/Automations'
@@ -49,7 +49,7 @@ function Line({ message, card, picked, onPick }: { message: Message; card: boole
       <div className="flex justify-end">
         <div className="max-w-[80%] rounded-card rounded-br-tag bg-raised px-4 py-2.5">
           <p dir="auto" className="selectable text-body break-words whitespace-pre-line">{message.text}</p>
-          <p className="mt-1 flex items-center justify-end gap-1.5 text-meta text-faint">{message.channel === 'voice' && <Mic size={13} aria-label="Spoken" />}<span className="num">{time(message.created_at)}</span></p>
+          <p className="mt-1 flex items-center justify-end gap-1.5 text-meta text-faint">{message.channel === 'voice' && <Mic size={13} aria-label="Spoken" />}{message.channel === 'phone' && <><Smartphone size={13} aria-hidden />{message.data.device ?? 'A phone'}</>}<span className="num">{time(message.created_at)}</span></p>
         </div>
       </div>
     )

@@ -41,7 +41,7 @@ export interface Plan {
   conversation: string
   request: string
   language: Language
-  origin: { channel: 'typed' | 'voice' | 'automation'; by: 'grammar' | 'model'; automation: string | null }
+  origin: { channel: 'typed' | 'voice' | 'automation' | 'phone'; by: 'grammar' | 'model'; automation: string | null }
   state: PlanState
   steps: Step[]
   unclear: Unclear[]
@@ -74,8 +74,10 @@ export interface Message {
   role: 'user' | 'nexus'
   text: string
   language: Language
-  channel: 'typed' | 'voice'
+  channel: 'typed' | 'voice' | 'phone'
   data: {
+    /** The name of the phone it was written on. */
+    device?: string
     plan?: string
     unclear?: Unclear[]
     suggestion?: string
@@ -291,8 +293,8 @@ export interface Update {
   checked_at: string
 }
 
-/** A phone that was paired at the desk. */
-export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean }
+/** A phone that was paired at the desk. `orders` is whether it may give any, and not only watch. */
+export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean; orders: boolean }
 
 /** Phone Link: whether a phone can reach NEXUS, where, and who is paired. */
 export interface PhoneLink {
@@ -364,7 +366,7 @@ export interface Diagnosis {
     state: PlanState
     reply: string
     by: 'grammar' | 'model'
-    channel: 'typed' | 'voice' | 'automation'
+    channel: 'typed' | 'voice' | 'automation' | 'phone'
     created_at: string
     finished_at: string | null
     /** `checked` is true when the step was looked at again after it ran. */

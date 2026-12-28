@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Ban, Check, ChevronDown, CircleSlash, Clock3, CornerDownLeft, Loader, Mic, ShieldQuestion, Undo2, X } from 'lucide-react'
+import { Ban, Check, ChevronDown, CircleSlash, Clock3, CornerDownLeft, Loader, Mic, ShieldQuestion, Smartphone, Undo2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { LOOKS, progress } from '@/core/pose'
 import { api } from '@/lib/api'
@@ -147,6 +147,9 @@ function Row({ plan, step, number, last, picked, onPick }: { plan: Plan; step: S
   )
 }
 
+/** Where a request came from. */
+const ORIGINS = { typed: [CornerDownLeft, 'Typed'], voice: [Mic, 'Spoken'], phone: [Smartphone, 'From a phone'], automation: [Clock3, 'Automation'] } as const
+
 /** A request, its steps and what was seen after each one. Questions are answered in place. */
 export function PlanCard({ plan, picked, onPick, onClose, className }: {
   plan: Plan
@@ -157,6 +160,7 @@ export function PlanCard({ plan, picked, onPick, onClose, className }: {
 }) {
   const running = OPEN.has(plan.state)
   const done = progress(plan)
+  const [From, from] = ORIGINS[plan.origin.channel]
   // What cannot be undone is only ever confirmed on its own, when its turn comes.
   const open = plan.steps.filter(
     (step) => (step.state === 'waiting' || (step.state === 'pending' && step.decision === 'ask' && !step.allowed)) && step.risk !== 'destructive',
@@ -172,8 +176,7 @@ export function PlanCard({ plan, picked, onPick, onClose, className }: {
           <p className="selectable text-body leading-snug font-medium text-pretty">{plan.request}</p>
           <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-note text-soft">
             <span className="inline-flex items-center gap-1.5">
-              {plan.origin.channel === 'voice' ? <Mic size={13} aria-hidden /> : plan.origin.channel === 'automation' ? <Clock3 size={13} aria-hidden /> : <CornerDownLeft size={13} aria-hidden />}
-              {plan.origin.channel === 'voice' ? 'Spoken' : plan.origin.channel === 'automation' ? 'Automation' : 'Typed'}
+              <From size={13} aria-hidden />{from}
             </span>
             <span>{Math.round(done * plan.steps.length)} of {plan.steps.length} finished</span>
             {plan.finished_at && <span className="num">{took(plan.created_at, plan.finished_at)}</span>}
