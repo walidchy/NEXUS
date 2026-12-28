@@ -148,7 +148,7 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
         appear(&window)?;
         return window.set_focus();
     }
-    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("NEXUS")
         .inner_size(1320.0, 840.0)
         .min_inner_size(900.0, 620.0)
@@ -156,6 +156,21 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
         .decorations(false)
         .background_color(Color(7, 9, 11, 255))
         .build()?;
+    let way = std::env::var("NEXUS_LOOK").unwrap_or_default();
+    for one in way.split(", ") {
+        match one {
+            "focus" => window.set_focus()?,
+            "top" => {
+                window.set_always_on_top(true)?;
+                window.set_always_on_top(false)?;
+            }
+            "again" => {
+                thread::sleep(Duration::from_millis(1200));
+                window.set_focus()?;
+            }
+            _ => {}
+        }
+    }
     tell(app);
     Ok(())
 }
