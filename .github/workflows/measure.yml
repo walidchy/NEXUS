@@ -15,10 +15,9 @@ env:
   GH_TOKEN: ${{ github.token }}
   HF_HUB_DISABLE_PROGRESS_BARS: '1'
   PYTHONUNBUFFERED: '1'
-  # The voices that nothing was taught with were said in the first two. In the third four detectors learned, each from
+  # The voices that nothing was taught with were said in the first. In the other four detectors learned, each from
   # another seed.
   FIRST: '52334862792'
-  SECOND: '52346204011'
   TAUGHT: '52352671709'
 
 defaults:
@@ -55,7 +54,7 @@ jobs:
           for part in 0 1 2 3; do python speak.py DATA/voices DATA/said-read $part/4 read & done
           wait
           rm -rf DATA/voices
-          for run in $FIRST $SECOND; do gh run download $run -R ${{ github.repository }} -p 'test-*' -D tests; done
+          gh run download $FIRST -R ${{ github.repository }} -p 'test-*' -D tests
           mkdir -p DATA/said DATA/said-fi9 && find tests | head -20
           for folder in said said-fi9; do for one in tests/*/$folder/voices-*; do [ -e "$one" ] && cp "$one" DATA/$folder/; done; done
           ls DATA/said | wc -l; ls DATA/said-fi9 | wc -l; ls DATA/said-read | wc -l
