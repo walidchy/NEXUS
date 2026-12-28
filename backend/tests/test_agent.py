@@ -6,13 +6,13 @@ import json
 import pytest
 
 from evals.task import PYTHON
-from nexus.application.agent import MAX_ROUNDS, Agent, _is_python
+from nexus.application.agent import MAX_ROUNDS, Agent, _as_meant, _is_python
 from nexus.bootstrap import Nexus
 from nexus.domain.clock import now
 from nexus.domain.language.types import Language
 from nexus.domain.plan import PlanState, StepState
 from nexus.infrastructure.web import Result
-from nexus.providers.base import Turn
+from nexus.providers.base import Call, Turn
 from nexus.providers.local import LocalModel
 from tests.desk import Desk, states
 from tests.fakes import ScriptedModel, ScriptedService, Use
@@ -448,6 +448,53 @@ async def test_a_script_that_wants_pandas_gets_the_table_itself(desk: Desk) -> N
     desk.plays([("code.run", {"code": "import pandas as pd\npd.DataFrame().to_excel('new.xlsx')"})], "It did not work.")
     plan, _ = await desk.ask("make me an empty table new.xlsx with a script, would you")
     assert plan is not None and plan.steps[0].tool == "code.run"
+
+
+async def test_days_are_counted_before_a_small_model_is_asked(desk: Desk) -> None:
+    desk.plays("It is a while.")
+    await desk.ask("how many days until the first of June?")
+    assert "(NEXUS has counted: from " in desk.model.asked[0][-1]["content"]
+    desk.model.asked.clear()
+    desk.model.needs_help = False  # type: ignore[misc]
+    desk.plays("It is a while.")
+    await desk.ask("how many days until the first of June?")
+    assert "NEXUS has counted" not in desk.model.asked[0][-1]["content"]
+
+
+def _copy(path: str) -> Call:
+    return Call(id="1", name="files.copy", arguments={"path": path, "destination": "Documents"})
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["https://github.com/octocat/Hello-World", "https://gitlab.com/a/b.git", "https://git.example.org/team/app.git"],
+)
+def test_a_repository_is_cloned_when_a_model_wants_to_copy_it(path: str) -> None:
+    """A real model did, was told that the name is reserved by the system, and stopped."""
+    meant = _as_meant(_copy(path))
+    assert (meant["name"], meant["arguments"]) == ("shell.run", {"command": f"git clone {path}", "folder": "Documents"})
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "https://example.com/a.pdf",
+        "https://github.com/octocat",
+        "https://github.com/a/b; echo c",
+        "https://github.com/a/b && echo c",
+        "https://github.com/a/$(echo b)",
+        "Documents/a.txt",
+    ],
+)
+def test_nothing_else_that_is_to_be_copied_becomes_a_command(path: str) -> None:
+    assert _as_meant(_copy(path)) == _copy(path)
+
+
+async def test_an_address_is_no_file_and_no_reason_to_stop(desk: Desk) -> None:
+    desk.plays([("files.copy", {"path": "https://example.com/a.pdf", "destination": "Documents"})], "It is a page.")
+    plan, answer = await desk.ask("copy https://example.com/a.pdf to my documents, would you")
+    assert states(plan) == [] and answer == "It is a page."
+    assert desk.model.asked[1][-1]["content"].startswith("FAILED: that is an address on the web and not a file.")
 
 
 # -- who decides ---------------------------------------------------------------------------------

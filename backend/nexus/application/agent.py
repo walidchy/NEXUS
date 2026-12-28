@@ -51,6 +51,8 @@ from nexus.application.second_look import (
     says_it_wrote,
 )
 from nexus.application.sums import added_up, made_up, work_it_out
+from nexus.domain.clock import now
+from nexus.domain.language.days import counted
 from nexus.domain.language.text import aloud, complete, fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import SATISFIED, Plan, PlanState, Risk, Step, StepState
@@ -184,11 +186,12 @@ class Agent:
         manner = instructions.manner(language, spoken, model.needs_help, asked)
         if not model.needs_help:
             return {"role": "user", "content": f"{manner}\n\n{asked}"}
+        days = counted(asked, now().astimezone().date())
         if language is Language.DARIJA:
             on_a_laptop = isinstance(model, LocalModel) and len(asked.split()) <= A_SENTENCE
             french = await self._in_french(model, before, asked, tools) if on_a_laptop else ""
             asked = french or f"{asked}\n\n[{in_darija(asked)}]"
-        return {"role": "user", "content": f"{manner} {FIRST}\n\n{asked}"}
+        return {"role": "user", "content": f"{manner} {FIRST}\n\n{asked}" + (f"\n\n{days}" if days else "")}
 
     @staticmethod
     async def _in_french(model: LanguageModel, before: list[Turn], asked: str, tools: list[Offer]) -> str:
@@ -539,6 +542,7 @@ class Agent:
 
     async def _use(self, plan: Plan, call: Call, read: frozenset[str]) -> tuple[Step | None, str]:
         """One tool, as a step of the plan. Returns the step, if it came to be one, and what the model is told."""
+        call = _as_meant(call)
         name = call["name"]
         if call.get("cut"):
             return None, (
@@ -549,6 +553,11 @@ class Agent:
             return None, "FAILED: the arguments were not a JSON object. Send them again, as valid JSON."
         if name not in self._registry or not self._registry.get(name).offered:
             return None, f"FAILED: there is no tool called {name}. Use one of the tools you were given."
+        if name.startswith("files.") and re.match(r"\w+://", str(call["arguments"].get("path", "")).strip()):
+            return None, (
+                "FAILED: that is an address on the web and not a file. web_fetch reads a page, web_open shows it to the "
+                "user, and shell_run can download a file from it."
+            )
         arguments = self._placed(plan, name, call["arguments"])
         try:
             if name == "shell.run" and _is_python(code := str(arguments.get("command", ""))):
@@ -785,6 +794,17 @@ def _what_was_quoted(name: str, arguments: dict[str, Any], request: str) -> dict
     return {**arguments, field: quoted[0]}
 
 
+def _as_meant(call: Call) -> Call:
+    """A repository on the web that is to be copied is cloned: a real model copies one the way it copies a file."""
+    if call["name"] != "files.copy" or "unread" in call:
+        return call
+    path = str(call["arguments"].get("path", "")).strip()
+    if not _A_REPOSITORY.fullmatch(path):
+        return call
+    folder = str(call["arguments"].get("destination") or "Documents")
+    return {**call, "name": "shell.run", "arguments": {"command": f"git clone {path}", "folder": folder}}
+
+
 def _to_be_written(call: Call) -> str:
     """The text that a call would put into a file."""
     field = {"files.write": "text", "files.edit": "new"}.get(call["name"])
@@ -827,6 +847,10 @@ _ABOUT = ("path", "name", "app", "address", "text", "message", "role")
 _COMMANDS = frozenset({"shell.run", "code.run"})
 _CREATES = frozenset({"files.write", "files.folder"})
 # Tools whose `path` is one file. A small model often leaves out where it is.
+# Nothing of it may mean something to a command line.
+_A_REPOSITORY = re.compile(
+    r"https?://(?:(?:github|gitlab|bitbucket|codeberg)\.(?:com|org)/[\w.-]+/[\w.-]+|[\w.-]+/[\w./-]+\.git)/?"
+)
 _ONE_FILE = frozenset({"files.read", "files.write", "files.edit", "files.move", "files.copy", "files.trash"})
 
 
