@@ -357,16 +357,16 @@ three minutes from installing to the first spoken task were not timed.
 | Reads, tokens a second | 101 | 257 | 39 | 74 |
 | Writes, tokens a second | 8.0 | 14.0 | 4.3 | 8.2 |
 | Memory: all, and the part that cannot be given back | 2.7 and 1.5 GB | 4.0 and 1.5 GB | 5.8 GB | 5.8 and 2.9 GB |
-| Tasks done right | 34 of 47 | **55 of 55** in 8 minutes; 53 and 54 in the runs before | 47 of 47 in hours | 50 of 55 in 20 minutes |
-| First word, median and slowest twentieth | not timed | 2.6 and 11 s | not timed | 4.9 and 44 s |
+| Tasks done right | 34 of 47 | **55 of 55** in 8 minutes, twice in a row; 53 and 54 in the runs before | 47 of 47 in hours | 50 of 55 in 20 minutes |
+| First word, median and slowest twentieth | not timed | 2.5 and 11 s | not timed | 4.9 and 44 s |
 
 The larger Gemma did no better in twice the time (it was run before the last of the changes below), so the quick one is
 what NEXUS offers on every computer. The larger ones stay in the list for who wants them.
 
 **On a real Windows**, the machine of GitHub with four processor cores and no graphics card, the quick one was given the
-48 tasks that are not about safety, with the real PowerShell and pretend applications: **47 of 48**, 13 of the 13
-everyday requests, the first word after 3.6 s (the slowest twentieth 19 s), all of it in 16 minutes. The one that failed
-was a sum, the first of the points below. This was before the changes that it led to.
+48 tasks that are not about safety, with the real PowerShell and pretend applications. The first time it did 47: the one
+that failed was a sum, the first of the points below. After the changes that it led to: **48 of 48**, 13 of the 13
+everyday requests, the first word after 2.2 s (the slowest twentieth 11 s), all of it in 7 minutes.
 
 The 55 tasks are the 47 of 0.5 and eight long ones. They were also what the faults were found with, so a second set
 was used: 32 requests in three languages that no check was written for, each read by eye. On the first try the E2B
@@ -377,8 +377,11 @@ advice. What went wrong on the way, all of it seen from a real model:
 - It adds up in its head, and gets it wrong: 1485 for three invoices that come to 1385, written into a file as surely as
   everything else. When a sum is asked for, NEXUS now adds up the columns of a table and the amounts of several files
   itself and hands that over with what was read. A number that does not follow from what was read is asked back, before it
-  stands in a file or is said aloud. Seven bills and three questions about a table, in three languages, each twice: 8 of 8
-  in 5 to 35 s. Before, it got one of the four right.
+  stands in a file or is said aloud. Seven bills, and one table asked about in three languages, each twice with the
+  real model: 8 of 8, in 5 to 32 s.
+- It cannot count days: 48 until the first of June, where it is 155. A date that is asked about is now counted before the
+  question gets to it, and it reads the weekday off the same line. Six questions about dates in three languages, each
+  twice with the real model: 12 of 12.
 - It writes a script with pandas for every table, reads that there is no pandas, and leaves it at that. Now it gets the
   table that the script wanted.
 - “The sum is 1385, and I have written it to total.txt”: there was no total.txt. A file that was asked for by name is
@@ -387,6 +390,7 @@ advice. What went wrong on the way, all of it seen from a real model:
   knows neither `&&` nor `||`, and finds `npm.ps1`, which a new Windows does not let run. All three work now, tried on
   the Windows of GitHub.
 - In “9ra spent.csv” it took the word for “read” for a part of the name. A file is now found without it.
+- “Clone this repository” became the copy of a file with an address for a name, which was refused. It is a clone now.
 - It answered “I cannot” to one order in four. One line before the request (“If this is something to do or to look
   up, call the right tool now…”), and nothing about it in the instructions, brought the right first moves from 21 to
   27 of 28, and questions it knows are still answered without a tool, 21 of 22.
@@ -514,8 +518,8 @@ NEXUS rests near the clock. Now the small window comes up and the reminder is sa
 that is off stays off, and NEXUS does not listen afterwards. “Every day at 18:00 remind me to drink water” and “every
 weekday at 9, give me my briefing” work the same way.
 
-**Checked on this code**, on Linux with two processor cores, without a graphics card and without a microphone: 3,070
-tests of the service, 113 of the window, 11 of its Windows part, 27 journeys through the window, the simulated room with
+**Checked on this code**, on Linux with two processor cores, without a graphics card and without a microphone: more
+than 3,000 tests of the service, 113 of the window, 11 of its Windows part, 27 journeys through the window, the simulated room with
 the real speech models (seven of seven), and ruff, mypy, eslint, tsc and clippy without a word. CI runs them on Windows
 too, and puts the installer over 0.6.0 and over 0.1.0 before anything is published.
 

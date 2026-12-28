@@ -6,7 +6,7 @@
 
 - **Claude, OpenAI, Gemini or another service**, in **Settings, Who thinks**: paste the key, press **Save and try it**. NEXUS asks the service one tiny question and says in words what came back. The key goes to the password store of Windows, and to that service only.
 - **When the service cannot answer, this computer does.** No credit, a wrong key, too many requests, no network: the task goes on with the model on your computer, and NEXUS says why, once.
-- **A faster and better model for this computer.** Gemma 4 takes the place of Qwen 3.5. On the machine where both were measured, the small one reads 2.5 times and writes 1.7 times as fast as the “Balanced” one before it, and got 55 of 55 tasks right in its last run (the one before it: 34 of 47). On the Windows machine of GitHub it did 47 of 48. If you have an old model, the first page offers the new one: 2.6 GB, once, and the old file is removed when it is in place.
+- **A faster and better model for this computer.** Gemma 4 takes the place of Qwen 3.5. On the machine where both were measured, the small one reads 2.5 times and writes 1.7 times as fast as the “Balanced” one before it, and got 55 of 55 tasks right in its last two runs (the one before it: 34 of 47). On the Windows machine of GitHub it did all of the 48 it was given, and 47 the first time. If you have an old model, the first page offers the new one: 2.6 GB, once, and the old file is removed when it is in place.
 
 ### It wakes, it hears Darija, and it goes away
 
@@ -23,7 +23,7 @@
 - **“Open Spotify and turn the volume to 30” does both.** Without a model the first half was lost.
 - **What repeats is made by saying it.** “Every weekday at 9, give me my briefing”: NEXUS shows the steps, you say yes. The list is in Settings.
 - **A file is found by what is written in it,** in your own folders, with nothing to add first. Nothing of it is kept.
-- **Sums are added up and not guessed.** Ask what your bills come to: NEXUS adds up the table or the files itself, and a number that does not follow from what it read is worked out again before you get it.
+- **Sums and days are counted and not guessed.** Ask what your bills come to, or how many days it is until an exam: NEXUS adds up and counts itself, and a number that does not follow from what it read is worked out again before you get it.
 - **Command lines work on every Windows.** Models write `cd shop && npm install`. The PowerShell that Windows brings along knows no `&&`, and does not let `npm` run on a new computer. Now both work.
 - **Word, Excel and PowerPoint are read,** and a letter for Word or a table for Excel can be made, without those programs. Many files are moved, renamed, copied or zipped in one step. Scripts run on a computer without Python: NEXUS brings its own.
 - **Fewer empty words.** An answer that only explains how, or says that something was done when nothing was, is not passed on.
