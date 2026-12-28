@@ -127,6 +127,7 @@ _OPENERS = frozenset(
         "kanjaweb",
         "khtar",
         "lla",
+        "lowel",
         "kansme3",
         "mazal",
         "mli",
