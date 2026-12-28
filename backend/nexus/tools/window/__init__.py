@@ -1,0 +1,14 @@
+"""The windows of other programs, for a model that has a task to do in them.
+
+The tools in `desktop.py` carry out what the user says click by click. These are for “open Notepad, write a shopping list
+and save it”, where a model has to find the way: it reads the window, does one thing, and reads it again.
+
+* `tools.py` has the three tools, and what one task knows of the window it is at work in.
+* `view.py` turns a window into a short list with numbers, and says what can come next.
+* `limits.py` names what is not done this way, whatever the user answers.
+* `beside.py` tells a small model beside the request that it is one for these tools.
+"""
+
+from nexus.tools.window.tools import MOST, TOOLS
+
+__all__ = ["MOST", "TOOLS"]

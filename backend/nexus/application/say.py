@@ -145,6 +145,13 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "desktop.maximise": ("Maximise {app}", "Agrandir {app}", "Nkebber {app}"),
     "desktop.close": ("Close the window of {app}", "Fermer la fenêtre de {app}", "Nsedd l-fenetre dyal {app}"),
     "desktop.read": ("Read the window of {app}", "Lire la fenêtre de {app}", "N9ra l-fenetre dyal {app}"),
+    "window.write": (
+        "Write “{text}” into “{field}” of {app}",
+        "Écrire « {text} » dans « {field} » de {app}",
+        "Nkteb “{text}” f “{field}” dyal {app}",
+    ),
+    "window.front": ("the program in front", "l'application au premier plan", "l-programme li l-9ddam"),
+    "window.field": ("a field without a name", "un champ sans nom", "khana bla smiya"),
     # Replies
     "done": ("Done. {facts}", "C'est fait. {facts}", "Safi. {facts}"),
     "done_plain": ("Done.", "C'est fait.", "Safi."),

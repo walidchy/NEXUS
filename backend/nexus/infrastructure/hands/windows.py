@@ -39,8 +39,15 @@ _ROLES = {
     50031: "splitbutton",
 }
 _NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN = 30005, 30003, 30001, 30010, 30019, 30022
+_KEY, _HANDLE, _VALUE, _READ_ONLY, _TOGGLED, _CHOSEN, _EXPANDED = 30011, 30020, 30045, 30046, 30086, 30079, 30070
+_HAS_VALUE, _HAS_TEXT, _HAS_TOGGLE, _HAS_CHOICE, _HAS_MORE = 30043, 30040, 30041, 30036, 30028
 _PATIENCE = 15.0
-_INVOKE, _TOGGLE, _SELECT, _EXPAND = 10000, 10015, 10010, 10005
+_INVOKE, _TOGGLE, _SELECT, _EXPAND, _TEXT = 10000, 10015, 10010, 10005, 10014
+# The bar of the title, scroll bars and their handles, and the head of a table: they are around everything, and say nothing.
+_FRAME = frozenset({50014, 50027, 50034, 50037})
+_COMBOBOX, _EDIT, _DOCUMENT, _LIST = 50003, 50004, 50030, 50008
+# How much of a text is read. A model that runs on this computer holds little more.
+_LETTERS = 6000
 _VK = {
     "enter": 0x0D,
     "esc": 0x1B,
@@ -105,6 +112,10 @@ def _send(events: list[_Input]) -> None:
 
 def _key(vk: int = 0, scan: int = 0, flags: int = 0) -> _Input:
     return _Input(1, _Union(key=_Key(vk, scan, flags, 0, None)))
+
+
+def _mouse(flags: int, data: int = 0) -> _Input:
+    return _Input(0, _Union(mouse=_Mouse(0, 0, data, flags, 0, None)))
 
 
 class _Automation:
@@ -177,27 +188,31 @@ class WindowsHands(Hands):
         def visit(handle: int, _: int) -> bool:
             if not user32.IsWindowVisible(handle) or user32.GetWindow(handle, 4):  # owned windows are dialogs
                 return True
-            size = user32.GetWindowTextLengthW(handle)
             cloaked = wintypes.DWORD()
             ctypes.windll.dwmapi.DwmGetWindowAttribute(
                 wintypes.HWND(handle), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
             )
-            if size == 0 or cloaked.value:
+            title = _title(handle)
+            if not title or cloaked.value:
                 return True
-            text = ctypes.create_unicode_buffer(size + 1)
-            user32.GetWindowTextW(handle, text, size + 1)
-            pid = wintypes.DWORD()
-            user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
-            if pid.value in own or text.value == "Program Manager":
+            process = _process(handle)
+            if process in own or title == "Program Manager":
                 return True
-            name = ""
-            with contextlib.suppress(psutil.Error):
-                name = PureWindowsPath(psutil.Process(pid.value).name()).stem
-            found.append(Window(handle, text.value, name))
+            found.append(Window(handle, title, _program(process)))
             return True
 
         user32.EnumWindows(visit, 0)
         return found
+
+    def active(self, window: int) -> Window:
+        self._exists(window)
+        front, process = user32.GetForegroundWindow(), _process(window)
+        # What a program shows after a button was pressed may also be a window beside this one. It is in front then.
+        start = front if front and _process(front) == process and _title(front) else window
+        owner = user32.GetAncestor(start, 3)
+        found = user32.GetLastActivePopup(owner)
+        found = found if found and user32.IsWindowVisible(found) and _title(found) else owner
+        return Window(found, _title(found), _program(process))
 
     def show(self, window: int, state: str) -> None:
         self._exists(window)
@@ -210,13 +225,15 @@ class WindowsHands(Hands):
     def _front(self, window: int) -> None:
         if user32.GetForegroundWindow() == window:
             return
-        # Windows only lets the active program give focus away. A tap on Alt counts as activity.
-        _send([_key(0x12), _key(0x12, flags=2)])
-        user32.SetForegroundWindow(window)
-        for _ in range(20):
-            if user32.GetForegroundWindow() == window:
-                return
-            time.sleep(0.05)
+        # Windows lets only that program choose the window in front from which the last input came. The mouse that moves by
+        # nothing is input, and so is a tap on Alt, which some programs take for a call of their menu.
+        for nudge in ([_mouse(0x0001)], [_key(0x12), _key(0x12, flags=2)]):
+            _send(nudge)
+            user32.SetForegroundWindow(window)
+            for _ in range(10):
+                if user32.GetForegroundWindow() == window:
+                    return
+                time.sleep(0.05)
         raise HandsError("Windows kept this application in the background.")
 
     def close(self, window: int) -> None:
@@ -266,6 +283,92 @@ class WindowsHands(Hands):
             )
         return found
 
+    def look(self, window: int) -> list[Control]:
+        self._exists(window)
+        if user32.IsIconic(window):
+            # A minimised window describes nothing of itself.
+            user32.ShowWindow(window, 9)
+            time.sleep(0.3)
+        line = 56 * (user32.GetDpiForWindow(window) or 96) / 96
+        return self._automation(lambda: self._look(window, line))
+
+    def _look(self, window: int, line: float) -> list[Control]:
+        """The tree of the window in one request, read from top to bottom. `line` is the height of a line of a form."""
+        automation, types = self._automation.client, self._automation.types
+        cache = automation.CreateCacheRequest()
+        for property_id in (
+            *(
+                _NAME,
+                _TYPE,
+                _RECT,
+                _ENABLED,
+                _PASSWORD,
+                _OFFSCREEN,
+                _KEY,
+                _HANDLE,
+                _VALUE,
+                _READ_ONLY,
+                _TOGGLED,
+                _CHOSEN,
+            ),
+            *(_EXPANDED, _HAS_VALUE, _HAS_TEXT, _HAS_TOGGLE, _HAS_CHOICE, _HAS_MORE),
+        ):
+            cache.AddProperty(property_id)
+        cache.TreeScope = types.TreeScope_Subtree
+        cache.TreeFilter = automation.ControlViewCondition
+        self._automation.elements = {}
+        found: list[Control] = []
+        waiting = [automation.ElementFromHandleBuildCache(window, cache)]
+        while waiting and len(self._automation.elements) < 4000:
+            element = waiting.pop()
+            kind = element.CachedControlType
+            if kind in _FRAME:
+                continue
+            below, named = _children(element), element
+            if kind == _COMBOBOX:
+                # The field in it is where one writes. Of the rest only the list counts, once it is open.
+                field = next((one for one in below if one.CachedControlType == _EDIT), None)
+                below = [one for one in below if one.CachedControlType == _LIST]
+                element, kind = (field, _EDIT) if field is not None else (element, kind)
+            waiting += reversed(below)
+            role = _ROLES.get(kind)
+            if role is None or element.CachedIsOffscreen:
+                continue
+            area, password = element.CachedBoundingRectangle, bool(element.CachedIsPassword)
+            value = "" if password else self._holds(element, kind)
+            if kind in {_EDIT, _DOCUMENT} and element.GetCachedPropertyValue(_READ_ONLY) and not password:
+                role = "text"  # it can be read, and not written into
+            number = len(self._automation.elements)
+            self._automation.elements[number] = element
+            found.append(
+                Control(
+                    number,
+                    element.CachedName or named.CachedName or "",
+                    role,
+                    bool(element.CachedIsEnabled),
+                    password,
+                    area.left,
+                    area.top,
+                    area.right - area.left,
+                    area.bottom - area.top,
+                    value,
+                    _stands(element, role),
+                    kind == _DOCUMENT or (kind == _EDIT and _takes_lines(element, area.bottom - area.top, line)),
+                    named.CachedAutomationId or element.CachedAutomationId or "",
+                )
+            )
+        return found
+
+    def _holds(self, element: Any, kind: int) -> str:
+        """The text of a field, or what a list stands at."""
+        if element.GetCachedPropertyValue(_HAS_VALUE):
+            return str(element.GetCachedPropertyValue(_VALUE) or "")[:_LETTERS]
+        if kind in {_EDIT, _DOCUMENT} and element.GetCachedPropertyValue(_HAS_TEXT):
+            with contextlib.suppress(Exception):
+                text = element.GetCurrentPattern(_TEXT).QueryInterface(self._automation.types.IUIAutomationTextPattern)
+                return str(text.DocumentRange.GetText(_LETTERS) or "")
+        return ""
+
     def press(self, window: int, control: Control) -> None:
         if self._automation(lambda: self._activate(control)):
             return
@@ -273,12 +376,7 @@ class WindowsHands(Hands):
         self._front(window)
         x, y = control.center
         user32.SetCursorPos(x, y)
-        _send(
-            [
-                _Input(0, _Union(mouse=_Mouse(0, 0, 0, 0x0002, 0, None))),
-                _Input(0, _Union(mouse=_Mouse(0, 0, 0, 0x0004, 0, None))),
-            ]
-        )
+        _send([_mouse(0x0002), _mouse(0x0004)])
 
     def _activate(self, control: Control) -> bool:
         """Press through the accessibility layer, which works even when something covers the control."""
@@ -299,10 +397,23 @@ class WindowsHands(Hands):
     def write(self, window: int, text: str, control: Control | None) -> None:
         self._front(window)
         if control is not None:
-            element = self._automation.elements.get(control.id)
-            if element:
-                self._automation(element.SetFocus)
-                time.sleep(0.05)
+            self._enter(control)
+        self._type(text)
+
+    def fill(self, window: int, text: str, control: Control) -> None:
+        self._front(window)
+        self._enter(control)
+        _send([_key(_VK["ctrl"]), _key(ord("A")), _key(ord("A"), flags=2), _key(_VK["ctrl"], flags=2)])
+        time.sleep(0.05)
+        self._type(text)
+
+    def _enter(self, control: Control) -> None:
+        """Put the cursor into this field."""
+        if element := self._automation.elements.get(control.id):
+            self._automation(element.SetFocus)
+            time.sleep(0.05)
+
+    def _type(self, text: str) -> None:
         events = []
         for unit in memoryview(text.encode("utf-16-le")).cast("H"):
             if unit == 0x0A:
@@ -327,7 +438,7 @@ class WindowsHands(Hands):
         user32.SetCursorPos((area.left + area.right) // 2, (area.top + area.bottom) // 2)
         step = -120 if amount > 0 else 120
         for _ in range(abs(amount) * 5):
-            _send([_Input(0, _Union(mouse=_Mouse(0, 0, step & 0xFFFFFFFF, 0x0800, 0, None)))])
+            _send([_mouse(0x0800, step & 0xFFFFFFFF)])
             time.sleep(0.015)
 
     def pointer(self) -> tuple[int, int]:
@@ -336,7 +447,52 @@ class WindowsHands(Hands):
         return point.x, point.y
 
     def interrupted(self) -> bool:
-        return bool(user32.GetAsyncKeyState(_VK["esc"]) & 0x8000)
+        return super().interrupted() or bool(user32.GetAsyncKeyState(_VK["esc"]) & 0x8000)
+
+
+def _title(window: int) -> str:
+    size = user32.GetWindowTextLengthW(window)
+    text = ctypes.create_unicode_buffer(size + 1)
+    user32.GetWindowTextW(window, text, size + 1)
+    return text.value
+
+
+def _process(window: int) -> int:
+    number = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(window, ctypes.byref(number))
+    return number.value
+
+
+def _program(process: int) -> str:
+    """The name of its file, without the end: `notepad`."""
+    with contextlib.suppress(psutil.Error):
+        return PureWindowsPath(psutil.Process(process).name()).stem
+    return ""
+
+
+def _children(element: Any) -> list[Any]:
+    found = element.GetCachedChildren()
+    return [found.GetElement(index) for index in range(found.Length)] if found else []
+
+
+def _stands(element: Any, role: str) -> str:
+    """How a box, one of several, or something that opens stands at this moment."""
+    if role in {"radio", "tab", "listitem", "treeitem"} and element.GetCachedPropertyValue(_HAS_CHOICE):
+        return "chosen" if element.GetCachedPropertyValue(_CHOSEN) else ""
+    if role in {"checkbox", "button", "menuitem"} and element.GetCachedPropertyValue(_HAS_TOGGLE):
+        return {0: "off", 1: "on"}.get(element.GetCachedPropertyValue(_TOGGLED), "mixed")
+    if role in {"menuitem", "combobox", "splitbutton", "button"} and element.GetCachedPropertyValue(_HAS_MORE):
+        return {0: "closed", 1: "open"}.get(element.GetCachedPropertyValue(_EXPANDED), "")
+    return ""
+
+
+def _takes_lines(element: Any, height: int, line: float) -> bool:
+    """Whether Enter makes a new line in this field. A plain field of Windows says so. Others are asked for their height."""
+    handle = element.GetCachedPropertyValue(_HANDLE)
+    name = ctypes.create_unicode_buffer(32)
+    if handle and user32.GetClassNameW(handle, name, 32) and name.value.casefold() == "edit":
+        return bool(user32.GetWindowLongW(handle, -16) & 0x0004)
+    return height > line
 
 
 def _own_processes() -> set[int]:

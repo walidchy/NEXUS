@@ -14,6 +14,7 @@ import re
 import shutil
 import time
 from collections.abc import AsyncIterator, Callable
+from contextvars import ContextVar
 from pathlib import Path
 
 import httpx
@@ -30,6 +31,11 @@ _PUSHED_OUT = 8
 _FREE = 2 * 1024**3  # bytes the disk must have left before such a file is written
 _FORGOTTEN = 30 * 86_400.0  # seconds after which the file of another model is let go
 _COUNTED = re.compile(r"(?m)^llamacpp:(\w+) ([\d.e+-]+)$")
+
+
+# What stands beside a request for this model, from whoever knows something about it that a small model would miss. It is
+# given each turn of the user. A task sets its own.
+BESIDE: ContextVar[Callable[[str], str] | None] = ContextVar("beside", default=None)
 
 
 class LocalModel(LanguageModel):
@@ -131,6 +137,8 @@ class LocalModel(LanguageModel):
         client = await self.wake()
         self._busy += 1
         try:
+            if beside := BESIDE.get():
+                turns = await asyncio.to_thread(_with_what_stands_beside, turns, beside)
             said = [turn["content"] for turn in turns]
             goes_on = said[: len(self._last)] == self._last
             if turns[0]["role"] == "system" and (not self._holds or (not goes_on and self._asked >= _PUSHED_OUT)):
@@ -246,3 +254,10 @@ class LocalModel(LanguageModel):
         if self._sleeper and self._sleeper is not asyncio.current_task():
             self._sleeper.cancel()
         await self._stop()
+
+
+def _with_what_stands_beside(turns: list[Turn], beside: Callable[[str], str]) -> list[Turn]:
+    return [
+        {**turn, "content": turn["content"] + beside(turn["content"])} if turn["role"] == "user" else turn
+        for turn in turns
+    ]

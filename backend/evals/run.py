@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from evals.screen import ScreenHost
 from evals.tasks import TASKS, Task
 from evals.world import CannedWeb, World, furnish
 from nexus.bootstrap import Nexus, build
@@ -76,12 +77,12 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
         task.before(home)
     began = time.perf_counter()
     with _as_user(home):
-        host, web = FakeHost(), CannedWeb()
-        nexus = build(
-            base / "data", host=host, hands=FakeHands(), model=model, applications=host.applications(), web=web
-        )
-        nexus.settings.update({"trust": "full", "trust_chosen": True})
-        world = World(home, host, web, nexus)
+        screen, web = task.screen(home) if task.screen else None, CannedWeb()
+        host = ScreenHost(screen) if screen else FakeHost()
+        hands = screen or FakeHands()
+        nexus = build(base / "data", host=host, hands=hands, model=model, applications=host.applications(), web=web)
+        nexus.settings.update({"trust": "full", "trust_chosen": True, "desktop_control": screen is not None})
+        world = World(home, host, web, nexus, screen)
         answering = asyncio.create_task(_answer(nexus, world, task.approve))
         problem = ""
         try:
@@ -131,23 +132,29 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
 
 
 async def every(
-    model: LanguageModel | None, only: list[str] | None = None, tell: Any = print, but: list[str] | None = None
+    model: LanguageModel | None,
+    only: list[str] | None = None,
+    tell: Any = print,
+    but: list[str] | None = None,
+    times: int = 1,
 ) -> list[Result]:
+    """Every task that is wanted, as often as it is wanted. A small model does not do the same thing twice."""
     results = []
     # One folder for every task, emptied in between: a model on this computer keeps what it has read of its
     # instructions as long as they do not change, and the path of the user's folder is part of them.
     base = Path(tempfile.gettempdir()) / "nexus-eval"
     for task in TASKS:
-        if (only and task.id not in only) or (but and task.kind in but):
+        if (only and task.id not in only and task.kind not in only) or (but and task.kind in but):
             continue
-        shutil.rmtree(base, ignore_errors=True)
-        result = await one(task, model, base)
-        results.append(result)
-        tell(
-            f"{'pass' if result.passed else 'FAIL'}  {result.id:28} {result.seconds:6.1f} s  {' '.join(result.steps)[:70]}"
-        )
-        if not result.passed:
-            tell(f"      said: {result.reply[:160]!r} {result.problem}")
+        for _ in range(times):
+            shutil.rmtree(base, ignore_errors=True)
+            result = await one(task, model, base)
+            results.append(result)
+            tell(
+                f"{'pass' if result.passed else 'FAIL'}  {result.id:28} {result.seconds:6.1f} s  {' '.join(result.steps)[:70]}"
+            )
+            if not result.passed:
+                tell(f"      said: {result.reply[:160]!r} {result.problem}")
     return results
 
 
