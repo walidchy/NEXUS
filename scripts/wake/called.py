@@ -13,6 +13,7 @@ when its name is in it (`nexus.voice.assistant`). At most six are read in ten mi
 is followed with that rule too.
 """
 
+import os
 import sys
 from collections import deque
 from collections.abc import Iterable, Iterator
@@ -144,7 +145,7 @@ def chosen(data: Path) -> dict[tuple[str, str], list[int]]:
 
 def calls(data: Path, models: Path, detectors: Path, softer: Iterable[float] = (0.0,)) -> None:
     by = chosen(data)
-    with Pool(2, _begin, (data, models, detectors)) as pool:
+    with Pool(os.cpu_count(), _begin, (data, models, detectors)) as pool:
         for less in softer:
             print(f"heard at once and in all, of a hundred calls{f', {less:.0f} dB softer' if less else ''}")
             for phrase in PHRASES:
@@ -192,7 +193,7 @@ def hours(data: Path, models: Path, detectors: Path, owner: Numbers | None = Non
         np.random.default_rng(5).shuffle(paths)  # type: ignore[arg-type]
         jobs += [(name, paths[part::4], 3600 * 9, owner) for part in range(4) if paths]
     total = 0.0
-    with Pool(2, _begin, (data, models, detectors)) as pool:
+    with Pool(os.cpu_count(), _begin, (data, models, detectors)) as pool:
         rows = pool.map(_followed, jobs, 1)
     for name in sets:
         mine = [row for row in rows if row[0] == name]
@@ -223,7 +224,7 @@ def owner(data: Path, models: Path, detectors: Path) -> None:
     prints = _learned(Owner(Downloads(models, Bus())), Said(*sorted((data / "said-read").glob("voices-*.npz"))))
     said = Said(*sorted((data / "said").glob("voices-*.npz")), *sorted((data / "said-fi9").glob("voices-*.npz")))
     everybody, chance = list(prints), np.random.default_rng(31)
-    with Pool(2, _begin, (data, models, detectors)) as pool:
+    with Pool(os.cpu_count(), _begin, (data, models, detectors)) as pool:
         for who_calls in ("nobody is known", "the owner", "a guest"):
             print(f"heard at once and in all, of a hundred calls: {who_calls}")
             for phrase in PHRASES:

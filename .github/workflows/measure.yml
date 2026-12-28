@@ -1,7 +1,7 @@
-name: Measure the voice
+name: Measure the calls
 
-# For this branch alone: all of the voice with its real models, on another computer than the one it was made on. Nothing is
-# published. It goes again before this work is handed over.
+# For this branch alone: how surely the name is heard, and how often NEXUS only thinks so, with the real hearing behind the
+# detector. Nothing is published. It goes again before this work is handed over.
 on:
   push:
     branches: ['work/voice']
@@ -9,74 +9,61 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
-concurrency:
-  group: measure
-  cancel-in-progress: true
+env:
+  GH_TOKEN: ${{ github.token }}
+  HF_HUB_DISABLE_PROGRESS_BARS: '1'
+  PYTHONUNBUFFERED: '1'
+  # The voices that nothing was taught with were said in the first two. In the third four detectors learned, each from
+  # another seed.
+  FIRST: '52334862792'
+  SECOND: '52346204011'
+  TAUGHT: '52352671709'
+
+defaults:
+  run:
+    working-directory: scripts/wake
 
 jobs:
-  rooms:
-    name: Rooms (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    defaults:
-      run:
-        working-directory: backend
-        shell: bash
-    env:
-      PYTHONUTF8: '1'
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: backend/pyproject.toml
-      - run: pip install -e ".[voice,documents,vision,windows,dev]"
-      - run: python ../scripts/packs.py ../models voice ears ears-darija
-      - name: One at a time
-        env:
-          NEXUS_TEST_MODELS: ../models
-        run: |
-          export NEXUS_TEST_MODELS="$(python -c 'from pathlib import Path; print(Path("../models").resolve())')"
-          failed=0
-          for one in $(sed -n 's/^async def \(test_[a-z_0-9]*\).*/\1/p' tests/test_room.py); do
-            echo "::group::$one"
-            python -m pytest "tests/test_room.py::$one" -o faulthandler_timeout=400 -s || failed=1
-            echo "::endgroup::"
-          done
-          exit $failed
-
-  nexus:
-    name: All of NEXUS (${{ matrix.part }})
+  data:
+    name: Fetch what nothing was taught with
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [name, words, itself, after]
-    defaults:
-      run:
-        working-directory: scripts/wake
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install -e "../../backend[voice,dev]" scipy soundfile
-      - run: python ../packs.py models voice ears
-      - name: Say the words
-        if: matrix.part != 'itself'
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg && pip install -q "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
+      - name: Recordings
         run: |
-          python -m venv speak && speak/bin/pip install -q "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
-          speak/bin/python gather.py DATA voices && rm -rf DATA/packed
-          speak/bin/python -c "import speak, pathlib; speak.mixed(pathlib.Path('DATA/voices'))"
-          for part in 0 1 2 3; do speak/bin/python speak.py DATA/voices DATA/said-over $part/4 over & done
+          python - <<'END'
+          from pathlib import Path
+          import gather
+          root, real = Path("DATA"), gather.fetched
+          taught = ("dev-clean", "/train.tar", "/dev.tar")
+          gather.fetched = lambda url, packed: None if any(part in url for part in taught) else real(url, packed)
+          for step in (gather.speech, gather.talk, gather.sounds, gather.music, gather.television):
+              step(root)
+          END
+          rm -rf DATA/packed DATA/noise DATA/music DATA/people DATA/talk && du -sh DATA/*
+      - name: Voices
+        run: |
+          python gather.py DATA voices && rm -rf DATA/packed
+          python -c "import speak, pathlib; speak.mixed(pathlib.Path('DATA/voices'))"
+          for part in 0 1 2 3; do python speak.py DATA/voices DATA/said-read $part/4 read & done
           wait
           rm -rf DATA/voices
-      - name: Measure
-        run: mkdir -p DATA && python over.py nexus DATA models ${{ matrix.part }}
+          for run in $FIRST $SECOND; do gh run download $run -R ${{ github.repository }} -p 'test-*' -D tests; done
+          mkdir -p DATA/said DATA/said-fi9 && find tests | head -20
+          for folder in said said-fi9; do for one in tests/*/$folder/voices-*; do [ -e "$one" ] && cp "$one" DATA/$folder/; done; done
+          ls DATA/said | wc -l; ls DATA/said-fi9 | wc -l; ls DATA/said-read | wc -l
+          tar cf tests.tar DATA && ls -la tests.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tests
+          path: scripts/wake/tests.tar
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
