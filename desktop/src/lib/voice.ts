@@ -135,22 +135,40 @@ export function corePhase(phase: Phase, assistant: Assistant | null): Phase {
   return phase
 }
 
-const ASKED = 'nexus.handsfree.asked'
+/** What NEXUS asks once, and not every day: whether it may listen for its name, and whether to learn the voice it belongs to. */
+type Question = 'handsfree' | 'learn'
 
-/** Whether this person was already asked if NEXUS may listen for its name. It is asked once, not every day. */
-export function handsFreeAsked(): boolean {
+export function wasAsked(question: Question): boolean {
   try {
-    return localStorage.getItem(ASKED) === 'yes'
+    return localStorage.getItem(`nexus.${question}.asked`) === 'yes'
   } catch {
     return true
   }
 }
 
-export function rememberAsked(): void {
+export function rememberAsked(question: Question): void {
   try {
-    localStorage.setItem(ASKED, 'yes')
+    localStorage.setItem(`nexus.${question}.asked`, 'yes')
   } catch {
     // Nothing can be kept in this window. The question stays in Settings.
+  }
+}
+
+/** Three sentences read aloud. What is to be read comes with the state of the voice. */
+export async function learnVoice(): Promise<void> {
+  try {
+    await api.post('/voice/learn')
+  } catch (error) {
+    toast(explain(error), 'bad')
+  }
+}
+
+/** Ends the lesson. Without one, removes what NEXUS knows of the voice. */
+export async function forgetVoice(): Promise<void> {
+  try {
+    await api.remove('/voice/learn')
+  } catch (error) {
+    toast(explain(error), 'bad')
   }
 }
 
