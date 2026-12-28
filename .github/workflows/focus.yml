@@ -1,0 +1,14 @@
+name: Does a small window take the keyboard
+on:
+  push:
+    branches: ['look/focus']
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo run --release
+        working-directory: probe
