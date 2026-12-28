@@ -940,6 +940,26 @@ async def test_a_path_that_names_its_folder_again_is_read_from_there(desk: Desk)
     assert plan is not None and plan.steps[0].data["output"].strip() == "inside"
 
 
+@pytest.mark.parametrize("goes", ["cd shop && ", "cd ./shop; ", 'cd "Documents/shop" && '])
+async def test_a_command_that_goes_where_it_already_is(desk: Desk, goes: str) -> None:
+    """A real model asked for `cd shop && npm install` to be run in shop, was told that there is no shop, and gave up."""
+    shop = desk.home / "Documents" / "shop"
+    shop.mkdir()
+    (shop / "words.py").write_text("print('here')")
+    desk.plays([("shell.run", {"command": f"{goes}{PYTHON} words.py", "folder": "Documents/shop"})], "Here.")
+    plan, _ = await desk.ask("run words.py in my shop project and tell me what it says, would you")
+    assert states(plan) == [("shell.run", "done")]
+    assert plan is not None and plan.steps[0].params["command"] == f"{PYTHON} words.py"
+    # A folder of the same name inside it is another place, and is gone to.
+    (shop / "Documents" / "shop").mkdir(parents=True)
+    (shop / "shop").mkdir()
+    for inside in (shop / "shop", shop / "Documents" / "shop"):
+        (inside / "words.py").write_text("print('inside')")
+    desk.plays([("shell.run", {"command": f"{goes}{PYTHON} words.py", "folder": "Documents/shop"})], "Inside.")
+    plan, _ = await desk.ask("run words.py again in my shop project and tell me what it says")
+    assert plan is not None and plan.steps[0].data["output"].strip() == "inside"
+
+
 async def test_a_file_that_was_missed_is_shown_to_the_model(desk: Desk) -> None:
     """A real model wrote a script, ran it in the wrong folder, and said that the file does not exist."""
     (desk.home / "Documents" / "notes.txt").write_text("one two three")

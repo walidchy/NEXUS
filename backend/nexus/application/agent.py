@@ -571,7 +571,7 @@ class Agent:
         return {**arguments, "only": ", ".join(named)} if named else arguments
 
     def _from_there(self, arguments: dict[str, Any]) -> dict[str, Any]:
-        """`python Documents/words.py`, to be run in Documents, is `python words.py` there."""
+        """`python Documents/words.py`, to be run in Documents, is `python words.py` there, and `cd Documents` nothing."""
         try:
             folder = self._box.places.locate(str(arguments.get("folder") or "~"))
         except Forbidden:
@@ -582,7 +582,16 @@ class Agent:
             twice = path.parts[0] == folder.name and not (folder / path).exists() and (folder.parent / path).is_file()
             return str(path.relative_to(folder.name)) if twice else said[0]
 
-        return {**arguments, "command": _A_PATH.sub(seen_from_there, str(arguments.get("command", "")))}
+        command = str(arguments.get("command", ""))
+        if goes := _GOES_TO.match(command):
+            place = Path(goes[1].strip("\"'"))
+            if (
+                not place.is_absolute()
+                and folder.parts[-len(place.parts) :] == place.parts
+                and not (folder / place).exists()
+            ):
+                command = command[goes.end() :]
+        return {**arguments, "command": _A_PATH.sub(seen_from_there, command)}
 
     def _has_read(self, plan: Plan, arguments: dict[str, Any]) -> bool:
         """Whether this task knows all of the file it is about to write: it read it whole, or made it."""
@@ -683,6 +692,8 @@ def _plainly(text: str) -> str:
     return re.sub(r"(?<=\d)[\s\u202f\u00a0]+(?=\d)", "", text).casefold()
 
 
+# `cd shop && npm install`: a real model asks for it to be run in shop as well, where there is no shop.
+_GOES_TO = re.compile(r"\s*cd\s+(?:/d\s+)?(\"[^\"]+\"|'[^']+'|[^\s;&|]+)\s*(?:&&|;|\n)\s*(?=\S)")
 _A_PATH = re.compile(r"[^\s\"'`;|&<>]+[\\/][^\s\"'`;|&<>]+")
 _A_FILE = re.compile(r"[\w()-]+(?:\.[\w()-]+)*\.\w{1,5}\b")
 
