@@ -370,9 +370,8 @@ class Session:
         return change, list(self._finished())
 
     def _fades(self) -> bool:
-        rows = self._recent[-int(_WORDS * RATE) :]
-        rows = rows[len(rows) % _WINDOW :].reshape(-1, _WINDOW)
-        loud = np.sqrt((rows**2).mean(axis=1))
+        words = self._recent[-int(_WORDS * RATE) :]
+        loud: np.ndarray = np.sqrt((words[len(words) % _WINDOW :].reshape(-1, _WINDOW) ** 2).mean(axis=1))
         return len(loud) > 0 and bool(loud[-round(_PAUSE * RATE / _WINDOW) :].max() < loud.max() * _SOFTER)
 
     def mark(self) -> None:
@@ -430,8 +429,8 @@ def _onset(sound: np.ndarray, at: int) -> int:
     return at - (last - begin) * _STEP
 
 
-# From here on the detector of its name thinks it more likely that NEXUS was called than not.
-HALF_SURE = 0.5
+# How sure the detector of its name is that NEXUS was called, from 0 to 1: more likely than not, and hardly in doubt.
+HALF_SURE, NEARLY_SURE = 0.5, 0.85
 # "Nexus" is often written as another word that sounds like it. These count only before a clear order.
 _MAYBE = ("next", "next is", "nex", "nexa", "nixes", "texas")
 # What may come before the name in a call, in the three languages and as the hearing writes it.
@@ -449,7 +448,7 @@ _CALLING = frozenset(
 _ABOUT = frozenset(
     re.findall(
         r"\w+",
-        """know knows knew called name named is was about like likes with for of from saw see watched met love
+        """know knows knew called name named is was about like likes with for of from saw see watched met love ask
         connais connait appelle est cest vu voir avec pour de du sur comme aime parle chez
         kan3ref kat3ref chft smito smitou dyal m3a 3la b7al
         كنعرف كتعرف كيعرف شفت سميتو ديال مع على بحال""",
@@ -531,16 +530,19 @@ def is_call(text: str, sure: float) -> bool:
     """Whether the hearing found the name in a sound of which the small detector was only so `sure`, from 0 to 1.
 
     The sound ends where the detector thought that it was called, and there the name has to be, once or twice: a hearing
-    that expects a name makes a row of them of some noises. What was said before it does not matter to a detector that was
-    at least half sure: that may be a television, or what an accent makes of “hey”. To one that was not, a name with nothing
-    before it may be a noise as well, and “Do you know Jarvis?” is somebody talking about it.
+    that expects a name makes a row of them of some noises. What stands before it is a television, or what an accent makes of
+    “hey”, and does not matter, unless it is a word with which people talk about somebody: “Do you know Jarvis?” calls
+    nobody, as long as the detector was not nearly sure. A name with nothing before it may be a noise as well, so the
+    detector has to be half sure of it.
     """
     words = [fold(word) for word in re.findall(r"[^\W_]+", text)]
     names = [_is_name(word, 80) for word in words]
     if not names or not names[-1] or sum(names) > 2:
         return False
     before = words[: len(words) - (2 if names[-2:] == [True, True] else 1)]
-    return sure >= HALF_SURE or (bool(before) and before[-1] not in _ABOUT)
+    if before:
+        return sure >= NEARLY_SURE or before[-1] not in _ABOUT
+    return sure >= HALF_SURE
 
 
 def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:

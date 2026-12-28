@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [calls, hours, quiet, owner, more, near]
+        what: [calls, hours, quiet, owner, more, last, near]
         when: [now, before]
         exclude:
           - what: owner
@@ -46,9 +46,9 @@ jobs:
       - run: python ../packs.py models voice ears print
       - name: Fetch
         run: |
-          if [ ${{ matrix.what }} = more ]; then
+          if [ ${{ matrix.what }} = more ] || [ ${{ matrix.what }} = last ]; then
             sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg
-            python gather.py DATA more && rm -rf DATA/packed && du -sh DATA/more-test/*
+            python gather.py DATA ${{ matrix.what }} && rm -rf DATA/packed && du -sh DATA/*-test/*
           elif [ ${{ matrix.what }} = near ]; then
             python -m venv speak && speak/bin/pip install -q "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
             speak/bin/python gather.py DATA voices && rm -rf DATA/packed

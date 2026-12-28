@@ -217,8 +217,10 @@ def test_the_name_is_known_the_way_this_hearing_writes_it(heard: str, order: str
         ("Fejok Jarvis.", 0.2, True),  # what an accent makes of “fi9”
         ("and now the weather. Wake up the Jarvis.", 0.2, True),  # a television was heard before it
         ("Hey Jarvis. Jarvis.", 0.2, True),
-        ("Do you know Jarvis?", 0.4, False),  # it is talked about
-        ("Tu connais Jarvis ?", 0.4, False),
+        ("Do you know Jarvis?", 0.7, False),  # it is talked about
+        ("Tu connais Jarvis ?", 0.7, False),
+        ("C'est Jarvis.", 0.7, False),
+        ("This is Jarvis.", 0.95, True),  # what a clear call became next to a television
         ("I watched Jarvis yesterday.", 0.9, False),
         ("Jarvis Jarvis Jarvis Jarvis", 0.9, False),  # what the hearing makes of a noise when it repeats itself
         ("Jarvis.", 0.6, True),

@@ -3,7 +3,8 @@
     python called.py calls DATA <models> [folder of the detectors]      by voices that nothing was taught with
     python called.py quiet DATA <models> [folder of the detectors]      the same, softer and softer, as from far away
     python called.py hours DATA <models> [folder of the detectors]      people, television and music, and nobody who calls
-    python called.py more DATA <models> [folder of the detectors]       the same with another day of recordings, at the end
+    python called.py more DATA <models> [folder of the detectors]       the same with another day of recordings
+    python called.py last DATA <models> [folder of the detectors]       and with a third one, when everything has been chosen
     python called.py near DATA <models> [folder of the detectors]       sentences made to be mistaken for a call
     python called.py owner DATA <models> [folder of the detectors]      calls and hours, by a NEXUS that has learned a voice
 
@@ -11,8 +12,8 @@
 detectors are those of NEXUS, or `wake.npz` and `fi9.npz` in a folder of their own.
 
 A sound the detector is sure of wakes NEXUS at once. One that may have been a call is read by the hearing, and wakes it
-when it ends with its name (`nexus.voice.assistant`). Of what is hardly like a call at most six are read in ten minutes, so a
-television that goes on for hours is followed with that rule too.
+when it ends with its name (`nexus.voice.assistant`). So is one that came out of the middle of a sentence. Of what is hardly
+like a call at most six are read in ten minutes, so a television that goes on for hours is followed with that rule too.
 """
 
 import os
@@ -35,7 +36,7 @@ from nexus.voice import assistant
 from nexus.voice.engine import is_call
 from nexus.voice.hearing import Parakeet
 from nexus.voice.owner import Numbers, Owner
-from nexus.voice.wake import MODELS, Ears, Head, Listener
+from nexus.voice.wake import MODELS, Ears, Head, Heard, Listener
 
 PHRASES = ("hey_jarvis", "wake_up_jarvis", "fi9_jarvis")
 ASKED_FOR = ("hey_nexus",)  # it is not listened for until somebody turns it on, so it is measured by itself
@@ -76,6 +77,7 @@ class Hearing:
             self._listener.forget()
             self._past: deque[Pcm] = deque(maxlen=assistant._PAST)
             self._read_at: deque[float] = deque(maxlen=assistant._LOOKS)
+            self._later: tuple[Heard, float] | None = None
             self._at = 0
         for begin in range(0, len(sound) - BLOCK + 1, BLOCK):
             block = sound[begin : begin + BLOCK]
@@ -83,23 +85,28 @@ class Hearing:
             if self.one_level:
                 block = at_one_level(self._past)
             self._at += BLOCK
-            heard = self._listener.hear(block)
-            if heard and owner is not None:
-                call = list(self._past)[-round(assistant.THE_CALL * RATE / BLOCK) :]
-                heard = assistant.weighed(
-                    heard, float(self.voices.numbers(np.concatenate(call).astype(np.float32) / 32768) @ owner)
-                )
-            if heard is None:
+            now = self._at / RATE
+            if heard := self._listener.hear(block):
+                like = None if owner is None else self._like(owner)
+                heard = assistant.weighed(heard, like, assistant.stands_alone(self._past))
+            if heard and heard.sure:
+                yield Wakes(now, heard.phrase, True, heard.score)
                 continue
-            if heard.sure:
-                yield Wakes(self._at / RATE, heard.phrase, True, heard.score)
+            if heard and heard.early:
+                self._later = heard, now + assistant._ITS_END
                 continue
-            if assistant.worth_reading(heard, self._at / RATE, self._read_at):
-                self._read_at.append(self._at / RATE)
+            if self._later and now >= self._later[1]:
+                heard, self._later = self._later[0], None
+            if heard and assistant.worth_reading(heard, now, self._read_at):
+                self._read_at.append(now)
                 self.read += 1
                 text = self._reads.read(np.concatenate(self._past).astype(np.float32) / 32768, "")
                 if is_call(text, heard.score):
-                    yield Wakes(self._at / RATE, heard.phrase, False, heard.score, text)
+                    yield Wakes(now, heard.phrase, False, heard.score, text)
+
+    def _like(self, owner: Numbers) -> float:
+        call = list(self._past)[-round(assistant.THE_CALL * RATE / BLOCK) :]
+        return float(self.voices.numbers(np.concatenate(call).astype(np.float32) / 32768) @ owner)
 
 
 def at_one_level(past: Iterable[Pcm]) -> Pcm:
@@ -212,11 +219,11 @@ SETS = {
     "a television": "television-test",
 }
 ANOTHER_DAY = {
-    "people reading aloud, English": "more-test/english",
-    "people reading aloud, French": "more-test/french",
-    "Moroccans talking": "more-test/darija",
-    "music, eight kinds": "more-test/music",
-    "a television": "more-test/television",
+    "people reading aloud, English": "english",
+    "people reading aloud, French": "french",
+    "Moroccans talking": "darija",
+    "music, eight kinds": "music",
+    "a television": "television",
 }
 
 
@@ -353,8 +360,8 @@ if __name__ == "__main__":
         owner(first, second, own)
     elif what == "near":
         near(first, second, own)
-    elif what == "more":
-        hours(first, second, own, sets=ANOTHER_DAY)
+    elif what in {"more", "last"}:
+        hours(first, second, own, sets={name: f"{what}-test/{folder}" for name, folder in ANOTHER_DAY.items()})
     else:
         hours(first, second, own)
         print("the same for", *ASKED_FOR)

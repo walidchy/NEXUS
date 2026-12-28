@@ -1,6 +1,6 @@
 """Fetches everything the wake-phrase detector is trained and tested with, into one folder.
 
-    python gather.py <folder> [voices speech talk sounds music television hands rooms devices more]
+    python gather.py <folder> [voices speech talk sounds music television hands rooms devices more last]
 
 It leaves these folders there, or only those that were named:
 
@@ -22,7 +22,8 @@ It leaves these folders there, or only those that were named:
     devices/      what real computers and telephones play, and what their own microphones hear of it, to train with
     devices-dev/  the same, from other devices, to choose with
     devices-test/ the same, from other devices again, to test with           (all three from the AEC Challenge)
-    more-test/    another day of people, music and television, to look at once when everything has been chosen
+    more-test/    another day of people, music and television, a day and a half long
+    last-test/    a third one, as long, to look at once when everything has been chosen
 
 About 24 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
 It needs `git`, `ffmpeg`, `huggingface_hub`, `soundfile`, `scipy`, `pyarrow` and `onnx`. Nothing of this is part of NEXUS: only the small
@@ -89,12 +90,23 @@ SPEECH = "https://www.openslr.org/resources/12/{}.tar.gz"
 # FLEURS, CC BY 4.0: sentences read aloud by many people, in the languages NEXUS hears most.
 TALK = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/{}/audio/{}.tar.gz"
 DARIJA = "Morocco-MITNRA-Labs/DarijaCS-asr-eval"  # CC BY 4.0, most of it as a telephone makes it
-# Another day of recordings, to look at once, when everything has been chosen: books read aloud in English and in French
-# (CC BY 4.0), Moroccans (Apache-2.0), and music of the Free Music Archive (CC, each piece its own).
+# Two more days of recordings: books read aloud in English and in French (CC BY 4.0), Moroccans (Apache-2.0), and music of
+# the Free Music Archive (CC, each piece its own). The last one is for the end, when everything has been chosen.
+BOOKS, MOROCCANS = "facebook/multilingual_librispeech", "adiren7/darija_speech_to_text"
+SONGS = "benjamin-paine/free-music-archive-small"
 MORE = {
-    "french": ("facebook/multilingual_librispeech", "french/test-*.parquet"),
-    "darija": ("adiren7/darija_speech_to_text", "data/validation-*.parquet"),
-    "music": ("benjamin-paine/free-music-archive-small", "data/train-00000-of-00015.parquet"),
+    "more-test": {
+        "english": "test-other",
+        "french": (BOOKS, "french/test-*.parquet"),
+        "darija": (MOROCCANS, "data/validation-*.parquet"),
+        "music": (SONGS, "data/train-00000-of-00015.parquet"),
+    },
+    "last-test": {
+        "english": "dev-other",
+        "french": (BOOKS, "french/dev-*.parquet"),
+        "darija": (MOROCCANS, "data/train-00000-of-00003.parquet"),
+        "music": (SONGS, "data/train-00001-of-00015.parquet"),
+    },
 }
 SOUNDS = "https://github.com/karolpiczak/ESC-50/archive/master.zip"
 MUSIC = ("marsyas/gtzan", "data/genres.tar.gz")
@@ -352,13 +364,18 @@ def over_music(people: list[Path], songs: Path, target: Path, count: int) -> Non
     print(target.name, count, "recordings", flush=True)
 
 
-def more(root: Path) -> None:
-    there = root / "more-test"
-    books("test-other", there / "english", root / "packed")
-    for folder, (name, files) in MORE.items():
-        if not (there / folder).is_dir():
-            table(name, files, there / folder, root / "packed" / folder)
-    over_music([there / name for name in ("english", "french", "darija")], there / "music", there / "television", 360)
+def more(root: Path, day: str = "more-test") -> None:
+    for folder, place in MORE[day].items():
+        if isinstance(place, str):
+            books(place, root / day / folder, root / "packed")
+        elif not (root / day / folder).is_dir():
+            table(*place, root / day / folder, root / "packed" / day / folder)
+    people = [root / day / name for name in ("english", "french", "darija")]
+    over_music(people, root / day / "music", root / day / "television", 360)
+
+
+def last(root: Path) -> None:
+    more(root, "last-test")
 
 
 def rooms(root: Path) -> None:
@@ -418,7 +435,7 @@ def devices(root: Path) -> None:
 
 
 if __name__ == "__main__":
-    all_ = (voices, speech, talk, sounds, music, television, hands, rooms, devices, more)
+    all_ = (voices, speech, talk, sounds, music, television, hands, rooms, devices, more, last)
     for step in all_:
         if len(sys.argv) < 3 or step.__name__ in sys.argv[2:]:
             step(Path(sys.argv[1]))

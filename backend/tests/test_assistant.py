@@ -17,7 +17,17 @@ from nexus.bootstrap import Nexus
 from nexus.domain.language.arabic import is_arabic
 from nexus.domain.language.types import Language
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
-from nexus.voice.assistant import Assistant, Mode, back_to, envelope, levels, pieces, weighed, worth_reading
+from nexus.voice.assistant import (
+    Assistant,
+    Mode,
+    back_to,
+    envelope,
+    levels,
+    pieces,
+    stands_alone,
+    weighed,
+    worth_reading,
+)
 from nexus.voice.claps import Pair
 from nexus.voice.engine import Heard as Understood
 from nexus.voice.engine import VoiceError
@@ -30,6 +40,7 @@ from tests.fake_sound import FakeEcho, FakeLoudspeaker, FakeMicrophone
 # the voice of NEXUS, come back, saying something like its name.
 CALL, OWN, PERHAPS, CLAPS, SPEECH, FAR = 900, 800, 700, 500, 300, 75
 RINGS = 20  # what a room still answers when nobody speaks any more
+TALK = 600  # somebody says something that nobody calls NEXUS with
 
 
 def block(kind: int, count: int = 1) -> np.ndarray:
@@ -1611,7 +1622,7 @@ async def test_a_call_in_another_voice_is_read_before_it_counts(room: Room, read
     room.engine.owner.known, room.engine.owner.like = True, 0.05
     await room.set(microphone=True, wake_word=True)
     room.engine.next.append(read)
-    await room.hear(0, 0, CALL)
+    await room.hear(0, 0, CALL, 0, 0, 0)
     await room.settle()
     assert room.engine.next == []
     assert (room.mode is not Mode.SLEEPING) is wakes
@@ -1650,6 +1661,41 @@ def test_what_a_voice_adds_to_something_like_a_call(score: float, like: float | 
     assert ("nothing" if found is None else "a call" if found.sure else "read") == becomes
 
 
+@pytest.mark.parametrize(("before", "alone"), [(0, True), (200, True), (450, False), (900, False)])
+def test_who_calls_begins_to_speak(before: int, alone: bool) -> None:
+    call = [block(kind) for kind in (*[0] * 6, *[900] * 10, 0, 0)]
+    assert stands_alone([*[block(before)] * 14, *call]) is alone
+    assert stands_alone(call), "nothing was heard before it"
+
+
+def test_a_clear_call_in_the_middle_of_a_sentence_is_read_when_its_name_is_over() -> None:
+    found = weighed(Heard("hey_jarvis", 0.97), None, alone=False)
+    assert found == Heard("hey_jarvis", 0.97, sure=False, known=True, early=True)
+    assert weighed(Heard("hey_jarvis", 0.97), 0.6, alone=False) == found, "whoever said it"
+
+
+@pytest.mark.parametrize(
+    ("read", "wakes"), [("he said stop it. Hey Jarvis.", True), ("Je vous en supplie, arrêtez.", False)]
+)
+async def test_what_sounds_like_a_call_in_the_middle_of_a_sentence_is_read_first(
+    room: Room, read: str, wakes: bool
+) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.engine.next.append(read)
+    await room.hear(*[TALK] * 26, CALL)
+    assert room.mode is Mode.SLEEPING and room.engine.next == [read], "the name may not be over yet"
+    await room.hear(0, 0, 0)
+    await room.settle()
+    assert room.engine.next == []
+    assert (room.mode is not Mode.SLEEPING) is wakes
+
+
+async def test_a_call_after_a_quiet_moment_is_answered_at_once_although_somebody_was_speaking(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    await room.hear(*[TALK] * 20, *[0] * 26, CALL)
+    assert room.mode is Mode.LISTENING
+
+
 def test_what_is_hardly_like_a_call_is_read_six_times_in_ten_minutes_at_most() -> None:
     read_at = deque([0.0, 1.0, 2.0, 3.0, 4.0, 5.0], maxlen=6)
     faint, likely = Heard("hey_jarvis", 0.3, sure=False), Heard("hey_jarvis", 0.6, sure=False)
@@ -1659,11 +1705,11 @@ def test_what_is_hardly_like_a_call_is_read_six_times_in_ten_minutes_at_most() -
     assert worth_reading(replace(faint, known=True), 60.0, read_at), "and so is the voice of its owner"
 
 
-def test_where_nothing_can_be_read_the_detector_decides_alone() -> None:
+def test_the_better_the_hearing_knows_the_name_the_more_waits_for_it() -> None:
     known, phrases = heads(), ("hey_jarvis", "wake_up_jarvis", "fi9_jarvis")
-    with_a_hearing, alone = levels(known, phrases), levels(known, phrases, hears=False)
-    assert set(with_a_hearing) == set(alone) == set(phrases)
-    assert all(alone[name] < with_a_hearing[name] for name in phrases)
+    european, darija, none = (levels(known, phrases, hears) for hears in ("european", "darija", ""))
+    assert set(european) == set(darija) == set(none) == set(phrases)
+    assert all(none[name] < darija[name] <= european[name] for name in phrases)
 
 
 async def test_a_voice_that_is_known_allows_nothing(room: Room, shop: str) -> None:

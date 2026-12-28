@@ -85,6 +85,13 @@ _PAUSE_WITHIN, _BACK = 1.5, 0.6
 _CALLED_WITHIN = 1.5  # seconds in which somebody must have spoken for a call over its voice to be theirs
 # Seconds of the room that are compared with the voice of the owner, when something like a call was heard.
 THE_CALL = 1.3
+# Who calls begins to speak. What sounds like a call in the middle of a sentence is read before it counts: “arrêtez” was one,
+# in a book that was read aloud. A call is over in so many seconds, and the time before it, again in seconds, has to be so
+# many decibels quieter than the name was.
+_IS_OVER, _TIME_BEFORE, _NAME_TAKES, _QUIETER = 1.44, 0.64, 1.12, 10.0
+_ITS_END = (
+    0.2  # seconds until the name is over, when the detector was sure before that. What is read has to end with it
+)
 # “Learn my voice”: how often a sentence may be read aloud again, and how long NEXUS waits for it.
 _TRIES, _SAY_WITHIN = 4, 40.0
 # The last seconds of a question for permission, “shall I?”: what it is for has been said, and a yes may follow. What is
@@ -246,6 +253,7 @@ class Assistant:
         self._recent: deque[Pcm] = deque(maxlen=_PAST)
         # Something like a call, until the hearing has read what it was, and the sound that came meanwhile.
         self._perhaps: Heard | None = None
+        self._later: tuple[Heard, float] | None = None
         self._reading_call: asyncio.Task[None] | None = None
         self._meanwhile: list[Pcm] = []
         self._read_at: deque[float] = deque(maxlen=_LOOKS)
@@ -452,7 +460,7 @@ class Assistant:
 
     def _tune(self) -> None:
         voice = self._settings.current.voice
-        wanted = (voice.wake_word, voice.phrases, voice.claps, self._engine.owner.known, self._hears)
+        wanted = (voice.wake_word, voice.phrases, voice.claps, self._engine.owner.known, self._hears and voice.hears)
         if wanted != self._tuned:
             self._tuned = wanted
             self._listener, self._claps = self._detectors(voice, voice.phrases if voice.wake_word else (), voice.claps)
@@ -461,7 +469,7 @@ class Assistant:
         self, voice: Voice, phrases: Sequence[str], claps: bool
     ) -> tuple[Listener | None, Claps | None]:
         heads = self._engine.wake_heads() if phrases else []
-        sure = levels(heads, phrases, self._hears)
+        sure = levels(heads, phrases, voice.hears if self._hears else "")
         perhaps = dict.fromkeys(sure, _PERHAPS_MINE if self._engine.owner.known else _PERHAPS)
         listener = Listener(self._ears, heads, sure, perhaps) if heads else None
         return listener, Claps(CLAP_SENSITIVITY) if claps else None
@@ -561,7 +569,7 @@ class Assistant:
         if mode is Mode.SLEEPING or mode in _HEARS:
             # Its name is a call whenever it is said, also in a conversation that is open already. Somebody who
             # hid the window, or was away, calls again and is answered again. Claps count while nobody speaks.
-            called = await asyncio.to_thread(self._called, block, now, mode in {Mode.SLEEPING, Mode.LISTENING})
+            called = await asyncio.to_thread(self._called, block, now, mode)
             # A second call right after the first is its echo, or the same claps once more.
             taken = bool(called) and now - self._called_at >= WAKE_COOLDOWN
             if called:
@@ -604,17 +612,17 @@ class Assistant:
         self._recorder.clip()
         self._show(called=True)
 
-    def _called(self, block: Pcm, now: float, claps: bool = True) -> tuple[By, str] | None:
+    def _called(self, block: Pcm, now: float, mode: Mode) -> tuple[By, str] | None:
         heard: Heard | None = self._listener.hear(block) if self._listener else None
         clapped = bool(self._claps and self._hears_claps(self._claps, block))
         if self._alone(now):
             return None
-        heard = heard and self._whose(heard)
+        heard = heard and self._weighed(heard, mode is Mode.SLEEPING)
         self._perhaps = None if heard is None or heard.sure else heard
         if heard and heard.sure:
             self._score = round(float(heard.score), 3)
             return "phrase", heard.phrase
-        return ("claps", "") if clapped and claps else None
+        return ("claps", "") if clapped and mode in {Mode.SLEEPING, Mode.LISTENING} else None
 
     def _hears_claps(self, claps: Claps, block: Pcm) -> bool:
         """Whether two claps have just been heard, in the sound as it was before the computer cleaned it, if there is that."""
@@ -631,13 +639,15 @@ class Assistant:
             self._recorder.note("claps", against=against, plain=self._has_plain, **facts)
         return heard
 
-    def _whose(self, heard: Heard) -> Heard | None:
-        """Something like a call, weighed by the voice it was said in, if NEXUS knows the one it belongs to."""
-        blocks = list(self._recent)[-round(THE_CALL / _BLOCK_SECONDS) :]
+    def _weighed(self, heard: Heard, at_rest: bool) -> Heard | None:
+        """Something like a call, weighed by the voice it was said in, if NEXUS knows the one it belongs to, and at rest by
+        whether it was said by itself."""
+        past = list(self._recent)
+        blocks = past[-round(THE_CALL / _BLOCK_SECONDS) :]
         like = self._engine.owner.alike(np.concatenate(blocks).astype(np.float32) / np.float32(32768))
         if like is not None:
             self._recorder.note("voice", like=round(like, 2), score=heard.score)
-        return weighed(heard, like)
+        return weighed(heard, like, not (at_rest and self._hears) or stands_alone(past))
 
     def _look_again(self, block: Pcm, now: float) -> None:
         """The detector heard something like a call. The hearing reads the last moments, and NEXUS wakes if it was
@@ -646,6 +656,11 @@ class Assistant:
             self._meanwhile.append(block)
             return
         heard, self._perhaps = self._perhaps, None
+        if heard and heard.early:
+            self._later = heard, now + _ITS_END
+            return
+        if self._later and now >= self._later[1]:
+            heard, self._later = self._later[0], None
         if (
             heard is None
             or not worth_reading(heard, now, self._read_at)
@@ -1805,7 +1820,7 @@ class Assistant:
         assert trial is not None
         (listener, claps), missed = self._try_tools, trial.missed
         heard = await asyncio.to_thread(listener.hear, block) if listener else None
-        heard = heard and await asyncio.to_thread(self._whose, heard)
+        heard = heard and await asyncio.to_thread(self._weighed, heard, True)
         sure = heard is not None and heard.sure
         # What may have been a call is read here too, and counted when it was one.
         self._perhaps = None if sure else heard
@@ -1851,18 +1866,19 @@ def _plan_of(reply: Reply | None) -> str:
 
 _TO_COME = (StepState.PENDING, StepState.WAITING)
 
-# How sure the detector has to be to wake NEXUS by itself. “Wake up Jarvis” is long, and little else sounds like it. Chosen
-# from the calls by mistake in `scripts/wake`, where the hearing reads what is below.
-_SURE, _SURE_OF = 0.95, {"wake_up_jarvis": 0.85, "fi9_jarvis": 0.9}
-_ALONE = 0.8  # the same for all, where no hearing is installed that could read the rest
+# How sure the detector has to be to wake NEXUS by itself. The hearing reads what is below. That for English and French knows
+# the name well, and most calls may wait for it. “Wake up Jarvis” need not: it is long, and little else sounds like it. The
+# one for Darija knows the name less well, and where none is installed nothing can be read. Chosen in `scripts/wake`.
+_SURE = {"hey_jarvis": 0.95, "wake_up_jarvis": 0.85, "fi9_jarvis": 0.9, "hey_nexus": 0.95}
+_SURE_WITH = {"darija": 0.85, "": 0.8}
 # From here on it may have been a call, and the hearing reads what was said. The second is for the voice it belongs to.
 _PERHAPS, _PERHAPS_MINE = 0.2, 0.1
 
 
-def levels(heads: list[Head], phrases: Sequence[str], hears: bool = True) -> dict[str, float]:
-    """From which score on each phrase that is listened for is a call at once."""
+def levels(heads: list[Head], phrases: Sequence[str], hears: str = "european") -> dict[str, float]:
+    """From which score on each phrase that is listened for is a call at once. `hears` is the hearing that reads the rest."""
     names = [name for head in heads for name in head.names if name in phrases]
-    return {name: _SURE_OF.get(name, _SURE) if hears else _ALONE for name in names}
+    return {name: _SURE_WITH.get(hears, _SURE[name]) for name in names}
 
 
 # How much a voice has to be like the owner's to be taken for it, and below what it is somebody else's. In the owner's voice
@@ -1870,17 +1886,26 @@ def levels(heads: list[Head], phrases: Sequence[str], hears: bool = True) -> dic
 _MINE, _ANOTHER, _SURE_OF_MINE = 0.35, 0.25, 0.8
 
 
-def weighed(heard: Heard, like: float | None) -> Heard | None:
-    """What the voice says about something like a call. `like` is how much it is that of the owner, None if nobody knows.
+def weighed(heard: Heard, like: float | None, alone: bool = True) -> Heard | None:
+    """What else there is to say about something like a call. `like` is how much its voice is that of the owner, None if
+    nobody knows. `alone` is whether it was said by itself.
 
     In the owner's voice less of a likeness to the name is enough, to wake NEXUS and to be read, however often there was
-    something to read. In another voice, a guest's or a television's, nothing wakes it before the hearing has read the name.
-    """
-    if like is not None and like >= _MINE:
-        return replace(heard, known=True, sure=heard.sure or heard.score >= _SURE_OF_MINE)
-    if heard.sure:
-        return heard if like is None or like >= _ANOTHER else replace(heard, sure=False, known=True)
-    return heard if heard.score >= _PERHAPS else None
+    something to read. In another voice, a guest's or a television's, and in the middle of a sentence, nothing wakes it
+    before the hearing has read the name."""
+    mine, another = like is not None and like >= _MINE, like is not None and like < _ANOTHER
+    if heard.sure or (mine and heard.score >= _SURE_OF_MINE):
+        at_once = alone and not another
+        return replace(heard, sure=at_once, known=mine or not at_once, early=heard.sure and not at_once)
+    return replace(heard, known=mine) if mine or heard.score >= _PERHAPS else None
+
+
+def stands_alone(past: Sequence[Pcm]) -> bool:
+    """Whether the room was quiet before a call that has just been heard. `past` are the last blocks, the call included."""
+    loud = [float(np.sqrt(np.mean(np.square(block, dtype=np.float64)))) for block in past]
+    over, time_before, name = (round(seconds / _BLOCK_SECONDS) for seconds in (_IS_OVER, _TIME_BEFORE, _NAME_TAKES))
+    before = loud[:-over][-time_before:]
+    return not before or max(before) <= max(loud[-name:]) * 10 ** (-_QUIETER / 20)
 
 
 def worth_reading(heard: Heard, now: float, read_at: Sequence[float]) -> bool:
