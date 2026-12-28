@@ -1,0 +1,34 @@
+name: A look at Notepad
+on:
+  push:
+    branches: ['look/notepad*']
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - run: pip install -e ".[windows,dev]" pillow
+      - run: python ../scripts/look_notepad.py
+        timeout-minutes: 6
+        env:
+          PYTHONUTF8: '1'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-${{ matrix.on }}
+          path: backend/pictures
+          retention-days: 2
