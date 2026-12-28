@@ -19,12 +19,13 @@ const seconds = Number(wanted)
 const cores = cpus().length
 const port = 9333
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
-/** Asks again every half second until there is an answer, for a minute at most. */
-async function until<T>(what: string, look: () => Promise<T | undefined | null | false>, turns = 120): Promise<T> {
-  for (let turn = 0; turn < turns; turn += 1) {
+const say = (what: string): void => console.log(`${(performance.now() / 1000).toFixed(0).padStart(5)} s  ${what}`)
+/** Asks again every half second until there is an answer. */
+async function until<T>(what: string, look: () => Promise<T | undefined | null | false>, patience = 60): Promise<T> {
+  say(`waiting for ${what}`)
+  for (const began = performance.now(); performance.now() - began < patience * 1000; await pause(500)) {
     const found = await look().catch(() => undefined)
     if (found) return found
-    await pause(500)
   }
   throw new Error(`Waited in vain for ${what}`)
 }
@@ -39,6 +40,8 @@ Add-Type -Namespace Native -Name Screen -MemberDefinition '
   [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int left, int top);
+  [DllImport("user32.dll")] public static extern bool IsHungAppWindow(System.IntPtr window);
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint what, uint size, System.IntPtr value, uint how);
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);'
 $ErrorActionPreference = 'Stop'
 while ($null -ne ($line = [Console]::In.ReadLine())) {
@@ -49,8 +52,8 @@ const windows = spawn('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand
 const answers = createInterface(windows.stdout)[Symbol.asyncIterator]()
 async function shell(script: string): Promise<string> {
   windows.stdin.write(`${Buffer.from(script).toString('base64')}\n`)
-  const { value, done } = await answers.next()
-  const said = done ? 'FAILED PowerShell has ended' : Buffer.from(value, 'base64').toString()
+  const answer = await Promise.race([answers.next(), pause(60_000)])
+  const said = !answer ? 'FAILED No answer in a minute' : answer.done ? 'FAILED PowerShell has ended' : Buffer.from(answer.value, 'base64').toString()
   if (said.startsWith('FAILED')) throw new Error(`${said.slice(7)}, in: ${script.slice(0, 200)}`)
   return said
 }
@@ -59,6 +62,9 @@ async function shell(script: string): Promise<string> {
 // the environment. It is taken back at the end.
 const KEY = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
 await shell(`New-Item '${KEY}' -Force | Out-Null; Set-ItemProperty '${KEY}' -Name 'NEXUS.exe' -Value '--remote-debugging-port=${port}'`)
+// A server shows no animations, and NEXUS then holds still. On a computer that somebody uses, it moves.
+const animations = (on: number): Promise<string> => shell(`[Native.Screen]::SystemParametersInfoW(0x1043, 0, [IntPtr]${on}, 2) | Out-Null`)
+await animations(1)
 const child = spawn(program, [], { stdio: 'ignore' })
 
 /** The keys go down in this order and up again in the other. */
@@ -154,7 +160,8 @@ const LOOK = `(async () => {
   let running = requestAnimationFrame(count)
   await new Promise((done) => setTimeout(done, 4000))
   cancelAnimationFrame(running)
-  return { seen: document.visibilityState, focus: document.hasFocus(), turns: Math.round(turns / 4), core: document.querySelector('[data-renderer]')?.dataset.renderer ?? 'none' }
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  return { seen: document.visibilityState, focus: document.hasFocus(), turns: Math.round(turns / 4), core: document.querySelector('[data-renderer]')?.dataset.renderer ?? 'none', still }
 })()`
 
 /** From the call to the first picture, in milliseconds. */
@@ -171,7 +178,7 @@ const results: Record<string, unknown>[] = []
 const about: Record<string, unknown> = { processors: cores, model: cpus()[0]?.model, seconds }
 function note(row: Record<string, unknown>): void {
   results.push(row)
-  console.log(JSON.stringify(row))
+  say(JSON.stringify(row))
 }
 
 /** Leave it alone for a while in the state it is in, and write down what that cost. */
@@ -261,7 +268,7 @@ try {
 
   if (rest.includes('--think')) {
     await api('POST', '/downloads/mind-quick')
-    await until('the model', async () => (await api<{ id: string; state: string }[]>('GET', '/downloads')).find(({ id }) => id === 'mind-quick')?.state === 'ready', 1800)
+    await until('the model', async () => (await api<{ id: string; state: string }[]>('GET', '/downloads')).find(({ id }) => id === 'mind-quick')?.state === 'ready', 900)
     await api('PATCH', '/settings', { model: { provider: 'local', url: '', name: 'mind-quick' } })
     // It reads its instructions once, and is let go again.
     await until('the model to read its instructions', async () => 'engine' in (await used()).by)
@@ -281,9 +288,15 @@ try {
   await measure('closed, near the clock, the small window has been used')
   if (rest.includes('--think')) await think('the model writes, every window closed')
   note({ state: 'the small window called again', first_picture_ms: await awake('small', () => press(CONTROL, ALT, SPACE)) })
+} catch (error) {
+  process.exitCode = 1
+  say(String(error))
+  say(await shell(`Get-Process NEXUS, msedgewebview2, nexus-service, notepad -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.ProcessName) window $($_.MainWindowHandle) hung $([Native.Screen]::IsHungAppWindow($_.MainWindowHandle)) $($_.CPU) s" }`).catch(String))
 } finally {
   writeFileSync('cost.json', JSON.stringify({ ...about, results }, null, 2))
   child.kill()
-  await shell(`Remove-ItemProperty '${KEY}' -Name 'NEXUS.exe' -ErrorAction SilentlyContinue`)
+  await shell(`Remove-ItemProperty '${KEY}' -Name 'NEXUS.exe' -ErrorAction SilentlyContinue`).catch(say)
+  await animations(0).catch(say)
   windows.kill()
 }
+process.exit()
