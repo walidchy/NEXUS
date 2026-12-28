@@ -5,7 +5,7 @@ such as “stop the backend”, is an order like any other.
 
 Six of them end something, and they are not the same thing:
 
-    quiet   NEXUS stops talking. What it is doing goes on.
+    quiet   NEXUS stops talking, for good or until it has been told something. What it is doing goes on.
     stop    It stops talking, and what it is doing or asking is cancelled.
     halt    The emergency stop: every plan ends, and every program NEXUS started.
     sleep   The conversation is over. NEXUS waits for its name again.
@@ -64,11 +64,15 @@ _SAID: dict[Word, str] = {
         eteins toi|eteins|desactive toi|ferme toi|ferme la fenetre|ferme ta fenetre|cache toi|disparais|va t'en
         tfi|tfa|tfi rasek|ttfa|tefi|tefi rasek|sedd rasek|sedd|sedd la fenetre|ghber|khtafi|sir f7alek|sir b7alek""",
     "quiet": """stop talking|stop speaking|be quiet|quiet|silence|shut up|hush|enough talking
+        wait|wait a second|wait a moment|wait a minute|hold on|hang on|one second|one moment|just a second|just a moment
         tais toi|chut|arrete de parler
-        sket|skout|baraka mn lhedra|baraka mn hedra""",
+        attends|attend|attendez|attends une seconde|attends un peu|attends un instant|une seconde|un instant|deux secondes
+        sket|skout|baraka mn lhedra|baraka mn hedra
+        tsenna|tsna|stenna|tsenna chwiya|tsenna wa7ed d9i9a|wa7ed d9i9a|blati|sber|sber chwiya""",
     "stop": """stop|stop it|stop there|stop that|enough|that's enough|cancel|cancel that|cancel it|cancel this|abort
         arrete|arrete toi|arrete ca|ca suffit|annule|annule ca
-        7bes|wqef|w9ef|baraka|7bes dakchi|lghi|lghi dakchi|annuli|annuli dakchi""",
+        7bes|wqef|w9ef|baraka|7bes dakchi|lghi|lghi dakchi|annuli|annuli dakchi
+        habas|hab es|habes|habis|habus|hubs|hbes|habess""",
     "halt": """stop everything|stop everything you started|stop all of it|stop it all|emergency stop|abort everything
         cancel everything
         arrete tout|arrete tout ce que tu as lance|stoppe tout|annule tout|arret d'urgence
