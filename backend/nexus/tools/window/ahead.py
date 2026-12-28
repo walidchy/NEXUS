@@ -33,7 +33,7 @@ _AN_OPTION = re.compile(
 _TURNED_OFF = re.compile(r"\b(off|disable|desactiv\w+|stop|without|hide|sans|cache\w*)\b")
 _TO_WRITE = re.compile(
     r"\b(write|type|add|put|enter|fill|note|ecris\w*|ecrire|ajoute\w*|mets|mettre|saisis|saisir|remplis|remplir|tape\w*|"
-    r"note\w*|kteb|ktb|nkteb|zid)\b|اكتب|كتب|اضف|زيد"
+    r"note[rsz]?|kteb|ktb|nkteb|zid)\b|اكتب|كتب|اضف|زيد"
 )
 # It goes on with what stands on the page already, and is no new text of its own.
 _GOES_ON = re.compile(

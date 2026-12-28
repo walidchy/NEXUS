@@ -29,6 +29,11 @@ jobs:
           Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 20
           Get-AppxPackage Microsoft.WindowsNotepad | Select-Object Name, Version, Architecture
+      - run: python ../scripts/look_settings.py
+        if: matrix.on == 'windows-11-arm'
+        timeout-minutes: 4
+        env:
+          PYTHONUTF8: '1'
       - run: python ../scripts/look_choice.py
         timeout-minutes: 3
         env:

@@ -65,7 +65,7 @@ def saves(controls: Iterable[Control]) -> bool:
 def written(window: Window, called: str, seen: list[Control], listed: list[Control], letters: int = BESIDE) -> str:
     """What the window says, and then what can be used, each with its number."""
     names = {control.label for control in listed}
-    said = [" ".join(control.name.split()) for control in seen if control.role == "text"]
+    said = [_said(control) for control in seen if control.role == "text"]
     text = " · ".join(dict.fromkeys(line for line in said if line and line not in names))
     lines = [f"Window “{brief(window.title, 80)}” of {called}"]
     if text:
@@ -75,6 +75,12 @@ def written(window: Window, called: str, seen: list[Control], listed: list[Contr
     if len(listed) == LISTED < usable:
         lines.append(f"({usable - LISTED} more are not listed)")
     return "\n".join(lines)
+
+
+def _said(control: Control) -> str:
+    """A text, or a field that can only be read, with what is in it."""
+    name, value = control.label, " ".join(control.value.split())
+    return f"{name}: {value}" if name and value and value != name else name or value
 
 
 def _line(number: int, control: Control, letters: int) -> str:

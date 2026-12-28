@@ -43,7 +43,7 @@ _NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN = 30005, 30003, 30001, 3001
 _KEY, _HANDLE, _VALUE, _READ_ONLY, _TOGGLED, _CHOSEN, _EXPANDED = 30011, 30020, 30045, 30046, 30086, 30079, 30070
 _HAS_VALUE, _HAS_TEXT, _HAS_TOGGLE, _HAS_CHOICE, _HAS_MORE = 30043, 30040, 30041, 30036, 30028
 _PATIENCE = 15.0
-_INVOKE, _TOGGLE, _SELECT, _EXPAND, _TEXT = 10000, 10015, 10010, 10005, 10014
+_INVOKE, _TOGGLE, _SELECT, _EXPAND, _TEXT, _SET = 10000, 10015, 10010, 10005, 10014, 10002
 # The bar of the title, scroll bars and their handles, and the head of a table: they are around everything, and say nothing.
 _FRAME = frozenset({50014, 50027, 50034, 50037})
 _COMBOBOX, _EDIT, _DOCUMENT, _LIST = 50003, 50004, 50030, 50008
@@ -351,7 +351,16 @@ class WindowsHands(Hands):
             user32.ShowWindow(window, 9)
             time.sleep(0.3)
         line = 56 * (user32.GetDpiForWindow(window) or 96) / 96
-        return self._automation(lambda: self._look(window, line))
+        for turn in range(4):
+            try:
+                return self._automation(lambda: self._look(window, line))
+            except HandsError:
+                raise
+            except Exception:
+                # A window that is opening a list, or going away, has no answer for a moment.
+                time.sleep(0.2 * (turn + 1))
+        self._exists(window)
+        raise HandsError("This application does not say what is in its window.")
 
     def _look(self, window: int, line: float) -> list[Control]:
         """The tree of the window in one request, read from top to bottom. `line` is the height of a line of a form."""
@@ -462,6 +471,8 @@ class WindowsHands(Hands):
         self._type(text)
 
     def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
+        if control.role == "combobox" and self._automation(lambda: self._choose(control, text)):
+            return
         self._front(window)
         self._enter(control)
         if field := _field_with_the_cursor():
@@ -471,6 +482,28 @@ class WindowsHands(Hands):
             _send([_key(held), _key(key), _key(key, flags=2), _key(held, flags=2)])
             time.sleep(0.05)
         self._type(text)
+
+    def _choose(self, control: Control, text: str) -> bool:
+        """Put a list to this entry. Lists take no letters that a program types, but they can be told."""
+        automation, types = self._automation.client, self._automation.types
+        element = self._automation.elements.get(control.id)
+        if element is None:
+            return False
+        with contextlib.suppress(Exception):
+            value = element.GetCurrentPattern(_SET).QueryInterface(types.IUIAutomationValuePattern)
+            if not value.CurrentIsReadOnly:
+                value.SetValue(text)
+                return True
+        with contextlib.suppress(Exception):
+            shown = element.GetCurrentPattern(_EXPAND).QueryInterface(types.IUIAutomationExpandCollapsePattern)
+            shown.Expand()
+            time.sleep(0.3)
+            entry = element.FindFirst(types.TreeScope_Descendants, automation.CreatePropertyCondition(_NAME, text))
+            if entry:
+                entry.GetCurrentPattern(_SELECT).QueryInterface(types.IUIAutomationSelectionItemPattern).Select()
+            shown.Collapse()
+            return bool(entry)
+        return False
 
     def _enter(self, control: Control) -> None:
         """Put the cursor into this field."""

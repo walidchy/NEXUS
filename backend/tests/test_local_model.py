@@ -15,7 +15,7 @@ from nexus.infrastructure.hardware import Cores
 from nexus.infrastructure.llama import threads
 from nexus.providers.base import Offer, Turn
 from nexus.providers.choice import idle_for
-from nexus.providers.local import LocalModel
+from nexus.providers.local import BESIDE, LocalModel
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the pretend engine is a script with a first line")
 
@@ -210,3 +210,18 @@ async def test_the_engine_says_how_fast_it_was_also_after_it_was_let_go(bench: B
     assert await model.speed() == (16.0, 250.0)
     await model.close()
     assert await model.speed() == (16.0, 250.0)
+
+
+async def test_what_is_known_about_a_request_stands_beside_it(bench: Bench) -> None:
+    """In the same words each time the turn is sent, because the engine reads a turn that has changed anew."""
+    model, opening = bench.model(), [turn["content"] for turn in OPENING]
+    BESIDE.set(lambda said: " [Begin with app_open.]" if "Notepad" in said else "")
+    try:
+        await ask(model, "open Notepad")
+        bench.did()
+        await ask(model, "open Notepad", "Notepad is open.", "And now?")
+    finally:
+        BESIDE.set(None)
+    assert bench.did() == [[*opening, "open Notepad [Begin with app_open.]", "Notepad is open.", "And now?"]]
+    await ask(model, "open Notepad")
+    assert bench.did()[-1] == [*opening, "open Notepad"], "it was for that task, and what NEXUS says is never touched"
