@@ -98,12 +98,29 @@ async def main() -> None:
             break
         psutil.Process(module._process(front)).kill()
         time.sleep(3)
-    await host.launch(Application("notepad", "Notepad", "notepad.exe", "notepad.exe"))
-    for _ in range(100):
-        time.sleep(0.3)
-        found = [one for one in hands.windows() if one.app.casefold() == "notepad"]
+    import subprocess
+
+    new = sys.getwindowsversion().build >= 26200
+    if new:
+        asked = "Get-AppxPackage Microsoft.WindowsNotepad | ForEach-Object { $_.Name + ' ' + $_.Version + ' ' + $_.Architecture }"
+        say(subprocess.run(["powershell.exe", "-NoProfile", "-Command", asked], capture_output=True, text=True).stdout.strip())
+    family = "Microsoft.WindowsNotepad_8wekyb3d8bbwe"
+    app = (
+        Application("notepad", "Notepad", f"shell:AppsFolder\\{family}!App", "", family)
+        if new
+        else Application("notepad", "Notepad", "notepad.exe", "notepad.exe")
+    )
+    found = []
+    for turn in range(10):
+        await host.launch(app)
+        for _ in range(30):
+            time.sleep(0.4)
+            found = [one for one in hands.windows() if one.app.casefold() == "notepad"]
+            if found:
+                break
         if found:
             break
+        say("no window yet, turn", turn)
     window = found[0].id
     time.sleep(3)
     page = main_page(window)
@@ -139,6 +156,26 @@ async def main() -> None:
                 right = squeezed(now) == squeezed(text)
                 say(f"{'RIGHT' if right else 'WRONG'}  {len(text)} letters, {name}: {took:.2f} s, empty before: {not before.strip()}", "" if right else repr(now[:90]))
     say("title:", hands.windows()[0])
+    say("---------- in the middle: at the end of a text whose cursor is at the beginning")
+    hands.keys(window, "ctrl+a")
+    time.sleep(0.2)
+    replaced("first line\nsecond line")
+    time.sleep(0.5)
+    hands.keys(window, "home")
+    time.sleep(0.2)
+    handle, _ = focus()
+    result = ctypes.c_size_t()
+    send = user32.SendMessageTimeoutW
+    send(wintypes.HWND(handle), 0x000E, 0, 0, 2, 3000, ctypes.byref(result))
+    say("WM_GETTEXTLENGTH", result.value)
+    end = result.value
+    send(wintypes.HWND(handle), 0x00B1, end, end, 2, 3000, ctypes.byref(result))
+    send(wintypes.HWND(handle), 0x00C2, 1, ctypes.c_wchar_p("\r\nthird line"), 2, 3000, ctypes.byref(result))
+    time.sleep(0.5)
+    say(repr(holds(window)), hands.windows()[0])
+    hands.keys(window, "ctrl+z")
+    time.sleep(0.5)
+    say("after ctrl+z:", repr(holds(window)))
     say("---------- the box to find something, which is no window of its own")
     hands.keys(window, "ctrl+f")
     time.sleep(1.5)
