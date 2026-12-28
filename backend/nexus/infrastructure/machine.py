@@ -5,9 +5,10 @@ import os
 import platform
 import socket
 import sys
+import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import psutil
 from pydantic import BaseModel
@@ -43,6 +44,20 @@ class ProcessView(BaseModel):
     started_at: float
     # Several processes with one name, such as a browser's tabs, are shown as one line.
     count: int = 1
+    # NEXUS itself. All of its processes are one line, whatever each of them is called.
+    own: bool = False
+
+
+PartName = Literal["service", "model", "window"]
+
+
+class Part(BaseModel):
+    """One part of NEXUS, and what it takes at this moment. `cpu` is a share of the whole computer, as everywhere."""
+
+    part: PartName
+    cpu: float
+    memory_bytes: int
+    count: int
 
 
 class PortView(BaseModel):
@@ -50,6 +65,43 @@ class PortView(BaseModel):
     address: str
     pid: int | None
     process: str | None
+
+
+# The program of the window: as it is installed, and as it is built from the source.
+_WINDOW = frozenset({"nexus", "nexus-desktop"})
+_ENGINE = "llama-server"
+# Seconds between the two looks that make a share of the processor out of a sum of seconds. After a longer time the
+# last look says nothing about this moment any more.
+_APART, _STALE = 0.5, 12.0
+
+
+def own_processes() -> dict[int, tuple[PartName, psutil.Process]]:
+    """Every process of NEXUS itself, with the part it belongs to. What it runs for the user is not one of them."""
+    me = psutil.Process()
+    found: dict[int, tuple[PartName, psutil.Process]] = {me.pid: ("service", me)}
+    for child in _children(me):
+        if _called(child).startswith(_ENGINE):
+            found |= {one.pid: ("model", one) for one in (child, *_children(child, recursive=True))}
+    # The window starts the service, and the web view that draws its pages is made of half a dozen processes more.
+    with contextlib.suppress(psutil.Error):
+        parent = me.parent()
+        if parent and _called(parent) in _WINDOW:
+            below = {me.pid, *(one.pid for one in _children(me, recursive=True))}
+            family = (parent, *_children(parent, recursive=True))
+            found |= {one.pid: ("window", one) for one in family if one.pid not in below}
+    return found
+
+
+def _children(process: psutil.Process, recursive: bool = False) -> list[psutil.Process]:
+    with contextlib.suppress(psutil.Error):
+        return process.children(recursive=recursive)
+    return []
+
+
+def _called(process: psutil.Process) -> str:
+    with contextlib.suppress(psutil.Error):
+        return process.name().casefold().removesuffix(".exe")
+    return ""
 
 
 def address() -> str | None:
@@ -65,6 +117,11 @@ class Machine:
         self._last_net = self._traffic()
         self._last_at = time.monotonic()
         self._processes: dict[int, psutil.Process] = {}
+        # The seconds of the processor each process of NEXUS had used at the last look, and what came out of it.
+        self._spent: dict[int, float] = {}
+        self._looked = -_STALE
+        self._parts: list[Part] = []
+        self._looking = threading.Lock()
         psutil.cpu_percent(percpu=True)
 
     @staticmethod
@@ -121,9 +178,45 @@ class Machine:
             processes=len(psutil.pids()),
         )
 
+    def own(self) -> list[Part]:
+        """What NEXUS takes at this moment: its service, the models that run here, and its window with all it needs."""
+        with self._looking:
+            since = time.monotonic() - self._looked
+            if since < _APART:
+                return self._parts
+            if since > _STALE:
+                self._look_at_itself()
+                time.sleep(_APART)
+            return self._look_at_itself()
+
+    def _look_at_itself(self) -> list[Part]:
+        now, threads = time.monotonic(), psutil.cpu_count() or 1
+        spent: dict[int, float] = {}
+        rows: dict[PartName, list[tuple[float, int]]] = {}
+        for pid, (part, process) in own_processes().items():
+            with contextlib.suppress(psutil.Error), process.oneshot():
+                times = process.cpu_times()
+                spent[pid] = times.user + times.system
+                # One that is new since the last look has used everything since then.
+                used = max(0.0, spent[pid] - self._spent.get(pid, 0.0))
+                rows.setdefault(part, []).append((used, process.memory_info().rss))
+        elapsed = max(now - self._looked, 0.05)
+        self._spent, self._looked = spent, now
+        self._parts = [
+            Part(
+                part=part,
+                cpu=round(100 * sum(used for used, _ in rows[part]) / elapsed / threads, 1),
+                memory_bytes=sum(memory for _, memory in rows[part]),
+                count=len(rows[part]),
+            )
+            for part in ("service", "model", "window")
+            if part in rows
+        ]
+        return self._parts
+
     def processes(self, limit: int = 40, by: str = "cpu", grouped: bool = True) -> list[ProcessView]:
         """The busiest programs. CPU is a share of the whole machine, so it adds up to 100."""
-        threads = psutil.cpu_count() or 1
+        threads, own = psutil.cpu_count() or 1, own_processes()
         living: dict[int, psutil.Process] = {}
         rows: list[ProcessView] = []
         for process in psutil.process_iter(["pid", "name", "memory_info", "memory_percent", "username", "create_time"]):
@@ -141,23 +234,24 @@ class Machine:
             rows.append(
                 ProcessView(
                     pid=process.pid,
-                    name=info["name"].removesuffix(".exe"),
+                    name="NEXUS" if process.pid in own and grouped else info["name"].removesuffix(".exe"),
                     cpu=round(cpu, 1),
                     memory=round(info["memory_percent"] or 0, 1),
                     memory_bytes=info["memory_info"].rss if info["memory_info"] else 0,
                     user=(info["username"] or "").split("\\")[-1],
                     started_at=info["create_time"] or 0,
+                    own=process.pid in own,
                 )
             )
         self._processes = living
         if grouped:
-            merged: dict[str, ProcessView] = {}
+            merged: dict[tuple[str, bool], ProcessView] = {}
             for row in rows:
-                same = merged.get(row.name)
+                same = merged.get((row.name, row.own))
                 if same is None:
-                    merged[row.name] = row
+                    merged[row.name, row.own] = row
                     continue
-                merged[row.name] = same.model_copy(
+                merged[row.name, row.own] = same.model_copy(
                     update={
                         "cpu": round(same.cpu + row.cpu, 1),
                         "memory": round(same.memory + row.memory, 1),
