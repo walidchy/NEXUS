@@ -1,9 +1,11 @@
 import { CircleCheck, CircleMinus, CircleX, Download, RefreshCw, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { Itself } from '@/components/Itself'
 import { standing } from '@/components/PlanCard'
 import { Button, Card, cx, Failure, Loading, Meter, Switch } from '@/components/ui'
 import { api } from '@/lib/api'
 import { bytes, PLAN_STATE, percent, when } from '@/lib/format'
+import { useBeat } from '@/lib/seen'
 import type { Diagnosis, PartState, Spread } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { attempt, change, toast } from '@/state/store'
@@ -29,14 +31,10 @@ const lasted = (seconds: number): string => (seconds < 90 ? `${seconds} s` : sec
 
 /** Every part and whether it works, the last order, recent errors, and a report that is safe to send. */
 export default function Diagnostics() {
-  const [turn, setTurn] = useState(0)
-  const [found, reload] = useLoad(() => api.get<Diagnosis>('/diagnostics'), 'diagnostics', turn)
+  // Every part is asked and the whole sealed log is read for it, so that is not done all the time.
+  const [found, reload] = useLoad(() => api.get<Diagnosis>('/diagnostics'), 'diagnostics', useBeat(15_000))
   const [saved, setSaved] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  useEffect(() => {
-    const again = setInterval(() => setTurn((count) => count + 1), 4000)
-    return () => clearInterval(again)
-  }, [])
   if (found.state === 'loading') return <Loading what="Checking every part" />
   if (found.state === 'failed') return <Failure message={found.message} retry={reload} />
   const { parts, last, errors, usage, version, system, uptime_seconds: uptime, voice, hardware, processes } = found.data
@@ -67,12 +65,12 @@ export default function Diagnostics() {
           })}
         </ul>
       </Card>
+      <Itself />
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="This computer">
           <div className="grid gap-4 pt-1 text-body">
             <div><div className="mb-2 flex justify-between"><span>Processor</span><span className="num text-soft">{percent(usage.cpu)}</span></div><Meter value={usage.cpu} label="Processor" /></div>
             <div><div className="mb-2 flex justify-between"><span>Memory</span><span className="num text-soft">{bytes(usage.memory_used)} of {bytes(usage.memory_total)}</span></div><Meter value={usage.memory} label="Memory" /></div>
-            <p className="border-t border-line pt-3.5 text-note text-soft">NEXUS itself: <span className="num text-ink">{usage.nexus_cpu.toFixed(1)}%</span> of one processor core, <span className="num text-ink">{bytes(usage.nexus_memory)}</span> of memory, without the window.</p>
           </div>
         </Card>
         <Card title="Last order">
