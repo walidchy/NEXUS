@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Maximize2, Minimize2, Square } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import { Lines } from '@/components/Answer'
 import { BetterMind } from '@/components/Brain'
 import { CommandBar } from '@/components/CommandBar'
 import { VoiceLine } from '@/components/Voice'
@@ -67,7 +68,7 @@ function Caption() {
           transition={MOVE}
           className="mb-4 text-center"
         >
-          <p className="selectable over-core mx-auto line-clamp-5 max-w-read text-lead text-balance whitespace-pre-line">{text}</p>
+          <p className="selectable over-core mx-auto line-clamp-5 max-w-read text-lead text-balance whitespace-pre-line"><Lines text={text} /></p>
           {!piece && said && <Follow message={said} />}
         </motion.div>
       )}

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
-import { Answer, parts } from '@/components/Answer'
+import { Answer, Lines, parts } from '@/components/Answer'
 
 const LONG = `**July** sold best with \`9155\`.
 
@@ -19,6 +19,12 @@ That is all.`
 describe('what a language model writes', () => {
   test('is cut into paragraphs, headings, lists and code', () => {
     expect(parts(LONG).map((part) => part.kind)).toEqual(['text', 'heading', 'list', 'list', 'code', 'text'])
+  })
+
+  test('keeps its words and loses its signs in a caption', () => {
+    const { container } = render(<Lines text={'I made `Photos`.\n\n## In it\n*   **photo1.jpg**\n- photo2.jpg\n```\ncode\n```'} />)
+    expect(container.textContent).toBe('I made Photos.\n\nIn it\n• photo1.jpg\n• photo2.jpg\ncode\n')
+    expect(screen.getByText('Photos').tagName).toBe('CODE')
   })
 
   test('shows bold words, code and lists instead of the signs for them', () => {

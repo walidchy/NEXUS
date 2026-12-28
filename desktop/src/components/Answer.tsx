@@ -59,6 +59,11 @@ function inline(text: string): ReactNode {
   })
 }
 
+/** The same answer in the few lines of a caption: a list keeps its dots, and nothing else is set apart. */
+export function Lines({ text }: { text: string }) {
+  return <>{inline(text.replace(/^\s*(?:```|~~~).*\n?/gm, '').replace(/^\s*[-*]\s+/gm, '• ').replace(/^#{1,6}\s+/gm, ''))}</>
+}
+
 export function Answer({ text, children }: { text: string; children?: ReactNode }) {
   const cut = parts(text)
   return (
