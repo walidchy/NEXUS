@@ -77,11 +77,13 @@ function Caption() {
 }
 
 function Follow({ message }: { message: Message }) {
-  const { suggestion, unclear, automation, sources } = message.data
+  const { suggestion, unclear, automation, sources, notice, offer } = message.data
   const options = unclear?.flatMap((item) => item.options) ?? []
   if (suggestion) return <div className="mt-3"><Button onClick={() => void order(suggestion)}>Yes, {suggestion}</Button></div>
   if (automation) return <div className="mt-3"><Button onClick={() => open('automations', 'new')}>Review the automation</Button></div>
   if (sources?.length) return <div className="mt-3"><Button tone="ghost" onClick={() => open('conversation')}>See the {sources.length} sources</Button></div>
+  if (offer) return <div className="mt-3"><Button onClick={() => open('settings', 'model')}>Choose who thinks</Button></div>
+  if (notice) return <p className="over-core mx-auto mt-3 max-w-read text-note text-balance text-amber">{notice}</p>
   if (options.length)
     return (
       <div className="mt-3 flex flex-wrap justify-center gap-2">

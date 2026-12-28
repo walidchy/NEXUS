@@ -1,8 +1,9 @@
 import { motion } from 'motion/react'
-import { FileText, Mic, Plus, Trash2 } from 'lucide-react'
+import { CloudAlert, FileText, Mic, Plus, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { Answer } from '@/components/Answer'
 import { CommandBar } from '@/components/CommandBar'
+import { OfferedPack } from '@/components/Packs'
 import { PlanCard } from '@/components/PlanCard'
 import { Button, cx, IconButton } from '@/components/ui'
 import { api } from '@/lib/api'
@@ -40,7 +41,7 @@ export function Source({ passage, number }: { passage: Passage; number?: number 
 
 function Line({ message, card, picked, onPick }: { message: Message; card: boolean; picked: string | null; onPick: (step: string | null) => void }) {
   const plan = useStore((state) => (card && message.data.plan ? state.plans[message.data.plan] : undefined))
-  const { suggestion, sources, automation, by } = message.data
+  const { suggestion, sources, automation, by, notice, offer } = message.data
   if (message.role === 'user')
     return (
       <div className="flex justify-end">
@@ -52,8 +53,10 @@ function Line({ message, card, picked, onPick }: { message: Message; card: boole
     )
   return (
     <div className="max-w-[88%]">
+      {notice && <p className="mb-2 flex items-start gap-2 text-note text-pretty text-amber"><CloudAlert size={15} className="mt-0.5 shrink-0" aria-hidden />{notice}</p>}
       {by ? <Answer text={message.text} /> : <p dir="auto" className="selectable max-w-read text-body break-words whitespace-pre-line">{message.text}</p>}
       {by && <p className="mt-1 text-note text-faint">Written by {by}</p>}
+      {offer && <OfferedPack id={offer} />}
       {suggestion && <Button className="mt-2.5" onClick={() => void order(suggestion)}>Yes, {suggestion}</Button>}
       {automation && <Button className="mt-2.5" onClick={() => open('automations', 'new')}>Review the automation</Button>}
       {sources && sources.length > 0 && <ul className="mt-3 grid gap-1.5">{sources.map((source, index) => <Source key={source.id} passage={source} number={index + 1} />)}</ul>}

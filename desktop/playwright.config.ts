@@ -29,6 +29,7 @@ export default defineConfig({
     timeout: 60_000,
     // NEXUS then stops what it started, as it does when its window closes.
     gracefulShutdown: { signal: 'SIGTERM', timeout: 15_000 },
-    env: { NEXUS_TOKEN: TOKEN, NEXUS_HOME: 'test-results/home/data', HOME: `${process.cwd()}/test-results/home`, USERPROFILE: `${process.cwd()}/test-results/home`, PYTHON_KEYRING_BACKEND: 'keyring.backends.fail.Keyring' },
+    // Nothing of the journeys leaves this machine: there is nobody at this address to take it out.
+    env: { HTTPS_PROXY: 'http://127.0.0.1:9', https_proxy: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', NEXUS_TOKEN: TOKEN, NEXUS_HOME: 'test-results/home/data', HOME: `${process.cwd()}/test-results/home`, USERPROFILE: `${process.cwd()}/test-results/home`, PYTHON_KEYRING_BACKEND: 'keyring.backends.fail.Keyring' },
   },
 })

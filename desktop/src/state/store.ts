@@ -256,7 +256,7 @@ export function receive(event: LiveEvent): void {
       break
     }
     case 'answer.piece':
-      if (event.data.conversation === get().chat) set(({ piece }) => ({ piece: event.data.again ? '' : piece + event.data.text }))
+      if (event.data.conversation === get().chat) set(({ piece }) => ({ piece: (event.data.again ? '' : piece) + event.data.text }))
       break
     case 'run.started':
     case 'run.exited':
@@ -298,6 +298,9 @@ export function receive(event: LiveEvent): void {
       break
     case 'settings.changed':
       set({ settings: event.data })
+      void loadParts()
+      break
+    case 'mind.changed':
       void loadParts()
       break
     case 'data.restored':

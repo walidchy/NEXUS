@@ -1,13 +1,15 @@
-import { Check, CloudOff, Download, Hand, KeyRound, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
+import { Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { PackRow, usePacks } from '@/components/Packs'
 import { ALWAYS, Trust } from '@/components/Trust'
-import { Button, Card, Choices, cx, FIELD, Loading, Screen, Switch, TextField } from '@/components/ui'
+import { Button, Card, Choices, cx, FIELD, Loading, Screen, Switch } from '@/components/ui'
 import { PHRASES, Wave } from '@/components/Voice'
+import { WhoThinks } from '@/components/WhoThinks'
 import { api } from '@/lib/api'
 import { bytes, percent, place, when } from '@/lib/format'
 import { levels } from '@/lib/levels'
 import { shell, type Taken } from '@/lib/shell'
-import type { Download as Pack, WakePhrase } from '@/lib/types'
+import type { WakePhrase } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { speak } from '@/lib/voice'
 import { attempt, change, open, toast, useStore } from '@/state/store'
@@ -43,38 +45,6 @@ function Slider({ label, value, min, max, step, show, onChange }: { label: strin
       <span className="num w-16 text-right">{show(now)}</span>
     </label>
   )
-}
-
-/** One optional part: what it is, how large it is, and where it stands. */
-function PackRow({ pack, fits = false }: { pack: Pack; fits?: boolean }) {
-  const live = useStore((state) => state.downloads[pack.id])
-  const { state, done, total, error } = { ...pack, ...live }
-  const busy = state === 'downloading' || state === 'unpacking'
-  return (
-    <li className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line py-3.5 first:border-0 first:pt-1">
-      <div className="min-w-52 flex-1">
-        <p className="text-body font-medium">{pack.name}{fits && <span className="ml-2 text-note font-normal text-cyan">Fits this computer</span>}</p>
-        <p className="mt-0.5 text-note text-pretty text-soft">{pack.detail} {pack.licence}.</p>
-        {busy && (
-          <div className="mt-2 flex items-center gap-3" role="status">
-            <div className="h-1 flex-1 overflow-hidden rounded-full bg-line"><div className="h-full origin-left bg-cyan transition-transform duration-(--move)" style={{ transform: `scaleX(${total ? done / total : 0})` }} /></div>
-            <span className="num text-soft">{state === 'unpacking' ? 'Unpacking' : `${bytes(done)} of ${bytes(total)}`}</span>
-          </div>
-        )}
-        {state === 'failed' && <p className="mt-1 text-note text-red">{error}</p>}
-      </div>
-      {!busy && <span className="num text-faint">{bytes(state === 'ready' ? pack.bytes : pack.missing)}</span>}
-      {state === 'ready' ? (
-        <><span className="flex items-center gap-1.5 text-note text-cyan"><Check size={14} aria-hidden />Installed</span><Button small tone="ghost" icon={Trash2} onClick={() => void attempt(api.remove(`/downloads/${pack.id}`))}>Remove</Button></>
-      ) : busy ? <Button small onClick={() => void attempt(api.remove(`/downloads/${pack.id}`))}>Stop</Button> : <Button small icon={Download} onClick={() => void attempt(api.post(`/downloads/${pack.id}`))}>{state === 'failed' ? 'Try again' : 'Get it'}</Button>}
-    </li>
-  )
-}
-
-function usePacks(kinds: Pack['kind'][]): Pack[] | null {
-  const version = useStore((state) => state.changes.downloads)
-  const [found] = useLoad(() => api.get<Pack[]>('/downloads'), 'downloads', version)
-  return found.state === 'ready' ? found.data.filter((pack) => kinds.includes(pack.kind)) : null
 }
 
 /** The keys that work over any application. Another program may own one of them already. */
@@ -121,64 +91,6 @@ function Trial() {
             <li className="rounded-row border border-line px-3.5 py-3"><span className="flex items-center gap-1.5 text-note text-soft"><Hand size={14} aria-hidden />Two claps</span><span className="figure mt-2 block text-ink">{trial?.claps ?? 0}</span></li>
           </ul>
           <p className="text-note text-soft">Counted less often than you called? Come closer, or try the other phrases. Counted when you did not call? Keep one phrase only.</p>
-        </div>
-      )}
-    </Card>
-  )
-}
-
-/** Who thinks: nobody, a model on this computer that NEXUS chose to fit it, or a service with a key. */
-function Brain() {
-  const settings = useStore((state) => state.settings)!
-  const mind = useStore((state) => state.mind)
-  const packs = usePacks(['mind'])
-  const { provider, url, name } = settings.model
-  const [address, setAddress] = useState(url)
-  const [model, setModel] = useState(name)
-  const [key, setKey] = useState('')
-  const [names, setNames] = useState<string[]>([])
-  useEffect(() => {
-    if (provider === 'ollama') void api.get<string[]>(`/mind/ollama?url=${encodeURIComponent(url)}`).then(setNames).catch(() => setNames([]))
-  }, [provider, url])
-  const fitting = mind?.suited.pack ?? 'mind-quick'
-  const choose = (next: typeof provider): void => {
-    // The model that fits this computer if it is installed, else one that is, else the one that fits: it is
-    // offered for download right below.
-    const installed = packs?.filter((pack) => pack.state === 'ready') ?? []
-    const local = installed.find((pack) => pack.id === fitting)?.id ?? installed.at(-1)?.id ?? fitting
-    void change({ model: { provider: next, url: '', name: next === 'local' ? local : '' } })
-    setAddress('')
-    setModel('')
-  }
-  // The one that fits, and the one in use when that is another. The whole list is under Advanced.
-  const shown = packs?.filter((pack) => pack.id === fitting || pack.id === name) ?? null
-  const options: { value: typeof provider; label: string }[] = [{ value: 'none', label: 'Nobody' }, { value: 'local', label: 'This computer' }, { value: 'openai', label: 'A service' }]
-  if (provider === 'ollama') options.push({ value: 'ollama', label: 'Ollama' })
-  return (
-    <Card title="Who thinks">
-      <Row label="Language model" detail="Plain orders never need one. With one, NEXUS carries out tasks of several steps by itself, looks things up and answers questions. Every step still passes the level above.">
-        <Choices label="Model" value={provider} onChange={choose} options={options} />
-      </Row>
-      <p className={cx('flex items-start gap-2 border-t border-line pt-3 text-body text-pretty', mind?.private ? 'text-soft' : 'text-amber')}>
-        {mind?.private ? <CloudOff size={15} className="mt-1 shrink-0" aria-hidden /> : <KeyRound size={15} className="mt-1 shrink-0" aria-hidden />}
-        {provider === 'none' ? 'Nothing leaves this computer.' : mind?.private ? `${mind.label}. ${mind.ready ? 'Ready, and nothing leaves this computer.' : 'Not ready yet.'}` : 'What you ask, and what NEXUS reads to carry it out (files, pages, the output of commands), is sent to this service. Passwords and keys are removed first.'}
-      </p>
-      {provider === 'local' && (!shown ? <Loading what="Reading the list" /> : <ul className="mt-3 border-t border-line pt-1">{shown.map((pack) => <PackRow key={pack.id} pack={pack} fits={pack.id === fitting} />)}</ul>)}
-      {(provider === 'ollama' || provider === 'openai') && (
-        <div className="mt-3 border-t border-line pt-4">
-          <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); void change({ model: { url: address, name: model } }).then((saved) => saved && toast('Saved.')) }}>
-            <TextField label="Address" value={address} onChange={(event) => setAddress(event.target.value)} placeholder={provider === 'ollama' ? 'http://127.0.0.1:11434' : 'https://api.openai.com/v1'} />
-            <TextField label="Model" value={model} onChange={(event) => setModel(event.target.value)} list="models" />
-            <datalist id="models">{names.map((item) => <option key={item} value={item} />)}</datalist>
-            <div className="sm:col-span-2"><Button type="submit" tone="main" disabled={!model}>Use this model</Button></div>
-          </form>
-          {provider === 'openai' && (
-            <form className="mt-5 flex items-end gap-2 border-t border-line pt-4" onSubmit={(event) => { event.preventDefault(); void attempt(api.put('/mind/key', { key })).then((saved) => { if (saved) { setKey(''); toast('Saved in the system’s own password store.') } }) }}>
-              <TextField label={mind?.key_saved ? 'Key (one is saved)' : 'Key'} type="password" value={key} onChange={(event) => setKey(event.target.value)} className="flex-1" />
-              <Button type="submit" disabled={!key}>Save the key</Button>
-              {mind?.key_saved && <Button tone="ghost" onClick={() => void attempt(api.remove('/mind/key')).then(() => toast('Removed.'))}>Remove</Button>}
-            </form>
-          )}
         </div>
       )}
     </Card>
@@ -255,7 +167,7 @@ function Essentials() {
         <Trust level={settings.trust} onChange={(trust) => void change({ trust, trust_chosen: true })} />
         <p className="mt-4 max-w-read text-note text-pretty text-soft">{ALWAYS}</p>
       </Card>
-      <Brain />
+      <WhoThinks />
       <Hearing />
       <Kept />
     </div>

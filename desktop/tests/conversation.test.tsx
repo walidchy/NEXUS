@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '@/lib/api'
 import Conversation from '@/screens/Conversation'
 import { useStore } from '@/state/store'
 import { message, plan, step } from './samples'
@@ -28,6 +29,23 @@ describe('a conversation', () => {
     // In the order things happened: the announcement, what was done, then the answer.
     expect(said.compareDocumentPosition(cards[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(cards[0]!.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('says once why somebody else answers, and offers the model for this computer when nobody could', async () => {
+    const quick = { id: 'mind-quick', kind: 'mind', name: 'Quick', detail: 'Small and fast.', licence: 'Apache-2.0', state: 'absent', bytes: 3e9, missing: 3e9 }
+    vi.spyOn(api, 'get').mockResolvedValue([quick])
+    const notice = 'Claude has no credit left. The model on this computer answers now, and it will be a little slower.'
+    useStore.setState({
+      chat: 'chat_1',
+      messages: [
+        message('m1', { text: 'Tokyo.', data: { by: 'Built-in · Quick', notice } }),
+        message('m2', { text: 'Claude has no credit left. Plain orders still work.', data: { by: 'Claude Haiku 5.5', offer: 'mind-quick' } }),
+      ],
+    })
+    render(<Conversation />)
+    const [told, answer] = [screen.getByText(notice), screen.getByText('Tokyo.')]
+    expect(told.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Get it' })).toBeTruthy()
   })
 
   it('shows each plan of a conversation', () => {

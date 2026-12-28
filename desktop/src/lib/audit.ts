@@ -3,6 +3,8 @@
 import { LEVELS } from '@/components/Trust'
 
 /** Every kind the service writes. `tests/audit.test.ts` reads the service to make sure none is missing. */
+const NAMES: Record<string, string> = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini', ollama: 'Ollama' }
+
 export const KINDS: Record<string, string> = {
   'plan.created': 'Plan made', 'plan.cancelled': 'Plan cancelled', 'task.finished': 'Task finished',
   'permission.granted': 'You allowed', 'permission.refused': 'You refused', 'permission.revoked': 'Permission removed',
@@ -15,7 +17,7 @@ export const KINDS: Record<string, string> = {
   'settings.desktop_control': 'Desktop control', 'settings.automations_paused': 'Automations paused',
   'settings.keep_heard': 'Words of the voice written down',
   'conversations.cleared': 'Conversations deleted', 'conversations.expired': 'Old conversations let go',
-  'secret.saved': 'Key saved', 'download.started': 'Download started', 'update.installed': 'Update installed',
+  'secret.saved': 'Key saved', 'secret.removed': 'Key removed', 'mind.chosen': 'Who thinks', 'download.started': 'Download started', 'update.installed': 'Update installed',
   'phone.on': 'Phone Link turned on', 'phone.off': 'Phone Link turned off',
   'phone.certificate': 'Certificate made', 'phone.certificate.renewed': 'New certificate made',
   'phone.welcome.opened': 'Certificate page opened', 'phone.pairing.opened': 'Pairing code made',
@@ -34,6 +36,8 @@ const level = (id: unknown): string => LEVELS.find((item) => item.id === id)?.na
 
 /** The detail of an entry, in one line. The whole entry is in the export. */
 export function told(kind: string, body: Record<string, unknown>): string {
+  if (kind === 'mind.chosen') return `${NAMES[String(body['provider'])] ?? 'Another service'}${body['new_key'] ? ', with a new key' : ''}${body['works'] ? '' : '. It did not answer'}`
+  if (kind === 'secret.removed') return NAMES[String(body['provider'])] ?? 'Another service'
   if (kind === 'settings.trust') return `${level(body['before'])}, now ${level(body['now'])}`
   if (kind === 'update.installed') return `${String(body['from'])} to ${String(body['to'])}`
   if (kind.startsWith('conversations.')) return `${String(body['count'])} with their plans`

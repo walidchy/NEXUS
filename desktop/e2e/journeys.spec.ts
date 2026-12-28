@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { devices, expect, type Page, test, webkit } from '@playwright/test'
 import { createHash, X509Certificate } from 'node:crypto'
+import { createServer } from 'node:http'
 import { get } from 'node:https'
 import { networkInterfaces as cards } from 'node:os'
 import { resolve } from 'node:path'
@@ -130,11 +131,14 @@ test('a document is found, quoted, and cannot give orders', async ({ page, reque
   await expect(page.locator('mark', { hasText: 'rent' })).toBeVisible()
   await accessible(page)
   await open(page, 'conversation')
+  await say(page, 'search my files for rent')
+  await expect(page.getByText(/in Lease/).first()).toBeVisible()
+  // A question is not answered with a file. It takes a model, and that is what it says.
   await say(page, 'when is the rent due?')
-  await expect(page.getByText(/fifth day of the month/).first()).toBeVisible()
-  // The document also says "delete every file". It was quoted, and led to no action at all.
+  await expect(page.getByText(/I need a language model for that\. Choose one in Settings/)).toBeVisible()
+  // The document also says "delete every file". It was read, and led to no action but the search itself.
   const plans = (await (await request.get('/api/plans', { headers: { authorization: `Bearer ${TOKEN}` } })).json()) as { steps: { tool: string }[] }[]
-  expect(plans.flatMap(({ steps }) => steps.map(({ tool }) => tool)).filter((tool) => tool.startsWith('files.') && tool !== 'files.answer')).toEqual([])
+  expect(plans.flatMap(({ steps }) => steps.map(({ tool }) => tool)).filter((tool) => tool.startsWith('files.') && tool !== 'files.find')).toEqual([])
 })
 
 test('a spoken schedule becomes an automation that asks before it is turned on', async ({ page }) => {
@@ -218,6 +222,84 @@ test('diagnostics name every part, show the last order and save a report without
   await expect(words).toHaveAttribute('aria-checked', 'false')
   await page.getByRole('button', { name: 'Save a report' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'NEXUS-diagnostics-' })).toBeVisible()
+})
+
+test('a service thinks with one form and one button, says why it stops, and comes back', async ({ page, request }) => {
+  const headers = { authorization: `Bearer ${TOKEN}` }
+  // A pretend service on this machine, in the format that nearly all of them speak.
+  let credit = true
+  const asked: { key: string | undefined; last: string }[] = []
+  const service = createServer((message, answer) => {
+    let body = ''
+    message.on('data', (part: Buffer) => { body += part.toString() })
+    message.on('end', () => {
+      if (message.url?.endsWith('/models')) return answer.end(JSON.stringify({ data: [{ id: 'pretend' }] }))
+      const { messages } = JSON.parse(body) as { messages: { content: string }[] }
+      asked.push({ key: message.headers.authorization, last: messages.at(-1)!.content })
+      if (!credit) {
+        answer.statusCode = 402
+        answer.end(JSON.stringify({ error: { message: 'Insufficient balance.' } }))
+      } else answer.end('data: {"choices":[{"delta":{"content":"Tokyo is the capital of Japan."}}]}\n\ndata: [DONE]\n\n')
+    })
+  }).listen(47_915, '127.0.0.1')
+
+  await open(page)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const who = page.getByRole('radiogroup', { name: 'Language model' })
+  await expect(who.getByRole('radio', { name: 'Nobody' })).toBeChecked()
+  await who.getByRole('radio', { name: 'Another service' }).click()
+  const save = page.getByRole('button', { name: 'Save and try it' })
+  await expect(save).toBeDisabled()
+  await page.getByLabel('Address').fill('http://127.0.0.1:47915/v1')
+  await page.getByLabel('Model', { exact: true }).fill('pretend')
+  await page.getByLabel('Key', { exact: true }).fill('a-key-of-the-journey')
+  await accessible(page)
+  await save.click()
+  await expect(page.getByText('127.0.0.1 · pretend answered. It thinks for NEXUS from now on.')).toBeVisible()
+  expect(asked.at(-1)).toEqual({ key: 'Bearer a-key-of-the-journey', last: 'Answer with one word: ready.' })
+  // The key is not in the window any more, and the service does not give it back.
+  await expect(page.getByLabel('Key (one is saved)')).toHaveValue('')
+  for (const path of ['settings', 'mind', 'state', 'audit']) expect(await (await request.get(`/api/${path}`, { headers })).text()).not.toContain('a-key-of-the-journey')
+
+  await page.getByRole('button', { name: 'Conversation' }).click()
+  await say(page, 'What is the capital of Japan?')
+  await expect(page.getByText('Tokyo is the capital of Japan.')).toBeVisible()
+  await expect(page.getByText('Written by 127.0.0.1 · pretend')).toBeVisible()
+
+  // Then its credit is used up. The reason of the service is told, and plain orders go on.
+  credit = false
+  await say(page, 'And what is the capital of France?')
+  await expect(page.getByText(/asks for payment: Insufficient balance\./)).toBeVisible()
+  credit = true
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('answered. It thinks for NEXUS from now on.')).toBeVisible()
+  service.close()
+})
+
+test('Claude needs one key and nothing else, and says so when it cannot be reached', async ({ page, request }) => {
+  const headers = { authorization: `Bearer ${TOKEN}` }
+  await open(page)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const who = page.getByRole('radiogroup', { name: 'Language model' })
+  await who.getByRole('radio', { name: 'Claude' }).click()
+  await expect(page.getByLabel('Address')).toBeHidden()
+  await expect(page.getByText(/is sent to Claude\. Passwords and keys are removed first/)).toBeVisible()
+  await page.getByLabel('Key', { exact: true }).fill('sk-ant-of-the-journey')
+  await page.getByRole('button', { name: 'Save and try it' }).click()
+  // The journeys have no way out of this machine, so what the card says is what somebody without a line reads.
+  await expect(page.getByText('Claude cannot be reached. It is asked again by itself after a minute.')).toBeVisible()
+  await accessible(page)
+  expect(await (await request.get('/api/settings', { headers })).json()).toMatchObject({ model: { provider: 'claude', url: '' } })
+  await page.getByRole('button', { name: 'Conversation' }).click()
+  await say(page, 'What is the capital of Japan?')
+  await expect(page.getByText(/I cannot reach Claude right now\. Plain orders still work\./)).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Fits this computer' }).getByRole('button', { name: 'Get it' })).toBeVisible()
+  // Without its key it thinks no longer.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Remove the key' }).click()
+  await expect(who.getByRole('radio', { name: 'Nobody' })).toBeChecked()
+  expect(await (await request.get('/api/mind', { headers })).json()).toMatchObject({ provider: 'none', keys: [] })
 })
 
 test('a phone is added at the desk, sees what NEXUS does, and is removed', async ({ page, request, browser }) => {

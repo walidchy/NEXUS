@@ -7,6 +7,7 @@ import { api, inTauri } from '@/lib/api'
 import { when } from '@/lib/format'
 import { MOVE, QUICK } from '@/lib/motion'
 import { shell } from '@/lib/shell'
+import type { Mind } from '@/lib/types'
 import { attempt, dismiss, open, type Screen, useStore } from '@/state/store'
 import { Glyph } from './Glyph'
 import { cx, IconButton } from './ui'
@@ -94,6 +95,13 @@ function Notices() {
   )
 }
 
+/** Who answers at this moment, and where that is. */
+function thinks(mind: Mind | null): string {
+  if (!mind || mind.provider === 'none') return 'No model, all local'
+  if (mind.resting) return mind.spare ? `${mind.spare}, in place of ${mind.label}` : `${mind.label} does not answer`
+  return `${mind.label}${mind.private ? ', on this computer' : ', in the cloud'}`
+}
+
 export function TitleBar() {
   const { machine, mind, watching, settings, phone } = useStore((state) => state)
   const phones = phone?.phones.filter((row) => row.connected) ?? []
@@ -113,8 +121,8 @@ export function TitleBar() {
         )}
         {settings?.desktop_control && <span className="mr-2 text-note text-soft max-sm:hidden">Desktop control is on</span>}
         <button type="button" onClick={() => open('settings', 'model')} className="mr-1 flex h-7 items-center gap-2 rounded-control px-2 text-note text-soft hover:bg-raised hover:text-ink">
-          <span className={cx('size-1.5 rounded-full', mind?.ready ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />
-          {mind?.provider === 'none' ? 'No model, all local' : `${mind?.label ?? ''}${mind?.private ? ', on this computer' : ', in the cloud'}`}
+          <span className={cx('size-1.5 rounded-full', mind?.resting ? 'bg-amber' : mind?.ready ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />
+          {thinks(mind)}
         </button>
         <MicBadge />
         <Notices />

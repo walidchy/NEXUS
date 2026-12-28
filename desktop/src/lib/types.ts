@@ -81,6 +81,9 @@ export interface Message {
     suggestion?: string
     sources?: Passage[]
     by?: string
+    /** Why somebody else than usual answers, said once. And the model to get when nobody could. */
+    notice?: string
+    offer?: string
     automation?: { name: string; command: string; trigger: Starter }
   }
   created_at: string
@@ -281,7 +284,7 @@ export interface Download {
 
 export interface Settings {
   interface: { reply_in: 'auto' | Language; name: string }
-  model: { provider: 'none' | 'local' | 'ollama' | 'openai'; url: string; name: string; embedder: string }
+  model: { provider: 'none' | 'local' | 'ollama' | 'claude' | 'openai' | 'gemini' | 'service'; url: string; name: string; embedder: string }
   voice: {
     microphone: boolean
     speak: boolean
@@ -437,13 +440,24 @@ export interface Assistant {
 /** What a trial of the wake phrases and the claps has counted so far. */
 export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; seconds: number; loudest: number; quietest: number }
 
+export type Why = 'credit' | 'key' | 'busy' | 'offline' | 'request' | 'other'
+
+/** What came back when a service was asked one tiny question. */
+export interface Tried { works: boolean; why: Why | ''; problem: string; label: string }
+
 export interface Mind {
   provider: Settings['model']['provider']
   label: string
   private: boolean
   ready: boolean
   awake: boolean | null
+  /** The services that have a key, and whether the chosen one has. The keys themselves are never told. */
+  keys: string[]
   key_saved: boolean
+  /** The chosen service could not answer: why, in its own words, and for how many seconds it is left alone. */
+  resting: { why: Why; problem: string; seconds: number } | null
+  /** The model on this computer that answers in its place. */
+  spare: string | null
   /** The built-in model that fits this computer, chosen from its memory. */
   suited: { pack: string; context: number; why: string }
   /** The one to get instead, for somebody who has a model of an earlier NEXUS. */
@@ -485,7 +499,8 @@ export interface Events {
   'plan.changed': Plan
   'plan.finished': Plan
   'message.added': Message
-  /** `again` takes back what was written so far: it was a thought on the way to a tool, not the answer. */
+  /** `again` takes back what was written so far: it was a thought on the way to a tool, not the answer. The answer
+   * begins again with `text`. */
   'answer.piece': { conversation: string; text: string; again?: boolean }
   'run.started': Run
   'run.exited': Run
@@ -503,6 +518,7 @@ export interface Events {
   'automation.progress': { run: string; nodes: AutomationRun['nodes']; state: AutomationRun['state'] }
   'automation.finished': { id: string; run: string; state: AutomationRun['state'] }
   'settings.changed': Settings
+  'mind.changed': object
   'data.restored': object
   'vision.capture': { active: boolean }
   'update.changed': Update

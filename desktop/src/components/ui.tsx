@@ -216,11 +216,11 @@ export const INPUT = `${FIELD} w-full`
 export function TextField({ label, hint, className, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
   const id = useId()
   return (
-    <label htmlFor={id} className={cx('block', className)}>
-      <span className="mb-1.5 block text-note font-medium text-soft">{label}</span>
-      <input id={id} spellCheck={false} autoComplete="off" {...rest} className={INPUT} />
-      {hint && <span className="mt-1.5 block text-note text-faint">{hint}</span>}
-    </label>
+    <div className={className}>
+      <label htmlFor={id} className="mb-1.5 block text-note font-medium text-soft">{label}</label>
+      <input id={id} spellCheck={false} autoComplete="off" aria-describedby={hint ? `${id}-h` : undefined} {...rest} className={INPUT} />
+      {hint && <p id={`${id}-h`} className="mt-1.5 text-note text-pretty text-faint">{hint}</p>}
+    </div>
   )
 }
 
