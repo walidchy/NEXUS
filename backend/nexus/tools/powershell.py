@@ -10,9 +10,16 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_BEGIN = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+# Its own modules come first: started below a newer PowerShell, it is told where those of the newer one are, cannot load
+# them, and then knows no Get-FileHash and no Get-ExecutionPolicy.
+_BEGIN = (
+    "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+    '$env:PSModulePath="$PSHOME\\Modules;$env:PSModulePath"; '
+)
 _OPEN, _CLOSE = "({[", ")}]"
 _NAME = re.compile(r"\s*([A-Za-z][\w-]*)(?=\s|$)")
+# What could reach the old command line of Windows as something else than it was read as: npm.cmd passes on through it.
+_NOT_PLAIN = re.compile(r"[`$(^%]|'[^']*[&|<>][^']*'|\"[^\"]*[&|<>][^\"]*\"")
 # How PowerShell's own `curl` is asked. Any other way is meant for the program of that name.
 _ITS_OWN_CURL = re.compile(r"\s-(?:uri|usebasicparsing|outfile|method|headers|body)\b", re.I)
 
@@ -30,7 +37,7 @@ def for_powershell(command: str) -> str:
     chains = _chains(command)
     parts = [part for chain in chains or [] for part in (chain.first, *(text for _, text in chain.then))]
     line = _in_turn(chains) if chains and any(chain.then for chain in chains) else command
-    return f"{_BEGIN}{_programs(parts or [command])}{line}"
+    return f"{_BEGIN}{_programs(parts or [command], plain=not _NOT_PLAIN.search(command))}{line}"
 
 
 def _in_turn(chains: list[_Chain]) -> str:
@@ -95,7 +102,7 @@ def _chains(command: str) -> list[_Chain] | None:
     return chains if not quote and depth == 0 and end() and chains else None
 
 
-def _programs(parts: list[str]) -> str:
+def _programs(parts: list[str], plain: bool) -> str:
     """What a name has to mean before the line runs.
 
     `npm` is there twice, as npm.ps1 and npm.cmd, and PowerShell takes the first. Where scripts are not allowed to run,
@@ -104,7 +111,7 @@ def _programs(parts: list[str]) -> str:
     """
     told = ""
     for name in dict.fromkeys(said[1] for part in parts for piece in part.split("|") if (said := _NAME.match(piece))):
-        beside = shutil.which(f"{name}.cmd")
+        beside = shutil.which(f"{name}.cmd") if plain else None
         if beside and Path(beside).with_suffix(".ps1").is_file():
             path = beside.replace("'", "''")
             told += f"if ((Get-ExecutionPolicy) -in 'Restricted','AllSigned') {{ Set-Alias {name} '{path}' }}; "

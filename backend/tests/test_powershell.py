@@ -14,6 +14,12 @@ on_windows = pytest.mark.skipif(sys.platform != "win32", reason="only Windows ha
 _ENDS = "\nif (-not $went) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }"
 
 
+@pytest.fixture
+def bare(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A computer without npm, curl and the like."""
+    monkeypatch.setattr("nexus.tools.powershell.shutil.which", lambda name: None)
+
+
 @pytest.mark.parametrize(
     ("line", "becomes"),
     [
@@ -24,8 +30,8 @@ _ENDS = "\nif (-not $went) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { ex
         ("a && b; c", "a; $went = $?; if ($went) { b; $went = $? }\nc"),
     ],
 )
-def test_two_commands_of_which_one_waits_for_the_other(line: str, becomes: str) -> None:
-    assert for_powershell(line).endswith(f"UTF8; {becomes}")
+def test_two_commands_of_which_one_waits_for_the_other(line: str, becomes: str, bare: None) -> None:
+    assert for_powershell(line).endswith(f'PSModulePath"; {becomes}')
 
 
 @pytest.mark.parametrize(
@@ -44,13 +50,34 @@ def test_two_commands_of_which_one_waits_for_the_other(line: str, becomes: str) 
         "echo a`&`& b",
     ],
 )
-def test_every_other_line_is_left_as_it_was_written(line: str) -> None:
+def test_every_other_line_is_left_as_it_was_written(line: str, bare: None) -> None:
     """Also one that cannot be read for certain: PowerShell then says itself what is wrong with it."""
-    assert for_powershell(line).endswith(f"UTF8; {line}")
+    assert for_powershell(line).endswith(f'PSModulePath"; {line}')
+
+
+def test_npm_goes_through_the_old_command_line_only_with_what_it_cannot_misread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PowerShell hands `"a&calc"` to npm.cmd without its quotes, and there it is a second command, which nobody judged."""
+    for name in ("npm.cmd", "npm.ps1"):
+        (tmp_path / name).write_text("")
+    monkeypatch.setattr("nexus.tools.powershell.shutil.which", lambda name: str(tmp_path / name))
+    alias = f"Set-Alias npm '{tmp_path / 'npm.cmd'}'"
+    for line in ("npm test", "cd shop && npm install -D tailwindcss", "npm ls 2>&1 | Select-String react"):
+        assert alias in for_powershell(line)
+    for line in (
+        'npm run "a&calc"',
+        "$x = 'a|b'; npm run $x",
+        "npm run a`&calc",
+        "npm run ([char]38 + 'calc')",
+        "npm i a@^1",
+    ):
+        assert alias not in for_powershell(line)
 
 
 def _run(line: str, **environment: str) -> tuple[int, list[str]]:
     ended = subprocess.run(_argv(line), capture_output=True, env={**os.environ, **environment}, timeout=60, check=False)
+    print(ended.stderr.decode("utf-8", "replace"))
     return ended.returncode, ended.stdout.decode("utf-8", "replace").splitlines()
 
 
