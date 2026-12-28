@@ -1,11 +1,11 @@
 //! A window that is called by voice must not take the keyboard. What does Windows do with each way to show it?
-use std::{process::Command, sync::Arc, thread::sleep, time::Duration};
+use std::{process::Command, sync::{Arc, Mutex}, thread::sleep, time::Duration};
 
 use tao::{
     dpi::{LogicalPosition, LogicalSize},
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoop},
-    platform::windows::{WindowBuilderExtWindows, WindowExtWindows},
+    event_loop::{ControlFlow, EventLoopBuilder},
+    platform::windows::WindowExtWindows,
     window::{Window, WindowBuilder},
 };
 use windows_sys::Win32::{
@@ -57,90 +57,76 @@ fn close_notepad() {
     wait(1200);
 }
 
-fn before(small: &Window) {
-    small.set_visible(false);
-    small.set_focusable(true);
-    wait(300);
+/// Which of the two is nearer to the eye.
+fn over_notepad(handle: HWND) -> &'static str {
+    let mut one = unsafe { GetTopWindow(std::ptr::null_mut()) };
+    while !one.is_null() {
+        if one == handle { return "over Notepad"; }
+        if one == notepad() { return "BEHIND Notepad"; }
+        one = unsafe { GetWindow(one, GW_HWNDNEXT) };
+    }
+    "nowhere"
 }
 
-fn ways(small: &Arc<Window>, again: &dyn Fn()) {
-    let handle = small.hwnd() as HWND;
-    let as_it_was = || {
-        small.set_focusable(false);
-        small.set_visible(true);
-        wait(600);
-        println!("    not focusable, shown:            in front {}", front());
-        small.set_focusable(true);
-        wait(600);
-        println!("    then focusable again:            in front {}", front());
-    };
-    let new = || {
-        small.set_focusable(false);
-        small.set_visible(true);
-        wait(600);
-        println!("    not focusable, shown, left so:   in front {}", front());
-        click(handle);
-        println!("    clicked:                         in front {}", front());
-        small.set_focusable(true);
-        small.set_focus();
-        wait(600);
-        println!("    it takes the keyboard:           in front {}", front());
-    };
-    let plain = || {
-        small.set_visible(true);
-        wait(600);
-        println!("    only shown:                      in front {}", front());
-    };
-    let quiet = || {
-        unsafe { ShowWindow(handle, SW_SHOWNOACTIVATE) };
-        wait(600);
-        println!("    SW_SHOWNOACTIVATE:               in front {} visible {}", front(), unsafe { IsWindowVisible(handle) });
-        unsafe { ShowWindow(handle, SW_HIDE) };
-    };
-    for way in [&as_it_was as &dyn Fn(), &new, &plain, &quiet] {
-        before(small);
-        again();
-        println!("  before:                            in front {}", front());
-        way();
-    }
-    before(small);
-}
+type Kept = Arc<Mutex<Option<Window>>>;
 
 fn main() {
-    let run = EventLoop::new();
-    let whole = Arc::new(WindowBuilder::new().with_title("whole").with_inner_size(LogicalSize::new(900.0, 600.0)).with_position(LogicalPosition::new(60.0, 60.0)).build(&run).unwrap());
-    let small = Arc::new(WindowBuilder::new().with_title("small").with_inner_size(LogicalSize::new(400.0, 200.0)).with_position(LogicalPosition::new(500.0, 420.0)).with_decorations(false).with_always_on_top(true).with_skip_taskbar(true).with_visible(false).with_focused(false).build(&run).unwrap());
-    let (whole_too, small_too) = (Arc::clone(&whole), Arc::clone(&small));
+    let run = EventLoopBuilder::<bool>::with_user_event().build();
+    let kept: Kept = Arc::default();
+    let (here, ask) = (Arc::clone(&kept), run.create_proxy());
     std::thread::spawn(move || {
-        wait(1500);
-        let mut lock = 0u32;
-        unsafe { SystemParametersInfoW(SPI_GETFOREGROUNDLOCKTIMEOUT, 0, (&raw mut lock).cast(), 0) };
-        println!("the lock on the foreground: {lock} ms");
-        println!("somebody works in Notepad (clicked into it):");
+        let make = || { let _ = ask.send_event(true); wait(1200); };
+        let close = || { let _ = ask.send_event(false); wait(700); };
+        let with = |act: &dyn Fn(&Window)| { if let Some(window) = here.lock().unwrap().as_ref() { act(window) } };
+        let look = |what: &str| with(&|window| println!("    {what:44} {}, in front {}", over_notepad(window.hwnd() as HWND), front()));
+        make();
+        close();
+        println!("somebody works in Notepad, and the program has no window:");
         open_notepad();
-        ways(&small_too, &|| click(notepad()));
+        for round in 1..=2 {
+            println!("  round {round}");
+            click(notepad());
+            make();
+            look("a new window");
+            with(&|window| window.set_focus());
+            wait(700);
+            look("and set_focus");
+            close();
+            click(notepad());
+            make();
+            with(&|window| { window.set_always_on_top(true); window.set_always_on_top(false); });
+            wait(700);
+            look("a new window, on top and no longer");
+            click(notepad());
+            with(&|window| window.set_minimized(true));
+            wait(700);
+            click(notepad());
+            with(&|window| { window.set_minimized(false); });
+            wait(700);
+            look("minimised, and back");
+            with(&|window| window.set_focus());
+            wait(700);
+            look("and set_focus");
+            click(notepad());
+            look("behind Notepad by a click");
+            with(&|window| { window.set_visible(true); window.set_focus(); });
+            wait(700);
+            look("shown and set_focus");
+            close();
+        }
         close_notepad();
-        println!("the program itself has just opened Notepad:");
-        ways(&small_too, &|| {
-            close_notepad();
-            click(whole_too.hwnd() as HWND);
-            open_notepad();
-        });
-        close_notepad();
-        println!("nobody is there, only the desktop:");
-        whole_too.set_minimized(true);
-        wait(500);
-        ways(&small_too, &|| {
-            let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
-            unsafe { SetForegroundWindow(FindWindowW(class.as_ptr(), std::ptr::null())) };
-            wait(400);
-        });
         std::process::exit(0);
     });
-    run.run(move |event, _, flow| {
+    run.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
-        if let Event::WindowEvent { event: WindowEvent::Focused(has), window_id, .. } = event {
-            println!("      ({} {})", if window_id == whole.id() { "whole" } else { "small" }, if has { "has the keyboard" } else { "lost it" });
+        match event {
+            Event::UserEvent(true) => {
+                let made = WindowBuilder::new().with_title("whole").with_inner_size(LogicalSize::new(900.0, 600.0)).with_decorations(false).with_position(LogicalPosition::new(60.0, 60.0)).build(target).unwrap();
+                *kept.lock().unwrap() = Some(made);
+            }
+            Event::UserEvent(false) => *kept.lock().unwrap() = None,
+            Event::WindowEvent { event: WindowEvent::Focused(has), .. } => println!("      (it {})", if has { "has the keyboard" } else { "lost it" }),
+            _ => {}
         }
     });
 }
