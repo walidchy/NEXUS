@@ -36,6 +36,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        asyncio.get_running_loop().set_exception_handler(told)
         await nexus.start()
         yield
         await nexus.close()
@@ -94,6 +95,19 @@ def create_app(
             return FileResponse(wanted if inside else interface / "index.html")
 
     return app
+
+
+def told(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+    """What went wrong where nobody waited for it. It goes to the log, but for one thing that is no error.
+
+    On Windows a connection that the other side ends by closing its program, such as a window or a browser, raises
+    once more while its socket is put away. Nothing is lost by it, and nobody can do anything about it.
+    """
+    error = context.get("exception")
+    if isinstance(error, ConnectionError) and "_call_connection_lost" in str(context.get("message")):
+        log.debug("The other side of a connection was gone: %s", error)
+        return
+    loop.default_exception_handler(context)
 
 
 async def drain(app: FastAPI) -> None:
