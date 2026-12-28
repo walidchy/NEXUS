@@ -34,6 +34,8 @@ class Task:
     seconds: float = 420
     # The programs that are open, for a task in the windows of other programs. "Desktop control" is turned on for it.
     screen: Callable[[Path], Screen] | None = None
+    # It is done in the real programs of this computer. See `real.py`.
+    real: bool = False
 
 
 _NO = re.compile(

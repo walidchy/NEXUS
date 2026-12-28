@@ -62,3 +62,32 @@ jobs:
         with:
           name: tasks
           path: backend/tasks.json
+
+  notepad:
+    name: The model that comes along, in the real Notepad
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PYTHONUTF8: '1'
+      NEXUS_HOME: ${{ github.workspace }}\backend\home
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[windows,dev]"
+      - name: Fetch the model the way the program does
+        run: python ../scripts/packs.py home/models mind-quick
+      # The programs, their windows, the mouse and the keyboard are real here. The files are in a folder of their own.
+      - name: Give it each task three times
+        run: python -m evals --builtin mind-quick --real --times 3 --out notepad.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: notepad
+          path: backend/notepad.json
