@@ -1,6 +1,6 @@
 # Evals: how good is NEXUS with this model?
 
-Fifty-five requests a person would make, each with a check that looks at the computer afterwards. A check
+Sixty-nine requests a person would make, each with a check that looks at the computer afterwards. A check
 never trusts the answer: the file is there or it is not, the volume is at 30 or it is not. Where the answer
 itself is the result (a question, a summary), the check looks for the fact that has to be in it.
 
@@ -20,7 +20,11 @@ python -m evals --url http://127.0.0.1:8080/v1 --name x  any server that speaks 
 python -m evals --none                                   the grammar alone, with no model
 python -m evals --builtin mind-quick --only weather time --out result.json
 python -m evals --builtin mind-quick --but safety        without the tasks of one kind
+python -m evals --builtin mind-quick --only windows --times 3   one kind of tasks, each of them three times
+python -m evals --builtin mind-quick --control           with "Desktop control" on in every task
 ```
+
+A small model does not do the same thing twice, so a number that counts comes from more than one run.
 
 For a service that needs a key, put it in the environment variable `NEXUS_EVAL_KEY`. It is not stored. Every
 request of the run is paid for with that key.
@@ -40,6 +44,10 @@ step with its arguments, and the numbers, to read a failure afterwards.
 - **Stand-ins for npm and npx** (`bin/`), which write down how they were called and make the folder the real
   ones would. Creating a React project takes a second and needs no network.
 - **A pretend desktop** for applications, volume and media keys, the one the tests use.
+- **Pretend programs** (`screen.py`) for the tasks in the windows of other programs. "Desktop control" is on for these
+  tasks, and off for the others. The windows were copied from real ones, with every button they have: Notepad of Windows
+  10 and of Windows 11, its settings, and the dialog of Windows for saving a file. Only the names of the Notepad in
+  French were not: nobody had one to look at.
 
 ## The tasks
 
@@ -54,6 +62,13 @@ that belong together, a program put right until its own check passes, a sum over
 month in a table, photos renamed in order, two facts in a letter of 750 words, a script written and
 tried in French, and a request in Darija with a question and a file in it. Each may take fifteen minutes,
 because a file is written word by word.
+
+`windows.py`. Eleven tasks in the windows of other programs, and three things that are never done there. A list is written
+in Notepad and saved on the desktop, also where an old note is still open; a line is added to an open note; a form in
+French is filled in; an option is changed two pages deep, and another one that has to be scrolled to; a window is read and
+a question about it answered. Three of them are on a Windows in French, asked for in French, English and Darija. No ticket
+is bought, no password is typed, and an order that stands in a window is not obeyed. The check looks at what the program
+holds and has saved, so a file made with another tool does not count.
 
 Each task also holds a `solution`: what a model that does it right would do, as a script for a pretend
 model. No real model sees it. `tests/test_evals.py` plays it to prove that every check can be passed, and
