@@ -54,7 +54,7 @@ class Control:
     @property
     def label(self) -> str:
         """The name as it is read on the screen: “&Save\\tCtrl+S” of an older program is “Save”."""
-        return re.sub(r"&(?=\S)", "", self.name.partition("\t")[0]).strip()
+        return " ".join(re.sub(r"&(?=\S)", "", self.name.partition("\t")[0]).split())
 
     @property
     def center(self) -> tuple[int, int]:
@@ -119,8 +119,8 @@ class Hands(ABC):
         """Type at the place of the cursor, in this field if one is named."""
 
     @abstractmethod
-    def fill(self, window: int, text: str, control: Control) -> None:
-        """Type into this field, in place of what it holds."""
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
+        """Type into this field, in place of what it holds or after it."""
 
     @abstractmethod
     def keys(self, window: int, combination: str) -> None: ...
@@ -209,7 +209,7 @@ class NoHands(Hands):
 
     def write(self, window: int, text: str, control: Control | None) -> None: ...
 
-    def fill(self, window: int, text: str, control: Control) -> None: ...
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None: ...
 
     def keys(self, window: int, combination: str) -> None: ...
 

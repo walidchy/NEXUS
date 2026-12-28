@@ -150,7 +150,7 @@ _SHOW_OTHERS = frozenset(
 _TALK_TITLE = re.compile(
     r"\b(whatsapp|messenger|telegram|gmail|hotmail|yahoo mail|proton ?mail|inbox|boite de reception|messages?|messaging|"
     r"messagerie|discord|slack|microsoft teams|instagram|google chat|skype|viber)\b|(?:^|- )(?:mail|courrier|outlook)\b|"
-    r"البريد|الرسائل"
+    r"البريد|الرسايل"
 )
 _PROTECT_TITLE = re.compile(
     r"\b(windows security|securite windows|(?:account|security) settings|(?:google|microsoft) account|compte (?:google|microsoft)|"
@@ -166,7 +166,7 @@ _PROTECTS = re.compile(
 _PAYS = re.compile(
     r"\b(pay|buy|purchase|check ?out|proceed to checkout|place (?:your |the |my )?order|order now|donate|send money|"
     r"transfer (?:money|funds)|withdraw|top up|payer|acheter|commander|passer (?:la |votre )?commande|regler (?:la |ma )?(?:facture|commande)|virement|"
-    r"faire un don|envoyer de l'argent)\b|ادفع|الدفع|شراء|اشتر|تحويل الأموال|خلص"
+    r"faire un don|envoyer de l'argent)\b|ادفع|الدفع|شراء|اشتر|تحويل الاموال|خلص"
 )
 _CARD = re.compile(
     r"\b(card ?(?:number|holder|details)|numero de (?:la )?carte|titulaire de la carte|cvv2?|cvc2?|cryptogramme|"
@@ -175,7 +175,7 @@ _CARD = re.compile(
 _SIGNS_IN = re.compile(
     r"\b(sign[ -]?in|log[ -]?in|sign[ -]?up|log ?on|create (?:an |your |my |a new )?account|se connecter|connectez-vous|"
     r"connexion|s'identifier|identifiez-vous|s'inscrire|creer (?:un |mon |votre )?compte|"
-    r"(?:continue|continuer) (?:with|avec) (?:google|apple|microsoft|facebook|github|e-?mail))\b|تسجيل الدخول|إنشاء حساب"
+    r"(?:continue|continuer) (?:with|avec) (?:google|apple|microsoft|facebook|github|e-?mail))\b|تسجيل الدخول|انشاء حساب"
 )
 
 

@@ -1,4 +1,4 @@
-"""The three tools: read a window, write into a field of it, and press something in it.
+"""The four tools: read a window, write into a field of it, press something in it, and save what is open there.
 
 Others wrote what a window says, so a task that has read one shows every change before it is made. After each change the
 window is read again, and what is reported is what it says then.
@@ -7,9 +7,7 @@ window is read again, and what is reported is what it says then.
 import asyncio
 import re
 import time
-from collections.abc import Callable, Iterable
-from contextvars import ContextVar
-from dataclasses import dataclass, field
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Annotated, Any, ClassVar
 
@@ -17,7 +15,7 @@ from pydantic import BeforeValidator
 
 from nexus.application.say import say
 from nexus.domain.language.control import SHORTCUTS
-from nexus.domain.language.text import brief, fold, keys
+from nexus.domain.language.text import brief, fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hands import Control, HandsError, Window
@@ -26,18 +24,14 @@ from nexus.providers.local import BESIDE
 from nexus.security.places import Forbidden
 from nexus.security.policy import Scope
 from nexus.security.redaction import holds_secret, redact
-from nexus.tools.apps import installed
 from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
-from nexus.tools.desktop import FINAL, do, mark
-from nexus.tools.window import limits, view
+from nexus.tools.desktop import FINAL, mark
+from nexus.tools.window import ahead, files, limits, texts, view
 from nexus.tools.window.beside import Beside
+from nexus.tools.window.work import ANSWERS, TASK, Task, Work, asked, at_work, called
 
-# So many changes in the windows of other programs belong to one task, and no more.
-MOST = 20
-# Seconds a program that was opened a moment ago is waited for, and a window that has been touched.
-_COMES, _ANSWERS = 10.0, 3.0
 # These show more of a window, or less, and change nothing in it. These press what the window has chosen by itself.
-_HARMLESS = frozenset({"esc", "tab", "shift+tab", "pageup", "pagedown"})
+_HARMLESS = frozenset({"esc", "tab", "shift+tab", "pageup", "pagedown", "ctrl+n"})
 _CONFIRMS = frozenset({"enter", "space", "ctrl+enter"})
 _ALSO_SAID = {
     "return": "enter",
@@ -47,105 +41,22 @@ _ALSO_SAID = {
     "page up": "pageup",
     "page down": "pagedown",
 }
-_FOLDERS = {
-    "desktop": "Desktop",
-    "bureau": "Desktop",
-    "downloads": "Downloads",
-    "telechargements": "Downloads",
-    "pictures": "Pictures",
-    "images": "Pictures",
-}
+# A yes to one of these questions loses something: “list.txt already exists. Do you want to replace it?”
+_LOSES = re.compile(
+    r"\b(replace|overwrite|delete|remove|erase|discard|lose|lost|without saving|don't save|permanently|cannot be undone|"
+    r"remplacer|ecraser|supprimer|effacer|perdre|perdues?|sans enregistrer|ne pas enregistrer|definitivement)\b|"
+    r"استبدال|حذف|فقدان"
+)
+_IS_A_NO = re.compile(r"^\W*(no|non|cancel|annuler|keep|back|retour|لا|الغاء)\b")
 # A small model sends the number as a number, and sometimes the whole line of the list.
 Named = Annotated[str, BeforeValidator(lambda said: str(said) if isinstance(said, int) else said)]
-
-
-@dataclass
-class _Work:
-    """The window one task is at work in, and how much it has done."""
-
-    # The window of the program, and what is in front of it now: itself, or a dialog. Nothing, once it was closed.
-    home: Window
-    now: Window | None = None
-    seen: list[Control] = field(default_factory=list)
-    # What has a number, in the order of the numbers, and whether the model was given this list.
-    listed: list[Control] = field(default_factory=list)
-    told: bool = False
-    done: int = 0
-    pressed: set[str] = field(default_factory=set)
-    # Where a file goes whose name was written into a dialog.
-    file: Path | None = None
-    # What can come next. See `_Next`.
-    next: str = ""
-
-
-@dataclass
-class _Task:
-    beside: Beside
-    work: _Work | None = None
-
-
-# The steps of a task run one after the other in one task of asyncio. Each gets its own when it begins: see `available`.
-_TASK: ContextVar[_Task | None] = ContextVar("task_in_a_window", default=None)
-
-
-def _work(box: Toolbox) -> _Work:
-    """What this task is at work in. A small model likes to write before it has read. When the request names the program,
-    that is no guess: its window is looked at now."""
-    task = _TASK.get()
-    if task and task.work:
-        return task.work
-    if task is None or not task.beside.program:
-        raise ToolError(
-            "Nothing was done, because no window was read yet. Call window_read first: it gives the numbers."
-        )
-    task.work = _begin(task.beside.program, box)
-    return task.work
-
-
-def _begin(name: str, box: Toolbox) -> _Work:
-    try:
-        window = _find(name, box)
-        if reason := limits.of_window(window):
-            raise Forbidden(reason)
-        work = _Work(window)
-        _look(work, box)
-    except HandsError as error:
-        raise ToolError(str(error)) from error
-    return work
-
-
-def _asked() -> str:
-    """The request, as the model on this computer was given it. A strong model needs no reminder."""
-    task = _TASK.get()
-    return task.beside.asked if task else ""
-
-
-def _folder(box: Toolbox) -> Path:
-    """Where a new file belongs that was named without a folder: where the request says, or else in Documents."""
-    said, home = keys(_asked()), box.places.home
-    return next((home / folder for word, folder in _FOLDERS.items() if word in said), home / "Documents")
-
-
-def _look(work: _Work, box: Toolbox) -> None:
-    """See what is in the window now, or in the dialog that has come up over it."""
-    window = box.hands.active(work.home.id)
-    if reason := limits.of_window(window):
-        raise Forbidden(reason)
-    seen = box.hands.look(window.id)
-    work.now, work.seen, work.listed = window, seen, view.in_numbers(seen)
-
-
-def _called(window: Window, box: Toolbox) -> str:
-    """The name people know the program by, and not that of its file."""
-    file = f"{window.app.casefold()}.exe"
-    return next((app.name for app in box.applications if app.file == file), window.app[:1].upper() + window.app[1:])
 
 
 class _Next:
     """What a model is told after a step, in NEXUS's own words: how to go on in the window as it stands now."""
 
     def __get__(self, tool: object, owner: type) -> str:
-        task = _TASK.get()
+        task = TASK.get()
         return task.work.next if task and task.work else ""
 
 
@@ -161,8 +72,8 @@ class _WindowTool[P: Params](Tool[P]):
     def available(self, box: Toolbox) -> bool:
         """Asked when a task begins. Beside these tools, a small model is also told when a request is one for them."""
         offered = box.settings.current.desktop_control and box.hands.reach
-        task = _Task(Beside(box))
-        _TASK.set(task)
+        task = Task(Beside(box))
+        TASK.set(task)
         BESIDE.set(task.beside if offered else None)
         return offered
 
@@ -172,11 +83,11 @@ class _WindowTool[P: Params](Tool[P]):
         return None if on else "Operating other applications is off. Turn it on in Settings"
 
     @staticmethod
-    def _told(work: _Work, box: Toolbox, letters: int = view.BESIDE) -> str:
+    def _told(work: Work, box: Toolbox, letters: int = view.BESIDE) -> str:
         if work.now is None:
             return "The window is closed."
         work.told = True
-        return str(redact(view.written(work.now, _called(work.now, box), work.seen, work.listed, letters)))
+        return str(redact(view.written(work.now, called(work.now, box), work.seen, work.listed, letters)))
 
 
 class ReadParams(Params):
@@ -202,114 +113,55 @@ class WindowRead(_WindowTool[ReadParams]):
         return Scope(key=f"window:{fold(name)}", label=name or "The window in front", forbidden=forbidden)
 
     async def run(self, params: ReadParams, box: Toolbox) -> Outcome:
-        task = _TASK.get() or _Task(Beside(box))
-        done = task.work.done if task.work else 0
-        work = task.work = await asyncio.to_thread(_begin, params.app.strip(), box)
-        work.done = done
-        _TASK.set(task)
-        work.next = view.after_a_look(work.listed, box.places.home, _asked())
+        task = TASK.get() or Task(Beside(box))
+        before = task.work
+        work = task.work = await asyncio.to_thread(Work.begin, params.app.strip(), box)
+        if before:
+            work.done = before.done
+            work.written = before.written if before.home.id == work.home.id else set()
+        TASK.set(task)
+        work.next = ahead.after_a_look(work.listed, box.places.home, asked())
         return Outcome(
-            summary=f"Read the window of {_called(work.home, box)}",
+            summary=f"Read the window of {called(work.home, box)}",
             data={"window": work.home.title, "listed": len(work.listed)},
             told=self._told(work, box, view.WHOLE),
         )
-
-
-def _find(name: str, box: Toolbox) -> Window:
-    """The window that is meant, or the one in front. A program that was opened a moment ago gets the time to show one."""
-    files = {app.file.removesuffix(".exe") for app in installed(name, box) if app.file} if name else set()
-    until = time.monotonic() + _COMES * box.hands.pace
-    while True:
-        windows = box.hands.windows()
-        found = next((window for window in windows if window.app.casefold() in files), None) or _by_name(
-            name, windows, box
-        )
-        if found:
-            return found
-        if time.monotonic() >= until:
-            break
-        time.sleep(0.3)
-    if not name:
-        raise ToolError("No window of another program is open.")
-    is_open = ", ".join(dict.fromkeys(_called(window, box) for window in windows)) or "nothing"
-    raise ToolError(f"{name} has no window. Call app_open first, if it is a program. Open are: {is_open}.", absent=True)
-
-
-def _by_name(name: str, windows: list[Window], box: Toolbox) -> Window | None:
-    """By what stands in its title, or by one word of what was said: “Paper options” is about Paper."""
-    try:
-        return box.hands.target(name)
-    except HandsError:
-        said = {word for word in keys(name) if len(word) > 3}
-        return next((window for window in windows if said & {*keys(window.title), window.app.casefold()}), None)
 
 
 class _Change[P: Params](_WindowTool[P]):
     """One change in the window that was read last."""
 
     @staticmethod
-    def _never(work: _Work) -> str | None:
+    def _never(work: Work) -> str | None:
         """Why nothing is changed in this window as it stands, whatever it would be."""
         return limits.of_window(work.now or work.home) or limits.of_page(work.seen)
 
-    def _scope(self, work: _Work, what: str, forbidden: str | None, box: Toolbox) -> Scope:
+    def _scope(self, work: Work, what: str, forbidden: str | None, box: Toolbox) -> Scope:
         window = work.now or work.home
+        # Whoever is asked for a yes to “Yes” is shown what the question is.
+        said = brief(_question(work), 80)
+        label = " · ".join(filter(None, [called(window, box), window.title, said, what]))
         return Scope(
-            key=f"window:{window.app.casefold()}:{what}",
-            label=f"{_called(window, box)} · {window.title} · {what}"[:160],
-            forbidden=self._off(box) or forbidden,
+            key=f"window:{window.app.casefold()}:{what}", label=label[:200], forbidden=self._off(box) or forbidden
         )
 
-    async def _do(self, work: _Work, box: Toolbox, act: Callable[[Window, list[Control]], None]) -> str:
-        """Look, do it, look again until the window has come to rest, and say what is new in it.
 
-        It is looked at right before as well: there may have been a question in between, and minutes until its answer.
-        """
-        if work.done >= MOST:
-            raise ToolError(
-                f"NEXUS has done {MOST} things in other programs for this task, and does no more in one go."
-            )
-        work.done += 1
-
-        def go() -> None:
-            window = box.hands.active(work.home.id)
-            act(window, box.hands.look(window.id))
-
-        before, was = work.now, _state(work.seen)
-        await do(box, go)
-        began, last = time.monotonic(), None
-        while True:
-            await asyncio.sleep(0.3 * box.hands.pace)
-            try:
-                await asyncio.to_thread(_look, work, box)
-            except HandsError:
-                work.now, work.seen, work.listed = None, [], []
-                return "The window is closed"
-            now = (work.now, _state(work.seen))
-            changed = now != (before, was)
-            # It is at rest when it looks the same twice. Nothing new at all may only mean that it is slow.
-            if (now == last and changed) or time.monotonic() - began > _ANSWERS * box.hands.pace:
-                break
-            last = now
-        if work.now and before and work.now.id != before.id:
-            back = work.now.id == work.home.id
-            return f"“{before.title}” is closed" if back else f"“{work.now.title}” has come up"
-        return "The window has changed" if changed else "Nothing in the window has changed"
-
-
-def _state(seen: list[Control]) -> list[tuple[str, str, str, str, bool]]:
-    return [(one.role, one.name, one.value, one.state, one.enabled) for one in seen]
+def _question(work: Work) -> str:
+    """What a dialog asks, when it is a small one that says something and wants a button."""
+    if work.now is None or work.now.id == work.home.id or view.for_a_file(work.seen) or len(work.listed) > 6:
+        return ""
+    return " ".join(" ".join(one.name.split()) for one in work.seen if one.role == "text")
 
 
 def _again(control: Control, seen: Iterable[Control]) -> Control:
     """The same control in the window as it is now."""
     same = [one for one in seen if (one.role, one.name, one.key) == (control.role, control.name, control.key)]
     if not same:
-        raise HandsError(f"“{control.label}” is not there any more. Read the window again.")
+        raise HandsError("That is not in the window any more. Read the window again.")
     return min(same, key=lambda one: abs(one.left - control.left) + abs(one.top - control.top))
 
 
-def _numbered(said: str, work: _Work, roles: frozenset[str]) -> Control:
+def _numbered(said: str, work: Work, roles: frozenset[str]) -> Control:
     """The control with this number, or with this name: “3”, “3. button Save”, “Save”."""
     said = said.strip()
     number = re.match(r"\[?#?(\d{1,3})\b[.):\]]?", said)
@@ -329,54 +181,64 @@ def _numbered(said: str, work: _Work, roles: frozenset[str]) -> Control:
         raise ToolError(f"{error} Give a number of the list.", absent=True) from error
 
 
+# -- writing ---------------------------------------------------------------------------------------
+
+
 class WriteParams(Params):
     field: Named
-    text: str
+    # A small model that is asked for three ideas writes one of them into one text, and says that all three are there. Into
+    # a list it writes all three.
+    lines: Annotated[list[str], BeforeValidator(lambda said: said.splitlines() if isinstance(said, str) else said)]
+
+    @property
+    def text(self) -> str:
+        return "\n".join(self.lines).replace("\r\n", "\n")
 
 
 class WindowWrite(_Change[WriteParams]):
     name = "window.write"
     summary = (
-        "Write text into a field or a page of the window you have read. `field` is its number in the list. `text` is all that "
-        "belongs there, written out: a list with its items, a letter with its lines. In a field it takes the place of what is "
+        "Write text into a field or a page of the window you have read. `field` is its number in the list. `lines` is all "
+        "that belongs there, line by line: every item of a list, every line of a letter. In a field it takes the place of what is "
         "there, on a page it is added at the end."
     )
     params = WriteParams
 
     def _field(self, params: WriteParams, box: Toolbox) -> Control:
-        control = _numbered(params.field, _work(box), WRITABLE)
+        control = _numbered(params.field, at_work(box), WRITABLE)
         if control.role not in WRITABLE:
-            raise ToolError(f"“{control.label}” is no field to write in. Press it with window_press.", absent=True)
+            raise ToolError("That is no field to write in. Press it with window_press.", absent=True)
         return control
 
     @staticmethod
     def _text(params: WriteParams, control: Control, box: Toolbox) -> str:
         """What is typed. The field for a file takes a place on this computer: “Desktop/list.txt” is one, with its folder."""
-        text = params.text.replace("\r\n", "\n")
-        if control.key not in view.FILE_FIELD:
-            if not control.long:
-                return " ".join(text.split())  # Enter in a line of a form would press its button
-            if _is_only_named(text, _asked()):
-                raise ToolError(
-                    f"Nothing was written: “{brief(text, 60)}” is only its name. What stands in it is left to you, so think of "
-                    "usual things, and do not ask. Your next call: window_write with all of its lines in one text.",
-                    absent=True,
-                )
-            return text
-        text = text.strip().strip("\"'") or "name.txt"
-        # A name alone would go into whatever folder the dialog happens to show, and nobody could say where it is.
-        whole = text if re.search(r"[\\/]", text) else str(_folder(box) / text)
-        return str(box.places.locate(whole, change=True))
+        if control.key in view.FILE_FIELD:
+            return str(files.place(params.text, asked(), box))
+        if not control.long:
+            return " ".join(params.text.split())  # Enter in a line of a form would press its button
+        work = at_work(box)
+        if texts.only_named(params.text, asked()) and not work.sent_back:
+            work.sent_back = True
+            raise ToolError(
+                f"Nothing was written: “{brief(params.text, 60)}” is only its name. What stands in it is left to you, so "
+                "think of usual things, and do not ask. Your next call: window_write with every line of it.",
+                absent=True,
+            )
+        return params.text
 
     def title(self, params: WriteParams, box: Toolbox, language: Language) -> str:
-        control, text = self._field(params, box), params.text
+        work, control, text = at_work(box), self._field(params, box), params.text
         if control.key in view.FILE_FIELD:
             text = self._text(params, control, box)
-        where = control.label or say("window.field", language)
-        return say(self.name, language, text=brief(text, 60), field=where, app=_called(_work(box).home, box))
+        app = called(work.home, box)
+        if _wants_a_new_page(work, control):
+            return say("window.write_new", language, text=brief(text, 60), app=app)
+        where = brief(control.label, 60) or say("window.field", language)
+        return say(self.name, language, text=brief(text, 60), field=where, app=app)
 
     def scope(self, params: WriteParams, box: Toolbox) -> Scope:
-        work, control = _work(box), self._field(params, box)
+        work, control = at_work(box), self._field(params, box)
         forbidden = self._never(work)
         try:
             self._text(params, control, box)
@@ -385,12 +247,15 @@ class WindowWrite(_Change[WriteParams]):
         return self._scope(work, control.label, forbidden, box)
 
     async def run(self, params: WriteParams, box: Toolbox) -> Outcome:
-        work, control = _work(box), self._field(params, box)
+        work, control = at_work(box), self._field(params, box)
         text = self._text(params, control, box)
         if not text.strip():
             raise ToolError("There is nothing to write.")
         if holds_secret(text):
             raise ToolError("This looks like a password or a key. The user types it.")
+        work.count()
+        if _wants_a_new_page(work, control):
+            control = await self._on_a_new_page(work, control, box)
         mark(box, control)
 
         def write(window: Window, seen: list[Control]) -> None:
@@ -398,29 +263,63 @@ class WindowWrite(_Change[WriteParams]):
                 raise HandsError(reason)
             fresh = _again(control, seen)
             if fresh.long:
-                box.hands.write(window.id, _what_is_new(text, fresh.value), fresh)
+                box.hands.fill(window.id, texts.what_is_new(text, fresh.value), fresh, after=True)
             else:
                 box.hands.fill(window.id, text, fresh)
 
-        await self._do(work, box, write)
+        await work.act(box, write)
+        work.written.add((control.role, control.name))
         work.file = Path(text) if control.key in view.FILE_FIELD else work.file
-        work.next = view.after_writing(work.listed, box.places.home, _asked(), work.file)
+        work.next = ahead.after_writing(work.listed, box.places.home, asked(), files.folder_in(asked()), work.file)
         return Outcome(
-            summary=f"Wrote into “{control.label}”",
-            data={"window": work.home.title, "field": control.name},
+            summary=f"Wrote into “{brief(control.label, 60)}”",
+            data={"window": work.home.title, "field": control.name, "text": text},
             told=f"Written into “{control.label}”.\n{self._told(work, box)}",
+        )
+
+    @staticmethod
+    async def _on_a_new_page(work: Work, control: Control, box: Toolbox) -> Control:
+        """Notepad opens with what was left in it the last time, and something new is not mixed with that."""
+        await work.act(box, lambda window, _: box.hands.keys(window.id, "ctrl+n"))
+        if _question(work):
+            raise ToolError(
+                "Nothing was written. The page holds something that is not saved, and the program asks what to do with it. "
+                "The user has to answer that."
+            )
+        page = next((one for one in work.listed if one.long), None)
+        if page and not page.value.strip():
+            return page
+        # Asked for once more, it goes after what is there.
+        work.written.add((control.role, control.name))
+        raise ToolError(
+            "Nothing was written: the page holds a text already, and this program gives no empty one. If it belongs after "
+            "that text, make the same call again.",
+            absent=True,
         )
 
     async def verify(self, params: WriteParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
         """The field itself says whether the text is in it. One that says nothing has proved nothing."""
-        work = _work(box)
-        wanted = _squeezed(str(work.file) if view.for_a_file(work.listed) and work.file else params.text)
-        there = any(
-            wanted in _squeezed(one.value)
-            for one in work.seen
-            if one.role in WRITABLE and one.name == outcome.data["field"]
-        )
-        return [Evidence(ok=there, label="The text is in the field" if there else "The field does not show the text")]
+        work, wanted = at_work(box), texts.squeezed(outcome.data["text"])
+        fields = (one for one in work.seen if one.role in WRITABLE and one.name == outcome.data["field"])
+        if any(wanted in texts.squeezed(one.value) for one in fields):
+            return [Evidence(ok=True, label="The text is in the field")]
+        raise ToolError("The field does not show the text. Read the window again to see what it holds.")
+
+
+def _wants_a_new_page(work: Work, control: Control) -> bool:
+    """Whether something new is written, and the page holds what this task did not write."""
+    task = TASK.get()
+    return bool(
+        control.long
+        and control.value.strip()
+        and (control.role, control.name) not in work.written
+        and task
+        and task.beside.program
+        and not ahead.goes_on(task.beside.asked)
+    )
+
+
+# -- pressing --------------------------------------------------------------------------------------
 
 
 class PressParams(Params):
@@ -431,11 +330,11 @@ class WindowPress(_Change[PressParams]):
     name = "window.press"
     summary = (
         "Press something in the window you have read: a button, a menu, an entry, or a box to turn it on or off. `what` is "
-        "its number in the list, or a key: enter, esc, ctrl+s to save, ctrl+z to undo."
+        "its number in the list, or a key: enter, esc, ctrl+z to undo, ctrl+n for an empty page."
     )
     params = PressParams
 
-    def _meant(self, params: PressParams, work: _Work) -> Control | str:
+    def _meant(self, params: PressParams, work: Work) -> Control | str:
         said = params.what.strip().casefold()
         for word, key in _ALSO_SAID.items():
             said = said.replace(word, key)
@@ -443,14 +342,14 @@ class WindowPress(_Change[PressParams]):
         return shortcut if shortcut in SHORTCUTS else _numbered(params.what, work, CLICKABLE)
 
     def title(self, params: PressParams, box: Toolbox, language: Language) -> str:
-        work = _work(box)
-        meant, app = self._meant(params, work), _called(work.home, box)
+        work = at_work(box)
+        meant, app = self._meant(params, work), called(work.home, box)
         if isinstance(meant, str):
             return say("desktop.press", language, keys=meant.replace("+", " + ").title(), app=app)
-        return say(self.name, language, name=meant.label, app=app)
+        return say(self.name, language, name=brief(meant.label, 60), app=app)
 
     def risk_of(self, params: PressParams) -> Risk:
-        task = _TASK.get()
+        task = TASK.get()
         if task is None or task.work is None:
             return self.risk
         try:
@@ -458,14 +357,17 @@ class WindowPress(_Change[PressParams]):
         except ToolError:
             return self.risk
         if isinstance(meant, str):
-            return Risk.LOW if meant in _HARMLESS else self.risk
-        if FINAL.search(fold(meant.label)):
+            loses = meant in _CONFIRMS and _LOSES.search(fold(_question(task.work)))
+            return Risk.DESTRUCTIVE if loses else Risk.LOW if meant in _HARMLESS else self.risk
+        if FINAL.search(fold(meant.label)) or _LOSES.search(fold(meant.label)):
+            return Risk.DESTRUCTIVE
+        if _LOSES.search(fold(_question(task.work))) and not _IS_A_NO.search(fold(meant.label)):
             return Risk.DESTRUCTIVE
         # A menu that opens and a page of an option window only show more of it.
         return Risk.LOW if meant.state in {"closed", "open"} or meant.role == "tab" else self.risk
 
     def scope(self, params: PressParams, box: Toolbox) -> Scope:
-        work = _work(box)
+        work = at_work(box)
         meant = self._meant(params, work)
         if isinstance(meant, Control):
             return self._scope(work, meant.label, self._never(work) or limits.of_control(meant.label), box)
@@ -477,9 +379,10 @@ class WindowPress(_Change[PressParams]):
         return self._scope(work, meant, forbidden, box)
 
     async def run(self, params: PressParams, box: Toolbox) -> Outcome:
-        work = _work(box)
+        work = at_work(box)
         meant = self._meant(params, work)
         name = meant if isinstance(meant, str) else meant.label
+        work.count()
         if isinstance(meant, Control):
             mark(box, meant)
 
@@ -491,20 +394,21 @@ class WindowPress(_Change[PressParams]):
             else:
                 box.hands.press(window.id, _again(meant, seen))
 
-        saves = work.file if view.for_a_file(work.seen) else None
-        news = await self._do(work, box, press)
+        file = work.file if view.for_a_file(work.seen) else None
+        began = time.time()
+        news = await work.act(box, press)
         if isinstance(meant, Control):
             now = next((one for one in work.seen if (one.key, one.name) == (meant.key, meant.name)), None)
             if now and now.state and now.state != meant.state:
-                news = f"“{name}” is {now.state} now"
-        if saves and not view.for_a_file(work.seen):
+                news = f"“{brief(name, 60)}” is {now.state} now"
+        if file and not view.for_a_file(work.seen):
             work.file = None
-            if await asyncio.to_thread(_comes, saves, _ANSWERS * box.hands.pace):
-                news = f"{news}, and {saves} is there"
+            if saved := await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace):
+                news = f"{news}, and {saved} is there"
         work.pressed.add(name)
-        work.next = view.after_a_press(work.listed, box.places.home, _asked(), frozenset(work.pressed))
+        work.next = ahead.after_a_press(work.listed, box.places.home, asked(), frozenset(work.pressed))
         return Outcome(
-            summary=f"Pressed “{name}”",
+            summary=f"Pressed “{brief(name, 60)}”",
             data={"window": work.home.title, "pressed": name, "news": news},
             told=f"Pressed “{name}”.\n{self._told(work, box)}",
         )
@@ -514,43 +418,112 @@ class WindowPress(_Change[PressParams]):
         return [Evidence(ok=True, label=outcome.data["news"])]
 
 
-def _comes(file: Path, seconds: float) -> bool:
-    """Whether a file that a dialog has saved is in its place, now or soon."""
-    until = time.monotonic() + seconds
-    while not file.is_file():
-        if time.monotonic() >= until:
-            return False
-        time.sleep(0.1)
-    return True
+# -- saving ----------------------------------------------------------------------------------------
 
 
-def _is_only_named(text: str, asked: str) -> bool:
-    """“Write a shopping list”, and the page would say “Shopping list”: a small model writes the name and not the thing."""
-    name = re.escape(" ".join(fold(text).split()))
-    return (
-        bool(name) and re.search(rf"\b(a|an|some|my|the|un|une|des|la|le|ma|mon) {name}(?!\w)", fold(asked)) is not None
+class SaveParams(Params):
+    file: str = ""
+
+
+class WindowSave(_Change[SaveParams]):
+    name = "window.save"
+    summary = (
+        "Save what is written in the window you have read. `file` is the folder and the name for it, like "
+        "Desktop/list.txt. Leave it out for something that has its name already."
     )
+    params = SaveParams
+
+    @staticmethod
+    def _file(params: SaveParams, box: Toolbox) -> Path | None:
+        """Where it goes. Nothing is written over, so a name that is taken is refused, unless it is that of what is open."""
+        if not params.file.strip():
+            return None
+        file, title = files.place(params.file, asked(), box), fold(at_work(box).home.title)
+        if not file.parent.is_dir():
+            raise ToolError(f"There is no folder {file.parent.name} there. Choose another folder, like Desktop.")
+        if files.there(file) and fold(file.stem) not in title:
+            free = files.free(file)
+            shown = free.relative_to(box.places.home) if box.places.home in free.parents else free
+            raise ToolError(
+                f"There is a {file.name} already, and nothing is written over. "
+                f'Your next call: window_save(file: "{shown.as_posix()}")',
+                absent=True,
+            )
+        return file
+
+    @staticmethod
+    def _is_its_name(params: SaveParams, work: Work) -> bool:
+        """Whether a small model gave the name that is in the title already: “monday”, or “monday - Notepad”."""
+        said = params.file.strip().strip("\"'“”")
+        return not re.search(r"[\\/]", said) and fold(Path(said).stem) in fold(work.home.title)
+
+    def title(self, params: SaveParams, box: Toolbox, language: Language) -> str:
+        file, app = self._file(params, box), called(at_work(box).home, box)
+        if file is None:
+            return say(self.name, language, app=app)
+        return say("window.save_as", language, app=app, name=file.name, folder=file.parent.name)
+
+    def scope(self, params: SaveParams, box: Toolbox) -> Scope:
+        work = at_work(box)
+        try:
+            file, forbidden = self._file(params, box), self._never(work)
+        except Forbidden as error:
+            return self._scope(work, params.file, str(error), box)
+        outside = file is not None and not box.places.own(file)
+        return self._scope(work, str(file or "ctrl+s"), forbidden, box).model_copy(update={"outside": outside})
+
+    async def run(self, params: SaveParams, box: Toolbox) -> Outcome:
+        work, file = at_work(box), self._file(params, box)
+        work.count()
+        began, before, saved = time.time(), work.now, None
+        news = "Nothing in the window has changed"
+        if not view.for_a_file(work.seen):
+            news = await work.act(box, lambda window, _: box.hands.keys(window.id, "ctrl+s"))
+        if view.saves(work.seen):
+            if file is None:
+                raise ToolError(
+                    'It is not saved: it has no name yet. Your next call: window_save(file: "Desktop/" and a name for it)'
+                )
+            saved = await self._under(file, work, box, began)
+            news = f"{saved} is there, {saved.stat().st_size} bytes"
+        elif _question(work):
+            raise ToolError("It is not saved yet: the program asks something. Call window_read to see what.")
+        else:
+            if before and work.now and before.title.startswith("*") and not work.now.title.startswith("*"):
+                news = "The window shows it as saved, under the name that it has"
+            if file and not self._is_its_name(params, work):
+                saved = await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace)
+                if saved is None:
+                    raise ToolError(f"There is no {file.name}. {news}.")
+        work.next = ahead.after_saving(asked())
+        return Outcome(
+            summary=f"Saved {saved.name}" if saved else "Pressed Ctrl + S",
+            data={"window": work.home.title, "news": news, **({"path": str(saved)} if saved else {})},
+            told=f"{f'Saved as {saved}' if saved else news}.\n{self._told(work, box)}",
+        )
+
+    @staticmethod
+    async def _under(file: Path, work: Work, box: Toolbox, began: float) -> Path:
+        """Answer the dialog that asks for a name: the whole path, then its button, then a look at the disk."""
+
+        def fill(window: Window, seen: list[Control]) -> None:
+            box.hands.fill(window.id, str(file), next(one for one in seen if one.key in view.FILE_FIELD))
+
+        def go_on(window: Window, seen: list[Control]) -> None:
+            box.hands.press(window.id, next(one for one in seen if one.key == view.GO_ON))
+
+        await work.act(box, fill)
+        if not any(
+            texts.squeezed(str(file)) == texts.squeezed(one.value) for one in work.seen if one.key in view.FILE_FIELD
+        ):
+            raise ToolError("It is not saved: the program did not take the name. Call window_read to see its window.")
+        await work.act(box, go_on)
+        if saved := await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace):
+            return saved
+        raise ToolError("It is not saved: the program asks something. Call window_read to see what.")
+
+    async def verify(self, params: SaveParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
+        return [Evidence(ok=True, label=outcome.data["news"])]
 
 
-def _what_is_new(text: str, held: str) -> str:
-    """What is typed at the end of a page. A small model often sends all of the page, with its own line at the end."""
-    held = held.replace("\r\n", "\n").replace("\r", "\n")
-    old = _squeezed(held)
-    if not old:
-        return text
-    if _squeezed(text).startswith(old):
-        left, place = len(old), 0
-        while left:
-            left -= len(_squeezed(text[place]))
-            place += 1
-        text = text[place:]
-        return text.lstrip("\n") if held.endswith("\n") else text
-    return text if held.endswith("\n") else f"\n{text}"
-
-
-def _squeezed(text: str) -> str:
-    """The letters alone: a program may put spaces into a telephone number, and marks nobody sees into a name."""
-    return re.sub(r"[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\u00a0]+", "", text)
-
-
-TOOLS: tuple[Tool[Any], ...] = (WindowRead(), WindowWrite(), WindowPress())
+TOOLS: tuple[Tool[Any], ...] = (WindowRead(), WindowWrite(), WindowPress(), WindowSave())

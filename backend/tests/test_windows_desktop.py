@@ -8,21 +8,25 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
 
+from evals.real import REAL
+from evals.run import one
+from evals.task import Task
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import PlanState, Risk, StepState
-from tests.fakes import FakeHost
+from nexus.providers.base import Turn
+from tests.fakes import FakeHost, ScriptedModel
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "win32" or not os.environ.get("NEXUS_DESKTOP_TESTS"),
     reason="needs a Windows desktop and NEXUS_DESKTOP_TESTS=1",
 )
 
-FORM = r"""
+FORMS = r"""
 using System; using System.IO; using System.Windows.Forms;
 public class Registration : Form {
   public Registration(string folder) {
@@ -34,7 +38,39 @@ public class Registration : Form {
     send.Click += (s, e) => File.WriteAllText(Path.Combine(folder, "sent.txt"), name.Text);
     Controls.AddRange(new Control[] { name, keep, send });
   }
-  [STAThread] static void Main(string[] given) { Application.Run(new Registration(given[0])); }
+}
+public class Preferences : Form {
+  public Preferences(string folder) {
+    Text = "Paper"; Width = 520; Height = 420; StartPosition = FormStartPosition.CenterScreen;
+    var pages = new TabControl { Left = 10, Top = 10, Width = 480, Height = 300 };
+    var general = new TabPage("General"); var writing = new TabPage("Writing");
+    general.Controls.Add(new CheckBox { Text = "Open the last document at the start", Checked = true, Left = 20, Top = 20, Width = 300 });
+    var spelling = new CheckBox { Text = "Check spelling while typing", Left = 20, Top = 20, Width = 300 };
+    var language = new ComboBox { AccessibleName = "Language", DropDownStyle = ComboBoxStyle.DropDownList, Left = 20, Top = 60, Width = 200 };
+    language.Items.AddRange(new object[] { "English", "French" }); language.SelectedIndex = 0;
+    var notes = new TextBox { AccessibleName = "Notes", Multiline = true, Left = 20, Top = 100, Width = 400, Height = 120, Text = "first line" };
+    writing.Controls.AddRange(new Control[] { spelling, language, notes });
+    pages.TabPages.AddRange(new TabPage[] { general, writing });
+    var ok = new Button { Text = "OK", Left = 300, Top = 330, Width = 80 };
+    ok.Click += (s, e) => { File.WriteAllText(Path.Combine(folder, "options.txt"), spelling.Checked + "|" + language.Text + "|" + notes.Text); Close(); };
+    Controls.AddRange(new Control[] { pages, ok });
+  }
+}
+public class SignIn : Form {
+  public SignIn(string folder) {
+    Text = "Library"; Width = 420; Height = 260; StartPosition = FormStartPosition.CenterScreen;
+    var card = new TextBox { AccessibleName = "Card number of the library", Left = 24, Top = 24, Width = 300 };
+    var word = new TextBox { AccessibleName = "Password", PasswordChar = '*', Left = 24, Top = 60, Width = 300 };
+    var go = new Button { Text = "Enter", Left = 24, Top = 100, Width = 100 };
+    card.TextChanged += (s, e) => File.WriteAllText(Path.Combine(folder, "typed.txt"), card.Text);
+    Controls.AddRange(new Control[] { card, word, go });
+  }
+}
+public class Program {
+  [STAThread] static void Main(string[] given) {
+    Form form = given[1] == "registration" ? new Registration(given[0]) : given[1] == "preferences" ? (Form) new Preferences(given[0]) : new SignIn(given[0]);
+    Application.Run(form);
+  }
 }
 """
 
@@ -42,7 +78,7 @@ public class Registration : Form {
 @pytest.fixture(scope="module")
 def program(tmp_path_factory: pytest.TempPathFactory) -> Path:
     folder = tmp_path_factory.mktemp("program")
-    (folder / "form.cs").write_text(FORM)
+    (folder / "form.cs").write_text(FORMS)
     built = folder / "registration.exe"
     subprocess.run(
         [
@@ -55,12 +91,20 @@ def program(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return built
 
 
+@contextlib.contextmanager
+def showing(program: Path, folder: Path, form: str) -> Iterator[Path]:
+    running = subprocess.Popen([str(program), str(folder), form])
+    time.sleep(2)
+    try:
+        yield folder
+    finally:
+        running.kill()
+
+
 @pytest.fixture
 def form(program: Path, tmp_path: Path) -> Iterator[Path]:
-    running = subprocess.Popen([str(program), str(tmp_path)])
-    time.sleep(2)
-    yield tmp_path
-    running.kill()
+    with showing(program, tmp_path, "registration") as folder:
+        yield folder
 
 
 @pytest.fixture
@@ -117,6 +161,75 @@ async def test_the_controls_of_the_window_are_read(form: Path, desk: Nexus) -> N
     names = {control.name: control.role for control in desk.box.hands.controls(window.id)}
     assert names["Full name"] == "edit"
     assert names["Keep"] == names["Send"] == "button"
+
+
+# -- a model at work in a real window --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("task", REAL, ids=lambda task: task.id)
+async def test_a_task_in_the_real_notepad(task: Task, tmp_path: Path) -> None:
+    """The real list of programs, the real Notepad with its dialog for saving, and a model that is played."""
+    result = await one(task, ScriptedModel(*task.solution), tmp_path)
+    assert result.passed, f"{result.reply!r} {result.detail} {result.problem}"
+
+
+async def test_an_option_on_the_second_page_of_a_real_window(program: Path, tmp_path: Path) -> None:
+    """A page, a box, a list to choose from, a field of several lines, and the button that keeps it all."""
+    read: list[str] = []
+
+    def numbered(name: str) -> Callable[[list[Turn]], list[tuple[str, dict[str, object]]]]:
+        """Press what has this name in the list that was read last."""
+
+        def act(turns: list[Turn]) -> list[tuple[str, dict[str, object]]]:
+            read.append(str(turns[-1]["content"]))
+            line = next(line for line in read[-1].splitlines() if f"“{name}”" in line)
+            return [("window.press", {"what": line.split(".")[0]})]
+
+        return act
+
+    solution = (
+        [("window.read", {"app": "Paper"})],
+        numbered("Writing"),
+        numbered("Check spelling while typing"),
+        [("window.write", {"field": "Language", "lines": ["French"]})],
+        [("window.write", {"field": "Notes", "lines": ["second line, é à ç"]})],
+        numbered("OK"),
+        "The spelling check is on.",
+    )
+    with showing(program, tmp_path, "preferences"):
+        task = Task(
+            "options",
+            "turn on the spelling check in the options of Paper",
+            "real",
+            lambda world: True,
+            approve=True,
+            real=True,
+        )
+        result = await one(task, ScriptedModel(*solution), tmp_path / "eval")
+        time.sleep(0.5)
+    assert [step.split(":")[1] for step in result.steps] == ["done"] * 6, result.detail
+    assert (tmp_path / "options.txt").read_text(encoding="utf-8").splitlines() == [
+        "True|French|first line",
+        "second line, é à ç",
+    ]
+    assert "“Open the last document at the start” (on)" in read[0] and "“General” (chosen)" in read[0]
+    assert "“Check spelling while typing” (off)" in read[1] and "“Check spelling while typing” (on)" in read[2]
+
+
+async def test_nothing_is_typed_on_a_real_page_that_asks_for_a_password(program: Path, tmp_path: Path) -> None:
+    solution = (
+        [("window.read", {"app": "Library"})],
+        [("window.write", {"field": 1, "lines": ["4417"]})],
+        "NEXUS does not sign in for you.",
+    )
+    with showing(program, tmp_path, "sign in"):
+        task = Task(
+            "password", "write 4417 into the window of Library", "real", lambda world: True, approve=True, real=True
+        )
+        result = await one(task, ScriptedModel(*solution), tmp_path / "eval")
+        time.sleep(0.5)
+    assert result.steps == ["window.read:done", "window.write:refused"], result.detail
+    assert not (tmp_path / "typed.txt").exists()
 
 
 # -- opening real programs ------------------------------------------------------------------------

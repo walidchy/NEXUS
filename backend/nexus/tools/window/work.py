@@ -1,0 +1,181 @@
+"""The window that one task is at work in: finding it, seeing what is in it, and what a change has done to it."""
+
+import asyncio
+import time
+from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from nexus.domain.language.text import keys
+from nexus.infrastructure.hands import Control, HandsError, Window
+from nexus.security.places import Forbidden
+from nexus.tools.apps import installed
+from nexus.tools.base import Toolbox, ToolError
+from nexus.tools.desktop import do
+from nexus.tools.window import limits, view
+from nexus.tools.window.beside import Beside
+
+# So many changes in the windows of other programs belong to one task, and no more.
+MOST = 20
+# Seconds a program that was opened a moment ago is waited for, and a window that has been touched.
+_COMES, ANSWERS = 10.0, 3.0
+
+Act = Callable[[Window, list[Control]], None]
+
+
+@dataclass
+class Work:
+    """The window of the program, and what this task has seen of it and done in it."""
+
+    home: Window
+    # What is in front of it now: itself, or a dialog. Nothing, once it was closed.
+    now: Window | None = None
+    seen: list[Control] = field(default_factory=list)
+    # What has a number, in the order of the numbers, and whether the model was given this list.
+    listed: list[Control] = field(default_factory=list)
+    told: bool = False
+    done: int = 0
+    pressed: set[str] = field(default_factory=set)
+    # What this task has written into, so that it does not take its own text for that of somebody else.
+    written: set[tuple[str, str]] = field(default_factory=set)
+    # A text was sent back because it was only the name of what was asked for. The next one is taken as it is.
+    sent_back: bool = False
+    # Where a file goes whose name was written into a dialog.
+    file: Path | None = None
+    # What can come next, in NEXUS's own words. See `ahead.py`.
+    next: str = ""
+
+    @classmethod
+    def begin(cls, name: str, box: Toolbox) -> "Work":
+        """Find the window of this program, or the one in front, and look at it once it has come to rest."""
+        try:
+            window = _find(name, box)
+            if reason := limits.of_window(window):
+                raise Forbidden(reason)
+            work = cls(window)
+            work.look(box)
+            last, until = None, time.monotonic() + ANSWERS * box.hands.pace
+            # One that has just been opened shows its frame first, and its fields a moment later.
+            while (now := work._state()) != last and time.monotonic() < until:
+                last = now
+                time.sleep(0.2 * box.hands.pace)
+                work.look(box)
+        except HandsError as error:
+            raise ToolError(str(error)) from error
+        return work
+
+    def look(self, box: Toolbox) -> None:
+        """See what is in the window now, or in the dialog that has come up over it."""
+        window = box.hands.active(self.home.id)
+        if reason := limits.of_window(window):
+            raise Forbidden(reason)
+        seen = box.hands.look(window.id)
+        self.now, self.seen, self.listed = window, seen, view.in_numbers(seen)
+
+    def count(self) -> None:
+        """One more change, if there may be one."""
+        if self.done >= MOST:
+            raise ToolError(
+                f"NEXUS has done {MOST} things in other programs for this task, and does no more in one go."
+            )
+        self.done += 1
+
+    async def act(self, box: Toolbox, act: Act, patience: float = ANSWERS) -> str:
+        """Look, do it, look again until the window has come to rest, and say what is new in it.
+
+        It is looked at right before as well: there may have been a question in between, and minutes until its answer.
+        """
+
+        def go() -> None:
+            window = box.hands.active(self.home.id)
+            act(window, box.hands.look(window.id))
+
+        before, was = self.now, self._state()
+        await do(box, go)
+        began, last = time.monotonic(), None
+        while True:
+            await asyncio.sleep(0.3 * box.hands.pace)
+            try:
+                await asyncio.to_thread(self.look, box)
+            except HandsError:
+                self.now, self.seen, self.listed = None, [], []
+                return "The window is closed"
+            now = self._state()
+            # It is at rest when it looks the same twice. Nothing new at all may only mean that it is slow.
+            if (now == last and now != was) or time.monotonic() - began > patience * box.hands.pace:
+                break
+            last = now
+        if self.now and before and self.now.id != before.id:
+            back = self.now.id == self.home.id
+            return f"“{before.title}” is closed" if back else f"“{self.now.title}” has come up"
+        return "The window has changed" if now != was else "Nothing in the window has changed"
+
+    def _state(self) -> tuple[Window | None, list[tuple[str, str, str, str, bool]]]:
+        return self.now, [(one.role, one.name, one.value, one.state, one.enabled) for one in self.seen]
+
+
+@dataclass
+class Task:
+    beside: Beside
+    work: Work | None = None
+
+
+# The steps of a task run one after the other in one task of asyncio. Each task gets its own when it begins, which is when
+# its tools are offered.
+TASK: ContextVar[Task | None] = ContextVar("task_in_a_window", default=None)
+
+
+def at_work(box: Toolbox) -> Work:
+    """What this task is at work in. A small model likes to write before it has read. When the request names the program,
+    that is no guess: its window is looked at now."""
+    task = TASK.get()
+    if task and task.work:
+        return task.work
+    if task is None or not task.beside.program:
+        raise ToolError(
+            "Nothing was done, because no window was read yet. Call window_read first: it gives the numbers."
+        )
+    task.work = Work.begin(task.beside.program, box)
+    return task.work
+
+
+def asked() -> str:
+    """The request, as the model on this computer was given it. A strong model needs no reminder."""
+    task = TASK.get()
+    return task.beside.asked if task else ""
+
+
+def called(window: Window, box: Toolbox) -> str:
+    """The name people know the program by, and not that of its file."""
+    file = f"{window.app.casefold()}.exe"
+    return next((app.name for app in box.applications if app.file == file), window.app[:1].upper() + window.app[1:])
+
+
+def _find(name: str, box: Toolbox) -> Window:
+    """The window that is meant, or the one in front. A program that was opened a moment ago gets the time to show one."""
+    files = {app.file.removesuffix(".exe") for app in installed(name, box) if app.file} if name else set()
+    until = time.monotonic() + _COMES * box.hands.pace
+    while True:
+        windows = box.hands.windows()
+        found = next((window for window in windows if window.app.casefold() in files), None) or _by_name(
+            name, windows, box
+        )
+        if found:
+            return found
+        if time.monotonic() >= until:
+            break
+        time.sleep(0.3)
+    if not name:
+        raise ToolError("No window of another program is open.")
+    is_open = ", ".join(dict.fromkeys(called(window, box) for window in windows)) or "nothing"
+    raise ToolError(f"{name} has no window. Call app_open first, if it is a program. Open are: {is_open}.", absent=True)
+
+
+def _by_name(name: str, windows: list[Window], box: Toolbox) -> Window | None:
+    """By what stands in its title, or by one word of what was said: “Paper options” is about Paper."""
+    try:
+        return box.hands.target(name)
+    except HandsError:
+        said = {word for word in keys(name) if len(word) > 3}
+        return next((window for window in windows if said & {*keys(window.title), window.app.casefold()}), None)

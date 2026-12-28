@@ -1,8 +1,8 @@
 """A pretend screen: programs with windows, fields and buttons that do what real ones of their kind do.
 
 With them a task in another program can be measured on any computer, and nothing of the user's is touched. The tools that
-are used are the real ones, and what they are given to read was copied from real windows: Notepad, its menus and its
-dialog for saving look here as they do on Windows Server 2025. That the tools also work on the real ones is tested in
+are used are the real ones, and what they are given to read was copied from real windows: the Notepads of Windows 10 and
+of Windows 11, their menus and their dialog for saving. That the tools also work on the real ones is tested in
 `tests/test_windows_desktop.py`.
 """
 
@@ -85,6 +85,9 @@ class Program:
         if combination == "esc" and len(self.panes) > 1:
             self.back()
 
+    def typed(self) -> None:
+        """Something was written into one of its fields."""
+
 
 class Screen(FakeHands):
     """The programs that are open, the one in front first. It counts as real hands for everything that asks for some."""
@@ -149,13 +152,11 @@ class Screen(FakeHands):
         program, pane = self._of(window)
         program.press(pane.widgets[control.id])
 
-    def write(self, window: int, text: str, control: Control | None) -> None:
-        _, pane = self._of(window)
-        if control is not None:
-            pane.widgets[control.id].value += text
-
-    def fill(self, window: int, text: str, control: Control) -> None:
-        self._of(window)[1].widgets[control.id].value = text
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
+        program, pane = self._of(window)
+        widget = pane.widgets[control.id]
+        widget.value = widget.value + text if after else text
+        program.typed()
 
     def keys(self, window: int, combination: str) -> None:
         self._of(window)[0].keys(combination)
@@ -172,7 +173,7 @@ class ScreenHost(FakeHost):
         self._screen = screen
 
     def applications(self) -> list[Application]:
-        more = {"notepad": "Notepad", "contacts": "Contacts", "paper": "Paper", "timer": "Timer"}
+        more = {"notepad": "Notepad", "contacts": "Contacts", "paper": "Paper"}
         return [
             *super().applications(),
             *(Application(id, name, f"{id}.exe", f"{id}.exe") for id, name in more.items()),
@@ -187,22 +188,37 @@ class ScreenHost(FakeHost):
 
 
 class Notepad(Program):
-    """Notepad, with the dialog of Windows for a file that has no name yet."""
+    """Notepad of Windows 10, with the dialog of Windows for a file that has no name yet."""
 
     app = "notepad"
 
     def __init__(self, home: Path, file: Path | None = None) -> None:
         self.home, self.file = home, file
-        self.page = Widget("edit", "Text Editor", file.read_text(encoding="utf-8") if file else "", key="15", long=True)
-        super().__init__(self._title(), [self.page, *self._bars()])
+        self.page = self._page(file.read_text(encoding="utf-8") if file else "")
+        self._saved = self.page.value
+        super().__init__("Notepad")
+        self._show()
 
-    def _title(self) -> str:
-        return f"{self.file.stem if self.file else 'Untitled'} - Notepad"
+    @staticmethod
+    def _page(value: str) -> Widget:
+        return Widget("edit", "Text Editor", value, key="15", long=True)
 
-    def _bars(self) -> list[Widget]:
+    @property
+    def changed(self) -> bool:
+        return self.page.value != self._saved
+
+    def _name(self) -> str:
+        return self.file.stem if self.file else "Untitled"
+
+    def _show(self) -> None:
+        """What is in the window, from what is on the page."""
+        self.main.title = f"{'*' if self.changed else ''}{self._name()} - Notepad"
+        self.main.widgets[:] = [self.page, *self._around()]
+
+    def _around(self) -> list[Widget]:
         menus = {
             "File": [
-                Widget("menuitem", "New\tCtrl+N"),
+                Widget("menuitem", "New\tCtrl+N", act=self.new),
                 Widget("menuitem", "New Window\tCtrl+Shift+N"),
                 Widget("menuitem", "Open...\tCtrl+O"),
                 Widget("menuitem", "Save\tCtrl+S", act=self.save),
@@ -223,31 +239,61 @@ class Notepad(Program):
         return [*text("  Ln 1, Col 1", " 100%", " Windows (CRLF)", " UTF-8"), *bar]
 
     def _open(self, entries: list[Widget]) -> None:
-        self._shut()
+        self._show()
         self.main.widgets[:0] = entries
-        self._entries = entries
 
-    def _shut(self) -> None:
-        self.main.widgets[:] = [widget for widget in self.main.widgets if widget not in getattr(self, "_entries", [])]
+    def typed(self) -> None:
+        if self.front is self.main:
+            self._show()
 
     def press(self, widget: Widget) -> None:
-        if widget in getattr(self, "_entries", []):
-            self._shut()
+        if widget.role == "menuitem" and self.front is self.main and widget.state not in {"closed", "open"}:
+            self._show()  # an entry was chosen, so the menu is shut
         super().press(widget)
 
     def keys(self, combination: str) -> None:
         super().keys(combination)
-        self._shut()
+        if self.front is self.main:
+            self._show()
         if combination == "ctrl+s":
             self.save()
+        elif combination == "ctrl+n":
+            self.new()
         elif combination == "enter" and self.front is not self.main:
             self.press(next(widget for widget in self.front.widgets if widget.key in {"1", "6"}))
+
+    def new(self) -> None:
+        if self.changed:
+            said = f"Do you want to save changes to {self._name()}?"
+            forget = Widget("button", "Don't Save", key="7", act=self._forget)
+            buttons = [
+                Widget("button", "Save", key="6", act=self._keep),
+                forget,
+                Widget("button", "Cancel", act=self.back),
+            ]
+            self.show("Notepad", [*text(said), *buttons])
+        else:
+            self._empty()
+
+    def _keep(self) -> None:
+        self.back()
+        self.save()
+
+    def _forget(self) -> None:
+        self.back()
+        self._empty()
+
+    def _empty(self) -> None:
+        self.file, self.page, self._saved = None, self._page(""), ""
+        self._show()
 
     def save(self) -> None:
         if self.file is None:
             self.save_as()
         else:
             self.file.write_text(self.page.value, encoding="utf-8")
+            self._saved = self.page.value
+            self._show()
 
     def save_as(self) -> None:
         self.name = Widget("edit", "File name:", "*.txt", key="FileNameControlHost")
@@ -298,7 +344,59 @@ class Notepad(Program):
         self.back()
         self.file = file
         self.save()
-        self.main.title = self._title()
+
+
+class TabbedNotepad(Notepad):
+    """Notepad of Windows 11. It has tabs, many buttons, and still holds what was not saved the last time."""
+
+    def __init__(self, home: Path, left: str = "") -> None:
+        self.others: list[tuple[Path | None, Widget, str]] = []
+        super().__init__(home)
+        self.page.value = left
+        self._show()
+
+    @staticmethod
+    def _page(value: str) -> Widget:
+        return Widget("document", "Text editor", value, long=True)
+
+    def _name(self) -> str:
+        return self._name_of(self.file, self.page)
+
+    @staticmethod
+    def _name_of(file: Path | None, page: Widget) -> str:
+        """The name of the file, or else the first line."""
+        return file.name if file else page.value.strip().split("\n")[0][:35] or "Untitled"
+
+    def _around(self) -> list[Widget]:
+        name = self._name()
+        marks = ("Bold (Ctrl+B)", "Italic (Ctrl+I)", "Strikethrough (Ctrl+Shift+X)", "Link (Ctrl+K)")
+        return [
+            *(Widget("tab", f"{self._name_of(file, page)}. Modified.") for file, page, _ in self.others),
+            Widget("tab", f"{name}. {'Modified' if self.changed else 'Unmodified'}.", state="chosen"),
+            *text(name),
+            Widget("button", "Close Tab", key="CloseButton"),
+            Widget("button", "Add New Tab", key="AddButton", act=self.new),
+            *(Widget("menuitem", menu, state="closed", key=menu) for menu in ("File", "Edit", "View")),
+            *(Widget("button", mark, state="closed") for mark in ("Headings", "Lists")),
+            *(Widget("button", mark, state="off") for mark in marks),
+            Widget("button", "More options", key="OverflowButton"),
+            Widget("button", "Writing tools", state="closed", key="RewriteDropDownButton"),
+            Widget("button", "What's new", key="FREButton"),
+            Widget("button", "User avatar", key="AvatarButton"),
+            Widget("button", "Settings", key="SettingsButton"),
+            *text(
+                "Line 1,\nColumn 1",
+                f"{len(self.page.value)} characters",
+                "Plain text",
+                "Zoom",
+                " Windows (CRLF)",
+                " UTF-8",
+            ),
+        ]
+
+    def new(self) -> None:
+        self.others.append((self.file, self.page, self._saved))
+        self._empty()
 
 
 class Contacts(Program):
@@ -394,28 +492,6 @@ class Paper(Program):
     def _keep(self) -> None:
         self.options = {name: box.state for name, box in self.boxes.items()}
         self.back()
-
-
-class Timer(Program):
-    app = "timer"
-
-    def __init__(self) -> None:
-        self.minutes = Widget("edit", "Minutes", "5")
-        self.runs = 0
-        super().__init__("Timer", self._widgets())
-
-    def _widgets(self) -> list[Widget]:
-        said = f"{self.runs} minutes left" if self.runs else "Not running"
-        return [
-            *text(said),
-            self.minutes,
-            Widget("checkbox", "Ring at the end", state="on"),
-            Widget("button", "Stop" if self.runs else "Start", act=self._switch),
-        ]
-
-    def _switch(self) -> None:
-        self.runs = 0 if self.runs or not self.minutes.value.strip().isdigit() else int(self.minutes.value)
-        self.main.widgets[:] = self._widgets()
 
 
 class Backup(Program):

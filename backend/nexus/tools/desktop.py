@@ -21,7 +21,7 @@ from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 FINAL = re.compile(
     r"\b(send|submit|post|publish|share|pay|buy|purchase|order|checkout|donate|transfer|delete|remove|erase|discard|format|uninstall|"
     r"install|allow|accept|agree|confirm|sign|unsubscribe|envoyer|publier|partager|payer|acheter|commander|valider|virement|supprimer|"
-    r"effacer|desinstaller|installer|autoriser|accepter|confirmer|signer)\b"
+    r"effacer|desinstaller|installer|autoriser|accepter|confirmer|signer)\b|ارسال|نشر|حذف|مسح|تثبيت|تاكيد"
 )
 # Applications that hold passwords or decide about security are never operated.
 GUARDED = frozenset(

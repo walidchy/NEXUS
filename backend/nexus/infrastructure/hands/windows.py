@@ -4,6 +4,7 @@ import contextlib
 import ctypes
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -48,6 +49,10 @@ _FRAME = frozenset({50014, 50027, 50034, 50037})
 _COMBOBOX, _EDIT, _DOCUMENT, _LIST = 50003, 50004, 50030, 50008
 # The Start menu, and the search that opens with it.
 _OVER_ALL = frozenset({"startmenuexperiencehost", "searchhost", "searchapp"})
+# A field of Windows itself, of its kind for longer texts, and either of them in a program made with Windows Forms.
+_A_FIELD = re.compile(r"(?i)(?:WindowsForms10\.)?(?:Edit(?:$|\.)|RichEdit)")
+_LENGTH, _SELECT, _REPLACE = 0x000E, 0x00B1, 0x00C2
+_LINES, _CLOSED = 0x0004, 0x0800  # it has more than one line; it can only be read
 # How much of a text is read. A model that runs on this computer holds little more.
 _LETTERS = 6000
 _VK = {
@@ -118,6 +123,55 @@ def _key(vk: int = 0, scan: int = 0, flags: int = 0) -> _Input:
 
 def _mouse(flags: int, data: int = 0) -> _Input:
     return _Input(0, _Union(mouse=_Mouse(0, 0, data, flags, 0, None)))
+
+
+class _Thread(ctypes.Structure):
+    """What Windows says about the thread of the window in front: `focus` is the window that gets the keys."""
+
+    _fields_ = (
+        ("size", wintypes.DWORD),
+        ("flags", wintypes.DWORD),
+        ("active", wintypes.HWND),
+        ("focus", wintypes.HWND),
+        ("capture", wintypes.HWND),
+        ("menu", wintypes.HWND),
+        ("moved", wintypes.HWND),
+        ("caret", wintypes.HWND),
+        ("area", wintypes.RECT),
+    )
+
+
+def _field_with_the_cursor(lines: bool = False) -> int:
+    """The field in which the cursor is, if it is a window of its own, as in most programs of some age, and in Notepad.
+
+    Such a field takes a text in one message. The Notepad of Windows 11 has to be written to like this: of letters that come
+    as fast as a program types them, it repeats one and loses the others.
+    """
+    thread = _Thread()
+    thread.size = ctypes.sizeof(thread)
+    if not user32.GetGUIThreadInfo(0, ctypes.byref(thread)) or not thread.focus:
+        return 0
+    style = user32.GetWindowLongW(wintypes.HWND(thread.focus), -16)
+    if not _A_FIELD.match(_class(thread.focus)) or style & _CLOSED or (lines and not style & _LINES):
+        return 0
+    return int(thread.focus)
+
+
+def _tell(window: int, message: int, first: int = 0, second: int | str = 0) -> int:
+    """Send a message and wait for the answer, but not for ever."""
+    answer, what = ctypes.c_size_t(), ctypes.c_wchar_p(second) if isinstance(second, str) else wintypes.LPARAM(second)
+    sent = user32.SendMessageTimeoutW(
+        wintypes.HWND(window), message, wintypes.WPARAM(first), what, 0x0002, 5000, ctypes.byref(answer)
+    )
+    if not sent:
+        raise HandsError("This application does not answer.")
+    return answer.value
+
+
+def _class(window: int) -> str:
+    name = ctypes.create_unicode_buffer(128)
+    user32.GetClassNameW(wintypes.HWND(window), name, 128)
+    return name.value
 
 
 class _Automation:
@@ -407,11 +461,15 @@ class WindowsHands(Hands):
             self._enter(control)
         self._type(text)
 
-    def fill(self, window: int, text: str, control: Control) -> None:
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
         self._front(window)
         self._enter(control)
-        _send([_key(_VK["ctrl"]), _key(ord("A")), _key(ord("A"), flags=2), _key(_VK["ctrl"], flags=2)])
-        time.sleep(0.05)
+        if field := _field_with_the_cursor():
+            _tell(field, _SELECT, _tell(field, _LENGTH) if after else 0, -1)
+        else:
+            held, key = _VK["ctrl"], _VK["end"] if after else ord("A")
+            _send([_key(held), _key(key), _key(key, flags=2), _key(held, flags=2)])
+            time.sleep(0.05)
         self._type(text)
 
     def _enter(self, control: Control) -> None:
@@ -421,6 +479,9 @@ class WindowsHands(Hands):
             time.sleep(0.05)
 
     def _type(self, text: str) -> None:
+        if (field := _field_with_the_cursor("\n" in text)) and not self.interrupted():
+            _tell(field, _REPLACE, 1, text.replace("\n", "\r\n"))
+            return
         events = []
         for unit in memoryview(text.encode("utf-16-le")).cast("H"):
             if unit == 0x0A:
@@ -496,9 +557,8 @@ def _stands(element: Any, role: str) -> str:
 def _takes_lines(element: Any, height: int, line: float) -> bool:
     """Whether Enter makes a new line in this field. A plain field of Windows says so. Others are asked for their height."""
     handle = element.GetCachedPropertyValue(_HANDLE)
-    name = ctypes.create_unicode_buffer(32)
-    if handle and user32.GetClassNameW(handle, name, 32) and name.value.casefold() == "edit":
-        return bool(user32.GetWindowLongW(handle, -16) & 0x0004)
+    if handle and _A_FIELD.match(_class(handle)):
+        return bool(user32.GetWindowLongW(handle, -16) & _LINES)
     return height > line
 
 

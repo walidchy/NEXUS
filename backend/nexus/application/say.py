@@ -152,6 +152,21 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Écrire « {text} » dans « {field} » de {app}",
         "Nkteb “{text}” f “{field}” dyal {app}",
     ),
+    "window.write_new": (
+        "Write “{text}” on a new page of {app}",
+        "Écrire « {text} » sur une nouvelle page de {app}",
+        "Nkteb “{text}” f werqa jdida dyal {app}",
+    ),
+    "window.save": (
+        "Save what is open in {app}",
+        "Enregistrer ce qui est ouvert dans {app}",
+        "Nsauvegardi li me7loul f {app}",
+    ),
+    "window.save_as": (
+        "Save it from {app} as {name} in {folder}",
+        "L'enregistrer depuis {app} sous {name} dans {folder}",
+        "Nsauvegardih mn {app} b smiyt {name} f {folder}",
+    ),
     "window.front": ("the program in front", "l'application au premier plan", "l-programme li l-9ddam"),
     "window.field": ("a field without a name", "un champ sans nom", "khana bla smiya"),
     # Replies

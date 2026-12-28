@@ -124,7 +124,7 @@ class FakeHands(Hands):
     def write(self, window: int, text: str, control: Control | None) -> None:
         self.done.append(("write", text))
 
-    def fill(self, window: int, text: str, control: Control) -> None:
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
         self.done.append(("fill", text))
 
     def keys(self, window: int, combination: str) -> None:
