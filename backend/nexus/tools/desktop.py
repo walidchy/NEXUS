@@ -18,13 +18,13 @@ from nexus.security.redaction import holds_secret
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 
 # A click on one of these sends, spends, deletes or installs. It is confirmed every single time.
-_FINAL = re.compile(
+FINAL = re.compile(
     r"\b(send|submit|post|publish|share|pay|buy|purchase|order|checkout|donate|transfer|delete|remove|erase|discard|format|uninstall|"
     r"install|allow|accept|agree|confirm|sign|unsubscribe|envoyer|publier|partager|payer|acheter|commander|valider|virement|supprimer|"
-    r"effacer|desinstaller|installer|autoriser|accepter|confirmer|signer)\b"
+    r"effacer|desinstaller|installer|autoriser|accepter|confirmer|signer)\b|ارسال|نشر|حذف|مسح|تثبيت|تاكيد"
 )
 # Applications that hold passwords or decide about security are never operated.
-_GUARDED = frozenset(
+GUARDED = frozenset(
     [
         "keepass",
         "keepassxc",
@@ -97,7 +97,7 @@ class _DesktopTool[P: WindowParams](Tool[P]):
         forbidden = None
         if not box.settings.current.desktop_control:
             forbidden = "Operating other applications is off. Turn it on in Settings"
-        elif params.app.casefold() in _GUARDED:
+        elif params.app.casefold() in GUARDED:
             forbidden = "NEXUS does not operate terminals, password managers or security windows"
         return Scope(
             key=f"app:{params.app.casefold()}",
@@ -128,12 +128,12 @@ class DesktopClick(_DesktopTool[ClickParams]):
         return say(self.name, language, name=params.name, app=params.app)
 
     def risk_of(self, params: ClickParams) -> Risk:
-        return Risk.DESTRUCTIVE if _FINAL.search(fold(params.name)) else Risk.SENSITIVE
+        return Risk.DESTRUCTIVE if FINAL.search(fold(params.name)) else Risk.SENSITIVE
 
     async def run(self, params: ClickParams, box: Toolbox) -> Outcome:
         control = await self._find(box, params, params.name, CLICKABLE)
         # The name on the screen decides, not the one that was said: "OK" may turn out to be "OK, delete".
-        if _FINAL.search(fold(control.name)) and self.risk_of(params) is not Risk.DESTRUCTIVE:
+        if FINAL.search(fold(control.name)) and self.risk_of(params) is not Risk.DESTRUCTIVE:
             raise ToolError(f"This is “{control.name}”. Ask for it by its full name, so you can confirm it.")
 
         def press() -> None:
