@@ -13,22 +13,19 @@ permissions:
 env:
   GH_TOKEN: ${{ github.token }}
   PYTHONUNBUFFERED: '1'
-  TAUGHT: '52352671709'
   TESTS: '52363204666'
 
 jobs:
-  moments:
-    name: Every moment that may have been a call (${{ matrix.name }})
+  darija:
+    name: The hearing for Darija (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: calls in quiet
-            sets: said:quiet
-          - name: calls in noise
-            sets: said:noisy
+          - name: calls
+            sets: said:quiet said:noisy
           - name: people
             sets: people-test talk-test
           - name: the rest
@@ -38,17 +35,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install -q -e "backend[voice]" scipy soundfile && python scripts/packs.py models ears
-      - name: Fetch
-        run: |
-          until gh run download $TESTS -R ${{ github.repository }} -n tests -D t; do sleep 30; done
-          tar xf t/tests.tar && rm -r t
-          gh run download $TAUGHT -R ${{ github.repository }} -p 'head-*' -D taught
-          mkdir -p heads && for d in wake fi9; do python scripts/wake/join.py taught/head-$d-[0-3]/head.npz heads/$d.npz; done
-      - run: WAYS="plain hot4" python .github/bench/looks.py heads looks.json DATA ${{ matrix.sets }}
+      - run: pip install -q -e "backend[voice]" scipy soundfile && python scripts/packs.py models ears-darija
+      - run: gh run download $TESTS -R ${{ github.repository }} -n tests -D t && tar xf t/tests.tar && rm -r t
+      - run: python .github/bench/darija.py models looks.json DATA ${{ matrix.sets }}
       - uses: actions/upload-artifact@v7
         with:
-          name: moments-${{ strategy.job-index }}
+          name: darija-${{ strategy.job-index }}
           path: looks.json
           if-no-files-found: error
           retention-days: 5
