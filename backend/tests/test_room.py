@@ -3,7 +3,8 @@
 A person calls NEXUS by its name, is greeted, asks, is answered aloud, asks again without the name, speaks over
 NEXUS, and sends it back to rest. The wake detector, the detector of speech, the hearing and the voice are
 the real ones. Only the air is not: the microphone is fed sound at the pace of a real one, and what the
-loudspeaker plays comes back into it softer and a moment later, as it does on a laptop.
+loudspeaker plays comes back into it as loud as the person, bent by a small loudspeaker, answered by a real room, after
+a time that nobody tells NEXUS and by a clock that runs a little faster (`tests/air.py`).
 
 It needs the downloaded models and about six minutes. The longest conversation takes more than the minute and a half
 that any other test may take, and each holds a whole set of models, so on 8 GB they are run one at a time:
@@ -27,9 +28,10 @@ import numpy as np
 import pytest
 
 from nexus.bootstrap import Nexus, build
-from nexus.infrastructure.sound import BLOCK, RATE, Pcm, Wave
+from nexus.infrastructure.sound import RATE, Wave, at_16k
 from nexus.voice.assistant import Mode
 from nexus.voice.wake import MODELS as DETECTORS
+from tests.air import Air, RoomLoudspeaker, RoomMicrophone, loudness
 from tests.fakes import FakeHands, FakeHost
 
 FOLDER = os.environ.get("NEXUS_TEST_MODELS")
@@ -38,97 +40,13 @@ pytestmark = pytest.mark.skipif(
     reason="needs NEXUS_TEST_MODELS and the wake phrase detector",
 )
 
-# How loud the loudspeaker is in its own microphone, next to a person at arm's length.
-ECHO = 0.5
 AWAKE = {Mode.LISTENING, Mode.HEARING, Mode.THINKING, Mode.SPEAKING}
+# How loud somebody at arm's length is. The voice of NEXUS comes back about as loud, as from a laptop turned up.
+PERSON = 0.045
 
 
 def words(text: str) -> list[str]:
     return re.findall(r"[^\W_]+", text.lower())
-
-
-def at_16k(sound: Wave, rate: int) -> Wave:
-    places = np.arange(0, len(sound) - 1, rate / RATE)
-    return np.interp(places, np.arange(len(sound)), sound).astype(np.float32)
-
-
-class Air:
-    """What reaches the microphone: the person, the loudspeaker, and the hum of a room."""
-
-    def __init__(self) -> None:
-        self.person, self.echo, self.at = np.zeros(RATE * 600, np.float32), np.zeros(RATE * 600, np.float32), 0
-        self._hum = np.random.default_rng(5)
-
-    def add(self, into: Wave, sound: Wave, seconds_from_now: float = 0.0) -> None:
-        begin = self.at + int(seconds_from_now * RATE)
-        into[begin : begin + len(sound)] += sound[: len(into) - begin]
-
-    def block(self) -> Pcm:
-        mixed = self.person[self.at : self.at + BLOCK] + self.echo[self.at : self.at + BLOCK]
-        self.at += BLOCK
-        mixed = mixed + self._hum.normal(0, 0.001, BLOCK)
-        return np.clip(mixed * 32767, -32768, 32767).astype(np.int16)
-
-
-class Microphone:
-    def __init__(self, air: Air) -> None:
-        self.air, self.hear = air, None
-        self.opened = 0
-
-    def devices(self) -> list[str]:
-        return ["The room"]
-
-    def open(self, device: str, hear: Callable[[Pcm], None], lost: Callable[[], None], plain: Any = None) -> bool:
-        self.hear, self.opened = hear, self.opened + 1
-        return False
-
-    def close(self) -> None:
-        self.hear = None
-
-    async def run(self) -> None:
-        """One block every 80 ms, as a sound card gives them."""
-        loop = asyncio.get_running_loop()
-        due = loop.time()
-        while True:
-            due += BLOCK / RATE
-            await asyncio.sleep(max(0.0, due - loop.time()))
-            block = self.air.block()
-            if self.hear:
-                self.hear(block)
-
-
-class Loudspeaker:
-    def __init__(self, air: Air) -> None:
-        self.air, self.stopped = air, 0
-        # How loud it is in its own microphone. With headphones on, not at all.
-        self.echo = ECHO
-        self.playing: list[tuple[asyncio.TimerHandle, Callable[[], None]]] = []
-        self.seconds = 0.0
-        # When each sound began, on the clock of the computer, and how long it is.
-        self.began: list[tuple[float, float]] = []
-
-    def play(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
-        heard = at_16k(np.asarray(sound, np.float32), rate) * volume * self.echo
-        self.air.add(self.air.echo, heard, 0.04)
-        self.seconds += len(sound) / rate
-        self.began.append((time.monotonic(), len(sound) / rate))
-        loop = asyncio.get_running_loop()
-
-        def finished() -> None:
-            self.playing[:] = [(timer, call) for timer, call in self.playing if call is not done]
-            done()
-
-        self.playing.append((loop.call_later(len(sound) / rate, finished), done))
-
-    def stop(self) -> None:
-        if not self.playing:
-            return
-        self.stopped += 1
-        self.air.echo[self.air.at :] = 0
-        playing, self.playing = self.playing, []
-        for timer, done in playing:
-            timer.cancel()
-            done()
 
 
 class Told(io.StringIO):
@@ -146,7 +64,7 @@ class Told(io.StringIO):
 
 class Room:
     def __init__(
-        self, nexus: Nexus, host: FakeHost, air: Air, microphone: Microphone, loudspeaker: Loudspeaker
+        self, nexus: Nexus, host: FakeHost, air: Air, microphone: RoomMicrophone, loudspeaker: RoomLoudspeaker
     ) -> None:
         self.nexus, self.host, self.air, self.microphone, self.loudspeaker = nexus, host, air, microphone, loudspeaker
         self.lines: dict[str, Wave] = {}
@@ -186,7 +104,7 @@ class Room:
                 # Without the silence a voice leaves around a sentence, so that its end is where the last word ends.
                 loud = np.flatnonzero(np.abs(quiet) > 0.02 * float(np.abs(quiet).max()))
                 quiet = quiet[loud[0] : loud[-1] + 1]
-                self.lines[line] = quiet / max(1e-3, float(np.abs(quiet).max())) * 0.3
+                self.lines[line] = quiet / loudness(quiet) * PERSON
                 still = np.zeros(RATE // 2, np.float32)
                 heard = await voice.transcribe(np.concatenate([still, self.lines[line], still]))
                 if words(heard.text) == words(line):
@@ -199,7 +117,7 @@ class Room:
         voice.release()
 
     def say(self, line: str, louder: float = 1.0) -> None:
-        self.air.add(self.air.person, self.lines[line] * louder, 0.1)
+        self.air.add(self.air.person, self.lines[line] * louder, self.air.at + int(0.1 * RATE))
         self.ends = self.air.at + int(0.1 * RATE) + len(self.lines[line])
         self.ended = time.monotonic() + 0.1 + len(self.lines[line]) / RATE
 
@@ -224,15 +142,14 @@ class Room:
         await self.until(
             "listening again", lambda: self.view.mode is Mode.LISTENING and not self.loudspeaker.playing, seconds
         )
-        # A person takes a breath before the next sentence. For a third of a second after its own last word,
-        # NEXUS hears nothing: the room still holds its voice.
-        await asyncio.sleep(0.5)
+        # A person takes a breath before the next sentence.
+        await asyncio.sleep(0.3)
 
 
 @pytest.fixture
 async def room(tmp_path: Path) -> AsyncIterator[Room]:
     air, host = Air(), FakeHost()
-    microphone, loudspeaker = Microphone(air), Loudspeaker(air)
+    microphone, loudspeaker = RoomMicrophone(air), RoomLoudspeaker(air)
     nexus = build(
         tmp_path / "data",
         host=host,
@@ -262,7 +179,7 @@ async def room(tmp_path: Path) -> AsyncIterator[Room]:
         *("Hey Jarvis.", "What is consuming my RAM?", "Open my downloads folder.", "Who are you?", "Go to sleep."),
         *("Hey Jarvis, open my downloads folder.", "Repeat that.", "Speak more slowly.", "Keep listening."),
         *("I told her we would come on Sunday.", "Switch to French.", "Stop everything you started."),
-        *("Wake up Jarvis.", "Hey, wake up.", "Hey Jarvis, speak louder.", "Turn off."),
+        *("Wake up Jarvis.", "Hey, wake up.", "Hey Jarvis, speak louder.", "Turn off.", "Stop."),
     )
     tasks = [asyncio.create_task(work) for work in (follow(), microphone.run(), nexus.assistant.run())]
     await asyncio.sleep(0.2)
@@ -324,16 +241,8 @@ async def test_a_whole_conversation_without_touching_anything(room: Room) -> Non
     assert room.microphone.hear is not None
 
 
-async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room) -> None:
-    """With headphones on, so that the microphone hears the person and not NEXUS.
-
-    Nothing takes the voice of NEXUS out of what its microphone hears, and its name has to be heard over it. How
-    often it is, by how loud that voice comes back, was measured with this detector on 48 calls each: always
-    with headphones; 96 in 100 when it comes back a tenth as loud; 60 in 100 when it comes back half as loud and
-    the person speaks twice as loud as that. `PROGRESS.md` says so under “Known limits”. This test used to say
-    the name one second after the answer was shown, which was before its voice had begun.
-    """
-    room.loudspeaker.echo = 0.0
+async def in_the_middle_of_an_answer(room: Room) -> None:
+    """NEXUS is awake, was asked something, and speaks for some seconds more."""
     await room.until(
         "resting with the microphone open", lambda: room.view.mode is Mode.SLEEPING and room.view.microphone
     )
@@ -341,13 +250,27 @@ async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room) -> None
     await room.until("waking to its name", lambda: room.view.mode in AWAKE, 8)
     await room.until("greeting", lambda: room.view.mode is Mode.SPEAKING, 8)
     await room.rests()
+    await answering(room)
 
-    stops, sounds = room.loudspeaker.stopped, len(room.loudspeaker.began)
+
+async def answering(room: Room) -> None:
+    sounds = len(room.loudspeaker.began)
     room.say("What is consuming my RAM?")
     await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
-    await asyncio.sleep(0.3)  # an answer comes in pieces, and the first one is short
-    began, seconds = room.loudspeaker.began[sounds]
-    assert began + seconds - time.monotonic() > 1.5, "the name has to fall into the middle of a sentence"
+    # An answer begins with a few words. What is said over it comes in the longer piece after them.
+    began = room.loudspeaker.began
+    await room.until("saying more than its first words", lambda: len(began) > sounds and began[-1][1] > 2.6, 8)
+    await asyncio.sleep(1.0)
+    assert sum(began[-1]) - time.monotonic() > 1.5, "it has to happen in the middle of a sentence"
+
+
+@pytest.mark.parametrize("echo", [0.5, 0.0], ids=["loud", "headphones"])
+async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room, echo: float) -> None:
+    """Its own voice is as loud in the microphone as the person is, or, with headphones, is not there at all. How often
+    its name is heard over that voice was measured on many more voices and rooms: `scripts/wake/README.md`."""
+    room.loudspeaker.echo = echo
+    await in_the_middle_of_an_answer(room)
+    stops = room.loudspeaker.stopped
     room.say("Hey Jarvis.")
     await room.until("being interrupted", lambda: room.loudspeaker.stopped > stops, 6)
     await room.until("listening after the interruption", lambda: room.view.mode in {Mode.LISTENING, Mode.HEARING}, 4)
@@ -359,6 +282,38 @@ async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room) -> None
     await room.until("opening the folder", lambda: any(path.endswith("Downloads") for path in room.host.opened), 20)
     await room.rests()
     assert not any("Memory is" in sentence for sentence in room.said[said:])
+
+
+async def test_whoever_speaks_stops_it_and_it_goes_on_if_that_was_for_nobody(
+    room: Room, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Without its name, and over its own voice, which is as loud in the microphone as the person is."""
+    await in_the_middle_of_an_answer(room)
+
+    # Somebody says something to somebody else. It stops at once, and goes on when it has read what that was.
+    stops, sounds, said = room.loudspeaker.stopped, len(room.loudspeaker.began), room.view.said
+    room.say("I told her we would come on Sunday.")
+    begins = time.monotonic() + 0.1
+    await room.until("stopping for a person", lambda: room.loudspeaker.stopped > stops, 3)
+    first = time.monotonic() - begins
+    await room.until("going on", lambda: len(room.loudspeaker.began) > sounds, 12)
+    assert room.view.mode is Mode.SPEAKING and room.view.said == said
+    assert "Sunday" not in room.view.heard, "what was not for it is not shown"
+    await room.rests()
+
+    # One word ends the next answer, and nothing follows it.
+    await answering(room)
+    stops, sounds = room.loudspeaker.stopped, len(room.loudspeaker.began)
+    room.say("Stop.")
+    begins = time.monotonic() + 0.1
+    await room.until("stopping for a word", lambda: room.loudspeaker.stopped > stops, 3)
+    second = time.monotonic() - begins
+    await room.until("listening again", lambda: room.view.mode is Mode.LISTENING, 8)
+    await asyncio.sleep(1.5)
+    assert len(room.loudspeaker.began) == sounds, "it went on after “stop”"
+    with capsys.disabled():
+        print(f"\n      silent {first:.2f} s after a sentence began, and {second:.2f} s after “stop” began")
+    assert max(first, second) < 0.6
 
 
 async def test_the_microphone_is_closed_the_moment_it_is_turned_off(room: Room) -> None:
@@ -559,8 +514,9 @@ async def test_who_looks_for_a_word_is_not_cut_off_and_is_heard_while_it_works(
 
     first, second = before_word(room.nexus, room.lines["What is consuming my RAM?"], "my")
     pause = 1.0
-    room.air.add(room.air.person, first, 0.1)
-    room.air.add(room.air.person, second, 0.1 + len(first) / RATE + pause)
+    begin = room.air.at + int(0.1 * RATE)
+    room.air.add(room.air.person, first, begin)
+    room.air.add(room.air.person, second, begin + len(first) + int(pause * RATE))
     ended = time.monotonic() + 0.1 + (len(first) + len(second)) / RATE + pause
     await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     answer = room.first_sound_after(ended)

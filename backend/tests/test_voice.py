@@ -241,6 +241,28 @@ async def test_a_second_detector_says_whether_somebody_is_speaking_right_now() -
     assert len(session._pause.done) == 0, "what it heard is not kept twice"
 
 
+async def test_what_a_room_answers_after_the_last_word_is_nobody_who_speaks() -> None:
+    class Slow(FakeDetector):
+        """Takes everything for speech, as the real one does with the end of a word in a large room."""
+
+        def is_speech_detected(self) -> bool:
+            return True
+
+    session = Session(FakeEngine(), FakeDetector(), "push", Slow())  # type: ignore[arg-type]
+    session.feed(pcm(0.8, 9000))
+    session.mark()
+    assert not session.rings
+    session.feed(pcm(0.16, 400))
+    assert not session.rings, "a word may have a silence of this length in it"
+    session.feed(pcm(0.16, 400))
+    assert session.rings
+    counted = session.after
+    session.feed(pcm(0.48, 400))
+    assert session.talking and session.after == counted, "it is not counted, though the detector says that it is speech"
+    session.feed(pcm(0.16, 2000))
+    assert not session.rings, "somebody at the other end of the room"
+
+
 def voice(before: float, speaking: float, after: float, rate: int = 44_100) -> np.ndarray:
     tone = 0.3 * np.sin(2 * np.pi * 220 * np.arange(int(speaking * rate)) / rate)
     return np.concatenate([np.zeros(int(before * rate)), tone, np.zeros(int(after * rate))]).astype(np.float32)
