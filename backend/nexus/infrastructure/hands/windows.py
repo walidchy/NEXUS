@@ -4,6 +4,7 @@ import contextlib
 import ctypes
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -41,6 +42,10 @@ _ROLES = {
 _NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN = 30005, 30003, 30001, 30010, 30019, 30022
 _PATIENCE = 15.0
 _INVOKE, _TOGGLE, _SELECT, _EXPAND = 10000, 10015, 10010, 10005
+# A field of Windows itself, of its kind for longer texts, and either of them in a program made with Windows Forms.
+_A_FIELD = re.compile(r"(?i)(?:WindowsForms10\.)?(?:Edit(?:$|\.)|RichEdit)")
+_LINES, _CLOSED = 0x0004, 0x0800  # it has more than one line; it can only be read
+_EM_REPLACESEL = 0x00C2  # what such a field is told: put this in the place of what is marked, or where the cursor is
 _VK = {
     "enter": 0x0D,
     "esc": 0x1B,
@@ -105,6 +110,57 @@ def _send(events: list[_Input]) -> None:
 
 def _key(vk: int = 0, scan: int = 0, flags: int = 0) -> _Input:
     return _Input(1, _Union(key=_Key(vk, scan, flags, 0, None)))
+
+
+class _Thread(ctypes.Structure):
+    """What Windows says about the thread of the window in front: `focus` is the window that gets the keys."""
+
+    _fields_ = (
+        ("size", wintypes.DWORD),
+        ("flags", wintypes.DWORD),
+        ("active", wintypes.HWND),
+        ("focus", wintypes.HWND),
+        ("capture", wintypes.HWND),
+        ("menu", wintypes.HWND),
+        ("moved", wintypes.HWND),
+        ("caret", wintypes.HWND),
+        ("area", wintypes.RECT),
+    )
+
+
+def _field_with_the_cursor(lines: bool = False) -> int:
+    """The field in which the cursor is, if it is a window of its own, as in most programs of some age, and in Notepad.
+
+    Such a field takes a text in one message. The Notepad of Windows 11 has to be written to like this: of letters that come
+    as fast as a program types them, it repeats one and loses the others.
+    """
+    thread = _Thread()
+    thread.size = ctypes.sizeof(thread)
+    if not user32.GetGUIThreadInfo(0, ctypes.byref(thread)) or not thread.focus:
+        return 0
+    style = user32.GetWindowLongW(wintypes.HWND(thread.focus), -16)
+    if not _A_FIELD.match(_class(thread.focus)) or style & _CLOSED or (lines and not style & _LINES):
+        return 0
+    return int(thread.focus)
+
+
+def _tell(window: int, message: int, first: int = 0, second: Any = 0) -> int:
+    """Send a message and wait for the answer, but not for ever. What comes with it is a number, a text, or room for one."""
+    answer, what = ctypes.c_size_t(), wintypes.LPARAM(second) if isinstance(second, int) else second
+    if isinstance(what, str):
+        what = ctypes.c_wchar_p(what)
+    sent = user32.SendMessageTimeoutW(
+        wintypes.HWND(window), message, wintypes.WPARAM(first), what, 0x0002, 5000, ctypes.byref(answer)
+    )
+    if not sent:
+        raise HandsError("This application does not answer.")
+    return answer.value
+
+
+def _class(window: int) -> str:
+    name = ctypes.create_unicode_buffer(128)
+    user32.GetClassNameW(wintypes.HWND(window), name, 128)
+    return name.value
 
 
 class _Automation:
@@ -303,6 +359,9 @@ class WindowsHands(Hands):
             if element:
                 self._automation(element.SetFocus)
                 time.sleep(0.05)
+        if (field := _field_with_the_cursor("\n" in text)) and not self.interrupted():
+            _tell(field, _EM_REPLACESEL, 1, text.replace("\n", "\r\n"))
+            return
         events = []
         for unit in memoryview(text.encode("utf-16-le")).cast("H"):
             if unit == 0x0A:
