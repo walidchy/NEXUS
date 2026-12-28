@@ -48,7 +48,7 @@ def every(window: int, why: str) -> None:
                 except Exception:
                     pass
             lines.append(
-                f"{'  ' * depth}{element.CurrentControlType} “{element.CurrentName[:70]}” id={element.CurrentAutomationId!r} {'OFF ' if element.CurrentIsOffscreen else ''}"
+                f"{'  ' * depth}{element.CurrentControlType} “{(element.CurrentName or '')[:70]}” id={element.CurrentAutomationId!r} {'OFF ' if element.CurrentIsOffscreen else ''}"
                 f"[{area.left},{area.top},{area.right - area.left}x{area.bottom - area.top}] {','.join(can)}"
             )
             child = walker.GetFirstChildElement(element)

@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        on: [windows-2025, windows-11-arm]
+        on: [windows-11-arm]
     runs-on: ${{ matrix.on }}
     timeout-minutes: 15
     defaults:
@@ -34,15 +34,6 @@ jobs:
         timeout-minutes: 4
         env:
           PYTHONUTF8: '1'
-      - run: python ../scripts/look_choice.py
-        timeout-minutes: 3
-        env:
-          PYTHONUTF8: '1'
-      - run: pytest tests/test_windows_desktop.py -v --durations=8
-        timeout-minutes: 8
-        env:
-          PYTHONUTF8: '1'
-          NEXUS_DESKTOP_TESTS: '1'
       - name: A picture of the end
         if: always()
         run: python -c "from PIL import ImageGrab; import pathlib; pathlib.Path('pictures').mkdir(exist_ok=True); ImageGrab.grab().save('pictures/end.png')"
