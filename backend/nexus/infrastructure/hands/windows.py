@@ -53,10 +53,11 @@ _COMBOBOX, _EDIT, _DOCUMENT, _LIST = 50003, 50004, 50030, 50008
 _OVER_ALL = frozenset({"startmenuexperiencehost", "searchhost", "searchapp"})
 # A field of Windows itself, of its kind for longer texts, and either of them in a program made with Windows Forms.
 _A_FIELD = re.compile(r"(?i)(?:WindowsForms10\.)?(?:Edit(?:$|\.)|RichEdit)")
-_LENGTH, _SELECT, _REPLACE = 0x000E, 0x00B1, 0x00C2
-# What a list is asked: how many entries it has, how long one is, and what it says.
-_HOW_MANY, _HOW_LONG, _ENTRY = 0x0146, 0x0149, 0x0148
 _LINES, _CLOSED = 0x0004, 0x0800  # it has more than one line; it can only be read
+# What such a field is told: how long its text is, which part of it is marked, and what comes in the place of that part.
+_WM_GETTEXTLENGTH, _EM_SETSEL, _EM_REPLACESEL = 0x000E, 0x00B1, 0x00C2
+# What a list of Windows is asked: how many entries it has, how long one is, and what it says.
+_CB_GETCOUNT, _CB_GETLBTEXTLEN, _CB_GETLBTEXT = 0x0146, 0x0149, 0x0148
 # How much of a text is read. A model that runs on this computer holds little more.
 _LETTERS = 6000
 _VK = {
@@ -484,7 +485,7 @@ class WindowsHands(Hands):
         self._front(window)
         self._enter(control)
         if field := _field_with_the_cursor():
-            _tell(field, _SELECT, _tell(field, _LENGTH) if after else 0, -1)
+            _tell(field, _EM_SETSEL, _tell(field, _WM_GETTEXTLENGTH) if after else 0, -1)
         else:
             held, key = _VK["ctrl"], _VK["end"] if after else ord("A")
             _send([_key(held), _key(key), _key(key, flags=2), _key(held, flags=2)])
@@ -521,7 +522,7 @@ class WindowsHands(Hands):
 
     def _type(self, text: str) -> None:
         if (field := _field_with_the_cursor("\n" in text)) and not self.interrupted():
-            _tell(field, _REPLACE, 1, text.replace("\n", "\r\n"))
+            _tell(field, _EM_REPLACESEL, 1, text.replace("\n", "\r\n"))
             return
         events = []
         for unit in memoryview(text.encode("utf-16-le")).cast("H"):
@@ -601,10 +602,10 @@ def _choices(list_: int) -> tuple[str, ...]:
         return ()
     found = []
     with contextlib.suppress(HandsError):
-        for index in range(min(_tell(list_, _HOW_MANY), 24)):
-            text = ctypes.create_unicode_buffer(min(_tell(list_, _HOW_LONG, index), 400) + 1)
+        for index in range(min(_tell(list_, _CB_GETCOUNT), 24)):
+            text = ctypes.create_unicode_buffer(min(_tell(list_, _CB_GETLBTEXTLEN, index), 400) + 1)
             if len(text) <= 400:
-                _tell(list_, _ENTRY, index, text)
+                _tell(list_, _CB_GETLBTEXT, index, text)
                 found.append(text.value)
     return tuple(filter(str.isprintable, filter(None, found)))
 

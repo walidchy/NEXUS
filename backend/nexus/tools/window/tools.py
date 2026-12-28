@@ -7,7 +7,7 @@ window is read again, and what is reported is what it says then.
 import asyncio
 import re
 import time
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from pathlib import Path
 from typing import Annotated, Any, ClassVar
 
@@ -41,6 +41,7 @@ _ALSO_SAID = {
     "page up": "pageup",
     "page down": "pagedown",
 }
+_SAID = re.compile(rf"\b(?:{'|'.join(_ALSO_SAID)})\b")
 # A yes to one of these questions loses something: “list.txt already exists. Do you want to replace it?”
 _LOSES = re.compile(
     r"\b(replace|overwrite|delete|remove|erase|discard|lose|lost|clear all|without saving|don't save|permanently|undone|"
@@ -165,6 +166,14 @@ def _again(control: Control, seen: Iterable[Control]) -> Control:
     if not same:
         raise HandsError("That is not in the window any more. Read the window again.")
     return min(same, key=lambda one: abs(one.left - control.left) + abs(one.top - control.top))
+
+
+def _by_key(keys: Collection[str], seen: Iterable[Control]) -> Control:
+    """The control that Windows itself has named like this."""
+    found = next((one for one in seen if one.key in keys), None)
+    if found is None:
+        raise HandsError("The dialog for the file is not there any more.")
+    return found
 
 
 def _numbered(said: str, work: Work, roles: frozenset[str]) -> Control:
@@ -344,9 +353,7 @@ class WindowPress(_Change[PressParams]):
     params = PressParams
 
     def _meant(self, params: PressParams, work: Work) -> Control | str:
-        said = params.what.strip().casefold()
-        for word, key in _ALSO_SAID.items():
-            said = said.replace(word, key)
+        said = _SAID.sub(lambda found: _ALSO_SAID[found[0]], params.what.strip().casefold())
         shortcut = re.sub(r"\s*[+-]\s*", "+", said)
         if shortcut in SHORTCUTS:
             return shortcut
@@ -498,10 +505,10 @@ class WindowSave(_Change[SaveParams]):
         work, file = at_work(box), self._file(params, box)
         work.count()
         began, before, saved = time.time(), work.now, None
-        news = "Nothing in the window has changed"
+        news = "Nothing in the window shows whether it was saved"
         if not view.for_a_file(work.seen):
             patience = FIRST_DIALOG if file and not self._is_its_name(params, work) else ANSWERS
-            news = await work.act(box, lambda window, _: box.hands.keys(window.id, "ctrl+s"), patience)
+            await work.act(box, lambda window, _: box.hands.keys(window.id, "ctrl+s"), patience)
         if view.saves(work.seen):
             if file is None:
                 raise ToolError(
@@ -518,6 +525,7 @@ class WindowSave(_Change[SaveParams]):
                 saved = await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace)
                 if saved is None:
                     raise ToolError(f"There is no {file.name}. {news}.")
+                news = f"{saved} is there, {saved.stat().st_size} bytes"
         work.next = ahead.after_saving(asked())
         return Outcome(
             summary=f"Saved {saved.name}" if saved else "Pressed Ctrl + S",
@@ -530,15 +538,14 @@ class WindowSave(_Change[SaveParams]):
         """Answer the dialog that asks for a name: the whole path, then its button, then a look at the disk."""
 
         def fill(window: Window, seen: list[Control]) -> None:
-            box.hands.fill(window.id, str(file), next(one for one in seen if one.key in view.FILE_FIELD))
+            box.hands.fill(window.id, str(file), _by_key(view.FILE_FIELD, seen))
 
         def go_on(window: Window, seen: list[Control]) -> None:
-            box.hands.press(window.id, next(one for one in seen if one.key == view.GO_ON))
+            box.hands.press(window.id, _by_key({view.GO_ON}, seen))
 
         await work.act(box, fill)
-        if not any(
-            texts.squeezed(str(file)) == texts.squeezed(one.value) for one in work.seen if one.key in view.FILE_FIELD
-        ):
+        names = [texts.squeezed(one.value) for one in work.seen if one.key in view.FILE_FIELD]
+        if texts.squeezed(str(file)) not in names:
             raise ToolError("It is not saved: the program did not take the name. Call window_read to see its window.")
         await work.act(box, go_on)
         if saved := await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace):

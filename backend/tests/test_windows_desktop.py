@@ -224,7 +224,7 @@ async def test_a_setting_that_is_out_of_sight_in_the_notepad_of_windows_11(tmp_p
         [("window.read", {"app": "Notepad"})],
         pressing("Settings"),
         pressing("Spell check", "(on, further down)"),
-        pressing("Spell check", "(off, further down)"),
+        pressing("Spell check", "(off"),  # it has come into sight
         [("window.write", {"field": "Opening files", "lines": ["Open in a new window"]})],
         [("window.write", {"field": "Opening files", "lines": ["Open in a new tab"]})],
         "Everything is as it was.",

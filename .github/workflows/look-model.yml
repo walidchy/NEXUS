@@ -31,9 +31,9 @@ jobs:
           Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 20
       - name: Fetch the model the way the program does
-        run: python ../scripts/packs.py home/models mind-quick
+        run: python ../scripts/as_x64.py ../scripts/packs.py home/models mind-quick
       - name: Give it the tasks in the real Notepad
-        run: python -m evals --builtin mind-quick --real --times 3 --out notepad.json
+        run: python ../scripts/as_x64.py evals --builtin mind-quick --real --times 3 --out notepad.json
         timeout-minutes: 35
       - name: What it did
         if: always()

@@ -621,6 +621,31 @@ async def test_a_question_inside_a_window_is_shown_with_its_words(at: Desks) -> 
     assert plan.steps[1].risk is Risk.SENSITIVE
 
 
+@pytest.mark.parametrize(
+    ("said", "pressed"),
+    [
+        ("Escape", "esc"),
+        ("delete", "delete"),
+        ("Del", "delete"),
+        ("Page Down", "pagedown"),
+        ("control-n", "ctrl+n"),
+        ("CTRL + Z", "ctrl+z"),
+    ],
+)
+async def test_a_key_is_named_the_way_a_model_names_it(at: Desks, said: str, pressed: str) -> None:
+    paper = Paper()
+    await through(at(paper), "see to what is missing in Paper", read("Paper"), press(said))
+    assert paper.pressed == [pressed]
+
+
+async def test_a_shortcut_that_is_not_known_is_not_pressed(at: Desks) -> None:
+    paper = Paper()
+    plan, _ = await through(
+        at(paper), "see to what is missing in Paper", read("Paper"), press("alt+f4"), press("win+r")
+    )
+    assert paper.pressed == [] and states(plan) == [("window.read", "done")]
+
+
 async def test_a_menu_that_opens_changes_nothing_and_is_not_asked_for(at: Desks) -> None:
     paper = Paper()
     plan, questions = await through(at(paper), "look at the tools of Paper", read("Paper"), press("Tools"))
