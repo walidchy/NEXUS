@@ -64,8 +64,27 @@ def wait_for_notepad():
     return None
 
 
+def clear_the_screen() -> None:
+    """A machine that was made a minute ago still asks its first questions, over everything. It is thrown away afterwards."""
+    for _ in range(4):
+        front = module.user32.GetForegroundWindow()
+        who = module._process(front)
+        try:
+            name = psutil.Process(who).name()
+        except psutil.Error:
+            name = "?"
+        say("in front:", front, module._title(front), name)
+        if name.casefold() not in {"wwahost.exe", "useroobebroker.exe", "cloudexperiencehostbroker.exe", "applicationframehost.exe"}:
+            break
+        psutil.Process(who).kill()
+        time.sleep(3)
+    say("windows:", hands.windows())
+    picture("the screen")
+
+
 async def main() -> None:
     say(platform.platform(), platform.machine(), sys.getwindowsversion())
+    clear_the_screen()
     host = current_host()
     apps = [app for app in host.applications() if "notepad" in f"{app.name} {app.file}".casefold()]
     for app in apps:
