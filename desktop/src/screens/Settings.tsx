@@ -1,5 +1,6 @@
 import { Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
+import { Memories } from '@/components/Memories'
 import { PackRow, usePacks } from '@/components/Packs'
 import { ALWAYS, Trust } from '@/components/Trust'
 import { Button, Card, Choices, cx, FIELD, Loading, Screen, Switch } from '@/components/ui'
@@ -134,7 +135,7 @@ function Hearing() {
 
 const KEPT = [{ value: '30', label: '30 days' }, { value: '90', label: '90 days' }, { value: '0', label: 'Until I delete them' }]
 
-/** How long a conversation stays, and the memory, which holds only what was asked for. */
+/** How long a conversation stays. */
 function Kept() {
   const days = useStore((state) => state.settings)!.retention.conversations_days
   const [asking, setAsking] = useState(false)
@@ -152,13 +153,12 @@ function Kept() {
         <Row label="Delete every conversation now" detail="One whose plan is still at work stays.">
           {asking ? <span className="flex items-center gap-2 text-note">Delete them all?<Button small tone="bad" onClick={() => void clear()}>Delete</Button><Button small tone="ghost" onClick={() => setAsking(false)}>Keep</Button></span> : <Button small icon={Trash2} onClick={() => setAsking(true)}>Delete all</Button>}
         </Row>
-        <Row label="Memory" detail="Only what you asked NEXUS to remember: “remember that I park on level 2”. It notes nothing by itself."><Button small onClick={() => open('memory')}>Open memory</Button></Row>
       </div>
     </Card>
   )
 }
 
-/** Everything most people set once: who they are, how much NEXUS asks, who thinks, the voice, what is kept. */
+/** Everything most people set once: who they are, how much NEXUS asks, who thinks, the voice, and what it remembers. */
 function Essentials() {
   const settings = useStore((state) => state.settings)!
   const [name, setName] = useState(settings.interface.name)
@@ -176,6 +176,7 @@ function Essentials() {
       </Card>
       <WhoThinks />
       <Hearing />
+      <Memories />
       <Kept />
     </div>
   )

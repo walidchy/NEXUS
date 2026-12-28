@@ -157,7 +157,9 @@ test('a spoken schedule becomes an automation that asks before it is turned on',
 })
 
 test('memory keeps a fact and refuses a password', async ({ page }) => {
-  await open(page, 'memory')
+  await open(page)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByText('Nothing is remembered yet.')).toBeVisible()
   await page.getByLabel('Something to remember').fill('The spare key is with Sara')
   await page.getByRole('button', { name: 'Remember' }).click()
   await expect(page.getByText('The spare key is with Sara')).toBeVisible()

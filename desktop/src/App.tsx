@@ -16,7 +16,6 @@ const pages: Record<Exclude<Screen, 'center'>, ReturnType<typeof lazy>> = {
   projects: lazy(() => import('@/screens/Projects')),
   automations: lazy(() => import('@/screens/Automations')),
   knowledge: lazy(() => import('@/screens/Knowledge')),
-  memory: lazy(() => import('@/screens/Memory')),
   timeline: lazy(() => import('@/screens/Timeline')),
   settings: lazy(() => import('@/screens/Settings')),
 }

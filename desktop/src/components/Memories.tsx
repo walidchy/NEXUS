@@ -1,15 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Download, Pencil, Pin, PinOff, Search, Trash2 } from 'lucide-react'
 import { type SubmitEvent, useState } from 'react'
-import { Button, Choices, cx, Empty, Failure, IconButton, INPUT, Loading, Screen } from '@/components/ui'
+import { Button, Card, cx, Failure, IconButton, INPUT, Loading } from '@/components/ui'
 import { api, save } from '@/lib/api'
-import { plural, when } from '@/lib/format'
+import { when } from '@/lib/format'
 import { QUICK } from '@/lib/motion'
 import type { Memory as Remembered } from '@/lib/types'
 import { useLoad } from '@/lib/use'
-import { attempt, toast } from '@/state/store'
-
-const KINDS = { fact: 'Fact', preference: 'Preference', alias: 'Name', episode: 'What happened' } as Record<string, string>
+import { attempt, toast, useStore } from '@/state/store'
 
 function Item({ memory, onChange }: { memory: Remembered; onChange: () => void }) {
   const [text, setText] = useState<string | null>(null)
@@ -30,7 +28,7 @@ function Item({ memory, onChange }: { memory: Remembered; onChange: () => void }
       {text === null ? (
         <div className="min-w-0 flex-1">
           <p className="selectable text-body">{memory.content}</p>
-          <p className="mt-1 text-note text-soft">{KINDS[memory.type] ?? memory.type}, {memory.source === 'you' ? 'you said so' : 'NEXUS noted it'}, {when(memory.created_at)}{memory.pinned && <span className="text-cyan">, always kept</span>}</p>
+          <p className="mt-1 text-note text-soft">{when(memory.created_at)}{memory.pinned && <span className="text-cyan">, always kept</span>}</p>
         </div>
       ) : (
         <form className="flex flex-1 gap-2" onSubmit={(event: SubmitEvent) => { event.preventDefault(); void edit({ content: text }) }}>
@@ -50,11 +48,16 @@ function Item({ memory, onChange }: { memory: Remembered; onChange: () => void }
   )
 }
 
-export default function Memory() {
-  const [kind, setKind] = useState('all')
+/** Shown at first. Whoever keeps more than this looks for one of them, or asks for all. */
+const SOME = 5
+
+/** What NEXUS was asked to remember. It notes nothing by itself, so for most people this is short. */
+export function Memories() {
+  const finished = useStore((state) => state.changes.timeline)
   const [query, setQuery] = useState('')
   const [text, setText] = useState('')
-  const [found, reload] = useLoad(() => api.get<Remembered[]>(`/memories?q=${encodeURIComponent(query)}${kind === 'all' ? '' : `&type=${kind}`}`), `memory ${kind} ${query}`)
+  const [all, setAll] = useState(false)
+  const [found, reload] = useLoad(() => api.get<Remembered[]>(`/memories?q=${encodeURIComponent(query)}`), `memory ${query}`, finished)
   const add = async (event: SubmitEvent): Promise<void> => {
     event.preventDefault()
     if (await attempt(api.post('/memories', { content: text.trim() }))) {
@@ -62,33 +65,27 @@ export default function Memory() {
       reload()
     }
   }
+  const rows = found.state === 'ready' ? found.data : []
+  const shown = all || query ? rows : rows.slice(0, SOME)
   return (
-    <Screen
-      title="Memory"
-      lead="Only what you asked NEXUS to remember: say “remember that …”. It notes nothing by itself, and passwords and keys are refused."
-      actions={<Button icon={Download} onClick={() => void attempt(save('/memories/export', 'nexus-memory.json'))}>Export</Button>}
-    >
-      <form onSubmit={(event) => void add(event)} className="flex max-w-3xl gap-2">
-        <input value={text} onChange={(event) => setText(event.target.value)} maxLength={1000} placeholder="Tell NEXUS something to remember" aria-label="Something to remember" className={cx(INPUT, 'h-11')} />
-        <Button type="submit" tone="main" className="h-11" disabled={!text.trim()}>Remember</Button>
+    <Card title="Memory" aside={rows.length > 0 && <Button small tone="ghost" icon={Download} onClick={() => void attempt(save('/memories/export', 'nexus-memory.json'))}>Export</Button>}>
+      <p className="max-w-read text-note text-pretty text-soft">Only what you asked NEXUS to remember: say “remember that I park on level 2”, or write it here. It notes nothing by itself, and passwords and keys are refused.</p>
+      <form onSubmit={(event) => void add(event)} className="mt-3.5 flex gap-2">
+        <input value={text} onChange={(event) => setText(event.target.value)} maxLength={1000} placeholder="Something to remember" aria-label="Something to remember" className={INPUT} />
+        <Button type="submit" disabled={!text.trim()}>Remember</Button>
       </form>
-      <div className="mt-8 flex max-w-3xl flex-wrap items-center justify-between gap-3">
-        <Choices label="Kind" value={kind} onChange={setKind} options={[{ value: 'all', label: 'All' }, { value: 'fact', label: 'Facts' }, { value: 'preference', label: 'Preferences' }, { value: 'alias', label: 'Names' }, { value: 'episode', label: 'History' }]} />
-        <label className="relative w-56">
+      {(rows.length > SOME || query) && (
+        <label className="relative mt-4 block w-56">
           <Search size={15} className="absolute top-1/2 left-3 -translate-y-1/2 text-faint" aria-hidden />
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" aria-label="Search memories" className={cx(INPUT, 'h-9 pl-9 text-note')} />
         </label>
-      </div>
-      <div className="mt-4 max-w-3xl">
-        {found.state === 'loading' ? <Loading what="Remembering" /> : found.state === 'failed' ? <Failure message={found.message} retry={reload} /> : found.data.length === 0 ? (
-          <Empty title={query ? `Nothing holds “${query}”` : kind === 'all' ? 'Nothing is remembered yet' : 'Nothing of this kind yet'}>{query ? 'Try another word, or fewer of them.' : 'Say “remember that my exam is in January”, or write it in the line above. NEXUS also notes what it did for you, so you can ask about it later.'}</Empty>
-        ) : (
-          <>
-            <p className="mb-1 text-note text-soft">{plural(found.data.length, 'memory', 'memories')}{query ? ` with “${query}”` : ''}</p>
-            <ul><AnimatePresence initial={false}>{found.data.map((memory) => <Item key={memory.id} memory={memory} onChange={reload} />)}</AnimatePresence></ul>
-          </>
-        )}
-      </div>
-    </Screen>
+      )}
+      {found.state === 'loading' ? <Loading what="Remembering" /> : found.state === 'failed' ? <Failure message={found.message} retry={reload} /> : rows.length === 0 ? (
+        <p className="mt-4 text-body text-soft">{query ? `Nothing holds “${query}”.` : 'Nothing is remembered yet.'}</p>
+      ) : (
+        <ul className="mt-3"><AnimatePresence initial={false}>{shown.map((memory) => <Item key={memory.id} memory={memory} onChange={reload} />)}</AnimatePresence></ul>
+      )}
+      {shown.length < rows.length && <Button small tone="ghost" onClick={() => setAll(true)}>Show all {rows.length}</Button>}
+    </Card>
   )
 }
