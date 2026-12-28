@@ -20,7 +20,7 @@ from nexus.tools.base import Registry
 
 
 def build_registry() -> Registry:
-    from nexus.tools import desktop
+    from nexus.tools import desktop, window
 
     return Registry(
         [
@@ -78,5 +78,6 @@ def build_registry() -> Registry:
             mind.RemindSet(),
             mind.ExplainError(),
             *desktop.TOOLS,
+            *window.TOOLS,
         ]
     )
