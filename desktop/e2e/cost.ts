@@ -35,7 +35,7 @@ async function until<T>(what: string, look: () => Promise<T | undefined | null |
 const LOOP = `
 Add-Type -Namespace Native -Name Screen -MemberDefinition '
   [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
+  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(System.IntPtr window, bool switched);
   [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint process);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int left, int top);
@@ -65,9 +65,9 @@ const child = spawn(program, [], { stdio: 'ignore' })
 const press = (...keys: number[]): Promise<string> =>
   shell(`foreach ($key in ${keys.join(', ')}) { [Native.Screen]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 120; foreach ($key in ${keys.toReversed().join(', ')}) { [Native.Screen]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }`)
 const [ALT, CONTROL, SPACE] = [0x12, 0x11, 0x20]
-/** Brings the window of a process to the front. Windows lets only the program with the last key press do that. */
+/** Brings the window of a process to the front, as Alt and Tab do. */
 const front = (id: string, how = 9): Promise<string> =>
-  shell(`$window = (Get-Process -Id ${id}).MainWindowHandle; [Native.Screen]::ShowWindow($window, ${how}) | Out-Null; [Native.Screen]::keybd_event(${ALT}, 0, 0, [UIntPtr]::Zero); [Native.Screen]::SetForegroundWindow($window) | Out-Null; [Native.Screen]::keybd_event(${ALT}, 0, 2, [UIntPtr]::Zero)`)
+  shell(`$window = (Get-Process -Id ${id}).MainWindowHandle; [Native.Screen]::ShowWindow($window, ${how}) | Out-Null; [Native.Screen]::SwitchToThisWindow($window, $true)`)
 const inFront = (): Promise<string> =>
   shell(`$owner = [uint32]0; [Native.Screen]::GetWindowThreadProcessId([Native.Screen]::GetForegroundWindow(), [ref]$owner) | Out-Null; (Get-Process -Id $owner).ProcessName`).catch(() => 'nothing')
 
@@ -116,7 +116,7 @@ interface Target { type: string; url: string; webSocketDebuggerUrl: string }
 type Name = 'main' | 'small'
 
 async function page(name: Name): Promise<Target | undefined> {
-  const all = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Target[]
+  const all = (await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(20_000) })).json()) as Target[]
   return all.find(({ type, url }) => type === 'page' && url.startsWith('http') && (name === 'small' ? url.includes('?overlay') : !/\?(overlay|ring)/.test(url)))
 }
 
@@ -193,7 +193,7 @@ try {
   const base = `127.0.0.1:${service.port}/api`
   const api = async <T>(method: string, path: string, body?: object): Promise<T> => {
     const headers = { authorization: `Bearer ${service.token}`, 'content-type': 'application/json' }
-    const answer = await fetch(`http://${base}${path}`, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) })
+    const answer = await fetch(`http://${base}${path}`, { method, headers, signal: AbortSignal.timeout(60_000), ...(body ? { body: JSON.stringify(body) } : {}) })
     if (!answer.ok) throw new Error(`${method} ${path}: ${answer.status} ${await answer.text()}`)
     return (await answer.json()) as T
   }
