@@ -59,18 +59,34 @@ class FakeLoudspeaker:
         self.stopped = 0
         self.takes: float | None = 0.0
         self._timer: threading.Timer | None = None
+        self._done: Callable[[], None] | None = None
+
+    @property
+    def playing(self) -> bool:
+        return self._timer is not None and self._timer.is_alive()
 
     def play(self, sound: np.ndarray, rate: int, volume: float, done: Callable[[], None]) -> None:
-        self.stop_timer()
+        self._quit()
         self.played.append((len(sound), len(sound) / rate))
+        self._done = done
         self._timer = threading.Timer(len(sound) / rate if self.takes is None else self.takes, done)
         self._timer.daemon = True
         self._timer.start()
 
-    def stop_timer(self) -> None:
-        if self._timer:
-            self._timer.cancel()
+    def _quit(self) -> None:
+        playing, self._timer = self.playing and self._timer, None
+        if playing and self._done:
+            playing.cancel()
+            self._done()
 
     def stop(self) -> None:
         self.stopped += 1
-        self.stop_timer()
+        self._quit()
+
+    def skip(self) -> None:
+        """What plays now has been said."""
+        self._quit()
+
+    def sent(self) -> np.ndarray:
+        """Nothing of it goes through the air here."""
+        return np.zeros(0, np.float32)
