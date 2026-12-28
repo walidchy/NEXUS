@@ -478,7 +478,7 @@ function buildAsk() {
   two.append(button('no', 'No', say(false)), button('yes', 'Yes, do it', say(true)))
   const problem = make('p', 'problem', 'Not sent. Try again.')
   problem.hidden = true
-  node.append(make('h2'), make('p', 'touches'), make('p', 'why'), make('p', 'desk', 'This one needs a yes at the computer.'), problem, two)
+  node.append(make('h2'), make('p', 'touches'), make('p', 'why'), make('p', 'why'), make('p', 'desk', 'This one needs a yes at the computer.'), problem, two)
   return node
 }
 
@@ -486,11 +486,13 @@ function fillAsk(node, ask) {
   node.ask = ask
   node.since = performance.now()
   node.dataset.here = String(ask.here)
-  const [title, touches, why] = node.children
+  const [title, touches, why, covers] = node.children
   title.textContent = ask.title
   touches.textContent = ask.touches
   touches.hidden = !ask.touches || ask.touches === ask.title
   why.textContent = ask.why
+  covers.textContent = `A yes is for the other files in ${ask.covers}, too, until this task is done.`
+  covers.hidden = !ask.covers || !ask.here
   node.querySelector('.no').textContent = ask.here ? 'No' : 'No, leave it'
 }
 

@@ -15,7 +15,7 @@ from nexus.application.runner import Runner
 from nexus.domain.clock import now, stamp
 from nexus.infrastructure.database.repositories import Conversations
 from nexus.security.audit import AuditTrail
-from nexus.security.policy import Approval
+from nexus.security.policy import Approval, Choice
 from nexus.security.redaction import redact
 
 # How long a conversation waits for its next sentence. After that an order from a phone begins a new one.
@@ -68,8 +68,12 @@ class Orders:
         """The answer to a step that waits. `seal` is the mark of exactly what the phone showed.
 
         Raises `AtTheDesk` for a step that only the computer can allow, and `Mismatch` when it waits no longer."""
-        choice = Approval(choice="once" if yes else "refuse", fingerprint=seal, channel="phone", device=phone["name"])
-        self._runner.answer(plan, step, choice)
+        found = self._runner.find(plan)
+        asked = next((one for one in found.steps if one.id == step), None) if found else None
+        # The phone said what else a yes is for, in the same question.
+        yes_to: Choice = "task" if asked and asked.within else "once"
+        answer = Approval(choice=yes_to if yes else "refuse", fingerprint=seal, channel="phone", device=phone["name"])
+        self._runner.answer(plan, step, answer)
 
     async def stop(self, phone: dict[str, Any], plan: str) -> bool:
         """Stop one plan. What it has done stays done."""

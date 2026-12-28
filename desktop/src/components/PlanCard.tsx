@@ -6,8 +6,8 @@ import { api } from '@/lib/api'
 import { took } from '@/lib/format'
 import { QUICK } from '@/lib/motion'
 import type { Plan, Step, StepState } from '@/lib/types'
-import { answer, attempt, cancelPlan, toast } from '@/state/store'
-import { TrustOffer } from './Trust'
+import { answer, attempt, cancelPlan, type Choice, toast } from '@/state/store'
+import { Covers, TrustOffer } from './Trust'
 import { Button, cx, IconButton, RiskTag } from './ui'
 
 /** How a step stands, in a word. */
@@ -57,7 +57,7 @@ function Mark({ step, number }: { step: Step; number: number }) {
 
 function Approval({ plan, step }: { plan: Plan; step: Step }) {
   const [sent, setSent] = useState(false)
-  const give = (choice: 'once' | 'hour' | 'always' | 'refuse'): void => {
+  const give = (choice: Choice): void => {
     setSent(true)
     void answer(plan, step, choice).then(() => setSent(false))
   }
@@ -68,8 +68,10 @@ function Approval({ plan, step }: { plan: Plan; step: Step }) {
           <span className="min-w-0 truncate text-ink" title={step.scope_label}>{step.scope_label}</span>
           <RiskTag risk={step.risk} />
         </div>
+        <Covers step={step} />
         <div className="mt-3 flex flex-wrap gap-1.5">
-          <Button small tone="amber" disabled={sent} onClick={() => give('once')}>Allow once</Button>
+          {step.within && <Button small tone="amber" disabled={sent} onClick={() => give('task')}>Allow in this task</Button>}
+          <Button small tone={step.within ? 'plain' : 'amber'} disabled={sent} onClick={() => give('once')}>{step.within ? 'Only this step' : 'Allow once'}</Button>
           {step.rememberable && (
             <>
               <Button small disabled={sent} onClick={() => give('hour')}>For an hour</Button>

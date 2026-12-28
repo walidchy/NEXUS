@@ -366,6 +366,11 @@ class Projects(Repository):
             rows = session.scalars(select(ProjectRow).order_by(ProjectRow.used_at.desc().nulls_last(), ProjectRow.name))
             return [_project(row) for row in rows]
 
+    def paths(self) -> tuple[str, ...]:
+        """Only where they are, for whoever asks at every step."""
+        with self.database.session() as session:
+            return tuple(session.scalars(select(ProjectRow.path).order_by(ProjectRow.path)))
+
     def get(self, id: str) -> Project | None:
         with self.database.session() as session:
             row = session.get(ProjectRow, id)

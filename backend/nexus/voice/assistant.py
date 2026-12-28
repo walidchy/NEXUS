@@ -17,6 +17,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from pathlib import Path
 from typing import Any, Literal, NamedTuple, get_args
 
 import numpy as np
@@ -33,7 +34,7 @@ from nexus.domain.language.types import Language
 from nexus.domain.plan import Plan, Risk, StepState
 from nexus.infrastructure.shell import Shell
 from nexus.infrastructure.sound import BLOCK, RATE, Loudspeaker, Microphone, Pcm, SoundError, Wave
-from nexus.security.policy import Approval, Mismatch
+from nexus.security.policy import Approval, Choice, Mismatch
 from nexus.settings import SettingsStore, Voice, WakePhrase
 from nexus.voice import chimes
 from nexus.voice.claps import Claps
@@ -1260,9 +1261,11 @@ class Assistant:
         """What a spoken yes may allow. A change needs a click, unless the user chose to be asked less."""
         for step in plan.steps:
             if step.decision == "ask" and step.state in _TO_COME and not step.allowed:
+                # What was asked aloud is what the yes is for: one step, or the changes of a whole task in one place.
+                choice: Choice = "task" if step.within else "once"
                 try:
                     self._runner.answer(
-                        plan.id, step.id, Approval(choice="once", fingerprint=step.fingerprint, channel="voice")
+                        plan.id, step.id, Approval(choice=choice, fingerprint=step.fingerprint, channel="voice")
                     )
                 except Mismatch:
                     if step.state is StepState.WAITING:
@@ -1480,6 +1483,8 @@ def question(steps: list[Any], language: Language, aloud: bool = False) -> str:
     final = [step for step in steps if step.risk is Risk.DESTRUCTIVE]
     if final and final[0] is steps[0] and not aloud:
         return say("wake.on_screen", language, step=final[0].title)
+    if len(steps) == 1 and steps[0].within:
+        return say(f"wake.ask_{steps[0].spreads}", language, place=Path(steps[0].within).name)
     titles = [step.title for step in steps[:2]]
     more = len(steps) - len(titles)
     listed = ", ".join(titles) if not more else f"{', '.join(titles)}, +{more}"

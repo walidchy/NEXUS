@@ -1,4 +1,5 @@
 import { Button, cx } from '@/components/ui'
+import { place } from '@/lib/format'
 import type { Plan, Settings, Step } from '@/lib/types'
 import { answer, change, useStore } from '@/state/store'
 
@@ -29,6 +30,16 @@ export function Trust({ level, onChange }: { level: Level; onChange: (level: Lev
         </button>
       ))}
     </div>
+  )
+}
+
+/** Why it is asked, and what one yes for the whole task is for. */
+export function Covers({ step }: { step: Step }) {
+  return (
+    <p className="mt-1.5 text-note text-pretty text-soft">
+      {step.reason && <>{step.reason}. </>}
+      {step.within && <>One yes can be for all {step.spreads} in <span className="num text-ink" title={step.within}>{place(step.within)}</span> until this task ends.</>}
+    </p>
   )
 }
 

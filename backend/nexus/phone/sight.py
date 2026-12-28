@@ -8,6 +8,7 @@ One that may give orders reads whole answers, and sees what a step touches: nobo
 import socket
 from collections import OrderedDict
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from nexus.application.monitor import Monitor
@@ -113,6 +114,8 @@ class Sight:
                     "title": _short(step.title, 200),
                     "touches": _short(step.scope_label, 200),
                     "why": _short(step.reason, 200),
+                    # What else one yes is for, until this task ends: the other files there.
+                    "covers": _short(Path(step.within).name, 60) if step.spreads == "files" else "",
                     "seal": step.fingerprint,
                     # Otherwise this one waits for a yes at the computer, and the phone says so.
                     "here": self._runner.from_afar(step),

@@ -99,6 +99,9 @@ class Step(BaseModel):
     rememberable: bool = False
     # It is shown because of what this task has read before it, and not only because of what it does.
     careful: bool = False
+    # What a yes for the whole task would cover beside this step: “files” or “commands”, and the folder they stay in.
+    spreads: Literal["", "files", "commands"] = ""
+    within: Shown = ""
     # The user said yes before the step's turn came.
     allowed: bool = False
     state: StepState = StepState.PENDING

@@ -7,8 +7,9 @@ decides, the runner acts and looks again, and the audit trail keeps it.
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -83,18 +84,20 @@ class Toolbox:
     applications: "list[Application]"
     web: "Web"
 
+    data_folder: Any = None
+    _places: "tuple[Any, Places] | None" = field(default=None, repr=False)
+
     @property
     def places(self) -> "Places":
-        from pathlib import Path
-
+        """Which folders are the user's. Each is followed to its real place, so it is made anew only after a change."""
         from nexus.security import Places
 
-        chosen = self.settings.current
-        roots = [Path(root) for root in (*chosen.file_roots, *chosen.project_roots)]
-        roots += [Path(project.path) for project in self.projects.all()]
-        return Places(roots, data=self.data_folder)
-
-    data_folder: Any = None
+        chosen, projects = self.settings.current, self.projects.paths()
+        made_of = (*chosen.file_roots, *chosen.project_roots), projects, self.data_folder
+        if self._places is None or self._places[0] != made_of:
+            roots = [Path(root) for root in made_of[0]]
+            self._places = made_of, Places(roots, data=self.data_folder, projects=[Path(path) for path in projects])
+        return self._places[1]
 
 
 class Tool[P: Params](ABC):
@@ -115,6 +118,9 @@ class Tool[P: Params](ABC):
     sends: ClassVar[bool] = False
     # What it does outlasts the task without being rated as a change: something remembered, a reminder.
     lasting: ClassVar[bool] = False
+    # What one yes for a whole task covers: more changes of files in that folder, or more commands there. Empty for a
+    # tool whose every step is asked for itself.
+    spreads: ClassVar[Literal["", "files", "commands"]] = ""
     # What its result brings into the conversation: the user's own data ("private"), text written by
     # strangers ("outside"), or both. A step may add "outside" itself, for a file that was downloaded.
     brings: ClassVar[frozenset[str]] = frozenset()
@@ -128,6 +134,14 @@ class Tool[P: Params](ABC):
     def available(self, box: "Toolbox") -> bool:
         """Whether a model should hear of this tool now. One that is switched off is not offered."""
         return True
+
+    def asked_for(self, params: P, request: str) -> bool:
+        """Whether the user's own words ask for exactly this, although it cannot be undone: “commit and push”."""
+        return False
+
+    def adds(self, params: P, box: Toolbox) -> bool:
+        """Whether it only adds a document or a folder that was not there: nothing is lost, and one click undoes it."""
+        return False
 
     @abstractmethod
     def title(self, params: P, box: Toolbox, language: Language) -> str: ...

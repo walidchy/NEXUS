@@ -7,12 +7,13 @@ from typing import Any
 from nexus.domain.clock import new_id, stamp
 from nexus.domain.language import control
 from nexus.domain.language.known import program_of, site
+from nexus.domain.language.request import wants_a_document
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Verb
 from nexus.domain.plan import SATISFIED, Origin, Plan, Risk, Step, order
 from nexus.infrastructure.detect import Project
 from nexus.security.commands import Rating, rate_file
-from nexus.security.policy import Policy, fingerprint
-from nexus.tools.base import Params, Registry, Toolbox, ToolError
+from nexus.security.policy import Policy, Scope, fingerprint
+from nexus.tools.base import Params, Registry, Tool, Toolbox, ToolError
 from nexus.tools.playing import found_on
 
 # Why a step that would otherwise just run is shown first. Both are said to the user as they are.
@@ -104,7 +105,8 @@ class Planner:
                 risk = script.risk
                 scope = scope.model_copy(update={"label": f"{scope.label} — {script.why}"})
         caution = None
-        if "outside" in read and (found.free or found.lasting or risk in {Risk.SENSITIVE, Risk.DESTRUCTIVE}):
+        changes = found.free or found.lasting or risk in {Risk.SENSITIVE, Risk.DESTRUCTIVE}
+        if "outside" in read and changes and not self._wanted(plan, found, valid, scope):
             # A page can ask for a file to be written as easily as for a command to be run, or for something to
             # be remembered, which every later task would then be told.
             caution = AFTER_OUTSIDE
@@ -121,7 +123,16 @@ class Planner:
             approved_ahead=fingerprint(tool, clean, scope.key) in approved,
             # After a page was read, what a model wants to open may be what the page wants to be opened.
             instant=found.instant and not (plan.origin.by == "model" and "outside" in read),
+            asked_for=plan.origin.channel in {"typed", "voice"} and found.asked_for(valid, plan.request),
             caution=caution,
+        )
+        # A model takes a task apart into many steps. One yes can be for all of its changes in one place.
+        spreads = bool(
+            decision.kind == "ask"
+            and plan.origin.by == "model"
+            and risk is not Risk.DESTRUCTIVE
+            and scope.within
+            and not scope.outside
         )
         return Step(
             id=id,
@@ -137,7 +148,16 @@ class Planner:
             reason=decision.reason,
             rememberable=decision.rememberable,
             careful=caution is not None,
+            spreads=found.spreads if spreads else "",
+            within=scope.within if spreads and found.spreads else "",
         )
+
+    def _wanted(self, plan: Plan, tool: Tool[Any], params: Params, scope: Scope) -> bool:
+        """“Look it up and write it in a Word file”: the user asked for a new document, and this is one. No page has to
+        have asked for it."""
+        if scope.forbidden or scope.outside or not wants_a_document(plan.request):
+            return False
+        return tool.adds(params, self._box)
 
     @staticmethod
     def _written_here(plan: Plan, params: Params) -> Rating | None:

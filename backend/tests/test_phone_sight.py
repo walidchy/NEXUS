@@ -171,7 +171,9 @@ async def test_a_step_that_waits_is_shown_with_what_it_touches_and_whether_a_pho
     trash = await asked("files.trash", {"path": "Documents/old.txt"})
     assert trash["here"] is False and trash["touches"] == str(file) and trash["why"] == "Proposed by the language model"
     write = await asked("files.write", {"path": "Documents/new.txt", "text": "x"})
-    assert write["here"] is True and set(write) == {"step", "title", "touches", "why", "seal", "here"}
+    assert write["here"] is True and set(write) == {"step", "title", "touches", "why", "covers", "seal", "here"}
+    # One yes from a phone is for the other files there, too, and it says so. For the recycle bin it never is.
+    assert (write["covers"], trash["covers"]) == ("Documents", "")
 
 
 async def test_an_answer_is_shown_while_it_is_written_up_to_its_last_whole_word(desk: Desk) -> None:

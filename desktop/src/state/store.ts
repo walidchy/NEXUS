@@ -402,7 +402,8 @@ export function warm(): void {
 
 export const cancelPlan = (id: string): Promise<unknown> => attempt(api.post(`/plans/${id}/cancel`))
 
-export const answer = (plan: Plan, step: Plan['steps'][number], choice: 'once' | 'hour' | 'always' | 'refuse'): Promise<unknown> =>
+export type Choice = 'once' | 'task' | 'hour' | 'always' | 'refuse'
+export const answer = (plan: Plan, step: Plan['steps'][number], choice: Choice): Promise<unknown> =>
   attempt(api.post(`/plans/${plan.id}/steps/${step.id}/answer`, { choice, fingerprint: step.fingerprint }))
 
 /** Everything stops: plans, and every program NEXUS started. */

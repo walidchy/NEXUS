@@ -24,6 +24,9 @@ export interface Step {
   decision: 'allow' | 'ask' | 'deny'
   reason: string
   rememberable: boolean
+  /** What a yes for the whole task covers beside this step, and the folder it stays in. Empty when it is asked for itself. */
+  spreads: '' | 'files' | 'commands'
+  within: string
   allowed: boolean
   state: StepState
   attempts: number

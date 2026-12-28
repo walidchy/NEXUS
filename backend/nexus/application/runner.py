@@ -9,6 +9,7 @@ import contextlib
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from nexus.application.bus import Bus
@@ -46,6 +47,9 @@ class Runner:
         self._patience = patience
         self._answers: dict[tuple[str, str], asyncio.Future[bool]] = {}
         self._active: dict[str, tuple[Plan, asyncio.Task[Any]]] = {}
+        # What one yes covers until its task ends, by the plan: which kind of change, in which folder, and whether the
+        # yes came from a phone.
+        self._given: dict[str, set[tuple[str, Path, bool]]] = {}
         # Called after every change of a step, so the lifecycle can follow.
         self.on_change: Callable[[Plan], None] = lambda _plan: None
         # Called when a step that a phone asked for begins to wait for the yes that only the computer can give.
@@ -77,9 +81,7 @@ class Runner:
             plan.state = PlanState.CANCELLED
             self._audit.write("plan.cancelled", {"request": plan.request}, plan.id)
         finally:
-            self._active.pop(plan.id, None)
-            for key in [key for key in self._answers if key[0] == plan.id]:
-                self._answers.pop(key).cancel()
+            self._leave(plan)
         plan.finished_at = stamp()
         self._plans.save(plan)
         self._publish(plan)
@@ -104,10 +106,14 @@ class Runner:
             plan.state = PlanState.CANCELLED
             self._audit.write("plan.cancelled", {"request": plan.request}, plan.id)
         finally:
-            self._active.pop(plan.id, None)
-            for key in [key for key in self._answers if key[0] == plan.id]:
-                self._answers.pop(key).cancel()
+            self._leave(plan)
         plan.finished_at = stamp()
+
+    def _leave(self, plan: Plan) -> None:
+        self._active.pop(plan.id, None)
+        self._given.pop(plan.id, None)
+        for key in [key for key in self._answers if key[0] == plan.id]:
+            self._answers.pop(key).cancel()
 
     async def perform(self, plan: Plan, step: Step) -> Step:
         """Add one step to a plan that is being worked on, and take it to its end."""
@@ -266,7 +272,7 @@ class Runner:
     # -- permission ---------------------------------------------------------------------------
 
     async def _ask(self, plan: Plan, step: Step) -> bool:
-        if step.allowed:
+        if step.allowed or self._covered(plan, step):
             return True
         answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._answers[(plan.id, step.id)] = answer
@@ -280,6 +286,17 @@ class Runner:
             raise ToolError("Nobody answered, so nothing was done.") from None
         finally:
             self._answers.pop((plan.id, step.id), None)
+
+    def _covered(self, plan: Plan, step: Step) -> bool:
+        """Whether a yes that was given for the whole task is for this step, too."""
+        place = Path(step.within)
+        for spreads, folder, afar in self._given.get(plan.id, ()):
+            if step.spreads != spreads or (place != folder and folder not in place.parents):
+                continue
+            if not afar or self.from_afar(step):
+                step.reason = "You allowed it for this whole task"
+                return True
+        return False
 
     def answer(self, plan_id: str, step_id: str, approval: Approval) -> None:
         """Called by the interface. Raises `Mismatch` when the answer does not fit the step.
@@ -297,7 +314,7 @@ class Runner:
             raise Mismatch("This step is confirmed when its turn comes.")
         if approval.channel == "phone" and approval.choice != "refuse" and not self.from_afar(step):
             raise AtTheDesk("This step needs a yes at the computer.")
-        scope = Scope(key=step.scope, label=step.scope_label)
+        scope = Scope(key=step.scope, label=step.scope_label, within=step.within)
         allowed = self._policy.accept(
             approval, step.fingerprint, step.tool, step.risk, scope, rememberable=step.rememberable
         )
@@ -307,6 +324,7 @@ class Runner:
                 "tool": step.tool,
                 "scope": step.scope_label,
                 "choice": approval.choice,
+                **({"covers": f"{step.spreads} in {step.within}"} if approval.choice == "task" else {}),
                 "channel": approval.channel,
                 **({"device": approval.device} if approval.device else {}),
                 "fingerprint": step.fingerprint,
@@ -314,6 +332,9 @@ class Runner:
             plan_id,
             step_id,
         )
+        if allowed and approval.choice == "task":
+            afar = approval.channel == "phone"
+            self._given.setdefault(plan_id, set()).add((step.spreads, Path(step.within), afar))
         if waiting:
             waiting.set_result(allowed)
         else:

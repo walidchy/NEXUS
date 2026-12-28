@@ -83,6 +83,8 @@ describe('the small window', () => {
     await pass(60_000)
     expect(stage()).toBe('here')
     expect(screen.getByRole('button', { name: 'Allow once' })).toBeTruthy()
+    act(() => receive({ type: 'plan.changed', at: '', data: plan([step('1', { state: 'waiting', title: 'Write a.html', spreads: 'files', within: '/home/me/shop' })], { state: 'waiting' }) }))
+    expect(screen.getByRole('button', { name: 'Allow in this task' })).toBeTruthy()
   })
 
   it('leaves soon after “go to sleep”', async () => {

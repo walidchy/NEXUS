@@ -23,7 +23,9 @@ from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 # Where a video that was found starts by itself, by its number.
 _STARTS = {"youtube": "https://www.youtube.com/watch?v={}", "youtube-music": "https://music.youtube.com/watch?v={}"}
 # What stands behind the name of a song on YouTube: “(Official Video)”, “[4K]”, “ - HD Remaster”, “ | the name again”.
-_BEHIND = re.compile(r"\s+[|•/]+\s.*$|\s*[(\[][^()\[\]]*[)\]]|\s+-\s+(?:official|officiel|clip|audio|lyrics?|hd|4k)\b.*$", re.I)
+_BEHIND = re.compile(
+    r"\s+[|•/]+\s.*$|\s*[(\[][^()\[\]]*[)\]]|\s+-\s+(?:official|officiel|clip|audio|lyrics?|hd|4k)\b.*$", re.I
+)
 
 
 def found_on(where: Site | None, words: str, box: Toolbox) -> str:
