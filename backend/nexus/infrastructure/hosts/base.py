@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
+from nexus.domain.language.known import OF_A_PROGRAM
+
 
 class HostError(Exception):
     """The system refused or could not do something. The message is written for the user."""
@@ -105,7 +107,7 @@ class Host(ABC):
         return process.returncode or 0, output.decode(errors="replace").strip()
 
     async def open_address(self, address: str) -> None:
-        if not address.startswith(("http://", "https://")):
+        if not address.startswith(("http://", "https://", *OF_A_PROGRAM)):
             raise HostError("Only web addresses can be opened in the browser.")
         if not await asyncio.to_thread(webbrowser.open, address):
             raise HostError("No browser is available on this computer.")

@@ -29,6 +29,8 @@ class Program:
     # What starts it when no list mentions it. Only parts of Windows itself have one.
     start: str = ""
     role: str = ""
+    # Where the program itself looks for something. `{}` stands for the words.
+    search: str = ""
 
 
 WEB_SEARCH = "https://www.google.com/search?q={}"
@@ -207,7 +209,7 @@ PROGRAMS: tuple[Program, ...] = (
     ),
     Program("cursor", "Cursor", (), ("cursor.exe",), role="editor"),
     Program("windsurf", "Windsurf", (), ("windsurf.exe",), role="editor"),
-    Program("sublime", "Sublime Text", ("sublime",), ("sublime_text.exe",), role="editor"),
+    Program("subl", "Sublime Text", ("sublime",), ("sublime_text.exe",), role="editor"),
     Program("notepad++", "Notepad++", ("notepad plus plus", "notepad plus"), ("notepad++.exe",)),
     Program("visual-studio", "Visual Studio", (), ("devenv.exe",)),
     Program("idea", "IntelliJ IDEA", ("intellij", "idea"), ("idea64.exe",), role="editor"),
@@ -235,7 +237,14 @@ PROGRAMS: tuple[Program, ...] = (
     Program("premiere", "Adobe Premiere Pro", ("premiere", "premiere pro"), ("adobe premiere pro.exe",)),
     Program("after-effects", "Adobe After Effects", ("after effects",), ("afterfx.exe",)),
     Program("acrobat", "Adobe Acrobat", ("acrobat", "adobe reader", "acrobat reader"), ("acrobat.exe", "acrord32.exe")),
-    Program("spotify-app", "Spotify", ("spotifi",), ("spotify.exe",), "SpotifyAB.SpotifyMusic"),
+    Program(
+        "spotify-app",
+        "Spotify",
+        ("spotifi",),
+        ("spotify.exe",),
+        "SpotifyAB.SpotifyMusic",
+        search="spotify:search:{}",
+    ),
     Program("discord-app", "Discord", (), ("discord.exe",)),
     Program("whatsapp-app", "WhatsApp", ("whats app", "watsap", "wtsp"), ("whatsapp.exe",), "5319275A.WhatsAppDesktop"),
     Program("telegram-app", "Telegram", ("telegram desktop",), ("telegram.exe",)),
@@ -337,6 +346,12 @@ PROGRAMS: tuple[Program, ...] = (
     ),
     Program("copilot", "Copilot", ("microsoft copilot",), ("copilot.exe",), "Microsoft.Copilot"),
 )
+
+# The addresses that open a program instead of a page. NEXUS writes them itself, and opens no other kind.
+OF_A_PROGRAM = tuple(program.search.partition(":")[0] + ":" for program in PROGRAMS if program.search)
+
+# Where something is played by its name.
+PLAYERS = frozenset({"youtube", "youtube-music", "spotify", "deezer", "soundcloud", "netflix", "twitch"})
 
 # "my browser", "l'éditeur": the one that is installed, by what it is for.
 ROLES: dict[str, tuple[str, ...]] = {

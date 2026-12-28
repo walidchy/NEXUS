@@ -1,9 +1,9 @@
-"""Opening applications, addresses and folders."""
+"""Opening applications, addresses, files and folders."""
 
 from pathlib import Path
 
 from nexus.application.say import say
-from nexus.domain.language.known import program_of
+from nexus.domain.language.known import OF_A_PROGRAM, program_of
 from nexus.domain.language.names import Named, Names
 from nexus.domain.language.text import keys
 from nexus.domain.language.types import Kind, Language
@@ -13,6 +13,20 @@ from nexus.infrastructure.probes import probe_address
 from nexus.security.places import Forbidden
 from nexus.security.policy import Scope
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
+
+
+def installed(name: str, box: Toolbox) -> list[Application]:
+    """The applications with this name: their place in the system's list, or what people call them."""
+    exact = [app for app in box.applications if app.id == name]
+    if exact:
+        return exact
+    names = Names(
+        Named.of(Kind.APP, app.id, app.name, [known.name, *known.also] if known else [])
+        for app in box.applications
+        for known in [program_of(app.file, app.package, app.name)]
+    )
+    found = {match.named.id for match in names.matches(list(keys(name)))}
+    return [app for app in box.applications if app.id in found]
 
 
 class AppParams(Params):
@@ -27,26 +41,12 @@ class AppOpen(Tool[AppParams]):
     params = AppParams
     offered = True
 
-    @staticmethod
-    def _meant(params: AppParams, box: Toolbox) -> list[Application]:
-        """The application, by its place in the system's list or by a name people call it."""
-        exact = [app for app in box.applications if app.id == params.app]
-        if exact:
-            return exact
-        names = Names(
-            Named.of(Kind.APP, app.id, app.name, [known.name, *known.also] if known else [])
-            for app in box.applications
-            for known in [program_of(app.file, app.package, app.name)]
-        )
-        found = {match.named.id for match in names.matches(list(keys(params.app)))}
-        return [app for app in box.applications if app.id in found]
-
     def title(self, params: AppParams, box: Toolbox, language: Language) -> str:
-        found = self._meant(params, box)
+        found = installed(params.app, box)
         return say(self.name, language, name=found[0].name if found else params.app)
 
     def scope(self, params: AppParams, box: Toolbox) -> Scope:
-        found = self._meant(params, box)
+        found = installed(params.app, box)
         forbidden = None
         if not found:
             forbidden = "This application is not installed"
@@ -59,7 +59,7 @@ class AppOpen(Tool[AppParams]):
         )
 
     async def run(self, params: AppParams, box: Toolbox) -> Outcome:
-        app = next(iter(self._meant(params, box)), None)
+        app = next(iter(installed(params.app, box)), None)
         if app is None:
             raise ToolError("This application is not installed any more.")
         try:
@@ -88,7 +88,7 @@ class WebOpen(Tool[WebParams]):
 
     def scope(self, params: WebParams, box: Toolbox) -> Scope:
         host = _short(params.address).split("/")[0]
-        safe = params.address.startswith(("http://", "https://"))
+        safe = params.address.startswith(("http://", "https://", *OF_A_PROGRAM))
         return Scope(
             key=f"web:{host}",
             label=host,
@@ -127,7 +127,6 @@ class FolderOpen(Tool[FolderParams]):
     risk = Risk.LOW
     summary = "Show a folder, or the folder a file is in, in the file manager."
     params = FolderParams
-    offered = True
 
     def title(self, params: FolderParams, box: Toolbox, language: Language) -> str:
         known = box.places.known(params.path)
@@ -153,3 +152,56 @@ class FolderOpen(Tool[FolderParams]):
             summary=f"Opened {folder}",
             facts=[Fact(key="fact.opened", values={"name": folder.name or str(folder)})],
         )
+
+
+# What a double click shows and does not run: writing, tables, pictures, sound and video. A document that is made to
+# bring programs of its own (`.docm`) is none of them.
+_TO_LOOK_AT = frozenset(
+    [
+        *(".pdf", ".txt", ".md", ".rtf", ".doc", ".docx", ".odt", ".csv", ".tsv", ".xls", ".xlsx", ".ods", ".ppt"),
+        *(".pptx", ".odp", ".epub", ".json", ".xml", ".yaml", ".yml", ".toml", ".log", ".htm", ".html", ".srt", ".ics"),
+        *(".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".tif", ".tiff", ".heic", ".ico"),
+        *(
+            ".mp3",
+            ".wav",
+            ".flac",
+            ".ogg",
+            ".m4a",
+            ".aac",
+            ".wma",
+            ".mp4",
+            ".mkv",
+            ".avi",
+            ".mov",
+            ".webm",
+            ".wmv",
+            ".m4v",
+        ),
+    ]
+)
+
+
+class FilesOpen(FolderOpen):
+    """The same for a file: what can only be looked at opens in its own program."""
+
+    name = "files.open"
+    summary = (
+        "Open a file for the user the way a double click does: a PDF, a Word or Excel file, a picture, a song, a video, "
+        "a web page they made. Or show a folder in the file manager. It reads nothing back to you."
+    )
+    offered = True
+
+    async def run(self, params: FolderParams, box: Toolbox) -> Outcome:
+        path = box.places.locate(params.path)
+        if not path.is_file():
+            return await super().run(params, box)
+        if path.suffix.casefold() not in _TO_LOOK_AT:
+            raise ToolError(
+                f"{path.name} is not something to look at, so NEXUS does not open it. Show its folder with this tool, "
+                "and the user decides."
+            )
+        try:
+            await box.host.open_path(path)
+        except HostError as error:
+            raise ToolError(str(error)) from error
+        return Outcome(summary=f"Opened {path.name}", facts=[Fact(key="fact.opened", values={"name": path.name})])

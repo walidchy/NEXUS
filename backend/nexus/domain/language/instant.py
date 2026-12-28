@@ -10,7 +10,7 @@ Everything else is for the model, which can ask, look things up and take several
 
 import re
 
-from nexus.domain.language import control, verbs
+from nexus.domain.language import control, topics, verbs
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language import tokens as written
 from nexus.domain.language.grammar import Grammar, without_wake_word
@@ -30,6 +30,8 @@ PLAIN = frozenset(
         Verb.CHECK,
         Verb.REPORT,
         Verb.VOLUME,
+        Verb.POWER,
+        Verb.ALLOW,
         Verb.MEDIA,
         Verb.PLAY,
         Verb.SEARCH,
@@ -51,8 +53,12 @@ PLAIN = frozenset(
 )
 # These carry the user's own words: the text of a reminder, the name of a song. Unknown words belong there.
 _OWN_WORDS = frozenset({Verb.REMIND, Verb.PLAY, Verb.SEARCH, Verb.REMEMBER, Verb.FORGET, Verb.RECALL})
-# What the grammar asks back about by itself, better than a model would: "which one?", "where?".
-ASKED_BACK = frozenset({"ambiguous", "bare", "unsure", "undefined", "nowhere", "missing", "no_project"})
+# Read only when nothing else is said, so there is nothing left to look for.
+_NOTHING_ELSE = frozenset({Verb.POWER, Verb.ALLOW, Verb.GREET})
+# What the grammar asks back about by itself, better than a model would, because it is about things that are there:
+# "which of these two?", "what about it?". A name that nothing goes by is no such question. "The last file I
+# downloaded" was taken for File Explorer, and "my portfolio" asked for its address, although a model was there.
+ASKED_BACK = frozenset({"ambiguous", "bare", "unsure"})
 _FIGURES = re.compile(r"[\d.,:%/+-]+")
 _SIGNS = frozenset({",", ".", "!", "?", ":", ";"})
 _ALSO_KNOWN = frozenset({"port", "ports"})
@@ -81,6 +87,7 @@ def strangers(grammar: Grammar, text: str) -> list[str]:
             or key in _SIGNS
             or key in _ALSO_KNOWN
             or _FIGURES.fullmatch(key)
+            or key in topics.COMPUTER
             or grammar.things.knows(key)
             or services.knows(key)
             or verbs.begins_an_order(key)
@@ -91,7 +98,7 @@ def strangers(grammar: Grammar, text: str) -> list[str]:
 
 def plain(grammar: Grammar, reading: Understanding) -> bool:
     """Whether the grammar read this sentence whole, and it asks for nothing but plain actions."""
-    goals = reading.goals
+    goals, things = reading.goals, grammar.things
     if not goals or reading.unclear or reading.refused or reading.doubt or reading.trigger:
         return False
     folders = [goal for goal in goals if _a_folder(goal, reading.text)]
@@ -101,7 +108,10 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     # "Search the web for…" wants an answer. "Search YouTube for…" wants the page.
     if any(goal.verb is Verb.SEARCH and not (goal.target and goal.target.kind is Kind.SITE) for goal in goals):
         return False
-    own = all(goal.verb in _OWN_WORDS or goal in motions for goal in goals)
+    # “Shut down the computer when the download is done” names no program that is called “when download done”.
+    if any(goal.target and goal.target.kind is Kind.PROCESS and not things.spelled(goal.target) for goal in goals):
+        return False
+    own = all(goal.verb in _OWN_WORDS | _NOTHING_ELSE or goal in motions for goal in goals)
     read = written.tokens_of(with_digits(reading.text), grammar.things.knows)
     said = {word.key for word in read.words}
     # "List" means the projects when nothing else is named. "Which files are in my downloads?" names something else.
@@ -111,6 +121,7 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     if joined >= len(goals) and not own:
         return False
     named = {key for goal in [*folders, *motions] for key in keys(goal.text or "")}
+    named |= {key for goal in goals for target in (goal.target, goal.using) for key in things.spelled(target)}
     named |= _NAMING if folders else frozenset()
     return own or not set(strangers(grammar, reading.text)) - named
 

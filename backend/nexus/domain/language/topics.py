@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from typing import Literal, NamedTuple
 
 from nexus.domain.language import lexicon as lex
+from nexus.domain.language.frame import SMALL
 from nexus.domain.language.text import find_phrase, keys
 
 
@@ -159,6 +160,67 @@ def machine(said: Sequence[str]) -> str | None:
     return found if words & _MINE and (words & _ASKED or len(words) <= 3) and found != "machine" else None
 
 
+# -- its power --------------------------------------------------------------------------------
+
+Power = Literal["shut down", "restart", "sleep", "lock", "cancel shut down"]
+# The computer by the names people give it. None of them is ever the name of a program.
+COMPUTER = (_COMPUTER - {"system", "systeme", "windows"}) | _set("computers pcs lbissi l-bissi lordi l-ordi")
+# What the verbs for “stop” and “restart” do not say already.
+_POWER: tuple[tuple[Power, tuple[str, ...]], ...] = (
+    ("sleep", ("to sleep", "sleep", "suspend", "en veille", "n3es", "n3ess", "ne33es", "na3es", "n33es", "neyyes")),
+    ("lock", ("lock", "verrouille", "verrouiller", "bloki", "9fel", "qfel")),
+    ("restart", ("reboot", "redemarrer", "restarti", "ristarti")),
+    ("shut down", ("shutdown", "power off", "power down", "eteindre", "arreter")),
+)
+_PUTS = _set("put mets met dir")
+# A shut down that was set for later, taken back.
+_STAYS_ON = tuple(
+    keys(phrase)
+    for phrase in (
+        *("cancel the shut down", "cancel the shutdown", "cancel shut down", "cancel shutdown", "cancel the restart"),
+        *(
+            "stop the shut down",
+            "stop the shutdown",
+            "abort the shut down",
+            "abort the shutdown",
+            "keep the computer on",
+        ),
+        *("annule l'arret", "annule l'extinction", "annule le redemarrage", "laisse l'ordinateur allume"),
+        *("khelli l-pc cha3el", "khelli l-pc khddam", "lghi l-arret"),
+    )
+)
+_SCREEN = _set("screen ecran l-ecran lecran")
+
+
+def power(said: Sequence[str]) -> Power | None:
+    """`mets le pc en veille`, `9fel l-pc`, `cancel the shut down`: what to do with the computer, and nothing else."""
+    words = [key for key in said if key not in {",", ".", "!", "?"}]
+    if len(words) <= 9 and any(find_phrase(words, phrase) >= 0 for phrase in _STAYS_ON):
+        return "cancel shut down"
+    if words in (["lock"], ["verrouille"]):
+        return "lock"
+    machine = {index for index, key in enumerate(words) if key in COMPUTER}
+    for action, phrases in _POWER:
+        at, size = next(
+            ((at, len(phrase)) for phrase in map(keys, phrases) if (at := find_phrase(words, phrase)) >= 0), (-1, 0)
+        )
+        named = machine or {index for index, key in enumerate(words) if action == "lock" and key in _SCREEN}
+        if at >= 0 and named and _nothing_else(words, named | set(range(at, at + size))):
+            return action
+    return None
+
+
+def the_computer(said: Sequence[str]) -> bool:
+    """Whether these words name the computer and nothing besides."""
+    words = [key for key in said if key not in {",", ".", "!", "?"}]
+    machine = {index for index, key in enumerate(words) if key in COMPUTER}
+    return bool(machine) and _nothing_else(words, machine)
+
+
+def _nothing_else(words: Sequence[str], known: set[int]) -> bool:
+    return all(index in known or key in SMALL | lex.FILLER | _PUTS for index, key in enumerate(words))
+
+
 _TIME = tuple(
     keys(phrase)
     for phrase in (
@@ -241,6 +303,42 @@ _DOING = tuple(
         *("fen wsalti", "wach mchghoul", "wach khddam"),
     )
 )
+
+# -- what is on the screen --------------------------------------------------------------------
+
+_LOOKS = _set(
+    "read see look looking describe summarise summarize translate explain says written"
+    " lis lire vois voir regarde regarder decris resume traduis explique ecrit"
+    " 9ra 9ray t9ra kat9ra chof chouf tchouf katchouf fesser chre7 terjem lekhess mektoub mektouba"
+)
+_WHAT = _set("what whats what's quoi qu que chno chnou achno ach")
+_ON_IT = _set("on sur a f fi")
+_THE = _set("the my this mon ma l le cet ce notre had")
+
+
+def looks_at_the_screen(said: Sequence[str]) -> bool:
+    """`what's on my screen`, `résume ce qu'il y a à l'écran`, `chno kayn f l-ecran`: it takes a look to answer."""
+    at = next((index for index, key in enumerate(said) if key in _SCREEN), None)
+    if at is None or (said[at] == "screen" and (at == 0 or said[at - 1] not in _THE)):
+        # “Explain how a touch screen works” is about screens, and not about this one.
+        return False
+    before = set(said[:at])
+    return bool(before & _LOOKS or (before & _WHAT and before & _ON_IT))
+
+
+_SCREEN_ON = tuple(
+    keys(phrase)
+    for phrase in (
+        *("turn on screen reading", "let yourself read my screen", "you may read my screen", "start reading my screen"),
+        *("active la lecture de l'ecran", "tu peux lire mon ecran", "ch3el 9rayt l-ecran", "n9der t9ra l-ecran"),
+    )
+)
+
+
+def allows_the_screen(said: Sequence[str]) -> bool:
+    """Whether the user turns the reading of the screen on, in so many words."""
+    return len(said) <= 9 and any(find_phrase(said, phrase) >= 0 for phrase in _SCREEN_ON)
+
 
 About = Literal["model", "microphone", "identity", "version", "privacy", "doing"]
 

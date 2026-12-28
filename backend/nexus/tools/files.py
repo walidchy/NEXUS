@@ -262,7 +262,8 @@ class FilesFind(Tool[FindParams]):
             told.append("By name:\n" + "\n".join(f"{path}{_beside(path)}" for path in named))
         titles = list(dict.fromkeys(row["title"] for row in found))
         if found:
-            facts.append(Fact(key="fact.found", values={"count": len(found), "names": ", ".join(titles[:3])}))
+            key = "fact.found_one" if len(found) == 1 else "fact.found"
+            facts.append(Fact(key=key, values={"count": len(found), "names": ", ".join(titles[:3])}))
             told.append("By content:\n" + "\n".join(f"{row['title']}: {row.get('text', '')[:200]}" for row in found))
         return Outcome(
             summary=f"{len(named)} files by name, {len(found)} passages in {len(titles)} files",

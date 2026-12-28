@@ -67,6 +67,8 @@ _REMEMBERED = 24
 # it shorter for a model that can hold little.
 _THREAD = (21, 6000)
 _SUGGESTION_SECONDS = 60.0
+# What takes back a shut down that has not come yet, whatever it was said with: “cancel”, “no”, “don't”.
+KEEP_ON = "cancel the shut down"
 # How long "what is your portfolio?" stays open, so that "walidchyboub.com" alone is the answer.
 _QUESTION_SECONDS = 180.0
 # A program installed a minute ago is not in the list yet. It is read again before NEXUS says it is missing,
@@ -120,6 +122,8 @@ class Operator:
         self._suggested: tuple[str, float] | None = None
         # What each conversation has been about, so "it", "there" and "that project" have a meaning.
         self._context: dict[str, Context] = {}
+        # A question about the screen that waits for its switch: the conversation, the question, and until when.
+        self._unseen: tuple[str, str, float] | None = None
         # "Open my portfolio", asked before NEXUS knew what it is: the name, the order, and until when.
         self._undefined: dict[str, tuple[str, str, float]] = {}
         self._looked = -_LOOK_AGAIN_SECONDS
@@ -258,6 +262,8 @@ class Operator:
         if suggested and time.monotonic() < suggested[1] and command_of(text) == "yes":
             text = suggested[0]
         reading = grammar.read(text)
+        if instead := self._behind(chat, reading):
+            text, reading = instead, grammar.read(instead)
         language = self._language(reading.language)
         said = self._say("user", chat, str(redact(text)), language, channel)
         origin = Origin(channel=channel)
@@ -273,6 +279,10 @@ class Operator:
             # It is remembered through the same step as "remember that…", and what was asked before is done now.
             goals, unclear = self._taught(chat, definition, goals), []
         self._remember_context(chat, goals, unclear)
+        if [goal.verb for goal in goals] == [Verb.ALLOW]:
+            return self._answer(chat, say("screen.on", language), language)
+        if self._needs_to_see(goals):
+            return self._offer_the_screen(chat, text, language)
         if self._mind.model is not None and not self._for_grammar(chat, grammar, reading, goals, unclear):
             return await self._work(chat, text, language, channel, said)
         aside = [goal for goal in goals if goal.verb in _ASIDE]
@@ -368,14 +378,61 @@ class Operator:
         chosen = self._box.settings.current.interface.reply_in
         return heard if chosen == "auto" else Language(chosen)
 
+    # -- what a few words stand for -----------------------------------------------------------
+
+    def _behind(self, chat: str, reading: Understanding) -> str | None:
+        """What is meant by a sentence that answers what NEXUS has just said, spelled out as an order."""
+        said = [goal.verb for goal in reading.goals]
+        if said == [Verb.ALLOW]:
+            # The question that waited for the switch is answered now.
+            return self._see_from_here(chat)
+        return KEEP_ON if (reading.refused or said == [Verb.CANCEL]) and self.goes_down else None
+
+    def _needs_to_see(self, goals: list[Goal]) -> bool:
+        """Whether this is about what is on the screen, and reading it is turned off."""
+        return not self._box.settings.current.vision and any(
+            goal.verb is Verb.LOOK or (goal.verb is Verb.EXPLAIN and goal.text == "screen") for goal in goals
+        )
+
+    def _offer_the_screen(self, chat: str, text: str, language: Language) -> Reply:
+        """Say what is missing, and offer it where it is missing: a button, or a yes that is said."""
+        order, until = say("screen.turn_on", language), time.monotonic() + _SUGGESTION_SECONDS
+        self._suggested, self._unseen = (order, until), (chat, text, until)
+        told = [say("screen.off", language)]
+        if (model := self._mind.thinks) and not model.private:
+            told.append(say("screen.goes", language, name=model.called))
+        return self._answer(chat, join(told), language, {"suggestion": order})
+
+    def _see_from_here(self, chat: str) -> str | None:
+        """Turn on the reading of the screen, as the user has just said. Returns the question that waited for it."""
+        if not self._box.settings.current.vision:
+            changed = self._box.settings.update({"vision": True})
+            self._audit.write("settings.vision", {"enabled": True})
+            self._bus.publish("settings.changed", changed)
+        asked, self._unseen = self._unseen, None
+        return asked[1] if asked and asked[0] == chat and time.monotonic() < asked[2] else None
+
+    @property
+    def goes_down(self) -> bool:
+        """Whether the computer was told to shut down or restart, and that moment has not come yet."""
+        told = (
+            step.data["goes_down_at"]
+            for plan in self._plans.recent(10)
+            for step in reversed(plan.steps)
+            if step.state in SATISFIED and "goes_down_at" in step.data
+        )
+        return next(told, "") > stamp()
+
+    # -- who takes a sentence -----------------------------------------------------------------
+
     def _for_grammar(
         self, chat: str, grammar: Grammar, reading: Understanding, goals: list[Goal], unclear: list[Unclear]
     ) -> bool:
         """Whether the grammar keeps this sentence although a model is there to think about it."""
         if unclear and all(item.reason in ASKED_BACK for item in unclear):
-            # "Which one?", "where?": the grammar asks back about what it half understood, and does the rest. Not
-            # when the rest is a task ("write a script that says hi, and run it"), and not right after the model
-            # has done one: "run it" is then about what it made.
+            # "Which one?": the grammar asks back about what it half understood, and does the rest. Not when the
+            # rest is a task ("write a script that says hi, and run it"), and not right after the model has done
+            # one: "run it" is then about what it made.
             last = self._latest
             follows = last is not None and last.conversation == chat and last.origin.by == "model"
             return not follows and all(goal.verb in PLAIN for goal in goals)
@@ -548,6 +605,8 @@ class Operator:
         goal = goals[0]
         data: dict[str, Any] = {}
         match goal.verb:
+            case Verb.GREET if goal.text == "thanks":
+                reply = say("greet.thanks", language)
             case Verb.GREET:
                 hour = now().astimezone().hour
                 part = "greet.morning" if 5 <= hour < 12 else "greet.evening" if hour >= 18 or hour < 4 else "greet.day"

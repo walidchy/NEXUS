@@ -10,7 +10,8 @@ import pytest
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import Plan, StepState
 from nexus.security import Approval
-from tests.fakes import FakeHands, FakeHost, FakeWeb
+from tests.desk import Desk
+from tests.fakes import FakeHands, FakeHost, FakeWeb, ScriptedModel
 
 SERVER = """
 import http.server, sys
@@ -60,6 +61,21 @@ async def nexus(tmp_path: Path, host: FakeHost, hands: FakeHands) -> AsyncIterat
     await app.operator.wait()
     await app.supervisor.stop_all()
     app.database.close()
+
+
+@pytest.fixture
+async def desk(tmp_path: Path, home: Path) -> AsyncIterator[Desk]:
+    model, host, web = ScriptedModel(), FakeHost(), FakeWeb()
+    nexus = build(
+        tmp_path / "data", host=host, hands=FakeHands(), model=model, applications=host.applications(), web=web
+    )
+    nexus.settings.update({"trust": "full", "trust_chosen": True})
+    yield Desk(nexus, model, host, web, home)
+    for plan in nexus.runner.active:
+        await nexus.runner.cancel(plan.id)
+    await nexus.operator.wait()
+    await nexus.supervisor.stop_all()
+    nexus.database.close()
 
 
 def free_port() -> int:

@@ -23,7 +23,7 @@ from pydantic import BaseModel
 from rapidfuzz import fuzz
 
 from nexus.application.bus import Bus
-from nexus.application.operator import Operator
+from nexus.application.operator import KEEP_ON, Operator
 from nexus.application.runner import Runner
 from nexus.application.say import say
 from nexus.domain.language.text import fold, sentences_of
@@ -843,6 +843,11 @@ class Assistant:
             await self._speak(say("wake.muted", self._language), self._language)
             self._set({"voice": {"microphone": False}})
             return
+        elif word in {"stop", "no", "halt"} and self._operator.goes_down:
+            # The computer is about to shut down, and that is what is to end.
+            if word == "halt":
+                await self._operator.halt()
+            await self._order(KEEP_ON)
         elif word is not None and word not in {"yes", "no"}:
             await self._obey(word)
         else:

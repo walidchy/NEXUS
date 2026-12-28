@@ -30,7 +30,13 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "web.open": ("Open {name} in the browser", "Ouvrir {name} dans le navigateur", "N7ell {name} f navigateur"),
     "folder.open": ("Open the folder {name}", "Ouvrir le dossier {name}", "N7ell dossier {name}"),
     "process.check": ("Check whether {name} is running", "Vérifier si {name} tourne", "Nchouf wach {name} khddam"),
-    "process.stop": ("Close {name}", "Fermer {name}", "Nsedd {name}"),
+    "app.close": ("Close {name}", "Fermer {name}", "Nsedd {name}"),
+    "app.end": (
+        "End {name} at once. Unsaved work in it is lost",
+        "Forcer l'arrêt de {name}. Le travail non enregistré est perdu",
+        "N9tel {name} daba. Dakchi li ma tsejjelch ghadi ydi3",
+    ),
+    "files.open": ("Open {name}", "Ouvrir {name}", "N7ell {name}"),
     "machine.report": ("Read the machine", "Lire l'état de la machine", "Nchouf l-PC"),
     "system.volume": ("Change the volume", "Changer le volume", "Nbeddel sout"),
     "system.media": ("Control what is playing", "Contrôler la lecture", "Nt7ekkem f li khddam"),
@@ -54,15 +60,17 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "computer.lock": ("Lock the computer", "Verrouiller l'ordinateur", "N9fel l-PC"),
     "computer.sleep": ("Put the computer to sleep", "Mettre l'ordinateur en veille", "Nn3es l-PC"),
     "computer.shut_down": (
-        "Shut down the computer ({value})",
-        "Éteindre l'ordinateur ({value})",
-        "Ntfi l-PC ({value})",
+        "Shut down the computer {value}",
+        "Éteindre l'ordinateur {value}",
+        "Ntfi l-PC {value}",
     ),
     "computer.restart": (
-        "Restart the computer ({value})",
-        "Redémarrer l'ordinateur ({value})",
-        "N3awed nch3el l-PC ({value})",
+        "Restart the computer {value}",
+        "Redémarrer l'ordinateur {value}",
+        "N3awed nch3el l-PC {value}",
     ),
+    "when.soon": ("in {seconds} seconds", "dans {seconds} secondes", "mn b3d {seconds} tanya"),
+    "when.at": ("at {time}", "à {time}", "m3a {time}"),
     "computer.cancel_shut_down": ("Keep the computer on", "Laisser l'ordinateur allumé", "Nkhelli l-PC cha3el"),
     "computer.empty_recycle_bin": ("Empty the recycle bin", "Vider la corbeille", "Nkhwi la corbeille"),
     "computer.screenshot": ("Take a screenshot", "Faire une capture d'écran", "Nsewwer l-ecran"),
@@ -419,6 +427,24 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     ),
     "fact.program_off": ("{name} is not running.", "{name} ne tourne pas.", "{name} ma khddamch."),
     "fact.stopped": ("{name} has stopped.", "{name} est arrêté.", "{name} tte7bes."),
+    "fact.closed": ("{name} is closed.", "{name} est fermé.", "{name} tsedd."),
+    "fact.still_open": (
+        "{name} is still open. It may be asking you whether to save.",
+        "{name} est encore ouvert. Il te demande peut-être s'il faut enregistrer.",
+        "{name} mazal me7loul. Wa9ila kayswlek wach tsejjel.",
+    ),
+    "fact.shut_down": (
+        "The computer shuts down {when}. Say “cancel” to keep it on.",
+        "L'ordinateur s'éteint {when}. Dis « annule » pour le laisser allumé.",
+        "L-PC ghadi ytfa {when}. Goul “annuli” bach yb9a cha3el.",
+    ),
+    "fact.restart": (
+        "The computer restarts {when}. Say “cancel” to keep it on.",
+        "L'ordinateur redémarre {when}. Dis « annule » pour le laisser allumé.",
+        "L-PC ghadi y3awed ych3el {when}. Goul “annuli” bach yb9a cha3el.",
+    ),
+    "fact.stays_on": ("The computer stays on.", "L'ordinateur reste allumé.", "L-PC ghadi yb9a cha3el."),
+    "fact.locked": ("The computer is locked.", "L'ordinateur est verrouillé.", "L-PC me9foul."),
     "fact.reminder": ("I will remind you at {time}.", "Je te le rappelle à {time}.", "Ghadi nfekkrek m3a {time}."),
     "fact.remembered": ("I will remember that.", "C'est noté.", "3qelt 3liha."),
     "fact.forgotten.one": ("I forgot one thing.", "J'ai oublié un élément.", "Nsit 7aja we7da."),
@@ -431,6 +457,16 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "I can use {count} controls in {app}: {names}…",
         "Je peux utiliser {count} éléments dans {app} : {names}…",
         "N9der nkhdem b {count} dyal les boutons f {app}: {names}…",
+    ),
+    "fact.on_screen": (
+        "In front of you is {window}. It says: {text}",
+        "Devant toi, il y a {window}. On y lit : {text}",
+        "9eddamek {window}. Mektoub fih: {text}",
+    ),
+    "fact.no_text": (
+        "In front of you is {window}, and I see no text in it.",
+        "Devant toi, il y a {window}, et je n'y vois aucun texte.",
+        "9eddamek {window}, w ma cheft 7ta ktaba fih.",
     ),
     "fact.project": (
         "{name} is on {branch} with {changes} uncommitted files, and {running} parts are running.",
@@ -448,6 +484,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "I found {count} passages in {names}.",
         "J'ai trouvé {count} passages dans {names}.",
         "L9it {count} passages f {names}.",
+    ),
+    "fact.found_one": (
+        "I found one passage in {names}.",
+        "J'ai trouvé un passage dans {names}.",
+        "L9it passage wa7ed f {names}.",
     ),
     "fact.organised": (
         "I sorted {count} files in {name}.",
@@ -550,6 +591,27 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "greet.day": ("Hello{name}. {fact}", "Bonjour{name}. {fact}", "Salam{name}. {fact}"),
     "greet.evening": ("Good evening{name}. {fact}", "Bonsoir{name}. {fact}", "Msa lkhir{name}. {fact}"),
     "greet.ready": ("What do you need?", "De quoi as-tu besoin ?", "Chno khassek?"),
+    "greet.thanks": ("You're welcome.", "Avec plaisir.", "Bla jmil."),
+    # The switch for reading the screen, offered when it is what a question needs. `turn_on` is the order that says yes.
+    "screen.off": (
+        "I cannot see your screen, because reading it is turned off. Shall I turn it on? I look only when you ask, "
+        "and I keep no picture.",
+        "Je ne vois pas ton écran, parce que sa lecture est désactivée. Je l'active ? Je ne regarde que quand tu le "
+        "demandes, et je ne garde aucune image.",
+        "Ma kanchoufch l-ecran dyalek, 7it 9rayt l-ecran metfiya. Nch3elha? Kanchouf ghir mli tgoul liya, w ma "
+        "kan7tafed b 7ta tswira.",
+    ),
+    "screen.goes": (
+        "What I read on it goes to {name} with your question.",
+        "Ce que j'y lis part chez {name} avec ta question.",
+        "Dakchi li kan9ra fih kaymchi l {name} m3a sou2al dyalek.",
+    ),
+    "screen.on": (
+        "I can read your screen now. Ask me what is on it.",
+        "Je peux lire ton écran maintenant. Demande-moi ce qu'il y a dessus.",
+        "Daba n9der n9ra l-ecran dyalek. Sewwelni chno fih.",
+    ),
+    "screen.turn_on": ("turn on screen reading", "active la lecture de l'écran", "ch3el 9rayt l-ecran"),
     "brief.projects": (
         "{count} projects have uncommitted work: {names}.",
         "{count} projets ont du travail non validé : {names}.",

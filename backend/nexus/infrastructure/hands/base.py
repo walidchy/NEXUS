@@ -6,6 +6,7 @@ it needs no video of the screen and no model to find a button.
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import ClassVar
 
 from rapidfuzz import fuzz
 
@@ -60,6 +61,9 @@ WRITABLE = frozenset({"edit", "document", "combobox"})
 
 
 class Hands(ABC):
+    # Whether the windows of other applications can be reached on this system at all.
+    reach: ClassVar[bool] = True
+
     @abstractmethod
     def windows(self) -> list[Window]:
         """Visible windows from front to back, without the ones of NEXUS."""
@@ -149,6 +153,8 @@ def find_control(controls: list[Control], name: str, roles: frozenset[str]) -> C
 
 class NoHands(Hands):
     """Systems NEXUS cannot operate yet."""
+
+    reach = False
 
     def windows(self) -> list[Window]:
         raise HandsError("Operating other applications works on Windows only, for now.")

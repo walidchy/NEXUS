@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from nexus.application.say import dates, say
 from nexus.domain.clock import now
-from nexus.domain.language.text import fold
+from nexus.domain.language.text import brief, fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure import clipboard
@@ -238,9 +238,11 @@ class ScreenRead(Tool[NoParams]):
 
     async def run(self, params: NoParams, box: Toolbox) -> Outcome:
         reading = await box.vision.read()
-        window = reading.window or "the screen"
+        window, text = reading.window or "the screen", str(redact(reading.text))
+        values = {"window": brief(window, 80), "text": brief(" ".join(text.split()), 240)}
         return Outcome(
             summary=f"Read {len(reading.lines)} lines of {window}",
+            facts=[Fact(key="fact.on_screen" if values["text"] else "fact.no_text", values=values)],
             data={"window": reading.window, "lines": len(reading.lines)},
-            told=f"Window in front: {window}\n{redact(reading.text)[:6000] or '(no text was found)'}",
+            told=f"Window in front: {window}\n{text[:6000] or '(no text was found)'}",
         )

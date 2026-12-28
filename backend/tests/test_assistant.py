@@ -663,10 +663,10 @@ async def test_what_is_asked_for_is_done_without_a_question_once_the_user_chose_
     await room.nexus.operator.halt()
 
 
-async def test_closing_a_program_is_asked_aloud_and_a_spoken_yes_is_enough(room: Room) -> None:
+async def test_ending_a_program_is_asked_aloud_and_a_spoken_yes_is_enough(room: Room) -> None:
     room.nexus.settings.update({"trust": "full"})
     await awake(room)
-    question = await said_and_asked(room, "close frobnicator")
+    question = await said_and_asked(room, "force close frobnicator")
     assert "permission" in question, "it cannot be undone, so this one is still asked"
     assert "screen" not in question, "and no click is needed for it"
     await room.ask("Yes.")

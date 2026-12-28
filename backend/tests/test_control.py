@@ -18,7 +18,7 @@ from nexus.domain.language.control import SHORTCUTS, read
         ("switch to Chrome", "focus", "Chrome", ""),
         ("minimise", "minimise", "", ""),
         ("close this window", "close", "", ""),
-        ("read the screen", "read", "", ""),
+        ("read this window", "read", "", ""),
     ],
 )
 def test_orders(say: str, motion: str, text: str, field: str) -> None:

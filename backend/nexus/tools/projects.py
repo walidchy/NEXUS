@@ -44,13 +44,11 @@ def find_task(box: Toolbox, params: TaskParams) -> tuple[Project, Task]:
     return project, task
 
 
-class _ProjectTool(Tool[ProjectParams]):
-    params = ProjectParams
-
+class _ProjectTool[P: ProjectParams](Tool[P]):
     def available(self, box: Toolbox) -> bool:
         return bool(box.projects.all())
 
-    def scope(self, params: ProjectParams, box: Toolbox) -> Scope:
+    def scope(self, params: P, box: Toolbox) -> Scope:
         project = find_project(box, params.project)
         return Scope(key=f"project:{project.id}", label=project.path)
 
@@ -309,14 +307,20 @@ class TaskTest(_TaskTool):
         ]
 
 
-class ProjectOpen(_ProjectTool):
+class OpenParams(ProjectParams):
+    # The one the user named. Empty is the one from Settings.
+    editor: str = ""
+
+
+class ProjectOpen(_ProjectTool[OpenParams]):
     name = "project.open"
     instant = True
     risk = Risk.LOW
     summary = "Open a project's folder in the code editor."
+    params = OpenParams
 
-    def title(self, params: ProjectParams, box: Toolbox, language: Language) -> str:
-        editor = box.host.editor(box.settings.current.editor)
+    def title(self, params: OpenParams, box: Toolbox, language: Language) -> str:
+        editor = box.host.editor(params.editor or box.settings.current.editor)
         return say(
             self.name,
             language,
@@ -324,13 +328,17 @@ class ProjectOpen(_ProjectTool):
             app=editor[1] if editor else box.host.files_label,
         )
 
-    async def run(self, params: ProjectParams, box: Toolbox) -> Outcome:
+    async def run(self, params: OpenParams, box: Toolbox) -> Outcome:
         project = find_project(box, params.project)
         folder = Path(project.path)
         if not folder.is_dir():
             raise ToolError(f"The folder {folder} is gone.")
+        if params.editor and box.host.editor(params.editor) is None:
+            raise ToolError(
+                f"This editor cannot be told to open a folder: its command “{params.editor}” is not installed."
+            )
         try:
-            app = await box.host.open_in_editor(folder, box.settings.current.editor)
+            app = await box.host.open_in_editor(folder, params.editor or box.settings.current.editor)
         except HostError as error:
             raise ToolError(str(error)) from error
         box.projects.touch(project.id)
@@ -340,11 +348,12 @@ class ProjectOpen(_ProjectTool):
         )
 
 
-class ProjectStatus(_ProjectTool):
+class ProjectStatus(_ProjectTool[ProjectParams]):
     offered = True
     name = "project.status"
     risk = Risk.READ_ONLY
     summary = "Read a project's Git state, needs and running parts."
+    params = ProjectParams
 
     def title(self, params: ProjectParams, box: Toolbox, language: Language) -> str:
         return say(self.name, language, name=find_project(box, params.project).name)

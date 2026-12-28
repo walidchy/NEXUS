@@ -5,20 +5,21 @@ are given to it by name, each with one way to do it and what it may cost.
 """
 
 import asyncio
+import contextlib
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 from urllib.parse import quote
 
 from nexus.application.say import say
-from nexus.domain.clock import now
+from nexus.domain.clock import now, stamp
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hosts import HostError
 from nexus.infrastructure.vision import picture_of_the_screen
 from nexus.security.policy import Scope
-from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
+from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 
 Action = Literal[
     "dark mode",
@@ -40,6 +41,7 @@ Action = Literal[
 # What may lose somebody's work or cannot come back. It is asked in every access level.
 _COSTS = frozenset({"sleep", "shut down", "restart", "empty recycle bin"})
 _HARMLESS = frozenset({"lock", "cancel shut down"})
+_POWER_OFF = frozenset({"shut down", "restart"})
 _PICTURES = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
 # Time enough to say "cancel".
 _SOON = 30
@@ -64,6 +66,13 @@ def seconds_until(value: str, moment: datetime) -> int:
     return int((at - moment).total_seconds())
 
 
+def _when(seconds: int) -> dict[str, str]:
+    """`in 30 seconds`, `à 23:00`: how long the computer stays on, in each language."""
+    at = (now() + timedelta(seconds=seconds)).astimezone()
+    key, values = ("when.soon", {"seconds": seconds}) if seconds < 60 else ("when.at", {"time": f"{at:%H:%M}"})
+    return {language.value: say(key, language, **values) for language in Language}
+
+
 class ComputerParams(Params):
     action: Action
     value: str = ""
@@ -79,6 +88,8 @@ class ComputerDo(Tool[ComputerParams]):
     )
     params = ComputerParams
     offered = True
+    # Only what is harmless runs at once: see `risk_of`.
+    instant = True
     limit: ClassVar[float] = 60.0
 
     def risk_of(self, params: ComputerParams) -> Risk:
@@ -87,7 +98,12 @@ class ComputerDo(Tool[ComputerParams]):
         return Risk.LOW if params.action in _HARMLESS else Risk.SENSITIVE
 
     def title(self, params: ComputerParams, box: Toolbox, language: Language) -> str:
-        return say(f"computer.{params.action.replace(' ', '_')}", language, value=params.value.strip() or "–")
+        key, value = f"computer.{params.action.replace(' ', '_')}", params.value.strip()
+        if params.action in _POWER_OFF:
+            # Without a time that can be read it does nothing, and says so when it is its turn.
+            with contextlib.suppress(ToolError):
+                value = _when(seconds_until(value, now().astimezone()))[language.value]
+        return say(key, language, value=value or "–")
 
     def scope(self, params: ComputerParams, box: Toolbox) -> Scope:
         label = f"{params.action} {params.value}".strip()
@@ -104,13 +120,27 @@ class ComputerDo(Tool[ComputerParams]):
             if level is None:
                 raise ToolError("Say how bright it should be with `value`, from 0 to 100.")
             value = str(min(100, int(level[0])))
-        elif action in {"shut down", "restart"}:
+        elif action in _POWER_OFF:
             value = str(seconds_until(value, now().astimezone()))
         try:
             said, seen = await box.host.control(action, value)
         except HostError as error:
             raise ToolError(str(error)) from error
-        return Outcome(summary=said, data={"seen": seen})
+        data: dict[str, Any] = {"seen": seen}
+        if action in _POWER_OFF:
+            # Until then it can be taken back, and “cancel” means this.
+            data["goes_down_at"] = stamp(now() + timedelta(seconds=int(value)))
+        elif action == "cancel shut down":
+            data["goes_down_at"] = ""
+        return Outcome(summary=said, data=data, facts=self._facts(action, value))
+
+    @staticmethod
+    def _facts(action: Action, value: str) -> list[Fact]:
+        if action in _POWER_OFF:
+            key = "fact.shut_down" if action == "shut down" else "fact.restart"
+            return [Fact(key=key, values={"when": _when(int(value))})]
+        said = {"cancel shut down": "fact.stays_on", "lock": "fact.locked"}.get(action)
+        return [Fact(key=said)] if said else []
 
     async def verify(self, params: ComputerParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
         seen = outcome.data.get("seen")

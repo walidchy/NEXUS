@@ -98,7 +98,7 @@ SHORTCUTS = frozenset(
 _SPOKEN: tuple[tuple[Motion, str], ...] = (
     (
         "read",
-        r"^(?:read|describe|what(?:'s| is) on) (?:the |my )?(?:screen|window)$|^(?:lis|décris|decris) (?:l'écran|l'ecran|la fenêtre|la fenetre)$|^9ra (?:liya )?(?:l-?)?ecran$",
+        r"^(?:read|describe|what(?:'s| is) (?:on|in)) (?:the |my |this )?window$|^(?:lis|décris|decris) (?:la|cette) (?:fenêtre|fenetre)$",
     ),
     ("scroll", r"^(?:scroll|défile|defile|descends|monte|hbet|tle3)\b(?P<text>.*)$"),
     ("click", rf"^{_CLICK}\s+(?P<text>.+)$"),

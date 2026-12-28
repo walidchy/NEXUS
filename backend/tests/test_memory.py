@@ -47,7 +47,7 @@ async def test_what_kind_of_memory(
 async def test_another_name_works_in_the_next_order(nexus: Nexus, drive, shop: str) -> None:
     await drive("remember that when I say the store I mean Shop")
     plan = nexus.operator.preview("open the store")
-    assert plan.steps[0].params == {"project": "shop"}
+    assert plan.steps[0].params["project"] == "shop"
 
 
 async def test_a_new_value_replaces_the_old_one(nexus: Nexus) -> None:

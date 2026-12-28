@@ -136,6 +136,18 @@ class Things:
         """Whether one word alone is the name of something."""
         return any(names.knows(key) for names in (self._mine, self._apps, names_of(SITE_NAMES)))
 
+    def spelled(self, target: Target | None) -> frozenset[str]:
+        """Every word of every name of one thing: `vs` and `visual` mean nothing alone, and are part of an editor's."""
+        if target is None:
+            return frozenset()
+        if target.kind is Kind.PROCESS:
+            running = self._apps.matches(keys(target.id))
+            entry = running[0].named if running else None
+        else:
+            lists = (self._mine, self._apps, names_of(SITE_NAMES), names_of(_FOLDERS))
+            entry = next((one for names in lists for one in names.entries if one.target == target), None)
+        return frozenset(key for name in entry.names for key in name) if entry else frozenset()
+
     def named(self, said: Sequence[str], kinds: frozenset[Kind] = OPENABLE) -> Found:
         """The one thing these words name, or everything that fits as well."""
         using, end = self._using(said)

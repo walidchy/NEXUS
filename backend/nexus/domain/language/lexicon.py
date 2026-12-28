@@ -46,7 +46,7 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
     Verb.STOP: {
         EN: (
             *("stop", "shut down", "shut", "shut off", "turn off", "switch off", "kill", "end", "quit", "terminate"),
-            *("close", "close down", "exit"),
+            *("close", "close down", "exit", "force close", "force quit", "force stop"),
         ),
         FR: ("arrête", "arrêter", "coupe", "couper", "éteins", "stoppe", "termine", "tue", "ferme", "fermer", "quitte"),
         ARY: (
@@ -545,7 +545,7 @@ HINTS: dict[Language, frozenset[str]] = {
     FR: frozenset(
         keys(
             "le la les mon ma mes est et quoi de du des pour avec tous chaque quand dans sur je tu il un une que veux peux moi"
-            " ce cette ces qui ne pas"
+            " ce cette ces qui ne pas merci beaucoup"
         )
     ),
     ARY: frozenset(
@@ -553,7 +553,7 @@ HINTS: dict[Language, frozenset[str]] = {
             "w dyal dyali dyalek dial liya lia wach wash wax chno chnou ch7al 3la f had hadak hadik dak daba kol nhar fin"
             " 3afak belli bli ila mn men bghit bghitek bghitk brit britk khoya khouya sahbi sa7bi khassni khasni ghir tani"
             " mazal bach bax l li lik ana nta nti hna temma tmma machi walo bezzaf chwiya dir dirli glt golt goul dghya"
-            " kayn kayna rah rani zaama yallah wakha safi 3ndi 3andi 3ndek"
+            " kayn kayna rah rani zaama yallah wakha safi 3ndi 3andi 3ndek chokran choukran"
         )
     ),
 }

@@ -3,11 +3,12 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, quote_plus
 
 from nexus.domain.clock import new_id, stamp
 from nexus.domain.language import control
-from nexus.domain.language.known import WEB_SEARCH, site
-from nexus.domain.language.types import Goal, Kind, Language, Unclear, Verb
+from nexus.domain.language.known import WEB_SEARCH, Site, program_of, site
+from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Verb
 from nexus.domain.plan import SATISFIED, Origin, Plan, Risk, Step, order
 from nexus.infrastructure.detect import Project
 from nexus.security.commands import Rating, rate_file
@@ -182,7 +183,7 @@ class Planner:
             case Verb.CHECK | Verb.START | Verb.STOP | Verb.RESTART if target:
                 return self._lifecycle(goal.verb, target.kind, target.id, goal)
             case Verb.OPEN if target:
-                return self._open(target.kind, target.id, target.label)
+                return self._open(target.kind, target.id, target.label, goal.using)
             case Verb.REPORT if target:
                 if target.kind is Kind.PORT:
                     return [_Draft("machine.port", {"port": int(target.id)})]
@@ -205,6 +206,9 @@ class Planner:
                 return [_Draft("system.volume", {"action": goal.text, "amount": goal.minutes or 0})]
             case Verb.MEDIA if goal.text:
                 return [_Draft("system.media", {"action": goal.text})]
+            case Verb.POWER if goal.text:
+                wait = f"{goal.minutes:.0f}" if goal.minutes else ""
+                return [_Draft("computer.do", {"action": goal.text, "value": wait})]
             case Verb.REMEMBER if goal.text:
                 return [_Draft("memory.remember", {"text": goal.text})]
             case Verb.FORGET if goal.text:
@@ -229,6 +233,8 @@ class Planner:
             case Verb.EXPLAIN:
                 source = "screen" if goal.text == "screen" else "logs"
                 return [_Draft("error.explain", {"source": source, "project": goal.project})]
+            case Verb.LOOK:
+                return [_Draft("screen.read", {})]
             case Verb.CONTROL if goal.text:
                 return self._control(goal)
             case Verb.OPEN if goal.text and not target:
@@ -239,7 +245,6 @@ class Planner:
         """On one website if it has a search box, otherwise on the web."""
         where = site(goal.target.id) if goal.target and goal.target.kind is Kind.SITE else None
         words = (goal.text or "").strip()
-        template = (where.search if where and where.search else "") or WEB_SEARCH
         if not words:
             return [
                 _Draft(
@@ -250,9 +255,17 @@ class Planner:
                     },
                 )
             ]
-        address = template.replace("{}", _escape(words))
         label = f"{where.name}: {words}" if where else words
-        return [_Draft("web.open", {"address": address, "label": label[:80]})]
+        return [_Draft("web.open", {"address": self._found_on(where, words), "label": label[:80]})]
+
+    def _found_on(self, where: Site | None, words: str) -> str:
+        """The address that looks for these words: in the program itself when it is installed, or on its site."""
+        programs = (program_of(app.file, app.package, app.name) for app in self._box.applications)
+        inside = next((known.search for known in programs if known and where and known.name == where.name), "")
+        template = inside or (where.search if where else "") or WEB_SEARCH
+        # A plus sign stands for a space only behind a question mark.
+        spelled = quote_plus(words) if "?" in template else quote(words, safe="")
+        return template.replace("{}", spelled)
 
     def _play(self, goal: Goal) -> list[_Draft]:
         """Music or a video, on the site named or on YouTube by default."""
@@ -261,12 +274,7 @@ class Planner:
         words = (goal.text or "").strip()
         if not words:
             return [_Draft("web.open", {"address": where.address, "label": where.name})]
-        template = where.search or WEB_SEARCH
-        return [
-            _Draft(
-                "web.open", {"address": template.replace("{}", _escape(words)), "label": f"{where.name}: {words}"[:80]}
-            )
-        ]
+        return [_Draft("web.open", {"address": self._found_on(where, words), "label": f"{where.name}: {words}"[:80]})]
 
     def _project(self, id: str) -> Project:
         project = self._box.projects.get(id)
@@ -334,7 +342,11 @@ class Planner:
                 draft.needs += stops
             return [*stops, *starts]
         if kind is Kind.PROCESS:
-            return [_Draft("process.check" if verb is Verb.CHECK else "process.stop", {"name": id})]
+            if verb is Verb.CHECK:
+                return [_Draft("process.check", {"name": id})]
+            # Where NEXUS reaches no windows, a program can only be ended, and that is asked first.
+            by_force = goal.text == "force" or not self._box.hands.reach
+            return [_Draft("app.close", {"app": id, "force": by_force})]
         raise ToolError(f"I cannot do that yet: “{goal.source}”.")
 
     def _part(self, verb: Verb, project: Project, role: str) -> list[_Draft]:
@@ -365,10 +377,11 @@ class Planner:
             return [stop, *services, start]
         return [*services, start]
 
-    def _open(self, kind: Kind, id: str, label: str) -> list[_Draft]:
+    def _open(self, kind: Kind, id: str, label: str, using: Target | None = None) -> list[_Draft]:
         match kind:
             case Kind.PROJECT:
-                return [_Draft("project.open", {"project": id})]
+                editor = self._editor(using)
+                return [_Draft("project.open", {"project": id, "editor": editor} if editor else {"project": id})]
             case Kind.APP:
                 return [_Draft("app.open", {"app": id})]
             case Kind.ADDRESS:
@@ -393,6 +406,12 @@ class Planner:
                 return [*start, self._page(project, start[-1])]
         raise ToolError(f"I cannot open {label}.")
 
+    def _editor(self, wanted: Target | None) -> str:
+        """The editor a project is to be opened in, by the name its own command has. Empty for the usual one."""
+        app = next((app for app in self._box.applications if wanted and app.id == wanted.id), None)
+        known = program_of(app.file, app.package, app.name) if app else None
+        return known.id if known and known.role == "editor" else ""
+
     def _control(self, goal: Goal) -> list[_Draft]:
         order = control.read(goal.text or "")
         if order is None:
@@ -414,9 +433,3 @@ class Planner:
                 return [_Draft("desktop.close", params)]
             case _:
                 return [_Draft("desktop.window", {**params, "motion": order.motion})]
-
-
-def _escape(words: str) -> str:
-    from urllib.parse import quote_plus
-
-    return quote_plus(words)

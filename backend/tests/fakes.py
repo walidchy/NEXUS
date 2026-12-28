@@ -95,9 +95,12 @@ class FakeHands(Hands):
         self.done: list[tuple[str, str]] = []
         self.mouse = (0, 0)
         self.moves = 0
+        self.open = [self.window, Window(8, "Inbox - Chrome", "chrome")]
+        # Windows of programs that ask about unsaved work before they close.
+        self.unsaved: set[int] = set()
 
     def windows(self) -> list[Window]:
-        return [self.window, Window(8, "Inbox - Chrome", "chrome")]
+        return list(self.open)
 
     def controls(self, window: int) -> list[Control]:
         return self.items
@@ -107,6 +110,7 @@ class FakeHands(Hands):
 
     def close(self, window: int) -> None:
         self.done.append(("close", str(window)))
+        self.open = [one for one in self.open if one.id != window or one.id in self.unsaved]
 
     def press(self, window: int, control: Control) -> None:
         self.done.append(("press", control.name))

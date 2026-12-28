@@ -44,6 +44,9 @@ class Verb(StrEnum):
     PLAY = "play"  # music or a video, by its name
     MEDIA = "media"  # what plays right now: pause it, skip it
     VOLUME = "volume"
+    POWER = "power"  # the computer itself: shut down, restart, sleep, lock
+    LOOK = "look"  # what is on the screen
+    ALLOW = "allow"  # a switch of NEXUS that the user turns on in so many words
     ABOUT = "about"  # NEXUS itself: its model, its microphone, its version
     REST = "rest"
 

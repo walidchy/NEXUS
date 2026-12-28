@@ -8,10 +8,12 @@ as doubt: with any doubt the reading may miss the point, and somebody else is as
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from nexus.domain.language import arabic, control, topics
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language.frame import SMALL, Frame, frame, without_tail
+from nexus.domain.language.known import PLAYERS
 from nexus.domain.language.names import Match, Named
 from nexus.domain.language.numbers import with_digits
 from nexus.domain.language.text import Word, find_phrase, keys, original, quoted
@@ -222,7 +224,7 @@ class Grammar:
             return _Read.goal(Verb.GREET, source, text="thanks")
         if verb in _TAKES_REST:
             return self._dictation(text, verb, clause, source)
-        if about := self._about(verb, whole, source, mentioned):
+        if about := self._about(clause, whole, source, mentioned):
             return about
         if (
             verb is None
@@ -247,11 +249,18 @@ class Grammar:
             return self._without_verb(text, clause, source, recent)
         return self._with_verb(text, verb, clause, source, project, recent)
 
-    def _about(self, verb: Verb | None, whole: list[str], source: str, mentioned: str | None) -> _Read | None:
+    def _about(self, clause: _Clause, whole: list[str], source: str, mentioned: str | None) -> _Read | None:
         """The sound, the machine, the time and NEXUS itself: their words may stand in any order."""
+        verb = clause.verb
+        if power := self._power(clause, source):
+            return power
+        if topics.allows_the_screen(whole):
+            return _Read.goal(Verb.ALLOW, source, text="screen")
         if verb is Verb.EXPLAIN or (verb is None and _names_an_error(whole)):
             on_screen = any(key in {"screen", "ecran", "l-ecran", "window", "fenetre"} for key in whole)
             return _Read.goal(Verb.EXPLAIN, source, text="screen" if on_screen else "logs", project=mentioned)
+        if topics.looks_at_the_screen(whole):
+            return _Read.goal(Verb.LOOK, source)
         if verb not in {Verb.CREATE, Verb.SEARCH, Verb.MOVE, Verb.DELETE} and (volume := topics.volume(whole)):
             return _Read.goal(Verb.VOLUME, source, text=volume.action, minutes=volume.amount)
         if verb in {None, Verb.STOP, Verb.OPEN, Verb.PLAY, Verb.START} and (media := topics.media(whole)):
@@ -265,19 +274,31 @@ class Grammar:
             return _Read.goal(Verb.ABOUT, source, text="microphone")
         if verb in {None, Verb.CHECK, Verb.OPEN, Verb.FIND, Verb.LIST} and (moment := topics.moment(whole)):
             return _Read.goal(Verb.REPORT, source, target=Target(kind=Kind.MACHINE, id=moment, label=str(moment)))
-        if verb in {None, Verb.CHECK, Verb.LIST, Verb.OPEN, Verb.FIND} and self._is_about_the_machine(verb, whole):
-            reading = topics.machine(whole) or ""
+        if verb in {None, Verb.CHECK, Verb.LIST, Verb.OPEN, Verb.FIND} and (reading := self._reading(whole)):
             return _Read.goal(Verb.REPORT, source, target=Target(kind=Kind.MACHINE, id=reading, label=reading))
         return None
 
-    def _is_about_the_machine(self, verb: Verb | None, whole: list[str]) -> bool:
-        if topics.machine(whole) is None:
-            return bool(verb is Verb.CHECK and self._reading_by_name(whole))
-        return not (self.things.projects.matches(whole) or self.things.services.matches(whole))
-
     @staticmethod
-    def _reading_by_name(whole: list[str]) -> bool:
-        return False
+    def _power(clause: _Clause, source: str) -> _Read | None:
+        """`shut down the computer in 20 minutes`: what to do with it, and after how long."""
+        if any(first.key in _ASKS_ITSELF and then.key == "i" for first, then in pairwise(clause.whole)):
+            return None
+        words, wait = _without_delay(clause.whole[clause.frame.end :])
+        action = topics.power(words)
+        if action is None and clause.verb and topics.the_computer(_without_delay(clause.body)[0]):
+            action = _POWER_BY_VERB.get(clause.verb)
+        minutes = wait if action in {"shut down", "restart"} else None
+        if action is None or (wait and not minutes):
+            return None
+        return _Read.goal(Verb.POWER, source, text=action, minutes=minutes)
+
+    def _reading(self, whole: list[str]) -> str | None:
+        """Which reading of the machine this asks for, when it is the machine that it is about."""
+        found = topics.machine(whole)
+        if found is None or self.things.projects.matches(whole) or self.things.services.matches(whole):
+            return None
+        # “Is Chrome running on my PC?” is about Chrome. “How much memory does Chrome use?” is answered by the reading.
+        return None if found == "machine" and self.things.apps(whole) else found
 
     # -- with a verb --------------------------------------------------------------------------
 
@@ -419,6 +440,8 @@ class Grammar:
             target = Target(kind=Kind.TASK, id=f"{home.id}:{role}", label=f"{role} of {home.label}")
             return _Read.goal(Verb.OPEN, source, target=target, project=home.id)
         found = self.things.named(said)
+        if inside := self._in_a_project(said):
+            return _Read.goal(Verb.OPEN, source, target=inside[1], using=inside[0])
         if found.target:
             left = self.things.left(said, found.spent)
             return _Read.goal(Verb.OPEN, source, left, target=found.target, using=found.using)
@@ -442,10 +465,25 @@ class Grammar:
             if set(said) & lex.PROJECT_WORDS:
                 return self._which_project(phrase, wanted)
             return _Read.why(source, "no_target", wanted)
+        if played := self._played_there(text, segment, source):
+            return played
         if name := _own_name(text, segment):
             # "My portfolio" means something to the user. NEXUS asks once what it is.
             return _Read.why(phrase, "undefined", wanted, detail=name)
         return _Read.why(phrase, "unknown_target", wanted)
+
+    def _in_a_project(self, said: list[str]) -> tuple[Target, Target] | None:
+        """`VS Code in my Canzi project`: the program comes first, and the project is what it opens."""
+        for at in range(1, len(said) - 1):
+            before, after = said[:at], said[at + 1 :]
+            program = self.things.named(before, frozenset({Kind.APP})) if said[at] in _ON else None
+            projects = self.things.projects.matches(after) if program and program.target else []
+            if not program or not program.target or len(projects) != 1:
+                continue
+            spent = frozenset(range(projects[0].start, projects[0].end))
+            if not self.things.left(before, program.spent) and not self.things.left(after, spent):
+                return program.target, projects[0].named.target
+        return None
 
     def _home(self, said: Sequence[str], role: str, phrase: str, project: str | None, goal: Goal) -> Named | _Read:
         """The project whose backend, frontend or worker is meant."""
@@ -482,6 +520,13 @@ class Grammar:
             return _Read.goal(Verb.OPEN, source, target=found.target)
         wanted = quoted(source) or _strip_filler(text, words, extra=lex.MUSIC_WORDS | _MADE_BY)
         return _Read.goal(Verb.PLAY, source, target=place, text=wanted)
+
+    def _played_there(self, text: str, segment: Sequence[Word], source: str) -> _Read | None:
+        """« Mets Drake sur Spotify », when nothing here goes by that name: it is to be played, whatever the verb."""
+        place, words = self._where(list(segment))
+        if place and place.id in PLAYERS and self.things.left([word.key for word in words]):
+            return self._play(text, list(segment), source)
+        return None
 
     def _look(self, text: str, verb: Verb, clause: _Clause, source: str, recent: list[Target]) -> _Read:
         """On the web, on one website, in the user's files, or for a project."""
@@ -546,7 +591,11 @@ class Grammar:
             if not found.target or not named or found.score < 85 or min(named) > start + 1:
                 continue
             if found.target.kind is Kind.APP and not self.things.is_browser(found.target):
-                continue
+                # Spotify is a program and a site, and only the site has an address for what is looked for.
+                page = self.things.named(said[start:], frozenset({Kind.SITE}))
+                if not page.target or page.score < 95:
+                    continue
+                found = page
             end = max(named) + 1
             if (follows and end >= len(said) - 1) or (follows and index == 0):
                 return found.target, body[:index] + body[end:]
@@ -614,6 +663,11 @@ class Grammar:
         read = _Read()
         for segment in _segments(body):
             read.add(self._thing(text, verb, segment, owner, recent))
+        if verb is Verb.STOP and _BY_FORCE & {word.key for word in clause.whole}:
+            read.goals = [
+                goal.model_copy(update={"text": "force"}) if goal.target and goal.target.kind is Kind.PROCESS else goal
+                for goal in read.goals
+            ]
         # "start Sentinel AI's backend": the project qualifies the backend, it is not a second goal.
         if any(goal.target and goal.target.kind is Kind.TASK for goal in read.goals):
             read.goals = [goal for goal in read.goals if goal.target and goal.target.kind is not Kind.PROJECT]
@@ -640,6 +694,9 @@ class Grammar:
         """One named thing: a service, a part of a project, a project or an application."""
         said, phrase = [word.key for word in segment], original(text, segment)
         goal = Goal(verb=verb, source=phrase)
+        if (named := meaningful(said)) and set(named) <= topics.COMPUTER:
+            # “The computer” is no program, whatever is asked of it.
+            return _Read.why(phrase, "unknown_target", goal)
         services = self.things.services.matches(said)
         if services and services[0].score >= 90:
             return _Read.goal(verb, phrase, target=services[0].named.target)
@@ -662,6 +719,8 @@ class Grammar:
                 return _Read.why(phrase, "ambiguous", goal, options=found.options)
             if found.missing:
                 return _Read.why(phrase, "missing", goal, detail=found.missing)
+            if played := self._played_there(text, segment, phrase):
+                return played
         if services:
             return _Read.goal(verb, phrase, target=services[0].named.target)
         if not meaningful(said):
@@ -670,10 +729,12 @@ class Grammar:
                 return _Read.goal(verb, phrase, target=known.target)
         if verb is Verb.STOP and (site := self.things.named(said, frozenset({Kind.SITE}))).target in recent:
             return _Read.goal(verb, phrase, self.things.left(said, site.spent), target=site.target)
-        wanted = " ".join(key for key in meaningful(said) if verb is not Verb.CHECK or key not in _RUNNING | _IS)
-        if verb in {Verb.STOP, Verb.CHECK} and wanted:
+        # “Chrome on my computer” is Chrome.
+        around = topics.COMPUTER | (_RUNNING | _IS if verb is Verb.CHECK else _BY_FORCE)
+        named = [key for key in named if key not in around]
+        if verb in {Verb.STOP, Verb.CHECK} and named:
             # A program that is running now has no entry in a catalogue. The planner looks it up.
-            wanted = self._program(segment, wanted)
+            wanted = self._program(segment, " ".join(named))
             return _Read.goal(verb, phrase, target=Target(kind=Kind.PROCESS, id=wanted, label=wanted))
         return _Read.why(phrase, "unknown_target", goal)
 
@@ -962,6 +1023,23 @@ def _is_question(tokens: Sequence[Word]) -> bool:
     return any(find_phrase(plain, phrase) == 0 for phrase, _ in lex.phrases(lex.QUESTION_CUES))
 
 
+# “Should I restart it?” asks for advice, and “can you restart it?” is an order.
+_ASKS_ITSELF = frozenset(["should", "do", "can", "may", "must", "shall", "could"])
+_POWER_BY_VERB: dict[Verb, topics.Power] = {Verb.STOP: "shut down", Verb.RESTART: "restart"}
+# What stands before a duration: “in 20 minutes”, « dans une heure », `mn b3d sa3a`.
+_AFTER = frozenset(["in", "after", "dans", "apres", "mn", "b3d", "men", "from"])
+
+
+def _without_delay(said: Sequence[Word]) -> tuple[list[str], float | None]:
+    """The words of an order, and apart from them the minutes it is to wait."""
+    span, words = duration(said), [word.key for word in said]
+    if span is None:
+        return words, None
+    return [key for key in words[: span[1]] + words[span[2] :] if key not in _AFTER], span[0]
+
+
+# “Force close Chrome”, « tue Chrome »: ended at once, whatever it has open.
+_BY_FORCE = frozenset(["force", "kill", "terminate", "tue", "9tel", "qtel", "bezzez", "bzez"])
 _POINTS = frozenset(
     ["there", "here", "y", "la-bas", "tmma", "temma", "tma", "hnak", "hna", "hnaya", "fih", "fiha", "3lih", "it"]
 )
@@ -1021,7 +1099,8 @@ def _asked_program(said: Sequence[str]) -> str:
     plain = [key for key in said if key != "?"]
     if not plain or not _RUNNING & set(plain) or (plain[0] not in _ASKS_IF and plain[-1] not in _RUNNING):
         return ""
-    known = _RUNNING | _IS | {"still", "encore", "toujours", "mazal", "you", "it", "this", "tu", "nta", "what", "who"}
+    known = _RUNNING | _IS | topics.COMPUTER
+    known |= {"still", "encore", "toujours", "mazal", "you", "it", "this", "tu", "nta", "what", "who"}
     named = [key for key in meaningful(plain) if key not in known]
     return " ".join(named) if 1 <= len(named) <= 3 else ""
 
@@ -1063,7 +1142,9 @@ _THANKS |= frozenset(["tbark", "3lik"])
 def _is_thanks(said: Sequence[str]) -> bool:
     """`thank you so much bro`, `chokran khoya`: kind words that ask for nothing."""
     left = [
-        key for key in said if key not in SMALL | {"much", "very", "good", "well", "done", "beaucoup", "bezzaf", "bien"}
+        key
+        for key in said
+        if key not in SMALL | {"much", "very", "lot", "good", "well", "done", "beaucoup", "bezzaf", "bien"}
     ]
     left = [key for key in left if key not in lex.WAKE_WORDS and re.search(r"\w", key)]
     kind = any(key in _THANKS for key in said) or list(said)[:2] in (
