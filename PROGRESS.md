@@ -558,7 +558,7 @@ was behind it:
 He said all the sentences that NEXUS has ready in English, about 300, and the hearing read practically every word back; what
 differed were figures and foreign names (`test_pronounce.py`). An answer now begins with a sentence or a clause of about forty
 letters, and the next piece is made while that one is heard. In the simulated room he began 2.4 and 3.9 seconds after the
-question, where he had taken 4.4 and 6.0, and on a Windows machine of GitHub 2.9 to 4.1 seconds after it.
+question, where he had taken 4.4 and 6.0, and on a Windows machine of GitHub 2.8 to 3.8 seconds after it.
 
 **Whether somebody speaks.** 411 single words by real people, the kind that is hardest to notice: 11% of them near the
 microphone and 26% from far away were never noticed. Now it is 1% and 4%, and noise and music set it off as often as before
@@ -582,11 +582,12 @@ window took 328% of one core while the model wrote, and takes 12%, so the model 
 where it wrote 1.8. With two kinds of cores the engine writes on at most half of the threads. Diagnostics counts all of
 NEXUS. Measured by `cost.yml`, both builds on one machine of GitHub without a graphics card. Not measured on a laptop.
 
-**Talked to on a real Windows.** On a machine of GitHub, through a sound card that plays into its own microphone, while
-somebody writes in Notepad. Two claps wake it 0.2 s after the second one, and its greeting begins after 1.0 s. “What time is
-it?” is answered aloud 2.9 to 3.3 s after its last word, “What is consuming my RAM?” after 4.0 s. What is typed goes on into
-Notepad while the small window is there. These conversations found what no test had: “Open Notepad” was not noticed at all,
-and the whole window, when it was chosen to come, came behind the program somebody works in. Both are fixed.
+**Talked to on a real Windows.** The installed 0.8.0, on a machine of GitHub, through a sound card that plays into its own
+microphone, while somebody writes in Notepad. Two claps wake it 0.2 s after the second one, and its greeting begins after 1.0
+to 1.1 s. “What time is it?” is answered aloud 2.8 to 2.9 s after its last word, “What is consuming my RAM?” after 3.7 to 3.8 s,
+and “Open Notepad” opens it. What is typed goes on into Notepad while the small window is there, and the whole window, where it
+was chosen to come, comes in front. The first of these conversations, with builds before this one, found what no test had:
+“Open Notepad” was not noticed at all, and the whole window came behind the program somebody works in.
 
 **Orders from the phone.** A paired phone that may do so writes to NEXUS, sees the steps and the answer as they come, and
 says yes or no to a step that can be taken back. [Phone Link](docs/PHONE_LINK.md) says how. Tried by a browser of the size
