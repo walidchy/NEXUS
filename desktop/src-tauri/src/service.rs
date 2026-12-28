@@ -236,6 +236,12 @@ impl Service {
         self.send("POST", "/api/phone/off", "{}")
     }
 
+    /// How many windows are open and not on the screen. Nobody sees fresh readings of the computer in them.
+    pub fn hidden_windows(&self, count: usize) -> Result<(), String> {
+        let hidden = format!("{{\"hidden\":{count}}}");
+        self.send("PUT", "/api/machine/windows", &hidden)
+    }
+
     /// From the icon near the clock, so it works while every window is closed.
     pub fn set_microphone(&self, on: bool) -> Result<(), String> {
         let change = format!("{{\"voice\":{{\"microphone\":{on}}}}}");

@@ -1,18 +1,24 @@
 //! The windows: the main one, the small one that opens over any application, and the ring that
 //! shows what NEXUS is about to use.
+//!
+//! A window and the page inside it are hidden together. Windows hides only the window, and nobody else tells the
+//! page: it would go on drawing all day for nobody.
 
 use std::{
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     thread,
     time::Duration,
 };
 
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder, window::Color,
+    Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, window::Color,
 };
 
-use crate::service::View;
+use crate::service::{Service, View};
 
 pub const MAIN: &str = "main";
 const OVERLAY: &str = "overlay";
@@ -30,6 +36,73 @@ fn apart(app: &AppHandle, work: fn(&AppHandle) -> tauri::Result<()>) {
             eprintln!("A window could not be shown: {error}");
         }
     });
+}
+
+/// The page is awake before its window is there, so the window never comes up empty.
+fn appear(window: &WebviewWindow) -> tauri::Result<()> {
+    AsRef::<Webview>::as_ref(window).show()?;
+    window.show()?;
+    tell(window.app_handle());
+    Ok(())
+}
+
+/// Takes a window from the screen, and lets its page rest until it is needed again.
+pub fn vanish(window: &WebviewWindow) -> tauri::Result<()> {
+    window.hide()?;
+    AsRef::<Webview>::as_ref(window).hide()?;
+    tell(window.app_handle());
+    Ok(())
+}
+
+/// The large window was minimised or came back, by its own button, the taskbar or a key of Windows.
+pub fn resized(window: &Window) {
+    static RESTS: AtomicBool = AtomicBool::new(false);
+    if window.label() != MAIN {
+        return;
+    }
+    let rests = window.is_minimized().unwrap_or(false);
+    // A window that is dragged larger comes here for every picture. Only a change is news for the page.
+    if RESTS.swap(rests, Ordering::Relaxed) == rests {
+        return;
+    }
+    if let Some(found) = window.app_handle().get_webview_window(MAIN) {
+        let page: &Webview = found.as_ref();
+        let _ = if rests { page.hide() } else { page.show() };
+        // Windows gave the keyboard to the window while the page could not take it yet.
+        if !rests && window.is_focused().unwrap_or(false) {
+            let _ = page.set_focus();
+        }
+    }
+    tell(window.app_handle());
+}
+
+/// How many windows are open and not on the screen, as the service was told last.
+static TOLD: Mutex<Option<usize>> = Mutex::new(None);
+
+/// The pages of hidden windows still listen to the news of the service. It is told how many they are, so that it does
+/// not measure the computer every second for them. One thread at a time tells it and counts only then, so that the last
+/// word is the true one.
+pub fn tell(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+        let hidden = [MAIN, OVERLAY]
+            .iter()
+            .filter_map(|name| app.get_webview_window(name))
+            .filter(|window| {
+                !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false)
+            })
+            .count();
+        if *told != Some(hidden) && app.state::<Arc<Service>>().hidden_windows(hidden).is_ok() {
+            *told = Some(hidden);
+        }
+    });
+}
+
+/// A service that was started anew knows nothing yet.
+pub fn tell_again(app: &AppHandle) {
+    *TOLD.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    tell(app);
 }
 
 pub fn show_main(app: &AppHandle) {
@@ -71,7 +144,7 @@ pub fn prepare(app: &AppHandle) {
 fn open_main(app: &AppHandle, how: &str) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(MAIN) {
         window.unminimize()?;
-        window.show()?;
+        appear(&window)?;
         window.set_focus()?;
         return if how.is_empty() {
             Ok(())
@@ -91,6 +164,7 @@ fn open_main(app: &AppHandle, how: &str) -> tauri::Result<()> {
     .decorations(false)
     .background_color(Color(7, 9, 11, 255))
     .build()?;
+    tell(app);
     Ok(())
 }
 
@@ -109,17 +183,20 @@ fn floating(app: &AppHandle, name: &str, page: &str) -> tauri::Result<WebviewWin
         .visible(false);
     #[cfg(not(target_os = "macos"))]
     let builder = builder.transparent(true);
-    builder.build()
+    let window = builder.build()?;
+    // Made hidden, its page would be drawn all the same.
+    vanish(&window)?;
+    Ok(window)
 }
 
 /// By hand, with the shortcut: it takes the keyboard, because the user is about to write or speak.
 fn toggle_overlay(app: &AppHandle) -> tauri::Result<()> {
     let window = floating(app, OVERLAY, "index.html?overlay")?;
     if window.is_visible()? {
-        return window.hide();
+        return vanish(&window);
     }
     place(app, &window)?;
-    window.show()?;
+    appear(&window)?;
     window.set_focus()?;
     window.emit("overlay", ())
 }
@@ -130,7 +207,7 @@ fn call_overlay(app: &AppHandle) -> tauri::Result<()> {
     if !window.is_visible()? {
         place(app, &window)?;
         window.set_focusable(false)?;
-        window.show()?;
+        appear(&window)?;
         window.set_focusable(true)?;
     }
     window.emit("called", ())
@@ -169,13 +246,13 @@ pub fn show_ring(
         u32::try_from(width + 2 * RING_MARGIN).unwrap_or(1),
         u32::try_from(height + 2 * RING_MARGIN).unwrap_or(1),
     ))?;
-    window.show()?;
+    appear(&window)?;
     let mine = RINGS.fetch_add(1, Ordering::Relaxed) + 1;
     thread::spawn(move || {
         thread::sleep(RING_TIME);
         // A newer ring keeps the window for itself.
         if RINGS.load(Ordering::Relaxed) == mine {
-            let _ = window.hide();
+            let _ = vanish(&window);
         }
     });
     Ok(())
