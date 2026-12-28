@@ -91,13 +91,17 @@ class Said:
 
 class Material:
     def __init__(self, data: Path) -> None:
-        self.own = Said(data / "own.npz")
+        self._data = data
         self.words = Said(*sorted((data / "said-over").glob("voices-*.npz")))
         self.people, self.noise, self.music = (sorted((data / name).glob("*.wav")) for name in ("people", "noise", "music"))
         self.near = sorted((data / "devices").glob("*nearend_singletalk_mic.wav"))
         self.devices = pairs(data / "devices")
         self.rooms = [path for path in sorted((data / "rooms").glob("*.wav")) if any(part in path.name for part in PEOPLE_IN)]
         self.desks = [data / "rooms" / f"air_type1_air_phone_{room}_hhp.wav" for room in LAPTOP_IN]
+
+    @functools.cached_property
+    def own(self) -> Said:
+        return Said(self._data / "own.npz")
 
     def talk(self, chance: np.random.Generator, seconds: float, speaker: str) -> Wave:
         """NEXUS says whole pieces, one after the other."""
@@ -416,7 +420,8 @@ def _material(data: Path) -> Material:
 
 
 def judge(data: Path, network: Path, folder: str) -> None:
-    level = 0.9  # as in `nexus.voice.assistant`
+    from nexus.voice.assistant import _SOMEBODY as level
+
     with Pool(2) as pool:
         for where in ("room", folder):
             count = 72 if where == "room" else min(300, len(pairs(data / folder, "farend_singletalk")))
