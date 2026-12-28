@@ -400,7 +400,7 @@ class WindowsHands(Hands):
         return point.x, point.y
 
     def interrupted(self) -> bool:
-        return bool(user32.GetAsyncKeyState(_VK["esc"]) & 0x8000)
+        return super().interrupted() or bool(user32.GetAsyncKeyState(_VK["esc"]) & 0x8000)
 
 
 def _title(window: int) -> str:

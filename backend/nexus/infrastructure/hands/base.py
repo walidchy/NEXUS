@@ -4,13 +4,19 @@ Windows describes its buttons and fields to screen readers. NEXUS reads the same
 it needs no video of the screen and no model to find a button.
 """
 
+import threading
 from abc import ABC, abstractmethod
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import ClassVar
 
 from rapidfuzz import fuzz
 
 from nexus.domain.language.text import fold
+
+# Work on another window goes on in a thread, which nobody can end from outside. Whoever waits for it sets this one when
+# the work is not wanted any more, and the thread looks at it between two letters.
+UNWANTED: ContextVar[threading.Event | None] = ContextVar("unwanted", default=None)
 
 
 class HandsError(Exception):
@@ -95,8 +101,9 @@ class Hands(ABC):
         """Where the mouse is. If the user moves it, NEXUS lets go."""
 
     def interrupted(self) -> bool:
-        """Whether Escape is held down right now."""
-        return False
+        """Whether to let go at once: the task was stopped, or the user holds Escape down."""
+        unwanted = UNWANTED.get()
+        return unwanted is not None and unwanted.is_set()
 
     def target(self, name: str = "") -> Window:
         """The window in front, or the first one whose title or application matches."""
