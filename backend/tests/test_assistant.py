@@ -725,9 +725,9 @@ async def speaking(room: Room, takes: float = 30) -> None:
 
 
 async def over_it(room: Room, *words: str) -> None:
-    """What was said is read, and NEXUS makes up its mind."""
+    """What was said is read, and NEXUS makes up its mind. It takes as long as it does to say."""
     room.engine.next += words
-    await room.hear(SPEECH, SPEECH, 0)
+    await room.hear(*[SPEECH] * (12 + 3 * len(" ".join(words).split())), 0)
     await room.settle()
 
 
@@ -883,6 +883,23 @@ async def test_it_does_not_go_on_stopping_for_its_own_voice(room: Room) -> None:
     stops = room.loudspeaker.stopped
     await room.hear(SPEECH)
     assert (room.mode, room.loudspeaker.stopped) == (Mode.SPEAKING, stops), "from now on it reads before it stops"
+
+
+@pytest.mark.parametrize(
+    ("read", "rings", "silent"),
+    [("Set it open.", False, True), ("How are you best?", False, True), ("", True, True), ("", False, False)],
+)
+async def test_a_short_word_that_cannot_be_read_may_have_been_a_stop(
+    room: Room, read: str, rings: bool, silent: bool
+) -> None:
+    """Who is still heard when NEXUS has fallen silent is somebody. What ends with its own voice may have been that voice."""
+    await speaking(room)
+    room.assistant._echo.rings = rings  # type: ignore[attr-defined]
+    room.engine.next.append(read)
+    await room.hear(*[SPEECH] * 5, 0)
+    room.assistant._echo.rings = False  # type: ignore[attr-defined]
+    await room.settle()
+    assert (room.mode is Mode.LISTENING) is silent, room.mode
 
 
 async def test_a_yes_out_of_its_own_mouth_allows_nothing(room: Room, shop: str) -> None:

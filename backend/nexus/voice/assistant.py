@@ -76,6 +76,7 @@ _OVER = 1.0  # seconds after its last sound in which what begins may still be it
 # Somebody speaks while NEXUS does. How sure it has to be to stop for them, how long it waits for a first word when it
 # stopped, and how many words may be a “stop” that the hearing did not understand.
 _SOMEBODY, _NOBODY, _A_FEW = 0.93, 1.2, 2
+_RINGS = 0.25  # seconds after it stopped in which the room may still hold its voice. Who speaks after that is no echo
 _FOOLED = 2  # how often it may stop for its own voice, until it no longer stops before it knows what was said
 # Seconds it goes back when it goes on, because nobody remembers half a word: to a pause that is not far, or this much.
 _PAUSE_WITHIN, _BACK = 1.5, 0.6
@@ -180,6 +181,11 @@ class Sentence:
     shown: tuple[str, str] = ("", "")
     # It was said while NEXUS spoke.
     over: bool = False
+
+    @property
+    def brief(self) -> bool:
+        """It holds a word or two at most, with the silence around them."""
+        return sum(map(len, self.parts)) <= _ONE_WORD * RATE
 
 
 class Verdict(NamedTuple):
@@ -736,13 +742,17 @@ class Assistant:
         if verdict.to_nexus and not verdict.call:
             return False
         stopped, words = self._stopped_at is not None, len(sentence.heard.text.split()) if sentence.heard else 0
+        # What takes no longer than a word or two is one, also where the hearing made four of it. If it made nothing of it,
+        # it counts when somebody was heard after NEXUS had fallen silent: that was not its own voice.
+        spoke_on = stopped and self._somebody_at - (self._stopped_at or 0.0) >= _RINGS
+        a_word = 0 < words <= _A_FEW or (sentence.brief and (words > 0 or spoke_on))
         if verdict.call:
             # Its name and nothing else: it is silent, and hears what is wanted instead.
             self._show(called=True)
             self._quit_turn()
             self._invited = True
             self._again()
-        elif stopped and not verdict.void and 0 < words <= _A_FEW:
+        elif stopped and not verdict.void and a_word:
             # A word or two over a voice that speaks: it may have been a “stop” that the hearing does not know.
             self._quit_turn()
             self._again(_ANSWER_WITHIN if self.view.asking else None)
@@ -946,6 +956,9 @@ class Assistant:
         # long ago the last word for NEXUS was. Anything else that is neither an order it knows nor a question or a
         # request said while it listens on was said in the room, not to NEXUS.
         by_form = known == "a question"
+        if by_form and over and sentence.brief:
+            # “7bess” over a voice that speaks is read as “Have this?”. Nobody asks a question in half a second.
+            return Verdict(False, "too short for a question")
         if not (known and (soon or word == "halt")) or (by_form and self._by_form >= _BY_FORM):
             return Verdict(False, "no name, and not said to it")
         if word != "halt" and faint:
