@@ -136,10 +136,14 @@ def _to_an_option(listed: list[Control], asked: str, pressed: frozenset[str]) ->
     """The way to an option: the box that is named like it, the menu or the page it may be behind, and then what keeps it."""
     numbered = [(number, control) for number, control in enumerate(listed, start=1) if _may_be_suggested(control)]
     wanted = _stems(asked) - _stems(" ".join(_LITTLE))
-    likeness, _, number, control = max(
-        ((len(wanted & _stems(control.label)), -number, number, control) for number, control in numbered),
-        key=lambda found: found[:2],
-        default=(0, 0, 0, None),
+    # Of two with that name, the one that is on or off is the option, and the other one only shows more about it.
+    likeness, _, _, number, control = max(
+        (
+            (len(wanted & _stems(control.label)), control.state in {"on", "off"}, -number, number, control)
+            for number, control in numbered
+        ),
+        key=lambda found: found[:3],
+        default=(0, False, 0, 0, None),
     )
     if likeness and control:
         done = control.state == ("off" if _TURNED_OFF.search(fold(asked)) else "on")

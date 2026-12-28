@@ -19,6 +19,8 @@ from nexus.tools.window import tools as window_tools
 from nexus.tools.window.beside import Beside
 from tests.fakes import FakeHands
 
+HOME = Path("/home/u")
+
 
 def control(role: str, name: str = "", at: int = 0, **more: object) -> Control:
     place = {"left": 10, "top": 24 * at, "width": 80, "height": 20}
@@ -70,6 +72,52 @@ def test_a_dialog_of_fifty_controls_becomes_five_lines() -> None:
         "4. button “Save”\n"
         "5. button “Cancel”"
     )
+
+
+def test_a_question_inside_a_window_hides_what_is_behind_it() -> None:
+    """The settings of the Notepad of Windows 11, after its switch for formatting was pressed."""
+    seen = row(
+        ("text", "Turn off formatting in Notepad"),
+        ("text", "This will clear all the formatting on files that are open. You can't recover the formatting."),
+        ("button", "Turn off", {"key": "PrimaryButton"}),
+        ("text", "Turn off", {"key": "ContentBlock"}),
+        ("button", "Cancel", {"key": "CloseButton"}),
+        ("text", "Appearance"),
+        ("button", "App theme", {"state": "closed"}),
+        ("button", "Word wrap", {"state": "off", "key": "WordWrapSwitch"}),
+        ("button", "Back", {"key": "Button"}),
+    )
+    assert view.asks(seen) and [one.name for one in view.in_numbers(view.in_front(seen))] == ["Turn off", "Cancel"]
+    # The tab of a page has a button of that name as well, and is no question.
+    tab = row(("tab", "Untitled"), ("button", "Close Tab", {"key": "CloseButton"}), ("button", "Settings"))
+    assert not view.asks(tab) and view.in_front(tab) == tab
+
+
+def test_what_has_to_be_scrolled_to_comes_last_and_says_so() -> None:
+    """The settings of that Notepad: two things are called “Spell check”, and one of them is the switch."""
+    away: dict[str, object] = {"left": 0, "top": 0, "width": 0, "height": 0, "beyond": True}
+    seen = row(
+        ("text", "Advanced", away),
+        ("button", "Recent Files", {**away, "state": "on", "key": "RecentFilesSwitch"}),
+        ("text", "Appearance"),
+        ("button", "Word wrap", {"state": "on", "key": "WordWrapSwitch"}),
+        ("button", "Spell check", {**away, "state": "closed", "key": "InternalExpander"}),
+        ("button", "Spell check", {**away, "state": "on", "key": "SpellCheckSwitch"}),
+        ("button", "Folded away", {"width": 0}),
+        ("combobox", "Language", {"value": "English", "choices": ("English", "French", "German")}),
+    )
+    listed = view.in_numbers(seen)
+    assert view.written(Window(1, "Notepad", "Notepad"), "Notepad", seen, listed) == (
+        "Window “Notepad” of Notepad\n"
+        "It says: Appearance · Advanced\n"
+        "1. switch “Word wrap” (on)\n"
+        "2. choice “Language”: English (or French, German)\n"
+        "3. switch “Recent Files” (on, further down)\n"
+        "4. button “Spell check” (further down)\n"
+        "5. switch “Spell check” (on, further down)"
+    )
+    told = ahead.after_a_press(listed, HOME, "turn off spell check in the settings of Notepad", frozenset({"Settings"}))
+    assert told.endswith('Your next call: window_press(what: "5. Spell check")')
 
 
 def test_a_page_is_shown_with_its_lines_and_what_is_around_it_in_one() -> None:
@@ -138,7 +186,6 @@ def test_a_name_is_read_as_it_is_on_the_screen(name: str, label: str) -> None:
 
 # -- what can come next --------------------------------------------------------------------------------
 
-HOME = Path("/home/u")
 FORM = row(
     ("edit", "Nom"),
     ("edit", "Ville"),

@@ -31,6 +31,7 @@ class Widget:
     long: bool = False
     password: bool = False
     enabled: bool = True
+    beyond: bool = False
 
 
 def text(*lines: str) -> list[Widget]:
@@ -126,13 +127,17 @@ class Screen(FakeHands):
                 number,
                 widget.name,
                 widget.role,
-                widget.enabled,
-                widget.password,
-                *(100, 100 + 24 * number, 200, 400 if widget.long else 20),
-                "" if widget.password else widget.value,
-                widget.state,
-                widget.long,
-                widget.key,
+                enabled=widget.enabled,
+                password=widget.password,
+                left=0 if widget.beyond else 100,
+                top=0 if widget.beyond else 100 + 24 * number,
+                width=0 if widget.beyond else 200,
+                height=0 if widget.beyond else 400 if widget.long else 20,
+                value="" if widget.password else widget.value,
+                state=widget.state,
+                long=widget.long,
+                key=widget.key,
+                beyond=widget.beyond,
             )
             for number, widget in enumerate(pane.widgets)
         ]
@@ -351,6 +356,9 @@ class TabbedNotepad(Notepad):
 
     def __init__(self, home: Path, left: str = "") -> None:
         self.others: list[tuple[Path | None, Widget, str]] = []
+        self.switches = dict.fromkeys(
+            ("Word wrap", "Formatting", "Recent Files", "Spell check", "Autocorrect", "Writing tools"), "on"
+        )
         super().__init__(home)
         self.page.value = left
         self._show()
@@ -383,7 +391,7 @@ class TabbedNotepad(Notepad):
             Widget("button", "Writing tools", state="closed", key="RewriteDropDownButton"),
             Widget("button", "What's new", key="FREButton"),
             Widget("button", "User avatar", key="AvatarButton"),
-            Widget("button", "Settings", key="SettingsButton"),
+            Widget("button", "Settings", key="SettingsButton", act=self._settings),
             *text(
                 "Line 1,\nColumn 1",
                 f"{len(self.page.value)} characters",
@@ -397,6 +405,35 @@ class TabbedNotepad(Notepad):
     def new(self) -> None:
         self.others.append((self.file, self.page, self._saved))
         self._empty()
+
+    def _settings(self) -> None:
+        """They take the place of the page. Most of them are further down."""
+
+        def switch(name: str, beyond: bool = False) -> Widget:
+            made = Widget("button", name, state=self.switches[name], key=f"{name}Switch", beyond=beyond)
+            made.act = lambda: self._turn(made)
+            return made
+
+        self.main.widgets[:] = [
+            *text("Settings", "Appearance", "Select which app theme to display", "Text Formatting"),
+            Widget("button", "App theme", state="closed", key="InternalExpander"),
+            Widget("button", "Font", state="closed", key="InternalExpander"),
+            *text("Fit text within window by default"),
+            switch("Word wrap"),
+            switch("Formatting"),
+            Widget("combobox", "Opening files", "Open in a new tab", "closed", key="OpenFileComboBox"),
+            Widget("button", "When Notepad starts", state="closed", key="InternalExpander", beyond=True),
+            switch("Recent Files", beyond=True),
+            Widget("button", "Spell check", state="closed", key="InternalExpander", beyond=True),
+            *(switch(name, beyond=True) for name in ("Spell check", "Autocorrect", "Writing tools")),
+            Widget("link", "Microsoft Privacy Statement", beyond=True),
+            Widget("button", "Send feedback", beyond=True),
+            Widget("button", "Help", beyond=True),
+            Widget("button", "Back", key="Button", act=self._show),
+        ]
+
+    def _turn(self, switch: Widget) -> None:
+        self.switches[switch.name] = switch.state = "off" if switch.state == "on" else "on"
 
 
 class Contacts(Program):

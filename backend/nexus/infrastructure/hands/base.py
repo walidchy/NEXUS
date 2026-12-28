@@ -52,6 +52,8 @@ class Control:
     key: str = ""
     # What a list can be put to, where the program says so without opening it.
     choices: tuple[str, ...] = ()
+    # It is a part of the window that has to be scrolled to. It can be pressed all the same.
+    beyond: bool = False
 
     @property
     def label(self) -> str:

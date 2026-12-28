@@ -605,6 +605,22 @@ async def test_a_dialog_over_the_window_is_what_is_read_and_pressed(at: Desks) -
     assert plan.steps[2].evidence[0].label == "“Contacts” is closed" and contacts.front is contacts.main
 
 
+async def test_a_question_inside_a_window_is_shown_with_its_words(at: Desks) -> None:
+    """A program of Windows 11 opens no window for it."""
+    said = text("Turn off formatting in Notepad", "This will clear all the formatting on files that are open.")
+    answers = [Widget("button", "Turn off", key="PrimaryButton"), Widget("button", "Cancel", key="CloseButton")]
+    window = Program("Paper", [*said, *answers, Widget("button", "Word wrap", state="on")])
+    window.app = "paper"
+    desk = at(window)
+    plan, questions = await through(desk, "see to the formatting in Paper", read("Paper"), press("Turn off"))
+    assert plan.steps[1].risk is Risk.DESTRUCTIVE and "Word wrap" not in desk.model.results()[0]
+    assert questions[0].endswith(
+        "[Paper · Paper · Turn off formatting in Notepad This will clear all the formatting on files that are open. · Turn off]"
+    )
+    plan, _ = await through(desk, "see to the formatting in Paper", read("Paper"), press("Cancel"))
+    assert plan.steps[1].risk is Risk.SENSITIVE
+
+
 async def test_a_menu_that_opens_changes_nothing_and_is_not_asked_for(at: Desks) -> None:
     paper = Paper()
     plan, questions = await through(at(paper), "look at the tools of Paper", read("Paper"), press("Tools"))

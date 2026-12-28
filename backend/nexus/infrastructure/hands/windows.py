@@ -42,8 +42,10 @@ _ROLES = {
 _NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN = 30005, 30003, 30001, 30010, 30019, 30022
 _KEY, _HANDLE, _VALUE, _READ_ONLY, _TOGGLED, _CHOSEN, _EXPANDED = 30011, 30020, 30045, 30046, 30086, 30079, 30070
 _HAS_VALUE, _HAS_TEXT, _HAS_TOGGLE, _HAS_CHOICE, _HAS_MORE = 30043, 30040, 30041, 30036, 30028
+_CAN_BE_SCROLLED_TO = 30035
 _PATIENCE = 15.0
 _INVOKE, _TOGGLE, _SELECT, _EXPAND, _TEXT, _SET = 10000, 10015, 10010, 10005, 10014, 10002
+_CHOSEN_IN = 10001
 # The bar of the title, scroll bars and their handles, and the head of a table: they are around everything, and say nothing.
 _FRAME = frozenset({50014, 50027, 50034, 50037})
 _COMBOBOX, _EDIT, _DOCUMENT, _LIST = 50003, 50004, 50030, 50008
@@ -371,21 +373,9 @@ class WindowsHands(Hands):
         automation, types = self._automation.client, self._automation.types
         cache = automation.CreateCacheRequest()
         for property_id in (
-            *(
-                _NAME,
-                _TYPE,
-                _RECT,
-                _ENABLED,
-                _PASSWORD,
-                _OFFSCREEN,
-                _KEY,
-                _HANDLE,
-                _VALUE,
-                _READ_ONLY,
-                _TOGGLED,
-                _CHOSEN,
-            ),
-            *(_EXPANDED, _HAS_VALUE, _HAS_TEXT, _HAS_TOGGLE, _HAS_CHOICE, _HAS_MORE),
+            *(_NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN),
+            *(_KEY, _HANDLE, _VALUE, _READ_ONLY, _TOGGLED, _CHOSEN),
+            *(_EXPANDED, _HAS_VALUE, _HAS_TEXT, _HAS_TOGGLE, _HAS_CHOICE, _HAS_MORE, _CAN_BE_SCROLLED_TO),
         ):
             cache.AddProperty(property_id)
         cache.TreeScope = types.TreeScope_Subtree
@@ -405,8 +395,8 @@ class WindowsHands(Hands):
                 below = [one for one in below if one.CachedControlType == _LIST]
                 element, kind = (field, _EDIT) if field is not None else (element, kind)
             waiting += reversed(below)
-            role = _ROLES.get(kind)
-            if role is None or element.CachedIsOffscreen:
+            role, beyond = _ROLES.get(kind), bool(element.CachedIsOffscreen)
+            if role is None or (beyond and not element.GetCachedPropertyValue(_CAN_BE_SCROLLED_TO)):
                 continue
             area, password = element.CachedBoundingRectangle, bool(element.CachedIsPassword)
             value = "" if password else self._holds(element, kind)
@@ -419,17 +409,18 @@ class WindowsHands(Hands):
                     number,
                     element.CachedName or named.CachedName or "",
                     role,
-                    bool(element.CachedIsEnabled),
-                    password,
-                    area.left,
-                    area.top,
-                    area.right - area.left,
-                    area.bottom - area.top,
-                    value,
-                    _stands(element, role),
-                    kind == _DOCUMENT or (kind == _EDIT and _takes_lines(element, area.bottom - area.top, line)),
-                    named.CachedAutomationId or element.CachedAutomationId or "",
-                    _choices(element.GetCachedPropertyValue(_HANDLE)) if kind == _COMBOBOX else (),
+                    enabled=bool(element.CachedIsEnabled),
+                    password=password,
+                    left=area.left,
+                    top=area.top,
+                    width=area.right - area.left,
+                    height=area.bottom - area.top,
+                    value=value,
+                    state=_stands(element, role),
+                    long=kind == _DOCUMENT or (kind == _EDIT and _takes_lines(element, area.bottom - area.top, line)),
+                    key=named.CachedAutomationId or element.CachedAutomationId or "",
+                    choices=_choices(element.GetCachedPropertyValue(_HANDLE)) if kind == _COMBOBOX else (),
+                    beyond=beyond,
                 )
             )
         return found
@@ -438,6 +429,13 @@ class WindowsHands(Hands):
         """The text of a field, or what a list stands at."""
         if element.GetCachedPropertyValue(_HAS_VALUE):
             return str(element.GetCachedPropertyValue(_VALUE) or "")[:_LETTERS]
+        if kind == _COMBOBOX:
+            with contextlib.suppress(Exception):
+                list_ = element.GetCurrentPattern(_CHOSEN_IN)
+                chosen = list_.QueryInterface(
+                    self._automation.types.IUIAutomationSelectionPattern
+                ).GetCurrentSelection()
+                return ", ".join(chosen.GetElement(index).CurrentName or "" for index in range(chosen.Length))
         if kind in {_EDIT, _DOCUMENT} and element.GetCachedPropertyValue(_HAS_TEXT):
             with contextlib.suppress(Exception):
                 text = element.GetCurrentPattern(_TEXT).QueryInterface(self._automation.types.IUIAutomationTextPattern)
@@ -445,9 +443,14 @@ class WindowsHands(Hands):
         return ""
 
     def press(self, window: int, control: Control) -> None:
+        with contextlib.suppress(HandsError):
+            # A list or a menu that opens in a window behind another one shuts again at once.
+            self._front(window)
         if self._automation(lambda: self._activate(control)):
             return
         # Some controls only react to a real click.
+        if control.beyond:
+            raise HandsError("That is out of sight, and cannot be pressed there.")
         self._front(window)
         x, y = control.center
         user32.SetCursorPos(x, y)

@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        on: [windows-11-arm]
+        on: [windows-2025, windows-11-arm]
     runs-on: ${{ matrix.on }}
     timeout-minutes: 15
     defaults:
@@ -29,11 +29,11 @@ jobs:
           Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 20
           Get-AppxPackage Microsoft.WindowsNotepad | Select-Object Name, Version, Architecture
-      - run: python ../scripts/look_settings.py
-        if: matrix.on == 'windows-11-arm'
-        timeout-minutes: 4
+      - run: pytest tests/test_windows_desktop.py -v --durations=8
+        timeout-minutes: 8
         env:
           PYTHONUTF8: '1'
+          NEXUS_DESKTOP_TESTS: '1'
       - name: A picture of the end
         if: always()
         run: python -c "from PIL import ImageGrab; import pathlib; pathlib.Path('pictures').mkdir(exist_ok=True); ImageGrab.grab().save('pictures/end.png')"

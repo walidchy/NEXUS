@@ -141,6 +141,22 @@ WINDOWS: tuple[Task, ...] = (
         ),
     ),
     Task(
+        "an-option-further-down",
+        "turn off spell check in the settings of Notepad",
+        "windows",
+        lambda world: (
+            [name for name, state in _program(world, "notepad").switches.items() if state == "off"] == ["Spell check"]
+        ),
+        screen=lambda home: Screen(TabbedNotepad(home)),
+        approve=True,
+        solution=(
+            [("window.read", {"app": "Notepad"})],
+            [("window.press", {"what": "Settings"})],
+            [("window.press", {"what": 10})],
+            "Spell check is off.",
+        ),
+    ),
+    Task(
         "notepad-darija",
         "7ell Notepad w kteb fih chri l7lib w l-khobz, w sauvegardih f desktop",
         "windows",

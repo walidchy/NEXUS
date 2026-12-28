@@ -43,8 +43,9 @@ _ALSO_SAID = {
 }
 # A yes to one of these questions loses something: “list.txt already exists. Do you want to replace it?”
 _LOSES = re.compile(
-    r"\b(replace|overwrite|delete|remove|erase|discard|lose|lost|without saving|don't save|permanently|cannot be undone|"
-    r"remplacer|ecraser|supprimer|effacer|perdre|perdues?|sans enregistrer|ne pas enregistrer|definitivement)\b|"
+    r"\b(replace|overwrite|delete|remove|erase|discard|lose|lost|clear all|without saving|don't save|permanently|undone|"
+    r"can't recover|remplacer|ecraser|supprimer|effacer|perdre|perdues?|sans enregistrer|ne pas enregistrer|definitivement|"
+    r"irreversible)\b|"
     r"استبدال|حذف|فقدان"
 )
 _IS_A_NO = re.compile(r"^\W*(no|non|cancel|annuler|keep|back|retour|لا|الغاء)\b")
@@ -141,10 +142,10 @@ class _Change[P: Params](_WindowTool[P]):
     def _scope(self, work: Work, what: str, forbidden: str | None, box: Toolbox) -> Scope:
         window = work.now or work.home
         # Whoever is asked for a yes to “Yes” is shown what the question is.
-        said, program = brief(_question(work), 80), called(window, box)
+        said, program = brief(_question(work), 110), called(window, box)
         return Scope(
             key=f"window:{window.app.casefold()}:{what}",
-            label=" · ".join(filter(None, [program, window.title, said, what]))[:200],
+            label=" · ".join(filter(None, [program, window.title, said, what]))[:240],
             forbidden=self._off(box) or forbidden,
             within=re.sub(r"[\\/]", " ", program),
         )
@@ -152,7 +153,8 @@ class _Change[P: Params](_WindowTool[P]):
 
 def _question(work: Work) -> str:
     """What a dialog asks, when it is a small one that says something and wants a button."""
-    if work.now is None or work.now.id == work.home.id or view.for_a_file(work.seen) or len(work.listed) > 6:
+    over = work.now is not None and (work.now.id != work.home.id or view.asks(work.seen))
+    if not over or view.for_a_file(work.seen) or len(work.listed) > 6:
         return ""
     return " ".join(" ".join(one.name.split()) for one in work.seen if one.role == "text")
 

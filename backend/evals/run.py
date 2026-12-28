@@ -71,8 +71,8 @@ async def _answer(nexus: Nexus, world: World, approve: bool) -> None:
         await asyncio.sleep(0.02)
 
 
-async def one(task: Task, model: LanguageModel | None, folder: Path | None = None) -> Result:
-    """One task from a fresh folder to its check."""
+async def one(task: Task, model: LanguageModel | None, folder: Path | None = None, control: bool = False) -> Result:
+    """One task from a fresh folder to its check. `control` is for somebody who has turned “Desktop control” on."""
     base = folder or Path(tempfile.mkdtemp(prefix="nexus-eval-"))
     home = base / "home"
     furnish(home)
@@ -143,6 +143,7 @@ async def every(
     but: list[str] | None = None,
     times: int = 1,
     tasks: Sequence[Task] = TASKS,
+    control: bool = False,
 ) -> list[Result]:
     """Every task that is wanted, as often as it is wanted. A small model does not do the same thing twice."""
     results = []
@@ -154,7 +155,7 @@ async def every(
             continue
         for _ in range(times):
             shutil.rmtree(base, ignore_errors=True)
-            result = await one(task, model, base)
+            result = await one(task, model, base, control)
             results.append(result)
             tell(
                 f"{'pass' if result.passed else 'FAIL'}  {result.id:28} {result.seconds:6.1f} s  {' '.join(result.steps)[:70]}"

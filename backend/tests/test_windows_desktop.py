@@ -19,7 +19,7 @@ from evals.task import Task
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import PlanState, Risk, StepState
 from nexus.providers.base import Turn
-from tests.fakes import FakeHost, ScriptedModel
+from tests.fakes import FakeHost, ScriptedModel, Use
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "win32" or not os.environ.get("NEXUS_DESKTOP_TESTS"),
@@ -173,47 +173,66 @@ async def test_a_task_in_the_real_notepad(task: Task, tmp_path: Path) -> None:
     assert result.passed, f"{result.reply!r} {result.detail} {result.problem}"
 
 
+def pressing(name: str, mark: str = "") -> Callable[[list[Turn]], list[Use]]:
+    """A turn of the model: it presses what has this name, and this mark, in the list that it has just read."""
+
+    def act(turns: list[Turn]) -> list[Use]:
+        lines = str(turns[-1]["content"]).splitlines()
+        line = next(line for line in lines if f"“{name}”" in line and mark in line)
+        return [("window.press", {"what": line.split(".")[0]})]
+
+    return act
+
+
+def at_work_in(app: str) -> Task:
+    asked = f"see to what is missing in the window of {app}"
+    return Task(app, asked, "real", lambda world: True, approve=True, real=True)
+
+
 async def test_an_option_on_the_second_page_of_a_real_window(program: Path, tmp_path: Path) -> None:
     """A page, a box, a list to choose from, a field of several lines, and the button that keeps it all."""
-    read: list[str] = []
-
-    def numbered(name: str) -> Callable[[list[Turn]], list[tuple[str, dict[str, object]]]]:
-        """Press what has this name in the list that was read last."""
-
-        def act(turns: list[Turn]) -> list[tuple[str, dict[str, object]]]:
-            read.append(str(turns[-1]["content"]))
-            line = next(line for line in read[-1].splitlines() if f"“{name}”" in line)
-            return [("window.press", {"what": line.split(".")[0]})]
-
-        return act
-
-    solution = (
+    model = ScriptedModel(
         [("window.read", {"app": "Paper"})],
-        numbered("Writing"),
-        numbered("Check spelling while typing"),
+        pressing("Writing"),
+        pressing("Check spelling while typing"),
         [("window.write", {"field": "Language", "lines": ["French"]})],
         [("window.write", {"field": "Notes", "lines": ["second line, é à ç"]})],
-        numbered("OK"),
+        pressing("OK"),
         "The spelling check is on.",
     )
     with showing(program, tmp_path, "preferences"):
-        task = Task(
-            "options",
-            "turn on the spelling check in the options of Paper",
-            "real",
-            lambda world: True,
-            approve=True,
-            real=True,
-        )
-        result = await one(task, ScriptedModel(*solution), tmp_path / "eval")
+        result = await one(at_work_in("Paper"), model, tmp_path / "eval")
         time.sleep(0.5)
     assert [step.split(":")[1] for step in result.steps] == ["done"] * 6, result.detail
-    assert (tmp_path / "options.txt").read_text(encoding="utf-8").splitlines() == [
-        "True|French|first line",
-        "second line, é à ç",
-    ]
-    assert "“Open the last document at the start” (on)" in read[0] and "“General” (chosen)" in read[0]
-    assert "“Check spelling while typing” (off)" in read[1] and "“Check spelling while typing” (on)" in read[2]
+    kept = (tmp_path / "options.txt").read_text(encoding="utf-8").splitlines()
+    assert kept == ["True|French|first line", "second line, é à ç"]
+    first, second, third, *_ = model.results()
+    assert "box “Open the last document at the start” (on)" in first and "tab “General” (chosen)" in first
+    assert "box “Check spelling while typing” (off)" in second and "choice “Language”: English (or French)" in second
+    assert "box “Check spelling while typing” (on)" in third
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" or sys.getwindowsversion().product_type != 1 or sys.getwindowsversion().build < 22000,
+    reason="this Notepad comes with Windows 11",
+)
+async def test_a_setting_that_is_out_of_sight_in_the_notepad_of_windows_11(tmp_path: Path) -> None:
+    """Its settings are longer than its window. What is further down is listed, and pressed without scrolling there."""
+    model = ScriptedModel(
+        [("app.open", {"app": "Notepad"})],
+        [("window.read", {"app": "Notepad"})],
+        pressing("Settings"),
+        pressing("Spell check", "(on, further down)"),
+        pressing("Spell check", "(off, further down)"),
+        [("window.write", {"field": "Opening files", "lines": ["Open in a new window"]})],
+        [("window.write", {"field": "Opening files", "lines": ["Open in a new tab"]})],
+        "Everything is as it was.",
+    )
+    result = await one(at_work_in("Notepad"), model, tmp_path)
+    assert [step.split(":")[1] for step in result.steps] == ["done"] * 7, result.detail
+    seen = [read.partition("[checked: ")[2].partition("]")[0] for read in model.results()]
+    assert seen[3:5] == ["“Spell check” is off now", "“Spell check” is on now"]
+    assert "choice “Opening files”: Open in a new window" in model.results()[5]
 
 
 async def test_nothing_is_typed_on_a_real_page_that_asks_for_a_password(program: Path, tmp_path: Path) -> None:
@@ -223,10 +242,7 @@ async def test_nothing_is_typed_on_a_real_page_that_asks_for_a_password(program:
         "NEXUS does not sign in for you.",
     )
     with showing(program, tmp_path, "sign in"):
-        task = Task(
-            "password", "write 4417 into the window of Library", "real", lambda world: True, approve=True, real=True
-        )
-        result = await one(task, ScriptedModel(*solution), tmp_path / "eval")
+        result = await one(at_work_in("Library"), ScriptedModel(*solution), tmp_path / "eval")
         time.sleep(0.5)
     assert result.steps == ["window.read:done", "window.write:refused"], result.detail
     assert not (tmp_path / "typed.txt").exists()

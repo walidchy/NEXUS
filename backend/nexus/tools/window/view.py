@@ -16,6 +16,9 @@ LISTED, BESIDE, WHOLE = 30, 300, 2400
 # both that goes on with it.
 _SAVE_FIELD, _OPEN_FIELD, GO_ON, _CANCEL = "FileNameControlHost", "1148", "1", "2"
 FILE_FIELD = frozenset({_SAVE_FIELD, _OPEN_FIELD})
+# The buttons of a question in a program of Windows 11, which stand next to each other.
+_FIRST_ANSWER, _NEAR = "PrimaryButton", 6
+_ANSWERS = frozenset({_FIRST_ANSWER, "SecondaryButton", "CloseButton"})
 _WORDS = {
     "edit": "field",
     "combobox": "choice",
@@ -30,13 +33,29 @@ _WORDS = {
 _WEIGHT = (WRITABLE, {"checkbox", "radio"}, {"button", "splitbutton", "tab"}, {"menuitem"})
 
 
+def in_front(seen: list[Control]) -> list[Control]:
+    """What can be used now. A program of Windows 11 asks its question inside its own window, over everything else that is
+    there, and until it is answered nothing else of the window can be used."""
+    if not asks(seen):
+        return seen
+    begins = next(at for at, one in enumerate(seen) if one.key == _FIRST_ANSWER)
+    ends = max(at for at, one in enumerate(seen[: begins + _NEAR]) if one.key in _ANSWERS)
+    return seen[: ends + 1]
+
+
+def asks(seen: Iterable[Control]) -> bool:
+    """Whether the program asks a question inside its window."""
+    return any(one.key == _FIRST_ANSWER and one.role == "button" for one in seen)
+
+
 def in_numbers(seen: Iterable[Control]) -> list[Control]:
-    """What can be used in a window: without what has no name, stands there twice, or is out of reach."""
+    """What can be used in a window: without what has no name, stands there twice, or is out of reach. What has to be
+    scrolled to comes after what can be seen."""
     kept: list[Control] = []
     known = set()
     for control in seen:
-        place = (control.role, control.label, control.left, control.top)
-        if control.role == "text" or not control.enabled or control.width <= 0 or place in known:
+        place = (control.role, control.label, control.left, control.top, control.key)
+        if control.role == "text" or not control.enabled or place in known or not _is_there(control):
             continue
         if control.label or control.role in WRITABLE:
             known.add(place)
@@ -44,8 +63,12 @@ def in_numbers(seen: Iterable[Control]) -> list[Control]:
     if for_a_file(kept):
         # The rest of this dialog shows folders, which nobody needs who writes the whole path.
         return [one for one in kept if one.key in {*FILE_FIELD, GO_ON, _CANCEL} or one.role == "combobox"]
-    first = sorted(range(len(kept)), key=lambda at: (_weight(kept[at]), at))[:LISTED]
-    return [kept[at] for at in sorted(first)]
+    first = sorted(range(len(kept)), key=lambda at: (kept[at].beyond, _weight(kept[at]), at))[:LISTED]
+    return [kept[at] for at in sorted(first, key=lambda at: (kept[at].beyond, at))]
+
+
+def _is_there(control: Control) -> bool:
+    return control.width > 0 or control.beyond
 
 
 def _weight(control: Control) -> int:
@@ -65,13 +88,13 @@ def saves(controls: Iterable[Control]) -> bool:
 def written(window: Window, called: str, seen: list[Control], listed: list[Control], letters: int = BESIDE) -> str:
     """What the window says, and then what can be used, each with its number."""
     names = {control.label for control in listed}
-    said = [_said(control) for control in seen if control.role == "text"]
+    said = [_said(control) for control in sorted(seen, key=lambda one: one.beyond) if control.role == "text"]
     text = " · ".join(dict.fromkeys(line for line in said if line and line not in names))
     lines = [f"Window “{brief(window.title, 80)}” of {called}"]
     if text:
         lines.append(f"It says: {brief(text, letters)}")
     lines += [_line(number, control, letters) for number, control in enumerate(listed, start=1)]
-    usable = sum(1 for one in seen if one.role != "text" and one.enabled and one.name and one.width > 0)
+    usable = sum(1 for one in seen if one.role != "text" and one.enabled and one.name and _is_there(one))
     if len(listed) == LISTED < usable:
         lines.append(f"({usable - LISTED} more are not listed)")
     return "\n".join(lines)
@@ -84,7 +107,8 @@ def _said(control: Control) -> str:
 
 
 def _line(number: int, control: Control, letters: int) -> str:
-    word = "page" if control.long else _WORDS.get(control.role, control.role)
+    switches = control.role == "button" and control.state in {"on", "off"}
+    word = "page" if control.long else "switch" if switches else _WORDS.get(control.role, control.role)
     said = f"{number}. {word} " + (f"“{brief(control.label, 60)}”" if control.label else "without a name")
     if control.role in WRITABLE:
         held = control.value.replace("\r\n", "\n").replace("\r", "\n").strip()
@@ -96,7 +120,9 @@ def _line(number: int, control: Control, letters: int) -> str:
         return f"{said}: {brief(' '.join(held.split()), 120)}" + (
             f" (or {brief(', '.join(others), 160)})" if others else ""
         )
-    return f"{said} ({control.state})" if control.state in {"on", "off", "mixed", "chosen"} else said
+    marks = [control.state] if control.state in {"on", "off", "mixed", "chosen"} else []
+    marks += ["further down"] if control.beyond else []
+    return f"{said} ({', '.join(marks)})" if marks else said
 
 
 def _ends(text: str, letters: int) -> str:

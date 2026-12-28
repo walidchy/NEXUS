@@ -80,7 +80,7 @@ class Work:
         window = box.hands.active(self.home.id)
         if reason := limits.of_window(window):
             raise Forbidden(reason)
-        seen = box.hands.look(window.id)
+        seen = view.in_front(box.hands.look(window.id))
         self.now, self.seen, self.listed = window, seen, view.in_numbers(seen)
 
     def goes_on_from(self, before: "Work") -> None:
