@@ -110,6 +110,18 @@ async def test_a_model_from_an_older_nexus_is_kept(tmp_path: Path, catalogue: No
     assert (old / "encoder.onnx").read_bytes() == b"as it was unpacked then"
 
 
+async def test_files_keep_the_folders_they_come_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A voice has its model in one folder and the way somebody speaks in another."""
+    files = (File("onnx/model.onnx", sha(ENCODER), len(ENCODER)), File("voices/george.bin", sha(TOKENS), len(TOKENS)))
+    part = Part("a-voice", BASE, "", len(ENCODER) + len(TOKENS), "voice", files=files)
+    monkeypatch.setitem(PARTS, part.id, part)
+    monkeypatch.setitem(PACKS, "test-voice", Pack("test-voice", "voice", "Voice", "", "Apache-2.0", (part.id,)))
+    downloads = Downloads(tmp_path, Bus(), server({"onnx/model.onnx": ENCODER, "voices/george.bin": TOKENS}))
+    assert (await install(downloads, "test-voice")).state == "ready"
+    assert (downloads.path(part.id) / "onnx" / "model.onnx").read_bytes() == ENCODER
+    assert (downloads.path(part.id) / "voices" / "george.bin").read_bytes() == TOKENS
+
+
 def test_the_hearing_comes_from_an_address_that_cannot_change() -> None:
     """A release asset can be replaced under the same name. A commit cannot."""
     part = PARTS["parakeet"]

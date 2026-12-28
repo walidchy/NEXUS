@@ -808,7 +808,8 @@ class Assistant:
         voice, language = self._settings.current.voice, self._calls_in
         if not self._greets_aloud:
             return
-        wanted = (language, self._settings.current.interface.name, voice.speaker, voice.speed, self._part_of_day())
+        who, name = self._engine.who(language.value), self._settings.current.interface.name
+        wanted = (language, name, who, voice.speed, self._part_of_day())
         if wanted == self._made or (self._making and not self._making.done()):
             return
         self._made = wanted
@@ -1491,14 +1492,16 @@ def question(steps: list[Any], language: Language, aloud: bool = False) -> str:
     return say("wake.ask", language, steps=listed)
 
 
-_STOP, _COMMA = re.compile(r"(?<=[.!?…؟])\s+|\n+"), re.compile(r"(?<=[,;:])\s+")
+_STOP = re.compile(r"(?<=[.!?…؟])\s+|\n+")
+# Where a clause ends: at a comma, and where somebody who says a long sentence takes a breath without one.
+_CLAUSE = re.compile(r"(?<=[,;:])\s+|\s+(?=(?:and|but|so|because|while|et|mais|donc|car|parce)\s)")
 # The first piece is what the user waits for. Making a sentence takes a moment however short it is, so a short
 # answer is one piece. A longer one begins with its first sentence, and a long first sentence with its first clause.
-_FIRST, _LONG, _ENOUGH, _JOINED = 40, 80, 16, 60
+_FIRST, _LONG, _ENOUGH, _JOINED = 40, 50, 16, 60
 
 
 def pieces(text: str) -> list[tuple[str, int]]:
-    """Short pieces and where each one ends in the text, so the first is heard while the next is prepared."""
+    """What is said at a time, and where it ends in the text, so that the first is heard while the next is made."""
     spans: list[list[int]] = []
     begin = 0
     for cut in [*(found.end() for found in _STOP.finditer(text)), len(text)]:
@@ -1508,11 +1511,11 @@ def pieces(text: str) -> list[tuple[str, int]]:
     if not spans:
         return []
     head, rest = spans[0], spans[1:]
-    comma = None
+    clause = None
     if head[1] - head[0] > _LONG:
-        comma = next((found.end() for found in _COMMA.finditer(text, head[0] + _ENOUGH, head[1] - _ENOUGH)), None)
-    if comma:
-        head, rest = [head[0], comma], [[comma, head[1]], *rest]
+        clause = _CLAUSE.search(text, head[0] + _ENOUGH, head[1] - _ENOUGH)
+    if clause:
+        head, rest = [head[0], clause.end()], [[clause.end(), head[1]], *rest]
     else:
         while rest and len(text[head[0] : rest[0][1]].strip()) <= _FIRST:
             head = [head[0], rest.pop(0)[1]]
@@ -1524,7 +1527,10 @@ def pieces(text: str) -> list[tuple[str, int]]:
             joined.append([begin, end])
     ends = [begin + len(text[begin:end].rstrip()) for begin, end in joined]
     ends[-1] = len(text)
-    return [(" ".join(text[begin:end].split()), end) for (begin, _), end in zip(joined, ends, strict=True)]
+    said = [" ".join(text[begin:end].split()) for (begin, _), end in zip(joined, ends, strict=True)]
+    if clause and said[0][-1] not in ",;:":
+        said[0] += ","  # so that it does not sound like the end of the sentence
+    return list(zip(said, ends, strict=True))
 
 
 def unsaid(said: str, answer: str) -> str:
@@ -1542,10 +1548,6 @@ def loudness(sound: Wave) -> float:
         return -90.0
     power = np.sort((frames**2).mean(axis=1))[len(frames) // 2 :]
     return float(10 * np.log10(power.mean() + 1e-9))
-
-
-def sentences(text: str) -> list[str]:
-    return [piece for piece, _ in pieces(text)]
 
 
 def envelope(sound: np.ndarray[Any, Any], rate: int) -> list[list[int]]:

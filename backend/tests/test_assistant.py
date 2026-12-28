@@ -143,6 +143,9 @@ class FakeEngine:
     def ready(self, text: str, language: str) -> bool:
         return text in self.prepared
 
+    def who(self, language: str) -> str:
+        return "atlas"
+
 
 class Lines:
     """What the desktop window is told."""
@@ -1271,11 +1274,29 @@ def test_an_answer_is_spoken_in_short_pieces() -> None:
             "The processor is at 12 percent, the memory at 61 percent and the disk at 70 percent. Nothing is wrong.",
             "The processor is at 12 percent,",
         ),
+        (
+            "The newest file in your downloads is called invoice.",
+            "The newest file in your downloads is called invoice.",
+        ),
+        ("Le projet est ouvert, et le serveur tourne sur le port 3000.", "Le projet est ouvert,"),
+        # No comma, so it breathes where a speaker does, and does not sound as if that were the end.
+        ("Your project is open in VS Code and the server is running on port 3000.", "Your project is open in VS Code,"),
+        (
+            "Le projet est ouvert dans VS Code et le serveur tourne sur le port 3000.",
+            "Le projet est ouvert dans VS Code,",
+        ),
+        # Too little before or after a breath is no clause.
+        ("Chrome and Edge are open on the screen on your left hand side.", None),
+        ("The newest file in your downloads folder is called Black and White.", None),
     ],
 )
-def test_the_first_piece_is_the_one_the_user_waits_for(text: str, first: str) -> None:
+def test_the_first_piece_is_the_one_the_user_waits_for(text: str, first: str | None) -> None:
     """A short answer is one piece. A longer one begins with one sentence, and a long sentence with one clause."""
-    assert pieces(text)[0][0] == first
+    cut = pieces(text)
+    assert cut[0][0] == (first or text)
+    # Whatever is said, what is shown is the text as it was written, up to there.
+    assert text[: cut[0][1]] == (first or text).rstrip("," if first and first not in text else "")
+    assert cut[-1][1] == len(text)
 
 
 def test_nothing_to_say_is_no_piece() -> None:

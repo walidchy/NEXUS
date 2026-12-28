@@ -1,4 +1,4 @@
-import { Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
+import { Download, Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Automations } from '@/components/Automations'
 import { Memories } from '@/components/Memories'
@@ -11,7 +11,7 @@ import { api } from '@/lib/api'
 import { bytes, percent, place, when } from '@/lib/format'
 import { levels } from '@/lib/levels'
 import { shell, type Taken } from '@/lib/shell'
-import type { Backup, Hears, WakePhrase } from '@/lib/types'
+import type { Backup, Hears, Person, WakePhrase } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { speak } from '@/lib/voice'
 import { attempt, change, open, toast, useStore } from '@/state/store'
@@ -109,9 +109,11 @@ function Hearing() {
   const status = useStore((state) => state.voice)
   const assistant = useStore((state) => state.assistant)
   const packs = usePacks(['ears', 'voice'])
-  const { microphone, wake_word, phrases, claps, speak: speaks, hears } = settings.voice
+  const { microphone, wake_word, phrases, claps, speak: speaks, speaker, hears } = settings.voice
   const native = Boolean(status?.native)
-  const missing = packs?.filter((pack) => pack.state !== 'ready' && (pack.kind === 'voice' || pack.id === EARS[hears])) ?? []
+  // The part of the chosen voice comes after the one that every language needs.
+  const needed = [EARS[hears], 'voice', status?.people.find((person) => person.id === speaker)?.pack]
+  const missing = packs?.filter((pack) => pack.state !== 'ready' && needed.includes(pack.id)) ?? []
   // The engine that reads Darija is not built for every computer.
   const spoken = SPOKEN.filter(({ value }) => value === hears || !packs || packs.some((pack) => pack.id === EARS[value]))
   return (
@@ -216,6 +218,13 @@ function Voices() {
     if (native) void api.get<string[]>('/voice/devices').then((names) => setDevices(names.map((name) => ({ id: name, label: name })))).catch(() => setDevices([]))
     else void navigator.mediaDevices.enumerateDevices().then((all) => setDevices(all.filter((item) => item.kind === 'audioinput' && item.label).map((item) => ({ id: item.deviceId, label: item.label }))))
   }, [microphone, native])
+  const absent = (person: Person): number => packs?.find((pack) => pack.id === person.pack && pack.state !== 'ready')?.missing ?? 0
+  const choose = async (person: Person): Promise<void> => {
+    if (!(await change({ voice: { speaker: person.id } }))) return
+    // The size of his part is written on him. Until it is here, another voice speaks, so nothing is said in his name.
+    if (absent(person)) await attempt(api.post(`/downloads/${person.pack}`))
+    else if (status?.voice) void speak(`I am ${person.name}. This is how I sound.`, 'en')
+  }
   const pick = (phrase: WakePhrase): void => {
     const next = phrases.includes(phrase) ? phrases.filter((other) => other !== phrase) : [...phrases, phrase]
     if (next.length) void change({ voice: { phrases: next } })
@@ -252,11 +261,11 @@ function Voices() {
               type="button"
               role="radio"
               aria-checked={speaker === person.id}
-              onClick={() => void change({ voice: { speaker: person.id } }).then((saved) => { if (saved && status.voice) void speak(`I am ${person.name}. This is how I sound.`, 'en') })}
+              onClick={() => void choose(person)}
               className={cx('press group flex items-center justify-between rounded-row border px-3.5 py-2.5 text-left', speaker === person.id ? 'chosen' : 'border-line-strong hover:border-faint')}
             >
-              <span><span className="block text-body font-medium">{person.name}</span><span className="text-note text-soft">{person.kind === 'man' ? 'Man' : 'Woman'}, <span className="num">{person.pitch} Hz</span></span></span>
-              <Play size={14} className="text-faint group-hover:text-ink" aria-hidden />
+              <span><span className="block text-body font-medium">{person.name}</span><span className="text-note text-soft">{person.accent && `${person.accent} `}{person.kind === 'man' ? (person.accent ? 'man' : 'Man') : 'Woman'}, <span className="num">{absent(person) ? `${bytes(absent(person))} to get` : `${person.pitch} Hz`}</span></span></span>
+              {absent(person) ? <Download size={14} className="text-faint group-hover:text-ink" aria-hidden /> : <Play size={14} className="text-faint group-hover:text-ink" aria-hidden />}
             </button>
           ))}
         </div>

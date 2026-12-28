@@ -71,7 +71,7 @@ def test_settings_of_another_version_keep_what_still_makes_sense(database: Datab
         },
     )
     found = SettingsStore(table).current
-    assert (found.voice.speed, found.voice.speaker) == (1.2, "atlas")
+    assert (found.voice.speed, found.voice.speaker) == (1.2, "george")
     assert found.project_roots == ["/code", "/work"]
     assert found.alerts == Alerts()
     assert found.editor == "code"

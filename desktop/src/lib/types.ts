@@ -438,8 +438,11 @@ export interface VoiceStatus {
   voice: boolean
   /** The service has a microphone and a loudspeaker of its own, so it works with the window closed. */
   native?: boolean
-  people: { id: string; name: string; kind: 'woman' | 'man'; pitch: number }[]
+  people: Person[]
 }
+
+/** One of the voices. `pack` is the part of the program that he comes with. */
+export interface Person { id: string; name: string; kind: 'woman' | 'man'; pitch: number; pack: string; accent: string }
 
 export interface MachineFacts { host: string; system: string; processor: string; cores: number; threads: number; memory: number }
 
