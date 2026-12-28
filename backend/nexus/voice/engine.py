@@ -75,20 +75,16 @@ class Person:
     accent: str = ""
 
 
-# The ten of Supertonic, in the order of its own table, and then George.
+# Few enough to try them all: George, a deep man and a lively one, a calm woman and a bright one.
 PEOPLE: tuple[Person, ...] = (
+    Person("george", "George", "man", 143, George.pack, "British"),
+    Person("atlas", "Atlas", "man", 89),
+    Person("castor", "Castor", "man", 149),
     Person("vega", "Vega", "woman", 190),
     Person("nova", "Nova", "woman", 176),
-    Person("mira", "Mira", "woman", 170),
-    Person("lyra", "Lyra", "woman", 200),
-    Person("electra", "Electra", "woman", 168),
-    Person("castor", "Castor", "man", 149),
-    Person("atlas", "Atlas", "man", 89),
-    Person("orion", "Orion", "man", 97),
-    Person("altair", "Altair", "man", 124),
-    Person("rigel", "Rigel", "man", 91),
-    Person("george", "George", "man", 143, George.pack, "British"),
 )
+# Where each of them stands in the table of Supertonic, which holds ten.
+_NUMBERS: dict[Speaker, int] = {"vega": 0, "nova": 1, "castor": 5, "atlas": 6}
 # Who says what George does not: French, Darija, and everything until his part is here.
 _OTHERWISE: Speaker = "atlas"
 
@@ -294,7 +290,7 @@ class VoiceEngine:
         import sherpa_onnx
 
         config = sherpa_onnx.GenerationConfig()
-        config.sid = next(index for index, person in enumerate(PEOPLE) if person.id == speaker)
+        config.sid = _NUMBERS[speaker]
         config.speed, config.num_steps = speed, _STEPS
         config.extra = {"lang": "ar" if language == "ary" else language}
         audio = self._load_voice().generate(text, config)

@@ -233,7 +233,7 @@ MODELS = os.environ.get("NEXUS_TEST_MODELS", "")
 async def test_the_real_one_reads_an_order(nexus: Nexus) -> None:
     """In the voice of NEXUS itself, which says Darija well enough for one short order. `-s` shows what it took."""
     nexus.downloads.folder = Path(MODELS)
-    nexus.settings.update({"voice": {"hears": "darija", "speaker": "rigel"}})
+    nexus.settings.update({"voice": {"hears": "darija", "speaker": "atlas"}})
     sound, rate = await nexus.voice.sound("حل ليا يوتوب", "ary")
     places = np.arange(0, len(sound) - 1, rate / RATE)
     still = np.zeros(RATE // 2, np.float32)

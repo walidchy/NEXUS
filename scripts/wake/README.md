@@ -198,7 +198,7 @@ About five hours on two processor cores, and 40 GB of disk.
 python gather.py DATA voices speech sounds music rooms devices
 python speak.py DATA/voices DATA/said-over 0/2 over       # its name and short words such as “stop”, in three languages
 python speak.py DATA/voices DATA/said-over 1/2 over
-python apart.py own <models> DATA/own                     # what NEXUS says, in six of its voices
+python apart.py own <models> DATA/own                     # what NEXUS says, in its voices but George
 python apart.py scenes DATA DATA/scenes 0/2               # 53 hours in which NEXUS speaks, and often somebody else
 python apart.py scenes DATA DATA/scenes 1/2
 python apart.py teach DATA/scenes DATA/out/apart.npz

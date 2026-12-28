@@ -34,7 +34,8 @@ from nexus.voice.echo import BANDS, HOP, SHAPE, Apart, Echo
 from tests.air import SmallLoudspeaker, loudness, other_clock, through
 
 LONG = 14 * RATE
-SPEAKERS = ("atlas", "vega", "rigel", "nova", "orion", "lyra")
+# The network that is in use learned from six, when NEXUS had ten to choose from.
+SPEAKERS = ("atlas", "castor", "vega", "nova")
 # Rooms a computer may stand in, for whoever speaks there. The loudspeaker is a hand's breadth from its microphone.
 PEOPLE_IN = (
     "air_phone",

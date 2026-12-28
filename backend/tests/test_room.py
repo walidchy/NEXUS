@@ -95,7 +95,7 @@ class Room:
         """
         voice = self.nexus.voice
         own = self.nexus.settings.current.voice.speaker
-        self.nexus.settings.update({"voice": {"speaker": "rigel"}})
+        self.nexus.settings.update({"voice": {"speaker": "castor"}})
         for line in lines:
             for _ in range(8):
                 voice._sounds.clear()  # the same words give the same sound otherwise

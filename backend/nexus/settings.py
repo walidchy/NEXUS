@@ -48,7 +48,9 @@ class ModelChoice(_Section):
     embedder: str = ""
 
 
-Speaker = Literal["vega", "nova", "mira", "lyra", "electra", "castor", "atlas", "orion", "altair", "rigel", "george"]
+Speaker = Literal["george", "atlas", "castor", "vega", "nova"]
+# The voices there were until 0.8, and the one that comes nearest to each among those that stayed.
+_NEAREST = {"mira": "vega", "electra": "vega", "lyra": "nova", "orion": "atlas", "rigel": "atlas", "altair": "castor"}
 
 
 Hears = Literal["european", "darija"]
@@ -159,6 +161,8 @@ def readable(saved: dict[str, Any]) -> Settings:
     if isinstance(voice, dict) and before < 9 and voice.get("speaker") == "atlas":
         # The voice of a new installation until 0.7. Where nobody chose another one, George took his place.
         del voice["speaker"]
+    if isinstance(voice, dict) and voice.get("speaker") in _NEAREST:
+        voice["speaker"] = _NEAREST[voice["speaker"]]
     if kept:
         kept["written"] = _WRITTEN
     if isinstance(voice, dict) and voice.get("phrases") == _THREE_PHRASES:

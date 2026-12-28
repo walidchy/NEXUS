@@ -17,7 +17,18 @@ from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.types import Verb
 from nexus.settings import readable
 from nexus.voice.darija import _LOANS, in_arabic_script
-from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, detector, spoken, to_wav, trimmed
+from nexus.voice.engine import (
+    _NUMBERS,
+    PEOPLE,
+    Heard,
+    Session,
+    VoiceError,
+    after_wake_word,
+    detector,
+    spoken,
+    to_wav,
+    trimmed,
+)
 from nexus.voice.hearing import _NOISE
 
 
@@ -324,8 +335,7 @@ async def test_a_short_sentence_is_made_once_and_then_kept_as_sound(nexus: Nexus
 
 async def test_another_voice_or_speed_or_language_is_another_sound(nexus: Nexus, speaking: FakeVoice) -> None:
     await nexus.voice.prepare("Yes?", "en")
-    other = next(person.id for person in PEOPLE if person.id != nexus.settings.current.voice.speaker)
-    nexus.settings.update({"voice": {"speaker": other}})
+    nexus.settings.update({"voice": {"speaker": "vega"}})
     assert not nexus.voice.ready("Yes?", "en")
     await nexus.voice.prepare("Yes?", "en")
     nexus.settings.update({"voice": {"speed": 1.2}})
@@ -416,8 +426,7 @@ async def test_nexus_understands_its_own_voice(nexus: Nexus, said: str, language
 
 
 def test_every_voice_has_its_own_name() -> None:
-    assert len({person.id for person in PEOPLE}) == len(PEOPLE) == 11
-    assert PEOPLE[-1].name == "George", "the ten before him stand in the order of their model"
+    assert {person.id for person in PEOPLE} == {"george", *_NUMBERS}, "each of the others stands in the table of theirs"
 
 
 class FakeGeorge:
@@ -478,6 +487,17 @@ def test_george_takes_the_place_of_a_voice_that_nobody_chose() -> None:
     assert readable({"written": 8, "voice": {"speaker": "atlas"}}).voice.speaker == "george"
     assert readable({"written": 8, "voice": {"speaker": "nova"}}).voice.speaker == "nova"
     assert readable({"written": 9, "voice": {"speaker": "atlas"}}).voice.speaker == "atlas", "that one was chosen"
+
+
+def test_there_are_five_voices_and_whoever_had_another_keeps_one_like_it() -> None:
+    assert [(person.name, person.kind) for person in PEOPLE] == [
+        ("George", "man"), ("Atlas", "man"), ("Castor", "man"), ("Vega", "woman"), ("Nova", "woman"),
+    ]  # fmt: skip
+    kinds = {person.id: person.kind for person in PEOPLE}
+    gone = {"mira": "woman", "lyra": "woman", "electra": "woman", "orion": "man", "altair": "man", "rigel": "man"}
+    for name, kind in gone.items():
+        kept = readable({"written": 9, "voice": {"speaker": name, "speed": 1.2}}).voice
+        assert (kinds[kept.speaker], kept.speed) == (kind, 1.2)
 
 
 def test_a_thousand_with_its_comma_is_no_fraction() -> None:

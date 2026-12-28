@@ -113,4 +113,4 @@ if __name__ == "__main__":
     if sys.argv[2] == "music":
         music(known, Path(sys.argv[3]), Path(sys.argv[4]))
     else:
-        asyncio.run(own(known, Path(sys.argv[3]), sys.argv[4:] or ["atlas", "vega", "rigel"]))
+        asyncio.run(own(known, Path(sys.argv[3]), sys.argv[4:] or ["atlas", "vega", "castor"]))
