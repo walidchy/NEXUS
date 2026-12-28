@@ -83,6 +83,12 @@ class Work:
         seen = box.hands.look(window.id)
         self.now, self.seen, self.listed = window, seen, view.in_numbers(seen)
 
+    def goes_on_from(self, before: "Work") -> None:
+        """The same task has looked anew. What it did in this window still counts, and how much it did in all."""
+        self.done = before.done
+        if before.home.id == self.home.id:
+            self.pressed, self.written, self.sent_back = before.pressed, before.written, before.sent_back
+
     def count(self) -> None:
         """One more change, if there may be one."""
         if self.done >= MOST:

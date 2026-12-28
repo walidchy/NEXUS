@@ -52,6 +52,8 @@ _OVER_ALL = frozenset({"startmenuexperiencehost", "searchhost", "searchapp"})
 # A field of Windows itself, of its kind for longer texts, and either of them in a program made with Windows Forms.
 _A_FIELD = re.compile(r"(?i)(?:WindowsForms10\.)?(?:Edit(?:$|\.)|RichEdit)")
 _LENGTH, _SELECT, _REPLACE = 0x000E, 0x00B1, 0x00C2
+# What a list is asked: how many entries it has, how long one is, and what it says.
+_HOW_MANY, _HOW_LONG, _ENTRY = 0x0146, 0x0149, 0x0148
 _LINES, _CLOSED = 0x0004, 0x0800  # it has more than one line; it can only be read
 # How much of a text is read. A model that runs on this computer holds little more.
 _LETTERS = 6000
@@ -157,9 +159,11 @@ def _field_with_the_cursor(lines: bool = False) -> int:
     return int(thread.focus)
 
 
-def _tell(window: int, message: int, first: int = 0, second: int | str = 0) -> int:
-    """Send a message and wait for the answer, but not for ever."""
-    answer, what = ctypes.c_size_t(), ctypes.c_wchar_p(second) if isinstance(second, str) else wintypes.LPARAM(second)
+def _tell(window: int, message: int, first: int = 0, second: Any = 0) -> int:
+    """Send a message and wait for the answer, but not for ever. What comes with it is a number, a text, or room for one."""
+    answer, what = ctypes.c_size_t(), wintypes.LPARAM(second) if isinstance(second, int) else second
+    if isinstance(what, str):
+        what = ctypes.c_wchar_p(what)
     sent = user32.SendMessageTimeoutW(
         wintypes.HWND(window), message, wintypes.WPARAM(first), what, 0x0002, 5000, ctypes.byref(answer)
     )
@@ -425,6 +429,7 @@ class WindowsHands(Hands):
                     _stands(element, role),
                     kind == _DOCUMENT or (kind == _EDIT and _takes_lines(element, area.bottom - area.top, line)),
                     named.CachedAutomationId or element.CachedAutomationId or "",
+                    _choices(element.GetCachedPropertyValue(_HANDLE)) if kind == _COMBOBOX else (),
                 )
             )
         return found
@@ -585,6 +590,20 @@ def _stands(element: Any, role: str) -> str:
     if role in {"menuitem", "combobox", "splitbutton", "button"} and element.GetCachedPropertyValue(_HAS_MORE):
         return {0: "closed", 1: "open"}.get(element.GetCachedPropertyValue(_EXPANDED), "")
     return ""
+
+
+def _choices(list_: int) -> tuple[str, ...]:
+    """The entries of a list of Windows itself. While such a list is open, its window cannot be read."""
+    if not list_ or "combobox" not in _class(list_).casefold():
+        return ()
+    found = []
+    with contextlib.suppress(HandsError):
+        for index in range(min(_tell(list_, _HOW_MANY), 24)):
+            text = ctypes.create_unicode_buffer(min(_tell(list_, _HOW_LONG, index), 400) + 1)
+            if len(text) <= 400:
+                _tell(list_, _ENTRY, index, text)
+                found.append(text.value)
+    return tuple(filter(str.isprintable, filter(None, found)))
 
 
 def _takes_lines(element: Any, height: int, line: float) -> bool:

@@ -90,7 +90,12 @@ def _line(number: int, control: Control, letters: int) -> str:
         held = control.value.replace("\r\n", "\n").replace("\r", "\n").strip()
         if not held:
             return f"{said}: empty"
-        return f"{said}:\n{_ends(held, letters)}" if control.long else f"{said}: {brief(' '.join(held.split()), 120)}"
+        if control.long:
+            return f"{said}:\n{_ends(held, letters)}"
+        others = [choice for choice in control.choices if choice != control.value]
+        return f"{said}: {brief(' '.join(held.split()), 120)}" + (
+            f" (or {brief(', '.join(others), 160)})" if others else ""
+        )
     return f"{said} ({control.state})" if control.state in {"on", "off", "mixed", "chosen"} else said
 
 

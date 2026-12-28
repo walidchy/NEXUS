@@ -114,12 +114,11 @@ class WindowRead(_WindowTool[ReadParams]):
 
     async def run(self, params: ReadParams, box: Toolbox) -> Outcome:
         task = TASK.get() or Task(Beside(box))
-        before = task.work
-        work = task.work = await asyncio.to_thread(Work.begin, params.app.strip(), box)
-        if before:
-            work.done = before.done
-            work.written = before.written if before.home.id == work.home.id else set()
+        before, task.work = task.work, await asyncio.to_thread(Work.begin, params.app.strip(), box)
         TASK.set(task)
+        work = task.work
+        if before:
+            work.goes_on_from(before)
         work.next = ahead.after_a_look(work.listed, box.places.home, asked())
         return Outcome(
             summary=f"Read the window of {called(work.home, box)}",
@@ -131,6 +130,9 @@ class WindowRead(_WindowTool[ReadParams]):
 class _Change[P: Params](_WindowTool[P]):
     """One change in the window that was read last."""
 
+    # A form with five fields would be five questions. One yes can be for all of them, in this program and this task.
+    spreads = "commands"
+
     @staticmethod
     def _never(work: Work) -> str | None:
         """Why nothing is changed in this window as it stands, whatever it would be."""
@@ -139,10 +141,12 @@ class _Change[P: Params](_WindowTool[P]):
     def _scope(self, work: Work, what: str, forbidden: str | None, box: Toolbox) -> Scope:
         window = work.now or work.home
         # Whoever is asked for a yes to “Yes” is shown what the question is.
-        said = brief(_question(work), 80)
-        label = " · ".join(filter(None, [called(window, box), window.title, said, what]))
+        said, program = brief(_question(work), 80), called(window, box)
         return Scope(
-            key=f"window:{window.app.casefold()}:{what}", label=label[:200], forbidden=self._off(box) or forbidden
+            key=f"window:{window.app.casefold()}:{what}",
+            label=" · ".join(filter(None, [program, window.title, said, what]))[:200],
+            forbidden=self._off(box) or forbidden,
+            within=re.sub(r"[\\/]", " ", program),
         )
 
 
@@ -200,7 +204,7 @@ class WindowWrite(_Change[WriteParams]):
     summary = (
         "Write text into a field or a page of the window you have read. `field` is its number in the list. `lines` is all "
         "that belongs there, line by line: every item of a list, every line of a letter. In a field it takes the place of what is "
-        "there, on a page it is added at the end."
+        "there, on a page it is added at the end. A choice takes the name of one of its entries."
     )
     params = WriteParams
 
@@ -275,7 +279,7 @@ class WindowWrite(_Change[WriteParams]):
         work.next = ahead.after_writing(work.listed, box.places.home, asked(), files.folder_in(asked()), work.file)
         return Outcome(
             summary=f"Wrote into “{brief(control.label, 60)}”",
-            data={"window": work.home.title, "field": control.name, "text": text},
+            data={"window": work.home.title, "field": control.name},
             told=f"Written into “{control.label}”.\n{self._told(work, box)}",
         )
 
@@ -301,7 +305,8 @@ class WindowWrite(_Change[WriteParams]):
 
     async def verify(self, params: WriteParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
         """The field itself says whether the text is in it. One that says nothing has proved nothing."""
-        work, wanted = at_work(box), texts.squeezed(outcome.data["text"])
+        work = at_work(box)
+        wanted = texts.squeezed(str(work.file) if work.file and view.for_a_file(work.seen) else params.text)
         fields = (one for one in work.seen if one.role in WRITABLE and one.name == outcome.data["field"])
         if any(wanted in texts.squeezed(one.value) for one in fields):
             return [Evidence(ok=True, label="The text is in the field")]
@@ -341,7 +346,16 @@ class WindowPress(_Change[PressParams]):
         for word, key in _ALSO_SAID.items():
             said = said.replace(word, key)
         shortcut = re.sub(r"\s*[+-]\s*", "+", said)
-        return shortcut if shortcut in SHORTCUTS else _numbered(params.what, work, CLICKABLE)
+        if shortcut in SHORTCUTS:
+            return shortcut
+        control = _numbered(params.what, work, CLICKABLE)
+        if control.choices:
+            number = work.listed.index(control) + 1
+            raise ToolError(
+                f"That is a list to choose from. Your next call: window_write(field: {number}, lines: [the entry that is wanted])",
+                absent=True,
+            )
+        return control
 
     def title(self, params: PressParams, box: Toolbox, language: Language) -> str:
         work = at_work(box)

@@ -50,6 +50,8 @@ class Control:
     long: bool = False
     # The name the program itself gives it, which is the same in every language.
     key: str = ""
+    # What a list can be put to, where the program says so without opening it.
+    choices: tuple[str, ...] = ()
 
     @property
     def label(self) -> str:

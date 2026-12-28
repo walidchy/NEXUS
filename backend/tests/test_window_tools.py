@@ -27,7 +27,7 @@ from evals.screen import (
     text,
 )
 from nexus.bootstrap import build
-from nexus.domain.plan import Plan, PlanState, Risk, StepState
+from nexus.domain.plan import Plan, PlanState, Risk, Step, StepState
 from nexus.infrastructure.hands import Control
 from nexus.providers.local import BESIDE
 from nexus.tools.window import MOST, limits
@@ -95,6 +95,16 @@ async def through(desk: Desk, asked: str, *script: Any, answer: str = "once") ->
     return done, questions
 
 
+async def asked_for(desk: Desk, plan: str, title: str) -> Step:
+    """Wait until this is what waits for an answer."""
+    for _ in range(400):
+        found = desk.nexus.runner.find(plan)
+        if found and found.waiting and found.waiting[0].title == title:
+            return found.waiting[0]
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"“{title}” was not asked for")
+
+
 # -- the way of a task ---------------------------------------------------------------------------------
 
 
@@ -146,6 +156,37 @@ async def test_a_no_ends_the_task_with_nothing_pressed(at: Desks) -> None:
     )
     assert states(plan) == [("window.read", "done"), ("window.press", "refused")]
     assert contacts.pressed == [] and len(contacts.known) == 1
+
+
+async def test_one_yes_can_be_for_all_that_is_done_in_this_program(at: Desks) -> None:
+    contacts, paper = Contacts(("Omar Idrissi", "0661000000", "Fès")), Paper()
+    desk = at(contacts, paper)
+    desk.plays(
+        read("Contacts"),
+        write(1, "Sara Alami"),
+        write(2, "0612345678"),
+        press("Ajouter"),
+        press("Tout supprimer"),
+        read("Paper"),
+        write(1, "Hello"),
+        "That is all.",
+    )
+    id = await desk.begin(CONTACTS)
+    first = await asked_for(desk, id, "Write “Sara Alami” into “Nom” of Contacts")
+    assert (first.spreads, first.within) == ("commands", "Contacts")
+    desk.answer(id, "task")
+    # What cannot be undone still asks, each time, and so does another program.
+    final = await asked_for(desk, id, "Press “Tout supprimer” in Contacts")
+    assert final.within == "" and contacts.known[-1] == ("Sara Alami", "0612345678", "")
+    desk.answer(id)
+    other = await asked_for(desk, id, "Write “Hello” into “Letter to the landlord” of Paper")
+    assert other.within == "Paper"
+    desk.answer(id)
+    await desk.nexus.operator.wait()
+    plan = desk.nexus.operator.finished(id)
+    assert plan is not None and all(step.state is StepState.DONE for step in plan.steps)
+    covered = [step.title for step in plan.steps if step.reason == "You allowed it for this whole task"]
+    assert covered == ["Write “0612345678” into “Téléphone” of Contacts", "Press “Ajouter” in Contacts"]
 
 
 async def test_the_models_own_words_after_a_step_hold_nothing_a_window_says(at: Desks) -> None:
