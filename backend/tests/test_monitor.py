@@ -2,9 +2,24 @@
 
 import asyncio
 import contextlib
+from collections.abc import AsyncIterator
 
+import httpx
+import pytest
+
+from nexus.api.app import create_app
 from nexus.application import monitor as module
 from nexus.bootstrap import Nexus
+
+TOKEN = "t" * 43
+
+
+@pytest.fixture
+async def client(nexus: Nexus) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(create_app(nexus, TOKEN))
+    headers = {"authorization": f"Bearer {TOKEN}"}
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:5000", headers=headers) as found:
+        yield found
 
 
 async def test_a_window_that_cannot_be_seen_is_nobody_who_watches(nexus: Nexus) -> None:
@@ -39,3 +54,13 @@ async def test_whoever_comes_back_does_not_wait_for_the_next_reading(nexus: Nexu
             watching.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await watching
+
+
+async def test_the_shell_says_how_many_windows_are_hidden(nexus: Nexus, client: httpx.AsyncClient) -> None:
+    async with nexus.bus.subscribe(watching=True):
+        assert (await client.put("/api/machine/windows", json={"hidden": 1})).status_code == 204
+        assert not nexus.monitor.watched
+        assert (await client.put("/api/machine/windows", json={"hidden": 0})).status_code == 204
+        assert nexus.monitor.watched
+        for odd in ({"hidden": -1}, {"hidden": "some"}, {}, {"hidden": 1, "more": True}):
+            assert (await client.put("/api/machine/windows", json=odd)).status_code == 422
