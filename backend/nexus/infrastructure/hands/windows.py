@@ -8,7 +8,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import Future
 from ctypes import wintypes
 from pathlib import PureWindowsPath
@@ -40,14 +40,27 @@ _ROLES = {
     50031: "splitbutton",
 }
 _NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN = 30005, 30003, 30001, 30010, 30019, 30022
+_KEY, _HANDLE, _VALUE, _READ_ONLY, _TOGGLED, _CHOSEN, _EXPANDED = 30011, 30020, 30045, 30046, 30086, 30079, 30070
+_HAS_VALUE, _HAS_TEXT, _HAS_TOGGLE, _HAS_CHOICE, _HAS_MORE = 30043, 30040, 30041, 30036, 30028
+_CAN_BE_SCROLLED_TO = 30035
 _PATIENCE = 15.0
-_INVOKE, _TOGGLE, _SELECT, _EXPAND = 10000, 10015, 10010, 10005
+_INVOKE, _TOGGLE, _SELECT, _EXPAND, _TEXT, _SET = 10000, 10015, 10010, 10005, 10014, 10002
+_CHOSEN_IN = 10001
+# The bar of the title, scroll bars and their handles, and the head of a table: they are around everything, and say nothing.
+_FRAME = frozenset({50014, 50027, 50034, 50037})
+_COMBOBOX, _EDIT, _DOCUMENT, _LIST = 50003, 50004, 50030, 50008
+_OWNER = 3  # asked with this, Windows names the window that a dialog belongs to, over all steps
 # The Start menu, and the search that opens with it.
 _OVER_ALL = frozenset({"startmenuexperiencehost", "searchhost", "searchapp"})
 # A field of Windows itself, of its kind for longer texts, and either of them in a program made with Windows Forms.
 _A_FIELD = re.compile(r"(?i)(?:WindowsForms10\.)?(?:Edit(?:$|\.)|RichEdit)")
 _LINES, _CLOSED = 0x0004, 0x0800  # it has more than one line; it can only be read
-_EM_REPLACESEL = 0x00C2  # what such a field is told: put this in the place of what is marked, or where the cursor is
+# What such a field is told: how long its text is, which part of it is marked, and what comes in the place of that part.
+_WM_GETTEXTLENGTH, _EM_SETSEL, _EM_REPLACESEL = 0x000E, 0x00B1, 0x00C2
+# What a list of Windows is asked: how many entries it has, how long one is, and what it says.
+_CB_GETCOUNT, _CB_GETLBTEXTLEN, _CB_GETLBTEXT = 0x0146, 0x0149, 0x0148
+# How much of a text is read. A model that runs on this computer holds little more.
+_LETTERS = 6000
 _VK = {
     "enter": 0x0D,
     "esc": 0x1B,
@@ -255,6 +268,22 @@ class WindowsHands(Hands):
         user32.EnumWindows(visit, 0)
         return found
 
+    def active(self, window: int, others: Collection[int] = ()) -> Window:
+        self._exists(window)
+        front, process, main = user32.GetForegroundWindow(), _process(window), user32.GetAncestor(window, _OWNER)
+        if front and _process(front) == process and _title(front):
+            # What a program shows after a button was pressed may also be a window beside this one.
+            beside = user32.GetAncestor(front, _OWNER)
+            window, main = (window, main) if beside in {main, *others} else (front, beside)
+        over = user32.GetLastActivePopup(main)
+        # A dialog that has to be answered first shuts off the window below it. Another one, like that for a search, is
+        # only meant while the task is in it or it is in front.
+        meant = over != main and (over in {front, window} or not user32.IsWindowEnabled(main))
+        for found in (over, window, main) if meant else (window, main):
+            if user32.IsWindowVisible(found) and _title(found):
+                return Window(found, _title(found), _program(process))
+        raise HandsError("This window was closed.")
+
     def show(self, window: int, state: str) -> None:
         self._exists(window)
         if state == "minimise":
@@ -329,6 +358,98 @@ class WindowsHands(Hands):
             )
         return found
 
+    def look(self, window: int) -> list[Control]:
+        self._exists(window)
+        if user32.IsIconic(window):
+            # A minimised window describes nothing of itself.
+            user32.ShowWindow(window, 9)
+            time.sleep(0.3)
+        line = 56 * (user32.GetDpiForWindow(window) or 96) / 96
+        for turn in range(4):
+            try:
+                return self._automation(lambda: self._look(window, line))
+            except HandsError:
+                raise
+            except Exception:
+                # A window that is opening a list, or going away, has no answer for a moment.
+                time.sleep(0.2 * (turn + 1))
+        self._exists(window)
+        raise HandsError("This application does not say what is in its window.")
+
+    def _look(self, window: int, line: float) -> list[Control]:
+        """The tree of the window in one request, read from top to bottom. `line` is the height of a line of a form."""
+        automation, types = self._automation.client, self._automation.types
+        cache = automation.CreateCacheRequest()
+        for property_id in (
+            *(_NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN),
+            *(_KEY, _HANDLE, _VALUE, _READ_ONLY, _TOGGLED, _CHOSEN),
+            *(_EXPANDED, _HAS_VALUE, _HAS_TEXT, _HAS_TOGGLE, _HAS_CHOICE, _HAS_MORE, _CAN_BE_SCROLLED_TO),
+        ):
+            cache.AddProperty(property_id)
+        cache.TreeScope = types.TreeScope_Subtree
+        cache.TreeFilter = automation.ControlViewCondition
+        self._automation.elements = {}
+        found: list[Control] = []
+        waiting = [automation.ElementFromHandleBuildCache(window, cache)]
+        while waiting and len(self._automation.elements) < 4000:
+            element = waiting.pop()
+            kind = element.CachedControlType
+            if kind in _FRAME:
+                continue
+            below, named = _children(element), element
+            if kind == _COMBOBOX:
+                # The field in it is where one writes. Of the rest only the list counts, once it is open.
+                field = next((one for one in below if one.CachedControlType == _EDIT), None)
+                below = [one for one in below if one.CachedControlType == _LIST]
+                element, kind = (field, _EDIT) if field is not None else (element, kind)
+            waiting += reversed(below)
+            role, beyond = _ROLES.get(kind), bool(element.CachedIsOffscreen)
+            if role is None or (beyond and not element.GetCachedPropertyValue(_CAN_BE_SCROLLED_TO)):
+                continue
+            area, password = element.CachedBoundingRectangle, bool(element.CachedIsPassword)
+            value = "" if password else self._holds(element, kind)
+            if kind in {_EDIT, _DOCUMENT} and element.GetCachedPropertyValue(_READ_ONLY) and not password:
+                role = "text"  # it can be read, and not written into
+            number = len(self._automation.elements)
+            self._automation.elements[number] = element
+            found.append(
+                Control(
+                    number,
+                    element.CachedName or named.CachedName or "",
+                    role,
+                    enabled=bool(element.CachedIsEnabled),
+                    password=password,
+                    left=area.left,
+                    top=area.top,
+                    width=area.right - area.left,
+                    height=area.bottom - area.top,
+                    value=value,
+                    state=_stands(element, role),
+                    long=kind == _DOCUMENT or (kind == _EDIT and _takes_lines(element, area.bottom - area.top, line)),
+                    key=named.CachedAutomationId or element.CachedAutomationId or "",
+                    choices=_choices(element.GetCachedPropertyValue(_HANDLE)) if kind == _COMBOBOX else (),
+                    beyond=beyond,
+                )
+            )
+        return found
+
+    def _holds(self, element: Any, kind: int) -> str:
+        """The text of a field, or what a list stands at."""
+        if element.GetCachedPropertyValue(_HAS_VALUE):
+            return str(element.GetCachedPropertyValue(_VALUE) or "")[:_LETTERS]
+        if kind == _COMBOBOX:
+            with contextlib.suppress(Exception):
+                list_ = element.GetCurrentPattern(_CHOSEN_IN)
+                chosen = list_.QueryInterface(
+                    self._automation.types.IUIAutomationSelectionPattern
+                ).GetCurrentSelection()
+                return ", ".join(chosen.GetElement(index).CurrentName or "" for index in range(chosen.Length))
+        if kind in {_EDIT, _DOCUMENT} and element.GetCachedPropertyValue(_HAS_TEXT):
+            with contextlib.suppress(Exception):
+                text = element.GetCurrentPattern(_TEXT).QueryInterface(self._automation.types.IUIAutomationTextPattern)
+                return str(text.DocumentRange.GetText(_LETTERS) or "")
+        return ""
+
     def press(self, window: int, control: Control) -> None:
         with contextlib.suppress(HandsError):
             # A list or a menu that opens in a window behind another one shuts again at once.
@@ -336,6 +457,8 @@ class WindowsHands(Hands):
         if self._automation(lambda: self._activate(control)):
             return
         # Some controls only react to a real click.
+        if control.beyond:
+            raise HandsError("That is out of sight, and cannot be pressed there.")
         self._front(window)
         x, y = control.center
         user32.SetCursorPos(x, y)
@@ -360,10 +483,51 @@ class WindowsHands(Hands):
     def write(self, window: int, text: str, control: Control | None) -> None:
         self._front(window)
         if control is not None:
-            element = self._automation.elements.get(control.id)
-            if element:
-                self._automation(element.SetFocus)
-                time.sleep(0.05)
+            self._enter(control)
+        self._type(text)
+
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
+        if control.role == "combobox" and self._automation(lambda: self._choose(control, text)):
+            return
+        self._front(window)
+        self._enter(control)
+        if field := _field_with_the_cursor():
+            _tell(field, _EM_SETSEL, _tell(field, _WM_GETTEXTLENGTH) if after else 0, -1)
+        else:
+            held, key = _VK["ctrl"], _VK["end"] if after else ord("A")
+            _send([_key(held), _key(key), _key(key, flags=2), _key(held, flags=2)])
+            time.sleep(0.05)
+        self._type(text)
+
+    def _choose(self, control: Control, text: str) -> bool:
+        """Put a list to this entry. Lists take no letters that a program types, but they can be told."""
+        automation, types = self._automation.client, self._automation.types
+        element = self._automation.elements.get(control.id)
+        if element is None:
+            return False
+        with contextlib.suppress(Exception):
+            value = element.GetCurrentPattern(_SET).QueryInterface(types.IUIAutomationValuePattern)
+            if not value.CurrentIsReadOnly:
+                value.SetValue(text)
+                return True
+        with contextlib.suppress(Exception):
+            shown = element.GetCurrentPattern(_EXPAND).QueryInterface(types.IUIAutomationExpandCollapsePattern)
+            shown.Expand()
+            time.sleep(0.3)
+            entry = element.FindFirst(types.TreeScope_Descendants, automation.CreatePropertyCondition(_NAME, text))
+            if entry:
+                entry.GetCurrentPattern(_SELECT).QueryInterface(types.IUIAutomationSelectionItemPattern).Select()
+            shown.Collapse()
+            return bool(entry)
+        return False
+
+    def _enter(self, control: Control) -> None:
+        """Put the cursor into this field."""
+        if element := self._automation.elements.get(control.id):
+            self._automation(element.SetFocus)
+            time.sleep(0.05)
+
+    def _type(self, text: str) -> None:
         if (field := _field_with_the_cursor("\n" in text)) and not self.interrupted():
             _tell(field, _EM_REPLACESEL, 1, text.replace("\n", "\r\n"))
             return
@@ -421,6 +585,44 @@ def _program(process: int) -> str:
     with contextlib.suppress(psutil.Error):
         return PureWindowsPath(psutil.Process(process).name()).stem
     return ""
+
+
+def _children(element: Any) -> list[Any]:
+    found = element.GetCachedChildren()
+    return [found.GetElement(index) for index in range(found.Length)] if found else []
+
+
+def _stands(element: Any, role: str) -> str:
+    """How a box, one of several, or something that opens stands at this moment."""
+    if role in {"radio", "tab", "listitem", "treeitem"} and element.GetCachedPropertyValue(_HAS_CHOICE):
+        return "chosen" if element.GetCachedPropertyValue(_CHOSEN) else ""
+    if role in {"checkbox", "button", "menuitem"} and element.GetCachedPropertyValue(_HAS_TOGGLE):
+        return {0: "off", 1: "on"}.get(element.GetCachedPropertyValue(_TOGGLED), "mixed")
+    if role in {"menuitem", "combobox", "splitbutton", "button"} and element.GetCachedPropertyValue(_HAS_MORE):
+        return {0: "closed", 1: "open"}.get(element.GetCachedPropertyValue(_EXPANDED), "")
+    return ""
+
+
+def _choices(list_: int) -> tuple[str, ...]:
+    """The entries of a list of Windows itself. While such a list is open, its window cannot be read."""
+    if not list_ or "combobox" not in _class(list_).casefold():
+        return ()
+    found = []
+    with contextlib.suppress(HandsError):
+        for index in range(min(_tell(list_, _CB_GETCOUNT), 24)):
+            text = ctypes.create_unicode_buffer(min(_tell(list_, _CB_GETLBTEXTLEN, index), 400) + 1)
+            if len(text) <= 400:
+                _tell(list_, _CB_GETLBTEXT, index, text)
+                found.append(text.value)
+    return tuple(filter(str.isprintable, filter(None, found)))
+
+
+def _takes_lines(element: Any, height: int, line: float) -> bool:
+    """Whether Enter makes a new line in this field. A plain field of Windows says so. Others are asked for their height."""
+    handle = element.GetCachedPropertyValue(_HANDLE)
+    if handle and _A_FIELD.match(_class(handle)):
+        return bool(user32.GetWindowLongW(handle, -16) & _LINES)
+    return height > line
 
 
 def _own_processes() -> set[int]:
