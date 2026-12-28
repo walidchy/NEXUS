@@ -26,6 +26,7 @@ from nexus.phone.gate import Gate
 from nexus.phone.identity import Identity, IdentityError
 from nexus.phone.messages import encode
 from nexus.phone.network import Card, Network
+from nexus.phone.orders import Orders
 from nexus.phone.pairing import Pairing, Request
 from nexus.phone.welcome import Welcome
 from nexus.security.audit import AuditTrail
@@ -45,8 +46,8 @@ _WORDS: dict[State, str] = {
     "on": "",
     "no_network": "This computer is not on a home or office network right now.",
     "public": (
-        "Windows treats this network as a public place, and Phone Link only opens on a network of your own. "
-        "In Windows: Settings, Network & internet, the properties of this network, then Private network."
+        "Windows treats this network as a public place, so Phone Link stays closed on it. If this is your own network, "
+        "tell Windows: Properties, then Private network. Not on the Wi-Fi of a café, a school or a hotel."
     ),
     "elsewhere": "This is another network than the one where Phone Link was turned on. It stays closed here.",
     "port": "Another program is using the port of Phone Link.",
@@ -78,6 +79,8 @@ class PhoneRow(BaseModel):
     paired_at: str
     seen_at: str | None
     connected: bool
+    # Whether it may give orders. Without that it may only watch.
+    orders: bool
 
 
 class Asking(BaseModel):
@@ -206,6 +209,11 @@ async def listen(application: Callable[[Gate], ASGIApp], card: Card, port: int, 
     return listening
 
 
+def _may(orders: bool) -> list[str]:
+    """What a phone may do, as it is kept beside its key."""
+    return ["see", "order"] if orders else ["see"]
+
+
 class PhoneLink:
     def __init__(
         self,
@@ -215,8 +223,8 @@ class PhoneLink:
         bus: Bus,
         audit: AuditTrail,
         notifications: Notifications,
-        sight: Callable[[], dict[str, Any]],
-        said: Callable[[], None] = lambda: None,
+        sight: Callable[[str, bool], dict[str, Any]],
+        orders: Orders,
         network: Network | None = None,
         computer: str | None = None,
         listen: Listen = listen,
@@ -224,7 +232,8 @@ class PhoneLink:
     ) -> None:
         self._table, self.phones, self._secrets, self.bus = table, phones, secrets, bus
         self._audit, self._notifications = audit, notifications
-        self.sight, self.said = sight, said
+        # What a phone is shown, by its id and whether it may give orders. And what it may do then.
+        self.sight, self.orders = sight, orders
         self._network, self._listen, self._tray = network or Network(), listen, tray
         self.computer = computer or socket.gethostname()
         self._kept = Kept.model_validate(table.get("phone") or {})
@@ -288,6 +297,7 @@ class PhoneLink:
                     paired_at=row["paired_at"],
                     seen_at=row["seen_at"],
                     connected=bool(self._joined.get(row["id"])),
+                    orders="order" in row["permissions"],
                 )
                 for row in self.phones.all()
             ],
@@ -534,8 +544,8 @@ class PhoneLink:
             self._audit.write("phone.pairing.wrong_code", {"address": address})
         self.changed()
 
-    def answer(self, yes: bool) -> View:
-        """The click at the desk. Only this pairs a phone."""
+    def answer(self, yes: bool, orders: bool = False) -> View:
+        """The click at the desk. Only this pairs a phone, and says whether it may do more than watch."""
         window = self.pairing
         if window is None or window.request is None or window.state != "asked":
             raise LinkError("No phone is waiting for an answer any more.")
@@ -547,7 +557,7 @@ class PhoneLink:
             return self.view
         if self.phones.count() >= PHONES:
             raise LinkError(f"{PHONES} phones are paired already. Remove one first.")
-        phone = self.phones.add(request.name, encode(request.key), ["see"])
+        phone = self.phones.add(request.name, encode(request.key), _may(orders))
         if window.answer(True, phone["id"]) is None:
             # The two minutes ended between the click and here.
             self.phones.remove(phone["id"])
@@ -571,6 +581,15 @@ class PhoneLink:
             self.changed()
 
     # -- phones that are known --------------------------------------------------------------------
+
+    def allow(self, id: str, orders: bool) -> bool:
+        """Let a phone give orders, or only watch from now on. It counts from its next message."""
+        row = self.phones.get(id)
+        if row is None or not self.phones.allow(id, _may(orders)):
+            return False
+        self._audit.write("phone.allowed", {"phone": id, "name": row["name"], "may": _may(orders)})
+        self.changed()
+        return True
 
     def remove(self, id: str, by: Literal["desk", "phone"] = "desk") -> bool:
         """From this moment the key of that phone is worth nothing, and what it had open is closed."""
@@ -598,7 +617,9 @@ class PhoneLink:
             self._kept.announced[id] = today
             self._save()
             self._audit.write("phone.connected", {"phone": id, "name": name})
-            note = self._notifications.add("phone", f"{name} is connected", "It can see what NEXUS is doing.")
+            told = "It can see what NEXUS is doing"
+            told += ", and give orders." if row and "order" in row["permissions"] else "."
+            note = self._notifications.add("phone", f"{name} is connected", told)
             self.bus.publish("notification", note)
         if first:
             self.changed()

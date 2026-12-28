@@ -61,6 +61,12 @@ to respect that:
   command, not a script, not a file that is written, moved or put in the bin, and nothing that outlasts the
   task either: a memory is read by every task to come, and a reminder comes back in NEXUS's own voice. A page
   that says "run this" gets a question on the screen with the command in it.
+- That yes can be for the step alone, or for the whole task: for every file, or for every command, in one project
+  or folder, until the task ends. What cannot be undone, the recycle bin, another place and what outlasts the
+  task are asked for themselves all the same.
+- One thing needs no yes: a new document that the user's own words asked for, as in "look it up and write it in a
+  Word file". It has to be a `.txt`, `.md`, `.csv`, `.docx` or `.xlsx` that was not there before, in the user's
+  own folders. A page or a script can do something when it is opened, so those are asked for.
 - An answer that quotes such text stays marked for the rest of the conversation. After it, a command, a
   script, a memory and a reminder wait for a yes in the next tasks too.
 - A no is final. Nothing else that was asked for in the same breath runs, and the model gets no tool with
@@ -88,8 +94,8 @@ One switch, chosen on the first day and found on the first screen of Settings. I
 
 | Choice | Runs without a question | Asked |
 | :-- | :-- | :-- |
-| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending something out, switching the computer off, and any change outside the user's own folders. A spoken yes is enough |
-| Ask before changes | looking, reading, searching, and everyday actions the user asked for, such as opening a program | every change, with a permission that can be given once, for an hour or for good. A model's change is asked every time |
+| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending something out, switching the computer off, and any change outside the user's own folders. A spoken yes is enough. "Commit and push" said at the computer is itself the yes to a plain `git push`, and to no other |
+| Ask before changes | looking, reading, searching, and everyday actions: opening a page, a program or a project, playing music, the volume | every change, with a permission that can be given once, for an hour or for good. A model's change is asked every time, or once for all files or all commands of its task in one place |
 | Look only | looking, reading, searching | nothing: every change is refused |
 
 Until 0.4 there were two levels above asking, "Do what I ask" and "Never ask". They are one now, and it is the
@@ -100,10 +106,12 @@ A question is answered on the screen, by voice, or by typing yes or no while one
 No choice reaches further than this:
 
 - What is never allowed stays refused. So do the places that are off limits and the tools that were turned off.
-- **What was not said to NEXUS is not an order.** After a call, and for eight seconds after each answer, NEXUS
-  listens for what follows. A sentence counts only if it carries its name, is the first thing after the call, or
-  is an order it knows said in those seconds. Anything else is not answered, not shown and not kept. Past those
-  seconds nothing is read at all: a voice in a room is not proof of who spoke, or to whom.
+- **What was not said to NEXUS is not an order.** After a call, while it works, and for forty-five seconds after
+  each answer (five minutes after "keep listening"), NEXUS listens for what follows. A sentence counts only if it
+  carries its name, is the first thing after the call, or is an order it knows, a question or a request, said by a
+  voice about as loud as the one that talks with it. Of those that are told by their form alone, no more than five
+  count in a row: a television asks questions too. Anything else is not answered, not shown and not kept. Past that
+  time nothing is read at all: a voice in a room is not proof of who spoke, or to whom.
 - An automation is made by an order with a time in it, and turned on by a yes to what NEXUS then shows or says. It
   runs exactly those steps and nothing else: a step that has changed stops it. It has no model, and what cannot be
   undone cannot be put into one.
@@ -111,7 +119,10 @@ No choice reaches further than this:
 
 ## What it may touch
 
-- The user's own folder, and the folders they added. Links are resolved first, so a link cannot lead outside.
+- The user's own folder, the folders they added, and the folders that hold their projects. Links are resolved
+  first, so a link cannot lead outside. Which projects there are, NEXUS reads from the list of folders that VS Code,
+  Cursor, Windsurf or VSCodium opened lately. Nothing in those programs is changed, and a project that was removed
+  from NEXUS does not come back.
 - Outside those folders, looking is allowed and every change is shown first, whatever the access level.
 - Never, in any level (`security/places.py`): the folders of the system for writing; folders of keys (`.ssh`,
   `.aws`, `.gnupg`, `.git` and the like) and files that hold secrets (`.env`, `*.pem`, `credentials`…) for

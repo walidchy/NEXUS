@@ -19,7 +19,8 @@ from nexus.domain.plan import Origin, Risk, Trust
 from nexus.infrastructure.database.engine import Database, changed
 from nexus.infrastructure.database.tables import Permission
 
-Choice = Literal["once", "hour", "always", "refuse"]
+# “Task” is a yes to this step and to the same kind of change in the same folder, until the task ends.
+Choice = Literal["once", "task", "hour", "always", "refuse"]
 
 
 class Scope(BaseModel):
@@ -33,6 +34,8 @@ class Scope(BaseModel):
     forbidden: str | None = None
     # A change outside the user's own folders. It is shown first, whatever the access level.
     outside: bool = False
+    # The folder it stays in, for a yes that holds for a whole task: the project, or the folder of the file.
+    within: str = ""
 
 
 class Decision(BaseModel):
@@ -45,11 +48,17 @@ class Decision(BaseModel):
 class Approval(BaseModel):
     choice: Choice
     fingerprint: str
-    channel: Literal["screen", "voice"] = "screen"
+    channel: Literal["screen", "voice", "phone"] = "screen"
+    # The name of the phone it came from.
+    device: str = ""
 
 
 class Mismatch(Exception):
     """An approval that does not fit the step it was given for."""
+
+
+class AtTheDesk(Mismatch):
+    """A yes from a phone, for a step that only the computer itself can allow."""
 
 
 def fingerprint(tool: str, params: dict[str, Any], scope: str, plan: str = "", step: str = "") -> str:
@@ -76,9 +85,11 @@ class Policy:
         enabled: bool = True,
         approved_ahead: bool = False,
         instant: bool = False,
+        asked_for: bool = False,
         caution: str | None = None,
     ) -> Decision:
-        """`caution` is a reason to show this step first even though it would otherwise just run."""
+        """`caution` is a reason to show this step first even though it would otherwise just run. `asked_for` says that
+        the user's own words asked for exactly this step, at the computer."""
         if scope.forbidden:
             # The scope knows why, in words for the user. Without it, the risk alone says never.
             return Decision(kind="deny", reason=scope.forbidden)
@@ -97,6 +108,8 @@ class Policy:
         if risk is Risk.DESTRUCTIVE or scope.outside:
             if automated and approved_ahead and trust == "full":
                 return Decision(kind="allow", reason="Approved with the automation")
+            if asked_for and trust == "full" and not automated and not scope.outside:
+                return Decision(kind="allow", reason="You asked for exactly this")
             return Decision(
                 kind="ask", reason="Cannot be undone" if risk is Risk.DESTRUCTIVE else "Outside your own folders"
             )
@@ -106,12 +119,13 @@ class Policy:
             return Decision(kind="ask", reason="Changed since the automation was approved")
         if trust == "full":
             return Decision(kind="allow", reason="You gave NEXUS full access")
+        if instant and risk is Risk.LOW:
+            # Opening, launching, searching, volume and the like: what NEXUS is for. They just run, whether the rules
+            # read the request or a model did.
+            return Decision(kind="allow", reason="An everyday action")
         if origin.by == "model":
             # A stored permission covers what the user says, not what a model proposes.
             return Decision(kind="ask", reason="Proposed by the language model")
-        if instant and risk is Risk.LOW:
-            # Opening, launching, searching, volume and the like: what NEXUS is for. They just run.
-            return Decision(kind="allow", reason="An everyday action")
         if self._valid(tool, scope.key):
             return Decision(kind="allow", reason="You allowed this", rememberable=True)
         reason = "Opens, starts or stops something" if risk is Risk.LOW else "Changes something"
@@ -127,7 +141,8 @@ class Policy:
         *,
         rememberable: bool,
     ) -> bool:
-        """Check an answer against its step. Returns whether the step may run."""
+        """Check an answer against its step. Returns whether the step may run. `scope.within` is set when a yes for the
+        whole task was offered with it."""
         if approval.choice == "refuse":
             return False
         if approval.fingerprint != expected:
@@ -136,8 +151,10 @@ class Policy:
             # Any sound in the room can say yes. Changes need a hand on the keyboard, unless the user chose otherwise.
             raise Mismatch("Confirm this one on screen.")
         if approval.choice != "once":
-            if not rememberable or risk is Risk.DESTRUCTIVE:
+            offered = bool(scope.within) if approval.choice == "task" else rememberable
+            if not offered or risk is Risk.DESTRUCTIVE:
                 raise Mismatch("This step has to be confirmed every time.")
+        if approval.choice in {"hour", "always"}:
             self._grant(tool, scope, None if approval.choice == "always" else timedelta(hours=1))
         return True
 

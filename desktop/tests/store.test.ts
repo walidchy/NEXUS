@@ -33,6 +33,42 @@ describe('live events', () => {
     expect(now().messages.map(({ id }) => id)).toEqual(['m1'])
   })
 
+  it('put the whole sentence in the place of its first half, when the user went on with it', () => {
+    const asked = message('m1', { role: 'user', text: 'what is the weather like' })
+    receive(event('message.added', asked))
+    receive(event('message.added', message('m2', { text: 'Where?' })))
+    receive(event('message.added', asked))
+    expect(now().messages).toHaveLength(2)
+    receive(event('message.added', message('m1', { role: 'user', text: 'what is the weather like in Rabat' })))
+    expect(now().messages.map(({ text }) => text)).toEqual(['what is the weather like in Rabat'])
+  })
+
+  it('take the window to the conversation that goes on by phone', async () => {
+    receive(event('message.added', message('m1')))
+    const asked = message('m2', { role: 'user', channel: 'phone', conversation: 'chat_phone', created_at: '2026-12-24T20:00:02Z' })
+    const older = Promise.withResolvers<Response>()
+    vi.mocked(fetch).mockImplementation((url) => (typeof url === 'string' && url.endsWith('/conversations/chat_phone') ? older.promise : Promise.reject(new Error('offline'))))
+    sessionStorage.setItem('nexus', JSON.stringify({ base: 'http://127.0.0.1:1', token: 'key' }))
+    receive(event('message.added', asked))
+    expect(now().chat).toBe('chat_phone')
+    expect(now().messages.map(({ id }) => id)).toEqual(['m2'])
+    // The answer comes while the older lines are still on their way, and is not lost.
+    receive(event('message.added', message('m3', { conversation: 'chat_phone', created_at: '2026-12-24T20:00:03Z' })))
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/conversations/chat_phone'), expect.anything()))
+    older.resolve(Response.json([message('m0', { conversation: 'chat_phone', created_at: '2026-12-24T20:00:01Z' }), asked]))
+    await vi.waitFor(() => expect(now().messages.map(({ id }) => id)).toEqual(['m0', 'm2', 'm3']))
+  })
+
+  it('leave the window where it is while somebody writes in it', () => {
+    receive(event('message.added', message('m1')))
+    const field = document.body.appendChild(document.createElement('input'))
+    field.value = 'I am writing'
+    field.focus()
+    receive(event('message.added', message('m2', { role: 'user', channel: 'phone', conversation: 'chat_phone' })))
+    expect(now().chat).toBe('chat_1')
+    field.remove()
+  })
+
   it('replace the streamed answer with the finished one', () => {
     receive(event('message.added', message('m1', { role: 'user' })))
     receive(event('answer.piece', { conversation: 'chat_1', text: 'A race ' }))

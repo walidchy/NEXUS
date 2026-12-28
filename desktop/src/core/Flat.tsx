@@ -24,6 +24,8 @@ const DEPTHS = [0.1, 0.24, 0.5] as const
 const depth = (z: number): number => (z < -0.35 ? 0 : z < 0.35 ? 1 : 2)
 /** How long a word takes from one node to the next, in pictures. */
 const PAST = 24
+/** Milliseconds from one picture to the next: as it is seen, while somebody works in another window, and held still. */
+const [SEEN, ASIDE, STILL] = [41, 82, 250]
 
 /** The same core drawn with plain lines, for computers without a working 3D driver. */
 export default function Flat(props: SceneProps) {
@@ -49,7 +51,8 @@ export default function Flat(props: SceneProps) {
     const draw = (stamp: number, again = false): void => {
       if (!again) frame = requestAnimationFrame(draw)
       const { phase, around, done, kept, still, marks } = latest.current
-      if (!again && stamp - last < (still ? 250 : 41)) return
+      const lively = phase === 'listening' || document.hasFocus()
+      if (!again && stamp - last < (still ? STILL : lively ? SEEN : ASIDE)) return
       const step = again ? 0 : Math.min((stamp - last) / 1000, 0.1)
       if (!again) last = stamp
       if (!still) time += step

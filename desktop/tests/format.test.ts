@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bytes, percent, place, plural, span, took, when } from '@/lib/format'
+import { bytes, percent, place, plural, span, time, took, when } from '@/lib/format'
 
 describe('numbers and times', () => {
   it.each([[0, '0 B'], [999, '999 B'], [1500, '1.5 KB'], [532_517_120, '533 MB'], [2_741_000_000, '2.7 GB'], [270_553_174_016, '271 GB']])('writes %d bytes as %s', (value, text) => {
@@ -18,6 +18,8 @@ describe('numbers and times', () => {
     const now = Date.parse('2026-12-24T20:00:00Z')
     expect(when(now - 5000, now)).toBe('now')
     expect(when(now - 12 * 60_000, now)).toBe('12 min ago')
+    // A date that is none is left out. It must not take the screen down with it.
+    expect([when('', now), when('undefined', now), when(Number.NaN, now), time('soon')]).toEqual(['', '', '', ''])
   })
 
   it('shortens a path without hiding its end', () => {

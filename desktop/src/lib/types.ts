@@ -24,6 +24,9 @@ export interface Step {
   decision: 'allow' | 'ask' | 'deny'
   reason: string
   rememberable: boolean
+  /** What a yes for the whole task covers beside this step, and the folder it stays in. Empty when it is asked for itself. */
+  spreads: '' | 'files' | 'commands'
+  within: string
   allowed: boolean
   state: StepState
   attempts: number
@@ -41,7 +44,7 @@ export interface Plan {
   conversation: string
   request: string
   language: Language
-  origin: { channel: 'typed' | 'voice' | 'automation'; by: 'grammar' | 'model'; automation: string | null }
+  origin: { channel: 'typed' | 'voice' | 'automation' | 'phone'; by: 'grammar' | 'model'; automation: string | null }
   state: PlanState
   steps: Step[]
   unclear: Unclear[]
@@ -74,8 +77,10 @@ export interface Message {
   role: 'user' | 'nexus'
   text: string
   language: Language
-  channel: 'typed' | 'voice'
+  channel: 'typed' | 'voice' | 'phone'
   data: {
+    /** The name of the phone it was written on. */
+    device?: string
     plan?: string
     unclear?: Unclear[]
     suggestion?: string
@@ -120,7 +125,12 @@ export interface Process {
   user: string | null
   started_at: number
   count: number
+  /** NEXUS itself: all of its processes are one line. */
+  own: boolean
 }
+
+/** One part of NEXUS and what it takes at this moment, as a share of the whole computer. */
+export interface Part { part: 'service' | 'model' | 'window'; cpu: number; memory_bytes: number; count: number }
 
 export interface Port { port: number; address: string; pid: number | null; process: string | null; started_by_nexus: string | null }
 
@@ -178,9 +188,6 @@ export interface Memory {
   importance: number
   pinned: boolean
   created_at: string
-  used_at: string | null
-  uses?: number
-  expires_at?: string | null
 }
 
 export interface Permission {
@@ -211,6 +218,9 @@ export interface AuditEntry {
 }
 
 export interface AuditCheck { intact: boolean; entries: number; head: string; broken_at: number | null; reason: string | null }
+
+/** A copy of the database. */
+export interface Backup { name: string; created_at: string; bytes: number }
 
 export interface Notice {
   id: string
@@ -291,8 +301,8 @@ export interface Update {
   checked_at: string
 }
 
-/** A phone that was paired at the desk. */
-export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean }
+/** A phone that was paired at the desk. `orders` is whether it may give any, and not only watch. */
+export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean; orders: boolean }
 
 /** Phone Link: whether a phone can reach NEXUS, where, and who is paired. */
 export interface PhoneLink {
@@ -335,7 +345,7 @@ export interface VoiceReport {
   calls: { all: number; phrase: number; claps: number; dropped: number; with_request: number; without_request: number; without_request_per_hour: number | null }
   windows: number
   spoken: number
-  heard: { sentences: number; seconds: number; to_nexus: number; why: Record<string, number> }
+  heard: { sentences: number; seconds: number; paused: number; to_nexus: number; why: Record<string, number> }
   latency_ms: Record<'call_to_window' | 'call_to_sound' | 'speech_end_to_text' | 'speech_end_to_reply' | 'speech_end_to_voice', Spread | null>
   rest: { readings: number; cpu: number | null; cpu_max: number | null; memory_mb: number | null }
 }
@@ -364,7 +374,7 @@ export interface Diagnosis {
     state: PlanState
     reply: string
     by: 'grammar' | 'model'
-    channel: 'typed' | 'voice' | 'automation'
+    channel: 'typed' | 'voice' | 'automation' | 'phone'
     created_at: string
     finished_at: string | null
     /** `checked` is true when the step was looked at again after it ran. */

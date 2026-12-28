@@ -1,9 +1,12 @@
 import { CircleCheck, CircleMinus, CircleX, Download, RefreshCw, TriangleAlert } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { Itself } from '@/components/Itself'
 import { standing } from '@/components/PlanCard'
 import { Button, Card, cx, Failure, Loading, Meter, Switch } from '@/components/ui'
+import { drawnBy, renderer } from '@/core/renderer'
 import { api } from '@/lib/api'
 import { bytes, PLAN_STATE, percent, when } from '@/lib/format'
+import { useBeat } from '@/lib/seen'
 import type { Diagnosis, PartState, Spread } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { attempt, change, toast } from '@/state/store'
@@ -29,14 +32,10 @@ const lasted = (seconds: number): string => (seconds < 90 ? `${seconds} s` : sec
 
 /** Every part and whether it works, the last order, recent errors, and a report that is safe to send. */
 export default function Diagnostics() {
-  const [turn, setTurn] = useState(0)
-  const [found, reload] = useLoad(() => api.get<Diagnosis>('/diagnostics'), 'diagnostics', turn)
+  // Every part is asked and the whole sealed log is read for it, so that is not done all the time.
+  const [found, reload] = useLoad(() => api.get<Diagnosis>('/diagnostics'), 'diagnostics', useBeat(15_000))
   const [saved, setSaved] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  useEffect(() => {
-    const again = setInterval(() => setTurn((count) => count + 1), 4000)
-    return () => clearInterval(again)
-  }, [])
   if (found.state === 'loading') return <Loading what="Checking every part" />
   if (found.state === 'failed') return <Failure message={found.message} retry={reload} />
   const { parts, last, errors, usage, version, system, uptime_seconds: uptime, voice, hardware, processes } = found.data
@@ -67,12 +66,13 @@ export default function Diagnostics() {
           })}
         </ul>
       </Card>
+      <Itself />
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="This computer">
           <div className="grid gap-4 pt-1 text-body">
             <div><div className="mb-2 flex justify-between"><span>Processor</span><span className="num text-soft">{percent(usage.cpu)}</span></div><Meter value={usage.cpu} label="Processor" /></div>
             <div><div className="mb-2 flex justify-between"><span>Memory</span><span className="num text-soft">{bytes(usage.memory_used)} of {bytes(usage.memory_total)}</span></div><Meter value={usage.memory} label="Memory" /></div>
-            <p className="border-t border-line pt-3.5 text-note text-soft">NEXUS itself: <span className="num text-ink">{usage.nexus_cpu.toFixed(1)}%</span> of one processor core, <span className="num text-ink">{bytes(usage.nexus_memory)}</span> of memory, without the window.</p>
+            <p className={cx('border-t border-line pt-3.5 text-note text-pretty', renderer().processor ? 'text-amber' : 'text-soft')}>{drawnBy()}</p>
           </div>
         </Card>
         <Card title="Last order">
@@ -83,7 +83,7 @@ export default function Diagnostics() {
               <ul className="border-t border-line pt-2.5 text-note text-soft">
                 {last.steps.map((step, index) => <li key={index} className="flex justify-between gap-3 py-0.5"><span className="truncate">{step.title}</span><span className={cx('shrink-0', step.state === 'failed' ? 'text-red' : 'text-faint')}>{standing(step.state, step.checked)}</span></li>)}
               </ul>
-              <p className="text-note text-faint">{when(last.finished_at ?? last.created_at)}, {last.channel === 'voice' ? 'spoken' : last.channel}, read by the {last.by}</p>
+              <p className="text-note text-faint">{when(last.finished_at ?? last.created_at)}, {{ typed: 'typed', voice: 'spoken', automation: 'automation', phone: 'from a phone' }[last.channel]}, read by the {last.by}</p>
             </div>
           )}
         </Card>
@@ -92,7 +92,7 @@ export default function Diagnostics() {
         <p className="max-w-read text-note text-pretty text-soft">Counted from what the voice wrote down about itself in the last seven days: every call, every sentence it read, what it took for itself, and how long each stage took. No sound is kept, and no words.</p>
         <dl className="mt-4">
           <Reading name="Calls">{voice.calls.all ? `${voice.calls.all}, of which ${voice.calls.without_request} with no request after them${voice.calls.without_request_per_hour === null ? '' : ` (${voice.calls.without_request_per_hour} an hour)`}` : 'None yet'}</Reading>
-          <Reading name="Sentences read">{voice.heard.sentences ? `${voice.heard.sentences}, of which ${voice.heard.to_nexus} taken for NEXUS` : 'None yet'}</Reading>
+          <Reading name="Sentences read">{voice.heard.sentences ? `${voice.heard.sentences}, of which ${voice.heard.to_nexus} taken for NEXUS and ${voice.heard.paused} with a pause in the middle` : 'None yet'}</Reading>
           <Reading name="From a call to the first sound">{took(voice.latency_ms.call_to_sound)}</Reading>
           <Reading name="From the end of a sentence to the first word aloud">{took(voice.latency_ms.speech_end_to_voice)}</Reading>
           <Reading name="At rest">{voice.rest.cpu === null ? 'Not measured yet' : `${voice.rest.cpu}% of one processor core, ${voice.rest.memory_mb} MB`}</Reading>

@@ -26,7 +26,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | :-- | :-- | :-- |
 | `GET /api/plans` | Plans, the newest first | `limit` integer<br>`before` string or null<br>`state` string or null |
 | `GET /api/plans/{id}` | One plan with its steps and their evidence |  |
-| `POST /api/plans/{id}/steps/{step}/answer` | Allow or refuse a step. The fingerprint must be the one that was shown | `choice` `once`, `hour`, `always`, `refuse`<br>`fingerprint` string<br>`channel`? `screen`, `voice` |
+| `POST /api/plans/{id}/steps/{step}/answer` | Allow or refuse a step. The fingerprint must be the one that was shown | `choice` `once`, `task`, `hour`, `always`, `refuse`<br>`fingerprint` string<br>`channel`? `screen`, `voice`, `phone`<br>`device`? string |
 | `POST /api/plans/{id}/cancel` | Stop a plan. What is done stays done |  |
 | `POST /api/plans/{id}/steps/{step}/undo` | Take back a finished step, when its tool can |  |
 
@@ -35,8 +35,10 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | Request | What it does | Body or query |
 | :-- | :-- | :-- |
 | `GET /api/machine` | This computer and its last two minutes |  |
+| `PUT /api/machine/windows` | How many windows of NEXUS are open and not on the screen. For them alone nothing is measured every second | `hidden` integer |
 | `GET /api/machine/applications` | The programs NEXUS can open, and which well-known program each one is, if any |  |
 | `GET /api/machine/processes` | Programs, grouped by name | `by` `cpu`, `memory`<br>`limit` integer |
+| `GET /api/machine/nexus` | What NEXUS itself takes at this moment: its service, the models that run here, and its window |  |
 | `GET /api/machine/ports` | Who listens on which port |  |
 | `GET /api/machine/history` | Stored readings since a moment | `since` string |
 
@@ -147,12 +149,14 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | :-- | :-- | :-- |
 | `GET /api/phone` | Whether a phone can reach NEXUS, where, and which phones are paired |  |
 | `POST /api/phone/on` | Open the door on the network this computer is on now. Only on that network, until it is turned off |  |
+| `POST /api/phone/network` | Open the page of the Windows settings that says whether this network is private. The user changes it there |  |
 | `POST /api/phone/off` | Close the door, and every connection through it, now. Paired phones stay paired |  |
 | `POST /api/phone/welcome` | Offer the certificate to a phone that does not trust this computer yet, while a phone is being added |  |
 | `DELETE /api/phone/welcome` | Stop offering the certificate |  |
 | `POST /api/phone/pairing` | A new code for one phone. It counts once, for two minutes |  |
 | `DELETE /api/phone/pairing` | Take the code back |  |
-| `POST /api/phone/pairing/answer` | The answer of the desk to a phone that gave the code. Nothing else pairs a phone | `yes` boolean |
+| `POST /api/phone/pairing/answer` | The answer of the desk to a phone that gave the code. Nothing else pairs a phone | `yes` boolean<br>`orders`? boolean |
+| `PATCH /api/phone/phones/{id}` | Let a paired phone give orders, or only watch. It is asked at every message, so it counts at once | `orders` boolean |
 | `DELETE /api/phone/phones/{id}` | Remove a phone. Its key is worth nothing from this moment, and what it had open is closed |  |
 | `POST /api/phone/certificate` | Make a new certificate. Every phone is removed, and has to trust this computer and be paired again | `confirmed` `True` |
 

@@ -267,7 +267,7 @@ async def test_without_the_program_its_page_is_opened(desk: Desk) -> None:
     await desk.ask("play Daft Punk on YouTube")
     assert desk.host.opened == [
         "https://open.spotify.com/search/Daft%20Punk",
-        "https://www.youtube.com/results?search_query=Daft+Punk",
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
     ]
 
 

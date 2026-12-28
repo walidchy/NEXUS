@@ -11,6 +11,7 @@ import pytest
 
 from nexus.phone import door as door_module
 from nexus.phone.pairing import digits
+from nexus.security.policy import AtTheDesk, Mismatch
 from tests.fakes import FakePhone
 from tests.test_phone_link import Desk
 
@@ -28,7 +29,7 @@ class Visit:
             transport=httpx.ASGITransport(app=self.app, client=("127.0.0.1", 40001)), base_url=f"https://{HOST}"
         )
 
-    async def pair(self, phone: FakePhone, yes: bool = True) -> httpx.Response:
+    async def pair(self, phone: FakePhone, yes: bool = True, orders: bool = False) -> httpx.Response:
         """What the page does, step by step, with the click at the desk in the middle."""
         link = self.desk.link
         link.open_pairing()
@@ -38,11 +39,16 @@ class Visit:
         phone.door = asked.json()["door"]
         waiting = {"waiting": asked.json()["waiting"]}
         assert (await self.client.post("/pair/wait", json=waiting)).json() == {"state": "waiting"}
-        link.answer(yes)
+        link.answer(yes, orders)
         answer = await self.client.post("/pair/wait", json=waiting)
         if yes:
             phone.id = answer.json()["phone"]
         return answer
+
+    async def send(self, phone: FakePhone, path: str, body: dict[str, Any] | bytes) -> httpx.Response:
+        """One signed message, the way the page sends it."""
+        content = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        return await self.client.post(path, content=content, headers=phone.header("POST", path, content))
 
 
 @pytest.fixture
@@ -64,6 +70,14 @@ async def phone(visit: Visit) -> FakePhone:
     return found
 
 
+@pytest.fixture
+async def giving(visit: Visit) -> FakePhone:
+    """A phone that may give orders."""
+    found = FakePhone()
+    assert (await visit.pair(found, orders=True)).json()["state"] == "paired"
+    return found
+
+
 # -- the page -------------------------------------------------------------------------------------
 
 
@@ -72,6 +86,7 @@ async def phone(visit: Visit) -> FakePhone:
     [
         ("/", "text/html; charset=utf-8"),
         ("/app.js", "text/javascript; charset=utf-8"),
+        ("/core.js", "text/javascript; charset=utf-8"),
         ("/app.css", "text/css; charset=utf-8"),
         ("/manifest.webmanifest", "application/manifest+json"),
         ("/icon.svg", "image/svg+xml"),
@@ -92,16 +107,16 @@ async def test_the_page_is_served_with_strict_headers(visit: Visit, path: str, k
 
 
 async def test_the_page_says_nothing_about_the_computer_or_its_user(visit: Visit) -> None:
-    for path in ("/", "/app.js", "/app.css", "/manifest.webmanifest"):
+    for path in ("/", "/app.js", "/core.js", "/app.css", "/manifest.webmanifest"):
         body = (await visit.client.get(path)).text
         assert "DESKTOP-Walid" not in body and visit.desk.link.door not in body
 
 
 async def test_the_page_has_no_code_in_it_that_the_policy_would_have_to_allow(visit: Visit) -> None:
     page = (await visit.client.get("/")).text
-    assert '<script src="/app.js" defer></script>' in page
-    assert page.count("<script") == 1 and "onclick" not in page and "style=" not in page and "<style" not in page
-    script = (await visit.client.get("/app.js")).text
+    assert '<script src="/core.js" defer></script>\n<script src="/app.js" defer></script>' in page
+    assert page.count("<script") == 2 and "onclick" not in page and "style=" not in page and "<style" not in page
+    script = (await visit.client.get("/app.js")).text + (await visit.client.get("/core.js")).text
     assert "innerHTML" not in script and "eval(" not in script and "document.write" not in script
     assert "extractable: false" in script or ", false, ['sign']" in script
 
@@ -121,6 +136,8 @@ async def test_the_page_has_no_code_in_it_that_the_policy_would_have_to_allow(vi
         ("OPTIONS", "/state"),
         ("HEAD", "/"),
         ("POST", "/orders"),
+        ("GET", "/order"),
+        ("POST", "/plans"),
         ("GET", "/health"),
         ("GET", "/docs"),
     ],
@@ -345,7 +362,9 @@ async def test_too_many_messages_from_one_address_are_slowed_down(visit: Visit) 
 async def test_a_paired_phone_sees_the_state(visit: Visit, phone: FakePhone) -> None:
     answer = await visit.client.get("/state", headers=phone.header("GET", "/state"))
     assert answer.status_code == 200
-    assert answer.json() == {"computer": "DESKTOP-Walid", "voice": "sleeping", "said": []}
+    picture = answer.json()
+    assert picture.pop("page") == visit.desk.listen.door.app._mark
+    assert picture == {"computer": "DESKTOP-Walid", "voice": "sleeping", "said": [], "orders": False}
     assert answer.headers["cache-control"] == "no-store"
     row = visit.desk.link.phones.all()[0]
     assert row["address"] == "192.168.1.50" and row["seen_at"] is not None and row["counter"] == phone.number
@@ -487,14 +506,20 @@ def _quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(door_module, "GATHER", 0.02)
 
 
-async def test_the_picture_arrives_at_once_and_again_when_it_changes(visit: Visit, phone: FakePhone) -> None:
+async def test_the_picture_arrives_whole_at_once_and_then_only_what_changed_in_it(
+    visit: Visit, phone: FakePhone
+) -> None:
     watching = Watching(visit, phone)
-    assert json.loads(await watching.line()) == {"computer": "DESKTOP-Walid", "voice": "sleeping", "said": []}
+    whole = json.loads(await watching.line())
+    assert set(whole) == {"page", "computer", "voice", "said", "orders"} and whole["voice"] == "sleeping"
     assert watching.status == 200 and watching.headers["content-type"] == "application/x-ndjson"
     assert visit.desk.link.view.phones[0].connected
     visit.desk.picture = {"computer": "DESKTOP-Walid", "voice": "listening", "said": []}
     visit.desk.bus.publish("voice.changed", {})
-    assert json.loads(await watching.line())["voice"] == "listening"
+    assert json.loads(await watching.line()) == {"voice": "listening"}
+    visit.desk.picture = {**visit.desk.picture, "said": [{"by": "nexus", "text": "Done, “صافي”."}]}
+    visit.desk.bus.publish("message.added", {})
+    assert json.loads(await watching.line()) == {"said": [{"by": "nexus", "text": "Done, “صافي”."}]}
     await watching.leave()
     assert not visit.desk.link.view.phones[0].connected
 
@@ -505,6 +530,7 @@ async def test_what_did_not_change_is_not_sent_again(visit: Visit, phone: FakePh
     for _ in range(5):
         visit.desk.bus.publish("machine.vitals", {})
         await asyncio.sleep(0.05)
+    await asyncio.sleep(0.1)
     assert watching.lines.empty()
     # What a phone has no business with does not even wake the door.
     visit.desk.picture = {"computer": "DESKTOP-Walid", "voice": "speaking", "said": []}
@@ -567,14 +593,156 @@ async def test_one_phone_cannot_hold_many_pictures_open(visit: Visit, phone: Fak
     await again.leave()
 
 
-async def test_a_new_line_in_the_conversation_is_read_again(visit: Visit, phone: FakePhone) -> None:
-    forgotten = []
-    visit.desk.link.said = lambda: forgotten.append(1)
+async def test_a_change_after_a_quiet_moment_is_shown_at_once_and_a_storm_is_gathered(
+    visit: Visit, phone: FakePhone, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(door_module, "GATHER", 0.6)
     watching = Watching(visit, phone)
     await watching.line()
-    before = len(forgotten)
-    visit.desk.picture = {"computer": "DESKTOP-Walid", "voice": "sleeping", "said": [{"by": "nexus", "text": "Done."}]}
-    visit.desk.bus.publish("message.added", {})
-    assert json.loads(await watching.line())["said"] == [{"by": "nexus", "text": "Done."}]
-    assert len(forgotten) > before
+    await asyncio.sleep(0.7)
+    began = time.monotonic()
+    for number in range(20):
+        visit.desk.picture = {**visit.desk.picture, "voice": f"state {number}"}
+        visit.desk.bus.publish("answer.piece", {})
+        await asyncio.sleep(0.02)
+    first = json.loads(await watching.line())
+    assert first["voice"] != "state 19", "the first change waited for the others"
+    assert json.loads(await watching.line()) == {"voice": "state 19"}
+    assert time.monotonic() - began >= 0.5 and watching.lines.empty()
+    await watching.leave()
+
+
+async def test_the_page_and_the_picture_carry_the_same_mark(visit: Visit, phone: FakePhone) -> None:
+    """After an update of NEXUS the mark is another one, and a phone that holds the old page loads the new one."""
+    page = (await visit.client.get("/")).text
+    state = (await visit.client.get("/state", headers=phone.header("GET", "/state"))).json()
+    assert len(state["page"]) == 12 and f'data-page="{state["page"]}"' in page
+
+
+# -- orders ---------------------------------------------------------------------------------------
+
+ORDER = {"order": "k3J9x_-0Qw8eRt5y", "text": "start the backend of shop"}
+YES = {"plan": "plan_0123456789ab", "step": "s1", "seal": "a" * 64, "yes": True}
+
+
+async def test_an_order_an_answer_and_a_stop_reach_nexus_with_the_name_of_the_phone(
+    visit: Visit, giving: FakePhone
+) -> None:
+    taken = await visit.send(giving, "/order", {**ORDER, "text": "  شغل ليا المشروع 🚀 "})
+    assert (taken.status_code, taken.json()) == (200, {"state": "taken"})
+    heard = await visit.send(giving, "/answer", YES)
+    assert (heard.status_code, heard.json()) == (200, {"state": "heard"})
+    stopped = await visit.send(giving, "/stop", {"plan": YES["plan"]})
+    assert (stopped.status_code, stopped.json()) == (200, {"state": "stopped"})
+    asked = visit.desk.orders
+    assert asked.given == [("Walid's iPhone", ORDER["order"], "شغل ليا المشروع 🚀")]
+    assert asked.answers == [("Walid's iPhone", YES["plan"], "s1", "a" * 64, True)]
+    assert asked.stopped == [("Walid's iPhone", YES["plan"])]
+
+
+def _nothing_asked(visit: Visit) -> bool:
+    asked = visit.desk.orders
+    return not (asked.given or asked.answers or asked.stopped)
+
+
+@pytest.mark.parametrize(("path", "body"), [("/order", ORDER), ("/answer", YES), ("/stop", {"plan": YES["plan"]})])
+async def test_a_phone_that_may_only_watch_orders_nothing(
+    visit: Visit, phone: FakePhone, path: str, body: dict[str, Any]
+) -> None:
+    answer = await visit.send(phone, path, body)
+    assert (answer.status_code, answer.json()) == (403, {"error": "permission"}) and _nothing_asked(visit)
+
+
+@pytest.mark.parametrize(("path", "body"), [("/order", ORDER), ("/answer", YES), ("/stop", {"plan": YES["plan"]})])
+async def test_an_order_nobody_signed_or_that_was_changed_on_its_way_is_refused(
+    visit: Visit, giving: FakePhone, path: str, body: dict[str, Any]
+) -> None:
+    content = json.dumps(body).encode()
+    assert (await visit.client.post(path, content=content)).status_code == 401
+    signed = giving.header("POST", path, content)
+    changed = await visit.client.post(path, content=content.replace(b"a", b"b"), headers=signed)
+    assert (changed.status_code, changed.json()) == (401, {"error": "unknown"}) and _nothing_asked(visit)
+
+
+async def test_a_copy_of_an_order_counts_once(visit: Visit, giving: FakePhone) -> None:
+    content = json.dumps(ORDER).encode()
+    signed = giving.header("POST", "/order", content)
+    first = await visit.client.post("/order", content=content, headers=signed)
+    copy = await visit.client.post("/order", content=content, headers=signed)
+    assert (first.status_code, copy.status_code) == (200, 409) and len(visit.desk.orders.given) == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/order", {}),
+        ("/order", {"order": ORDER["order"]}),
+        ("/order", {**ORDER, "text": ""}),
+        ("/order", {**ORDER, "text": " \n\t "}),
+        ("/order", {**ORDER, "text": "a" * 2001}),
+        ("/order", {**ORDER, "text": 12}),
+        ("/order", {**ORDER, "order": "short"}),
+        ("/order", {**ORDER, "order": "../../../etc/passwd"}),
+        ("/order", {**ORDER, "conversation": "chat_0123456789ab"}),
+        ("/order", {**ORDER, "channel": "typed"}),
+        ("/answer", {**YES, "yes": "true"}),
+        ("/answer", {**YES, "yes": 1}),
+        ("/answer", {**YES, "seal": "a" * 63}),
+        ("/answer", {**YES, "step": "s1/../s2"}),
+        ("/answer", {**YES, "plan": "plan_1"}),
+        ("/answer", {**YES, "choice": "always"}),
+        ("/stop", {"plan": "*"}),
+        ("/stop", {}),
+        ("/stop", b"[]"),
+        ("/order", b"not json"),
+    ],
+)
+async def test_an_order_of_the_wrong_shape_is_refused_whole(
+    visit: Visit, giving: FakePhone, path: str, body: dict[str, Any] | bytes
+) -> None:
+    answer = await visit.send(giving, path, body)
+    assert (answer.status_code, answer.json()) == (400, {"error": "shape"}) and _nothing_asked(visit)
+
+
+async def test_a_long_message_fits_and_one_that_is_too_long_is_not_read(visit: Visit, giving: FakePhone) -> None:
+    long = "🙂" * 2000
+    assert (await visit.send(giving, "/order", {**ORDER, "text": long})).status_code == 200
+    assert visit.desk.orders.given[0][2] == long
+    assert (await visit.send(giving, "/order", {**ORDER, "text": "🙂" * 2600})).status_code == 413
+    # Only an order may be that long.
+    assert (await visit.send(giving, "/stop", b" " * 5000)).status_code == 413
+    assert len(visit.desk.orders.given) == 1
+
+
+async def test_a_flood_of_orders_is_slowed_down(visit: Visit, giving: FakePhone) -> None:
+    codes = [
+        (await visit.send(giving, "/order", {**ORDER, "order": f"order-number-{number:04}"})).status_code
+        for number in range(14)
+    ]
+    assert codes[:10] == [200] * 10 and set(codes[11:]) == {429}
+
+
+async def test_what_cannot_be_answered_is_said_in_one_word(visit: Visit, giving: FakePhone) -> None:
+    asked = visit.desk.orders
+    asked.problem = AtTheDesk("This step needs a yes at the computer.")
+    desk = await visit.send(giving, "/answer", YES)
+    assert (desk.status_code, desk.json()) == (403, {"error": "desk"})
+    asked.problem = Mismatch("This step is not waiting for an answer.")
+    late = await visit.send(giving, "/answer", YES)
+    assert (late.status_code, late.json()) == (410, {"error": "late"})
+    # Whatever goes wrong inside stays inside: a phone hears that it did not work, and nothing else.
+    asked.problem = RuntimeError("C:\\Users\\someone\\secret.txt")
+    failed = await visit.send(giving, "/order", ORDER)
+    assert (failed.status_code, failed.json()) == (500, {"error": "failed"})
+
+
+async def test_the_desk_says_what_a_phone_may_do_while_it_watches(visit: Visit, phone: FakePhone) -> None:
+    watching = Watching(visit, phone)
+    assert json.loads(await watching.line())["orders"] is False
+    assert visit.desk.link.allow(phone.id, True)
+    assert json.loads(await watching.line()) == {"orders": True}
+    assert (await visit.send(phone, "/order", ORDER)).status_code == 200
+    assert visit.desk.link.allow(phone.id, False)
+    assert json.loads(await watching.line()) == {"orders": False}
+    assert (await visit.send(phone, "/order", ORDER)).status_code == 403
     await watching.leave()

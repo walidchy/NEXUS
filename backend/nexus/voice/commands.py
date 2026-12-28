@@ -5,7 +5,7 @@ such as “stop the backend”, is an order like any other.
 
 Six of them end something, and they are not the same thing:
 
-    quiet   NEXUS stops talking, for good or until it has been told something. What it is doing goes on.
+    quiet   NEXUS stops talking, or waits with what it has to say. What it is doing goes on.
     stop    It stops talking, and what it is doing or asking is cancelled.
     halt    The emergency stop: every plan ends, and every program NEXUS started.
     sleep   The conversation is over. NEXUS waits for its name again.
@@ -64,11 +64,12 @@ _SAID: dict[Word, str] = {
         eteins toi|eteins|desactive toi|ferme toi|ferme la fenetre|ferme ta fenetre|cache toi|disparais|va t'en
         tfi|tfa|tfi rasek|ttfa|tefi|tefi rasek|sedd rasek|sedd|sedd la fenetre|ghber|khtafi|sir f7alek|sir b7alek""",
     "quiet": """stop talking|stop speaking|be quiet|quiet|silence|shut up|hush|enough talking
-        wait|wait a second|wait a moment|wait a minute|hold on|hang on|one second|one moment|just a second|just a moment
-        tais toi|chut|arrete de parler
-        attends|attend|attendez|attends une seconde|attends un peu|attends un instant|une seconde|un instant|deux secondes
-        sket|skout|baraka mn lhedra|baraka mn hedra
-        tsenna|tsna|stenna|tsenna chwiya|tsenna wa7ed d9i9a|wa7ed d9i9a|blati|sber|sber chwiya""",
+        wait|wait a moment|wait a minute|wait a second|hold on|hang on|one moment|one second|let me finish|let me think
+        just a second|just a moment
+        tais toi|chut|arrete de parler|attends|attends un peu|attends une seconde|une seconde|un instant|laisse moi finir
+        attend|attendez|attends un instant|deux secondes
+        sket|skout|baraka mn lhedra|baraka mn hedra|tsenna|tsna|sber|blati|blati chwiya|khellini nkemmel
+        stenna|tsenna chwiya|tsenna wa7ed d9i9a|wa7ed d9i9a|sber chwiya""",
     "stop": """stop|stop it|stop there|stop that|enough|that's enough|cancel|cancel that|cancel it|cancel this|abort
         arrete|arrete toi|arrete ca|ca suffit|annule|annule ca
         7bes|wqef|w9ef|baraka|7bes dakchi|lghi|lghi dakchi|annuli|annuli dakchi

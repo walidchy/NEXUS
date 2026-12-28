@@ -23,6 +23,10 @@ class Rating(NamedTuple):
     why: str
 
 
+# `git`, and `git -C "C:\\dev\\shop"`, `git --no-pager`: what stands before the verb changes nothing about it.
+_GIT = r"\bgit(?:\.exe)?\s+(?:-\S+\s+(?:\"[^\"]*\"\s+|'[^']*'\s+|[^-\s\"']\S*\s+)?)*"
+
+
 def _any(*patterns: str) -> re.Pattern[str]:
     return re.compile("|".join(f"(?:{pattern})" for pattern in patterns), re.IGNORECASE)
 
@@ -146,11 +150,11 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\bfind\b[^;&|]*\s-(delete|exec\s+rm)\b",
             # A mirror takes away what the first folder does not have. With an empty one, that is everything.
             r"\brobocopy(\.exe)?\b[^;&|]*\s/(mir|purge)\b",
-            r"\bgit\s+(clean|rm)\b",
-            r"\bgit\s+reset\b[^;&|]*--hard",
-            r"\bgit\s+(checkout|restore)\s+(--\s+)?\.",
-            r"\bgit\s+branch\s+-D\b",
-            r"\bgit\s+stash\s+(drop|clear)\b",
+            _GIT + r"(clean|rm)\b",
+            _GIT + r"reset\b[^;&|]*--hard",
+            _GIT + r"(checkout|restore)\s+(--\s+)?\.",
+            _GIT + r"branch\s+-D\b",
+            _GIT + r"stash\s+(drop|clear)\b",
             r"\bdrop\s+(table|database|schema)\b",
             r"\btruncate\b",
             r"\bdocker\s+(rm|rmi|volume\s+rm|system\s+prune|image\s+prune|container\s+prune)\b",
@@ -216,7 +220,7 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\bcurl\b[^;&|]*\s(-[a-z]*[dFT]\b|--data\S*|--form\S*|--upload-file|-X\s*(post|put|patch|delete)\b|--request\s+(post|put|patch|delete)\b)",
             r"\b(iwr|irm|invoke-webrequest|invoke-restmethod)\b[^;&|]*-(method\s+(post|put|patch|delete)|body|infile|form)\b",
             r"\bwget\b[^;&|]*--(post|method|body)",
-            r"\bgit\s+push\b",
+            _GIT + r"push\b",
             r"\b(npm|pnpm|yarn)\s+publish\b",
             r"\btwine\s+upload\b",
             r"\bcargo\s+publish\b",
@@ -406,9 +410,13 @@ _RUNS_A_FILE = re.compile(
 )
 
 
+# “Add the password page” is what a commit is called, and touches no password. With a `$` in it the shell reads it.
+_MESSAGE = re.compile(r"(\bgit\s+commit\b[^;&|\n]*?\s(?:-a?m|--message)[=\s]+)(?:\"[^\"$`]*\"|'[^']*')", re.I)
+
+
 def rate(command: str) -> Rating:
     """The highest cost that any part of the line can have."""
-    text = _RUNS_A_FILE.sub("run_a_file(", command.strip())
+    text = _RUNS_A_FILE.sub("run_a_file(", _MESSAGE.sub(r"\1message", command.strip()))
     for pattern, why in _NEVER:
         if pattern.search(text):
             return Rating(Risk.PROHIBITED, why)
@@ -424,6 +432,21 @@ def rate(command: str) -> Rating:
 _SCRIPTS = frozenset(
     {".py", ".pyw", ".sh", ".bash", ".zsh", ".bat", ".cmd", ".ps1", ".js", ".mjs", ".cjs", ".vbs", ".rb", ".pl"}
 )
+
+
+# A push of what is committed, to the server the project has, and nothing else: no force, no other place, nothing deleted.
+_PLAIN_PUSH = re.compile(
+    r"git(?:\s+-C\s+(?:\"[^\"]+\"|[^\s\"]+))?\s+push(?:\s+(?:-u|--set-upstream))?(?:\s+\w[\w./-]*){0,2}"
+)
+_PARTS = re.compile(r"\s*(?:&&|\|\||;|\n)\s*")
+
+
+def only_pushes(command: str) -> bool:
+    """Whether the one thing in this line that cannot be taken back is a plain `git push`."""
+    parts = [part for part in _PARTS.split(command.strip()) if part]
+    pushes = [part for part in parts if _PLAIN_PUSH.fullmatch(part)]
+    others = [part for part in parts if part not in pushes]
+    return bool(pushes) and all(rate(part).risk in {Risk.READ_ONLY, Risk.SENSITIVE} for part in others)
 
 
 def rate_script(code: str) -> Rating:

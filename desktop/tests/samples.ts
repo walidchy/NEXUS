@@ -2,7 +2,7 @@ import type { Message, Plan, Step } from '@/lib/types'
 
 export const step = (id: string, more: Partial<Step> = {}): Step => ({
   id, tool: 'service.start', title: `Step ${id}`, needs: [], risk: 'low', scope_label: 'PostgreSQL', fingerprint: `print-${id}`, decision: 'ask', reason: '',
-  rememberable: true, allowed: false, state: 'pending', attempts: 0, summary: '', error: null, hint: null, evidence: [], undoable: false, started_at: null, finished_at: null, ...more,
+  rememberable: true, spreads: '', within: '', allowed: false, state: 'pending', attempts: 0, summary: '', error: null, hint: null, evidence: [], undoable: false, started_at: null, finished_at: null, ...more,
 })
 
 export const plan = (steps: Step[], more: Partial<Plan> = {}): Plan => ({

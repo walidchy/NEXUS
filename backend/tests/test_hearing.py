@@ -109,6 +109,12 @@ async def test_the_engine_is_given_the_sound_and_nothing_else(bench: Bench) -> N
         ("حل ليا يوتوب", "حل ليا يوتوب", "ary"),  # without the marker
         ("Open Spotify", "Open Spotify", "en"),
         ("language DarijaDarija is a language", "Darija is a language", "en"),
+        # A whole sentence in another language is marked with that one. It used to stay: “language EnglishOpen Chrome”.
+        ("language EnglishPlease open Chrome.", "Please open Chrome.", "en"),
+        ("language EnglishEnglish is easy", "English is easy", "en"),
+        ("language FrenchOuvre mes téléchargements", "Ouvre mes téléchargements", "fr"),
+        ("language ArabicPlay some music", "Play some music", "en"),
+        ("language None", "", "en"),
         ("language Darija", "", "en"),  # silence, a cough, a fan
         ("", "", "en"),
         ("language Darija ... ", "", "en"),

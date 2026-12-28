@@ -1,7 +1,7 @@
 {
   "name": "NEXUS",
   "short_name": "NEXUS",
-  "description": "What NEXUS is doing on your computer.",
+  "description": "NEXUS on your computer, from your phone.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

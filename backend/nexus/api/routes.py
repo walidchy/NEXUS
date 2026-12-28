@@ -19,6 +19,7 @@ from nexus.domain.workflow import AutomationError, Workflow
 from nexus.infrastructure import sound
 from nexus.infrastructure.database import RestoreError
 from nexus.infrastructure.detect import git_state
+from nexus.infrastructure.hosts import Application, HostError
 from nexus.infrastructure.machine import Machine
 from nexus.phone.link import LinkError, View
 from nexus.providers import ModelError
@@ -195,6 +196,16 @@ async def machine(request: Request) -> dict[str, Any]:
     }
 
 
+class Windows(Body):
+    hidden: int = Field(ge=0, le=9)
+
+
+@router.put("/machine/windows", tags=["machine"], status_code=204)
+async def windows(request: Request, body: Windows) -> None:
+    """How many windows of NEXUS are open and not on the screen. For them alone nothing is measured every second."""
+    nexus(request).monitor.windows_hidden(body.hidden)
+
+
 @router.get("/machine/applications", tags=["machine"])
 async def applications(request: Request) -> list[dict[str, Any]]:
     """The programs NEXUS can open, and which well-known program each one is, if any."""
@@ -214,6 +225,13 @@ async def processes(
     """Programs, grouped by name."""
     rows = await asyncio.to_thread(nexus(request).monitor.machine.processes, limit, by)
     return [row.model_dump() for row in rows]
+
+
+@router.get("/machine/nexus", tags=["machine"])
+async def own(request: Request) -> list[dict[str, Any]]:
+    """What NEXUS itself takes at this moment: its service, the models that run here, and its window."""
+    parts = await asyncio.to_thread(nexus(request).monitor.machine.own)
+    return [part.model_dump() for part in parts]
 
 
 @router.get("/machine/ports", tags=["machine"])
@@ -891,6 +909,16 @@ async def phone_on(request: Request) -> dict[str, Any]:
         raise HTTPException(409, str(error)) from error
 
 
+@router.post("/phone/network", tags=["phone"], status_code=204)
+async def phone_network(request: Request) -> None:
+    """Open the page of the Windows settings that says whether this network is private. The user changes it there."""
+    page = Application(id="network", name="the settings of the network", path="ms-settings:network")
+    try:
+        await nexus(request).box.host.launch(page)
+    except HostError as error:
+        raise HTTPException(409, str(error)) from error
+
+
 @router.post("/phone/off", tags=["phone"])
 async def phone_off(request: Request) -> dict[str, Any]:
     """Close the door, and every connection through it, now. Paired phones stay paired."""
@@ -929,15 +957,30 @@ async def phone_pairing_over(request: Request) -> dict[str, Any]:
 
 class Answer(Body):
     yes: bool
+    # Whether it may give orders, and not only watch.
+    orders: bool = False
 
 
 @router.post("/phone/pairing/answer", tags=["phone"])
 async def phone_pairing_answer(request: Request, body: Answer) -> dict[str, Any]:
     """The answer of the desk to a phone that gave the code. Nothing else pairs a phone."""
     try:
-        return _phone(nexus(request).phone.answer(body.yes))
+        return _phone(nexus(request).phone.answer(body.yes, body.orders))
     except LinkError as error:
         raise HTTPException(409, str(error)) from error
+
+
+class PhoneMay(Body):
+    orders: bool
+
+
+@router.patch("/phone/phones/{id}", tags=["phone"])
+async def phone_may(request: Request, id: str, body: PhoneMay) -> dict[str, Any]:
+    """Let a paired phone give orders, or only watch. It is asked at every message, so it counts at once."""
+    link = nexus(request).phone
+    if not link.allow(id, body.orders):
+        raise HTTPException(404, "This phone is not paired any more.")
+    return _phone(link.view)
 
 
 @router.delete("/phone/phones/{id}", tags=["phone"], status_code=204)

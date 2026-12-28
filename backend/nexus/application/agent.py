@@ -75,9 +75,10 @@ from nexus.tools.shell import missed, table_it_cannot_read
 
 log = logging.getLogger(__name__)
 Tell = Callable[[str | None], None]
-# How far one task may go. A model that has not finished by then is asked to say where it stands.
-MAX_ROUNDS = 24
-MAX_SECONDS = 20 * 60.0
+# How far one task may go. A model that has not finished by then is asked to say where it stands. A small one goes round
+# in circles long before; a strong one that builds something in a project reads, writes and tries it for a long while.
+MAX_ROUNDS, MAX_ROUNDS_STRONG = 24, 60
+MAX_SECONDS, MAX_SECONDS_STRONG = 20 * 60.0, 45 * 60.0
 # How often in a row, with nothing changed in between, one tool may fail before it is closed for the task.
 MAX_FAILURES = 3
 # The longest thing a model writes in one go is a file: a quarter of what it can hold, within these bounds. One that
@@ -157,6 +158,8 @@ class Agent:
         self._registry, self._planner, self._runner, self._mind = registry, planner, runner, mind
         self._box, self._audit, self._bus = box, audit, bus
         self._tell: dict[str, Tell | None] = {}
+        # What is written of an answer so far, by its conversation, for whoever looks while it is being written.
+        self.writing: dict[str, str] = {}
         # Called each time the model starts to think, so whoever shows the state can show it.
         self.thinking: Callable[[], None] = lambda: None
 
@@ -175,7 +178,14 @@ class Agent:
         return instructions.opening(self._box, model.needs_help)
 
     async def _as_asked(
-        self, model: LanguageModel, language: Language, before: list[Turn], asked: str, tools: list[Offer], spoken: bool
+        self,
+        model: LanguageModel,
+        language: Language,
+        before: list[Turn],
+        asked: str,
+        tools: list[Offer],
+        spoken: bool,
+        away: bool = False,
     ) -> Turn:
         """The request, the way this model is given it.
 
@@ -183,7 +193,7 @@ class Agent:
         of the words beside it, it says one in the other well. So it does that first, in one short line, and is then
         asked in French.
         """
-        manner = instructions.manner(language, spoken, model.needs_help, asked)
+        manner = instructions.manner(language, spoken, model.needs_help, asked, away)
         if not model.needs_help:
             return {"role": "user", "content": f"{manner}\n\n{asked}"}
         days = counted(asked, now().astimezone().date())
@@ -249,6 +259,7 @@ class Agent:
             return await self._work(plan, history, spoken)
         finally:
             self._tell.pop(plan.id, None)
+            self.writing.pop(plan.conversation, None)
 
     async def _work(self, plan: Plan, history: list[Turn], spoken: bool) -> Told:
         told, began, model = Told(), time.perf_counter(), self._mind.model
@@ -281,7 +292,8 @@ class Agent:
         if model.needs_help:
             before = [{**turn, "content": _in_short(turn["content"])} for turn in before[-_BEFORE[0] :]]
         before = [*self.opening(model), *before]
-        request = await self._as_asked(model, task.plan.language, before, asked, task.tools, task.spoken)
+        language, away = task.plan.language, task.plan.origin.channel == "phone"
+        request = await self._as_asked(model, language, before, asked, task.tools, task.spoken, away)
         task.talk = [*before, request]
 
     async def _go_on(self, task: _Task) -> None:
@@ -300,9 +312,12 @@ class Agent:
         # An answer given earlier in this conversation may quote a page that was read then.
         earlier = told.outside = any(turn["content"].startswith(_QUOTE) for turn in task.history[:-1])
         outside = False
+        rounds, seconds = (
+            (MAX_ROUNDS, MAX_SECONDS) if task.model.needs_help else (MAX_ROUNDS_STRONG, MAX_SECONDS_STRONG)
+        )
         while True:
-            if told.rounds >= MAX_ROUNDS or time.perf_counter() - task.began > MAX_SECONDS:
-                told.stopped = "steps" if told.rounds >= MAX_ROUNDS else "time"
+            if told.rounds >= rounds or time.perf_counter() - task.began > seconds:
+                told.stopped = "steps" if told.rounds >= rounds else "time"
                 work.append({"role": "user", "content": STOP})
                 told.text = await self._last_words(task)
                 return
@@ -509,6 +524,7 @@ class Agent:
                     said, task.shown = len(ready), True
                 if not task.spoken:
                     task.shown = True
+                    self.writing[plan.conversation] = self.writing.get(plan.conversation, "") + piece
                     self._bus.publish("answer.piece", {"conversation": plan.conversation, "text": piece})
             else:
                 calls.append(piece)
@@ -532,8 +548,9 @@ class Agent:
 
     def _begin_again(self, task: _Task) -> None:
         if not task.spoken:
-            notice = f"{task.told.notice}\n\n" if task.told.notice else ""
-            self._bus.publish("answer.piece", {"conversation": task.plan.conversation, "text": notice, "again": True})
+            notice, chat = f"{task.told.notice}\n\n" if task.told.notice else "", task.plan.conversation
+            self.writing[chat] = notice
+            self._bus.publish("answer.piece", {"conversation": chat, "text": notice, "again": True})
 
     async def _last_words(self, task: _Task) -> str:
         """One more turn, in which the model has nothing left to do but talk.

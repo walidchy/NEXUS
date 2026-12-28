@@ -17,6 +17,7 @@ from nexus.infrastructure import sound
 from nexus.infrastructure.sound import BLOCK
 from nexus.voice.claps import Claps
 from nexus.voice.echo import Echo
+from nexus.voice.ending import Ending
 from nexus.voice.wake import DETECTORS, MODELS, RATE, Ears, Listener, heads
 
 _QUIET = np.random.default_rng(7).normal(0, 40, RATE * 3).astype(np.int16)
@@ -72,6 +73,19 @@ def _phrases() -> str:
     if listener.hear(_QUIET) is not None:
         raise ValueError("heard its name in a quiet room")
     return f"loaded ({', '.join(names)}), silent in a quiet room"
+
+
+def _ending() -> str:
+    ending = Ending(MODELS / "ending.onnx")
+    ending.load()
+    began = time.perf_counter()
+    chance = ending.chance(_QUIET.astype(np.float32) / 32768)
+    took = 1000 * (time.perf_counter() - began)
+    if chance is None:
+        raise FileNotFoundError("the network that hears whether a sentence is over is not part of this build")
+    if not 0 <= chance <= 1:
+        raise ValueError(f"unexpected output {chance}")
+    return f"one look takes {took:.0f} ms"
 
 
 def _cost() -> str:
@@ -134,7 +148,7 @@ def _phone() -> str:
 
     if not PAGE.is_file():
         raise FileNotFoundError("the page with the certificate is not part of this build")
-    found = pages()
+    found, _ = pages()
     identity = Identity.create("selftest")
     identity.context("192.168.1.20")
     return f"{len(found)} files of the page, a certificate was made and loaded"
@@ -159,6 +173,7 @@ def run() -> list[Check]:
         _tried("Sound to numbers", True, _embedding),
         _tried("Two claps", True, _claps),
         _tried("Wake phrases", True, _phrases),
+        _tried("End of a sentence", True, _ending),
         _tried("Cost of waiting for a call", False, _cost),
         _tried("Its own voice taken away", True, _own_voice),
         # On Windows the sound system comes with NEXUS. Elsewhere it belongs to the computer.

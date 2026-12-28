@@ -11,8 +11,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import psutil
-
+from nexus.infrastructure import hardware
 from nexus.infrastructure.leash import Leash, before_start
 
 
@@ -51,11 +50,13 @@ class Engine:
 def launch(folder: Path, leash: Leash, weights: Path, context: int, *more: str) -> Engine:
     """Start it. It answers as soon as the model is read, which the caller waits for."""
     key, port = secrets.token_urlsafe(24), _free_port()
+    writing, reading = threads(hardware.cores())
     arguments = [
         *("--model", str(weights)),
         *("--host", "127.0.0.1", "--port", str(port)),
-        *("--ctx-size", str(context), "--threads", str(_threads()), "--parallel", "1"),
-        *("--jinja", "--no-webui", "--log-disable", "--no-warmup"),
+        *("--ctx-size", str(context), "--parallel", "1"),
+        *("--threads", str(writing), "--threads-batch", str(reading)),
+        *("--jinja", "--no-webui", "--log-disable", "--no-warmup", "--metrics"),
         # Whole conversations that are over, up to eight gigabytes of them, unless it is told not to.
         *("--cache-ram", "0"),
         *more,
@@ -63,7 +64,9 @@ def launch(folder: Path, leash: Leash, weights: Path, context: int, *more: str) 
     # The key goes through the environment. A command line can be read by other programs.
     environment = {**os.environ, "LLAMA_API_KEY": key, "LD_LIBRARY_PATH": str(folder)}
     environment.pop("NEXUS_TOKEN", None)
-    # It works while the user waits for it, so it gets its ordinary share of the processor.
+    # It works while the user waits for it, so it gets its ordinary share of the processor. With a lower priority it is
+    # reported to stay on the slow cores of a processor that has two kinds. That its threads may use the fast ones,
+    # although they belong to no window, the engine tells Windows by itself.
     flags = 0
     if sys.platform == "win32":
         flags = subprocess.CREATE_NO_WINDOW
@@ -84,9 +87,26 @@ def launch(folder: Path, leash: Leash, weights: Path, context: int, *more: str) 
     return Engine(process, f"http://127.0.0.1:{port}", key)
 
 
-def _threads() -> int:
-    everything = os.cpu_count() or 2
-    return max(2, (psutil.cpu_count(logical=False) or 2) - 1) if everything > 4 else everything
+def threads(cores: hardware.Cores) -> tuple[int, int]:
+    """How many threads write an answer, and how many read what comes before it.
+
+    Reading ends sooner with every core that helps, and one is left to the rest of the computer. Writing goes through
+    the whole model for every word, so with a few fast cores it already waits for the memory, and more of them would
+    keep the processor busy for little. A slow core does about half of what a fast one does: two of them stand in for
+    each fast one that is missing. More than half of the processor is never taken.
+
+    A small processor needs all it has: with three threads of four it wrote 0.84 times as fast (`scripts/threads.py`).
+    """
+    if cores.threads <= 4:
+        return cores.threads, cores.threads
+    reading = max(2, cores.all - 1)
+    fast = min(cores.fast, _FEW)
+    writing = fast + min(cores.slow, 2 * (_FEW - fast))
+    return max(2, min(writing, reading, cores.threads // 2)), reading
+
+
+# So many fast cores write.
+_FEW = 4
 
 
 def _free_port() -> int:

@@ -97,8 +97,12 @@ class Fihria:
 
     pack: ClassVar[str] = "ears-darija"
     called: ClassVar[str] = "fihrIA-ASR"
-    # In front of every text, and stuck to it: “language DarijaOpen Spotify”.
-    _MARK = "language Darija"
+    # In front of every text, and stuck to it: “language DarijaOpen Spotify”. For a whole sentence in English it says
+    # “language English”, in 10 of 32 recordings of people who spoke it.
+    _MARK = re.compile(
+        r"^\s*language\s+(?:None|Darija|Arabic|English|French|Spanish|Portuguese|Italian|German|Dutch|Turkish|Persian"
+        r"|Hindi|Indonesian|Malay|Russian|Chinese|Cantonese|Japanese|Korean|[A-Z][a-z]+(?=[A-Z\s\u0600-\u06ff]|$))"
+    )
     _PATIENCE = 60.0
 
     def __init__(self, downloads: Downloads) -> None:
@@ -166,7 +170,7 @@ class Fihria:
         except (httpx.HTTPError, ValueError, LookupError, TypeError) as error:
             self.close()  # the next sentence starts it anew
             raise VoiceError("The hearing did not answer. Say it once more.") from error
-        return " ".join(text.strip().removeprefix(self._MARK).split())
+        return " ".join(self._MARK.sub("", text, count=1).split())
 
     def close(self) -> None:
         engine, self._engine = self._engine, None

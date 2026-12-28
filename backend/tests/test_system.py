@@ -349,9 +349,8 @@ def test_real_readings_make_sense() -> None:
     assert 0 <= reading.cpu <= 100
     assert 0 < reading.memory <= 100
     assert reading.uptime > 0
-    assert any(
-        row.name.startswith("python") or row.name.startswith("pytest") for row in machine.processes(500, "memory")
-    )
+    # Whoever asks is NEXUS, and is listed under that name and not under the one of its program.
+    assert [row.name for row in machine.processes(500, "memory") if row.own] == ["NEXUS"]
 
 
 async def test_the_owner_of_a_port(nexus: Nexus, drive, shop: str) -> None:

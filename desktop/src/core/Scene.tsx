@@ -39,6 +39,9 @@ const loud = (): boolean => {
   return sum > 0.05
 }
 
+/** The phases in which a model may be at work on this computer, and take turns away that the graphics card would give. */
+const AT_WORK = new Set<Phase>(['understanding', 'planning', 'executing', 'verifying'])
+
 interface Pace { phase: Phase; preset: Preset; still: boolean; count: number; core: Synapse; onLag: () => void }
 
 /**
@@ -49,15 +52,16 @@ interface Pace { phase: Phase; preset: Preset; still: boolean; count: number; co
 function Ticker({ phase, preset, still, count, core, onLag }: Pace) {
   const invalidate = useThree((state) => state.invalidate)
   useEffect(() => {
-    const { resting, working } = PRESETS[preset]
+    const { resting, working, lag } = PRESETS[preset]
     const until = performance.now() + 1400
     let last = 0
     let frame = 0
-    const slow = watch()
+    const slow = watch(lag)
     const tick = (now: number): void => {
       frame = requestAnimationFrame(tick)
       if (still && now > until) return cancelAnimationFrame(frame)
-      if (slow(now) && preset === 'balanced') onLag()
+      // A smaller net is drawn at the first sign. The 3D picture is given up only for what the graphics card cannot do.
+      if (slow(now) && (preset === 'balanced' || !AT_WORK.has(phase))) onLag()
       const lively = phase === 'listening' || now < stirred.until || core.stirred || loud()
       if (now - last < 1000 / (lively ? working : document.hasFocus() ? resting : ASIDE) - 2) return
       last = now

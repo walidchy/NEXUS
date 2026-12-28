@@ -41,10 +41,15 @@ export const took = (from: string | null, to: string | null): string => {
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 
-export const time = (value: string | number): string => clock.format(new Date(value))
+export function time(value: string | number): string {
+  const moment = new Date(value)
+  return Number.isNaN(moment.getTime()) ? '' : clock.format(moment)
+}
 
+/** A moment that is none leaves an empty place. It is no reason to take the whole screen down. */
 export function when(value: string | number, now = Date.now()): string {
   const moment = new Date(value)
+  if (Number.isNaN(moment.getTime())) return ''
   const apart = now - moment.getTime()
   if (apart >= 0 && apart < 45_000) return 'now'
   if (apart >= 0 && apart < 3_600_000) return `${Math.max(1, Math.round(apart / 60_000))} min ago`

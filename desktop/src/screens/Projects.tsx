@@ -152,11 +152,11 @@ export default function Projects() {
   return (
     <Screen
       title="Projects"
-      lead={found.data.length ? `${plural(found.data.length, 'project')}${alive ? `, ${alive} running` : ''}. Found by reading manifests, never by running anything.` : 'Found by reading manifests, never by running anything.'}
+      lead={`${found.data.length ? `${plural(found.data.length, 'project')}${alive ? `, ${alive} running` : ''}. ` : ''}What you open in VS Code or Cursor comes here by itself. Its files are read, and nothing is run.`}
       actions={found.data.length > 0 && <><IconButton icon={RefreshCw} label="Look again" onClick={() => void again()} /><AddFolder onDone={reload} /></>}
     >
       {!project ? (
-        <Empty title="Where do you keep your code?" action={<AddFolder first onDone={reload} />}>NEXUS reads package files, compose files and settings to learn how each project runs.</Empty>
+        <Empty title="Where do you keep your code?" action={<AddFolder first onDone={reload} />}>Give the folder that holds your projects, or open one of them in your code editor.</Empty>
       ) : (
         <div className="grid items-start gap-8 lg:grid-cols-[17rem_minmax(0,1fr)]">
           <ul className="grid gap-0.5" aria-label="Projects">

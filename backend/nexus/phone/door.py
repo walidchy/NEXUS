@@ -8,19 +8,21 @@ become known, which are behind the code on the screen (`pairing`).
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from starlette.types import Receive, Scope, Send
 
 from nexus.phone import messages
 from nexus.phone.pairing import Refused
 from nexus.security.limits import RateLimiter
+from nexus.security.policy import AtTheDesk, Mismatch
 
 if TYPE_CHECKING:
     from nexus.phone.link import PhoneLink
@@ -28,15 +30,25 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 PAGE = Path(__file__).parent / "page"
 MAX_BODY = 4096
+# An order may be a long message: this many letters, which are up to four bytes each.
+MAX_ORDER = 2000
 HEARTBEAT = 15.0
-# How long changes are gathered into one picture: a phone is never sent more than one a second.
-GATHER = 1.0
+# A phone is sent at most one picture in this time. What changes in between comes with the next one.
+GATHER = 0.5
 STREAMS, STREAMS_EACH = 8, 2
 # What makes the picture on a phone change.
 _WATCHED = frozenset(
-    {"machine.vitals", "plan.changed", "plan.finished", "message.added", "phase.changed", "voice.changed"}
+    {
+        "machine.vitals",
+        "plan.changed",
+        "plan.finished",
+        "message.added",
+        "answer.piece",
+        "phase.changed",
+        "voice.changed",
+        "phone.changed",
+    }
 )
-_SAID = frozenset({"message.added"})
 _KINDS = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -48,6 +60,7 @@ _KINDS = {
 _FILES = {
     "/": "index.html",
     "/app.js": "app.js",
+    "/core.js": "core.js",
     "/app.css": "app.css",
     "/manifest.webmanifest": "manifest.webmanifest",
     "/icon.svg": "icon.svg",
@@ -69,7 +82,7 @@ _ALWAYS = [
 
 
 class _Body(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class Pair(_Body):
@@ -83,15 +96,43 @@ class Wait(_Body):
     waiting: str = Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
+_Plan = Annotated[str, StringConstraints(pattern=r"^plan_[0-9a-f]{12}$")]
+
+
+class Give(_Body):
+    # The name the phone gives this order. The same name again is the same order, and it is carried out once.
+    order: str = Field(pattern=r"^[A-Za-z0-9_-]{16,64}$")
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_ORDER)]
+
+
+class Answer(_Body):
+    plan: _Plan
+    step: str = Field(pattern=r"^s[0-9]{1,3}$")
+    # The mark of exactly what was on the screen of the phone.
+    seal: str = Field(pattern=r"^[0-9a-f]{64}$")
+    yes: bool
+
+
+class Stop(_Body):
+    plan: _Plan
+
+
 class _Refusal(Exception):
     def __init__(self, status: int, error: str, **more: Any) -> None:
         super().__init__(error)
         self.status, self.body = status, {"error": error, **more}
 
 
-def pages() -> dict[str, tuple[bytes, bytes]]:
-    """The page, read once. A request never touches a file, so no path can lead out of the folder."""
-    return {path: (_KINDS[Path(name).suffix].encode(), (PAGE / name).read_bytes()) for path, name in _FILES.items()}
+def pages() -> tuple[dict[str, tuple[bytes, bytes]], str]:
+    """The page, read once, and the mark of this version of it.
+
+    A request never touches a file, so no path can lead out of the folder. The page carries its own mark, and every
+    picture carries the mark of the page that belongs to it: after an update of NEXUS a phone loads the new one.
+    """
+    files = {path: (PAGE / name).read_bytes() for path, name in _FILES.items()}
+    mark = hashlib.sha256(b"".join(files.values())).hexdigest()[:12]
+    files["/"] = files["/"].replace(b'data-page=""', f'data-page="{mark}"'.encode())
+    return {path: (_KINDS[Path(name).suffix].encode(), files[path]) for path, name in _FILES.items()}, mark
 
 
 class Door:
@@ -105,14 +146,18 @@ class Door:
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._link, self._came_from, self._hosts, self._clock = link, came_from, hosts, clock
-        self._pages = pages()
+        self._pages, self._mark = pages()
         self._calls = RateLimiter(per_second=4, burst=30)
         self._pairings = RateLimiter(per_second=0.5, burst=8)
+        self._orders = RateLimiter(per_second=0.5, burst=10)
         self._streams: dict[str, int] = {}
         self._asks: dict[tuple[str, str], Callable[[Scope, Receive, str], Awaitable[Any]]] = {
             ("POST", "/pair"): self._pair,
             ("POST", "/pair/wait"): self._wait,
             ("GET", "/state"): self._state,
+            ("POST", "/order"): self._order,
+            ("POST", "/answer"): self._say_yes_or_no,
+            ("POST", "/stop"): self._stop,
             ("POST", "/bye"): self._bye,
         }
 
@@ -207,10 +252,44 @@ class Door:
             raise _Refusal(403, "permission")
         return phone
 
+    def _picture(self, id: str) -> dict[str, Any]:
+        """What this phone may see at this moment. The desk can change that while it watches."""
+        phone = self._link.phones.get(id)
+        return {"page": self._mark, **self._link.sight(id, phone is not None and "order" in phone["permissions"])}
+
     async def _state(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
-        self._known(scope, address)
-        self._link.said()
-        return self._link.sight()
+        return self._picture(str(self._known(scope, address)["id"]))
+
+    async def _order(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
+        """Hand an order to NEXUS. What becomes of it is in the pictures that follow."""
+        body = await _body(scope, receive, 5 * MAX_ORDER)
+        phone = self._known(scope, address, body, may="order")
+        asked = _parsed(Give, body)
+        if not self._orders.allow(str(phone["id"])):
+            raise _Refusal(429, "slow")
+        try:
+            await self._link.orders.give(phone, asked.order, asked.text)
+        except Exception:
+            log.exception("An order from a phone could not be taken")
+            raise _Refusal(500, "failed") from None
+        return {"state": "taken"}
+
+    async def _say_yes_or_no(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
+        body = await _body(scope, receive)
+        phone, answer = self._known(scope, address, body, may="order"), _parsed(Answer, body)
+        try:
+            self._link.orders.answer(phone, answer.plan, answer.step, answer.seal, answer.yes)
+        except AtTheDesk:
+            raise _Refusal(403, "desk") from None
+        except Mismatch:
+            raise _Refusal(410, "late") from None
+        return {"state": "heard"}
+
+    async def _stop(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
+        body = await _body(scope, receive)
+        phone = self._known(scope, address, body, may="order")
+        stopped = await self._link.orders.stop(phone, _parsed(Stop, body).plan)
+        return {"state": "stopped" if stopped else "over"}
 
     async def _bye(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
         """A phone takes itself off the list. It can remove nobody else."""
@@ -219,7 +298,7 @@ class Door:
         return {"state": "removed"}
 
     async def _stream(self, scope: Scope, receive: Receive, send: Send, address: str) -> None:
-        """The same picture, sent again each time it changes, until the phone goes or is removed."""
+        """The same picture, whole once, and then what changes in it, until the phone goes or is removed."""
         phone = self._known(scope, address)
         id = str(phone["id"])
         if sum(self._streams.values()) >= STREAMS or self._streams.get(id, 0) >= STREAMS_EACH:
@@ -244,7 +323,7 @@ class Door:
                     continue
 
             ways = [
-                asyncio.ensure_future(self._tell(send)),
+                asyncio.ensure_future(self._tell(send, id)),
                 asyncio.ensure_future(goodbye()),
                 asyncio.ensure_future(removed.wait()),
             ]
@@ -262,38 +341,39 @@ class Door:
                 del self._streams[id]
             self._link.left(id, removed)
 
-    async def _tell(self, send: Send) -> None:
-        last, sent = "", 0.0
+    async def _tell(self, send: Send, id: str) -> None:
+        shown: dict[str, str] = {}
         moment = asyncio.get_running_loop().time
-        self._link.said()
+        sent = moment() - HEARTBEAT
         async with self._link.bus.subscribe(watching=True) as queue:
             while True:
-                line = json.dumps(self._link.sight(), ensure_ascii=False, separators=(",", ":"))
+                looked = moment()
+                parts = {name: _written(part) for name, part in self._picture(id).items()}
+                new = [f"{_written(name)}:{part}" for name, part in parts.items() if shown.get(name) != part]
                 body = None
-                if line != last:
-                    body = line.encode() + b"\n"
-                elif moment() - sent >= HEARTBEAT:
+                if new:
+                    body = "{" + ",".join(new) + "}\n"
+                elif looked - sent >= HEARTBEAT:
                     # An empty line says "still here": the phone knows the link is alive, and so does the gate.
-                    body = b"\n"
+                    body = "\n"
                 if body is not None:
                     try:
-                        await send({"type": "http.response.body", "body": body, "more_body": True})
+                        await send({"type": "http.response.body", "body": body.encode(), "more_body": True})
                     except OSError:
                         return
-                    last, sent = line, moment()
+                    shown, sent = parts, moment()
                 with contextlib.suppress(TimeoutError):
                     async with asyncio.timeout(max(0.2, HEARTBEAT - (moment() - sent))):
-                        while True:
-                            event = await queue.get()
-                            if event.type in _SAID:
-                                self._link.said()
-                            if event.type in _WATCHED:
-                                break
-                    # Many changes at once make one picture, and never more than one a second.
-                    await asyncio.sleep(GATHER)
+                        while (await queue.get()).type not in _WATCHED:
+                            continue
+                    # The first change after a quiet moment is shown at once. Many of them make one picture.
+                    await asyncio.sleep(max(0.05, GATHER - (moment() - looked)))
                     while not queue.empty():
-                        if queue.get_nowait().type in _SAID:
-                            self._link.said()
+                        queue.get_nowait()
+
+
+def _written(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def _headers(scope: Scope) -> dict[str, str]:
@@ -307,10 +387,10 @@ def _parsed[T: BaseModel](model: type[T], body: bytes) -> T:
         raise _Refusal(400, "shape") from None
 
 
-async def _body(scope: Scope, receive: Receive) -> bytes:
+async def _body(scope: Scope, receive: Receive, most: int = MAX_BODY) -> bytes:
     """What was sent, counted as it arrives: the length a sender claims is not believed."""
     claimed = _headers(scope).get("content-length", "0")
-    if not claimed.isdigit() or int(claimed) > MAX_BODY:
+    if not claimed.isdigit() or int(claimed) > most:
         raise _Refusal(413, "large")
     parts, size = [], 0
     while True:
@@ -318,7 +398,7 @@ async def _body(scope: Scope, receive: Receive) -> bytes:
         if message["type"] != "http.request":
             raise _Refusal(400, "shape")
         size += len(message.get("body", b""))
-        if size > MAX_BODY:
+        if size > most:
             raise _Refusal(413, "large")
         parts.append(message.get("body", b""))
         if not message.get("more_body"):

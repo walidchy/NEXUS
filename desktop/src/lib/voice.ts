@@ -235,8 +235,10 @@ export async function speak(text: string, language: Language): Promise<void> {
 /** Reads an answer aloud when the question was spoken, or when the window is only the core. */
 export function voiceAnswer(message: Message): void {
   const { settings, voice, messages, immersive } = useStore.getState()
-  if (message.role !== 'nexus' || !settings?.voice.speak || !voice?.voice) return
+  if (message.role !== 'nexus' || !message.text || !settings?.voice.speak || !voice?.voice) return
   const asked = messages.findLast((other) => other.role === 'user')
+  // Whoever wrote from the phone reads the answer there. Nothing is said to an empty room.
+  if (asked?.channel === 'phone') return
   // What was said to the service, the service answers aloud itself.
   if (native() && (asked?.channel === 'voice' || isAwake(useStore.getState().assistant))) return
   if (asked?.channel === 'voice' || immersive) void speak(message.text, message.language)

@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MotionGlobalConfig } from 'motion/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Assistant } from '@/lib/types'
-import { shell } from '@/lib/shell'
 import { Overlay, rest, shownText } from '@/overlay/Overlay'
+import { small } from '@/overlay/window'
 import { receive, useStore } from '@/state/store'
 import { message, plan, step } from './samples'
 
@@ -33,7 +33,7 @@ describe('the small window', () => {
     vi.useFakeTimers()
     // What leaves the screen is gone at once: no frame is drawn here that could finish a fade.
     MotionGlobalConfig.skipAnimations = true
-    hide = vi.spyOn(shell, 'hide').mockResolvedValue()
+    hide = vi.spyOn(small, 'leave').mockResolvedValue()
     useStore.setState({ link: 'live', phase: 'idle', voice: { available: true, ears: true, voice: true, native: true, people: [] } })
     render(<Overlay />)
   })
@@ -83,6 +83,8 @@ describe('the small window', () => {
     await pass(60_000)
     expect(stage()).toBe('here')
     expect(screen.getByRole('button', { name: 'Allow once' })).toBeTruthy()
+    act(() => receive({ type: 'plan.changed', at: '', data: plan([step('1', { state: 'waiting', title: 'Write a.html', spreads: 'files', within: '/home/me/shop' })], { state: 'waiting' }) }))
+    expect(screen.getByRole('button', { name: 'Allow in this task' })).toBeTruthy()
   })
 
   it('leaves soon after “go to sleep”', async () => {
@@ -159,6 +161,7 @@ describe('what the card says', () => {
     expect(shownText(true, thinking, 'Chrome is open.')).toEqual({ text: '“open chrome”', heard: true })
     expect(shownText(true, assistant('speaking', { heard: 'open chrome', said: 'Chrome' }), 'Chrome is open.')).toEqual({ text: 'Chrome', heard: false })
     expect(shownText(true, assistant('listening'), 'Chrome is open.')).toEqual({ text: '', heard: true })
+    expect(shownText(true, assistant('hearing', { heard: 'open the' }), 'Chrome is open.')).toEqual({ text: '“open the”', heard: true })
   })
   it('stays longer for a longer answer, and never more than twenty seconds', () => {
     expect(rest('Yes?')).toBeLessThan(rest('Memory is at 20%, 6.2 GB are free. python uses the most, 1.3 GB.'))

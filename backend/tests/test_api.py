@@ -1,5 +1,6 @@
 """The local service: closed to everyone but its own window."""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -11,10 +12,12 @@ from sqlalchemy import text
 from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from nexus.api.app import create_app
+from nexus.api.app import create_app, told
 from nexus.api.guard import Guard
 from nexus.api.routes import router
 from nexus.bootstrap import Nexus
+from nexus.infrastructure.hosts import HostError
+from tests.fakes import FakeHost
 
 TOKEN = "t" * 43
 AUTH = {"authorization": f"Bearer {TOKEN}"}
@@ -247,6 +250,32 @@ async def test_the_emergency_stop(client: httpx.AsyncClient, nexus: Nexus) -> No
     assert nexus.runner.active == []
 
 
+async def test_the_page_of_windows_about_the_network_is_opened_when_somebody_asks(
+    client: httpx.AsyncClient, nexus: Nexus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert isinstance(nexus.box.host, FakeHost)
+    assert (await client.post("/api/phone/network")).status_code == 204
+    assert nexus.box.host.opened == ["network"]
+
+    async def fails(_: object) -> None:
+        raise HostError("This only works on Windows.")
+
+    monkeypatch.setattr(nexus.box.host, "launch", fails)
+    refused = await client.post("/api/phone/network")
+    assert (refused.status_code, refused.json()["detail"]) == (409, "This only works on Windows.")
+
+
+async def test_the_end_of_a_connection_is_no_error_and_everything_else_is(caplog: pytest.LogCaptureFixture) -> None:
+    loop = asyncio.get_running_loop()
+    # As Windows tells it when a window or a browser was closed.
+    noise = "Exception in callback _ProactorBasePipeTransport._call_connection_lost()"
+    told(loop, {"message": noise, "exception": ConnectionResetError(10054, "closed by the remote host")})
+    assert caplog.records == []
+    told(loop, {"message": noise, "exception": ValueError("a real one")})
+    told(loop, {"message": "Task exception was never retrieved", "exception": ConnectionResetError(10054, "x")})
+    assert [record.levelname for record in caplog.records] == ["ERROR", "ERROR"]
+
+
 async def test_backup_and_restore(client: httpx.AsyncClient, nexus: Nexus) -> None:
     name = (await client.post("/api/backups")).json()["name"]
     await client.patch("/api/settings", json={"interface": {"name": "Walid"}})
@@ -291,7 +320,6 @@ async def test_unexpected_errors_do_not_show_their_insides(
 
 def test_events_reach_the_window(tmp_path: Path) -> None:
     from nexus.bootstrap import build
-    from tests.fakes import FakeHost
 
     app = create_app(build(tmp_path / "data", host=FakeHost()), TOKEN)
     with (

@@ -23,9 +23,11 @@ LIMITS = {"cpu": 92.0, "memory": 92.0, "disk": 95.0, "battery": 15.0}
 HOLD_SECONDS = 60
 # How long the readings of every minute are kept, for the charts of the Machine screen.
 READINGS_KEPT = timedelta(days=7)
-# A window is open: once a second. Nobody is looking: every ten seconds is enough for alerts.
+# Somebody sees the readings: once a second. Nobody is looking: every ten seconds is enough for alerts.
 WATCHED, UNWATCHED = 1.0, 10.0
 CLEAR_MARGIN = 5.0
+# What a part of NEXUS is called when it is the one that keeps the computer busy.
+_PARTS = {"service": "its service", "model": "the model that runs on this computer", "window": "its window"}
 
 
 class Alarm:
@@ -83,6 +85,8 @@ class Monitor:
         self._minute: list[Vitals] = []
         self._minute_key = ""
         self.observers: list[Callable[[Vitals], None]] = []
+        self._hidden = 0
+        self._back = asyncio.Event()
 
     @property
     def latest(self) -> Vitals:
@@ -93,19 +97,34 @@ class Monitor:
         self.history.append(vitals)
         return vitals
 
+    @property
+    def watched(self) -> bool:
+        """Whether somebody can see the readings. A hidden window listens to the news like one on the screen."""
+        return self._bus.watchers > self._hidden
+
+    def windows_hidden(self, count: int) -> None:
+        """So many windows of NEXUS are open and not on the screen. The shell, which hides them, says so."""
+        self._hidden = count
+        if self.watched:
+            self._back.set()
+
     async def watch(self) -> None:
         while True:
             try:
                 vitals = await asyncio.to_thread(self.sample)
                 self._bus.publish("machine.vitals", vitals)
                 self._store(vitals)
-                self._check(vitals)
+                for name, value in self._check(vitals):
+                    await self._raise(name, value)
                 for observer in self.observers:
                     observer(vitals)
             except Exception:
                 log.exception("A reading of the machine failed")
-            # NEXUS listens to its own events all day. Only somebody who looks at the readings needs them every second.
-            await asyncio.sleep(WATCHED if self._bus.watchers else UNWATCHED)
+            # NEXUS listens to its own events all day. Only somebody who looks at the readings needs them every second,
+            # and whoever comes back to them does not wait until the pause is over.
+            self._back.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._back.wait(), WATCHED if self.watched else UNWATCHED)
 
     def _store(self, vitals: Vitals) -> None:
         """One averaged row per minute, so a week of history stays small."""
@@ -127,9 +146,11 @@ class Monitor:
         self._minute_key = key
         self._minute.append(vitals)
 
-    def _check(self, vitals: Vitals) -> None:
+    def _check(self, vitals: Vitals) -> list[tuple[str, float]]:
+        """The readings that have just been past their limit for long enough to be worth a word."""
         if not self._settings.current.alerts.enabled:
-            return
+            return []
+        raised: list[tuple[str, float]] = []
         readings: list[tuple[str, float | None, bool]] = [
             ("cpu", vitals.cpu, True),
             ("memory", vitals.memory, True),
@@ -146,11 +167,12 @@ class Monitor:
             clear = value < limit - CLEAR_MARGIN if above else value > limit + CLEAR_MARGIN
             change = alarm.update(over, clear, vitals.at)
             if change == "raised":
-                self._raise(name, value)
+                raised.append((name, value))
             elif change == "cleared":
                 self._bus.publish("machine.recovered", {"reading": name, "value": value})
+        return raised
 
-    def _raise(self, name: str, value: float) -> None:
+    async def _raise(self, name: str, value: float) -> None:
         titles = {
             "cpu": f"The processor has been at {value:.0f}% for a while",
             "memory": f"Memory is at {value:.0f}%",
@@ -159,10 +181,12 @@ class Monitor:
         }
         body = ""
         if name in {"cpu", "memory"}:
-            busiest = self.machine.processes(limit=1, by=name)
-            if busiest:
-                share = busiest[0].cpu if name == "cpu" else busiest[0].memory
-                body = f"{busiest[0].name} uses {share:.0f}%."
+            for top in await self.busiest(name, limit=1):
+                share = top.cpu if name == "cpu" else top.memory
+                body = f"{top.name} uses {share:.0f}%."
+                if top.own and (parts := await asyncio.to_thread(self.machine.own)):
+                    most = max(parts, key=lambda part: part.cpu if name == "cpu" else part.memory_bytes)
+                    body = f"NEXUS itself uses {share:.0f}%, most of it for {_PARTS[most.part]}."
         note = self._notifications.add("alert", titles[name], body, {"reading": name, "value": value})
         self._bus.publish("notification", note)
         self._bus.publish("machine.alert", {"reading": name, "value": value})

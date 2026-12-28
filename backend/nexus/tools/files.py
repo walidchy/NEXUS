@@ -100,6 +100,8 @@ _NO_TEXT = frozenset(
         *("mp3", "mp4", "wav", "ogg", "mov", "avi", "mkv", "zip", "rar", "7z", "gz", "exe", "dll", "msi", "lnk"),
     }
 )
+# What is only read. A page or a script can do something when it is opened.
+_TO_READ = frozenset({"txt", "md", "csv", "docx", "xlsx"})
 # Files that have a name and no ending.
 _WITHOUT_ENDING = frozenset({"readme", "license", "makefile", "dockerfile", "changelog", "procfile"})
 
@@ -114,7 +116,14 @@ def _scope(box: Toolbox, *said: str, change: bool = True) -> Scope:
         key="files:" + "|".join(folders),
         label=", ".join(str(path) for path in paths),
         outside=change and not all(box.places.own(path) for path in paths),
+        within=_within(box, *paths) if change else "",
     )
+
+
+def _within(box: Toolbox, *paths: Path) -> str:
+    """The one project or folder a change stays in. Nothing for the user's whole folder, and for two places."""
+    grounds = {box.places.ground(path) for path in paths}
+    return str(*grounds) if len(grounds) == 1 and box.places.home not in grounds else ""
 
 
 def _downloaded(box: Toolbox, path: Path) -> bool:
@@ -375,6 +384,7 @@ class FolderParams(Params):
 class FilesFolder(Tool[FolderParams]):
     name = "files.folder"
     risk = Risk.SENSITIVE
+    spreads = "files"
     summary = (
         "Make an empty folder, like Work or Photos 2026. `place` is the folder it goes in: a path, or documents, "
         "desktop, downloads. A name like notes.txt or app.py is a file: make it with files.write."
@@ -395,7 +405,15 @@ class FilesFolder(Tool[FolderParams]):
             path = self._path(params, box)
         except Forbidden as error:
             return Scope(key=f"files:{params.place}", label=params.name, forbidden=str(error))
-        return Scope(key=f"files:{path.parent}", label=str(path), outside=not box.places.own(path))
+        return Scope(
+            key=f"files:{path.parent}",
+            label=str(path),
+            outside=not box.places.own(path),
+            within=_within(box, path.parent),
+        )
+
+    def adds(self, params: FolderParams, box: Toolbox) -> bool:
+        return True
 
     async def satisfied(self, params: FolderParams, box: Toolbox) -> Outcome | None:
         path = self._path(params, box)
@@ -482,6 +500,7 @@ class MoveParams(Params):
 class FilesMove(Tool[MoveParams]):
     name = "files.move"
     risk = Risk.SENSITIVE
+    spreads = "files"
     summary = (
         "Move a file or folder: `destination` is the folder it goes to, like Pictures. Or rename it: `name` is the new "
         "name, like final.txt. For many files at once, `path` is their folder and `only` says which: images, videos, "
@@ -932,6 +951,7 @@ class WriteParams(Params):
 class FilesWrite(Tool[WriteParams]):
     name = "files.write"
     risk = Risk.SENSITIVE
+    spreads = "files"
     summary = (
         "Make a file with this text in it: notes.txt, script.py, index.html. For Word name it like letter.docx (# for "
         "a heading, ** for bold), and for Excel table.xlsx, with the text as rows of CSV. mode create is for a new "
@@ -947,6 +967,10 @@ class FilesWrite(Tool[WriteParams]):
 
     def scope(self, params: WriteParams, box: Toolbox) -> Scope:
         return _scope(box, params.path)
+
+    def adds(self, params: WriteParams, box: Toolbox) -> bool:
+        path = box.places.locate(params.path, change=True)
+        return params.mode == "create" and path.suffix[1:].casefold() in _TO_READ and not path.exists()
 
     async def satisfied(self, params: WriteParams, box: Toolbox) -> Outcome | None:
         path = box.places.locate(params.path, change=True)
@@ -1073,6 +1097,7 @@ class EditParams(Params):
 class FilesEdit(Tool[EditParams]):
     name = "files.edit"
     risk = Risk.SENSITIVE
+    spreads = "files"
     summary = (
         "Change one place in a text file: `old` is the exact text that is there now, copied from what you read, "
         "and `new` takes its place. With `old` empty, `new` is added at the end. The rest of the file stays as it is."
@@ -1168,6 +1193,7 @@ class CopyParams(Params):
 class FilesCopy(Tool[CopyParams]):
     name = "files.copy"
     risk = Risk.SENSITIVE
+    spreads = "files"
     summary = (
         "Copy a file or folder. `destination` is the folder it goes to, like Desktop, and the copy keeps its name. "
         "Write a new name after the folder only if the user gave one. `only` takes many files, as in files.move. "
@@ -1190,7 +1216,7 @@ class FilesCopy(Tool[CopyParams]):
             landing = box.places.locate(destination, change=True)
         except Forbidden as error:
             return scope.model_copy(update={"forbidden": str(error)})
-        return scope.model_copy(update={"outside": not box.places.own(landing)})
+        return scope.model_copy(update={"outside": not box.places.own(landing), "within": _within(box, landing)})
 
     async def run(self, params: CopyParams, box: Toolbox) -> Outcome:
         origin = box.places.locate(params.path)

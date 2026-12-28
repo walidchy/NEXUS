@@ -8,8 +8,8 @@ import pytest
 
 from nexus.bootstrap import Nexus, build
 from nexus.domain.language.known import program_of
-from nexus.infrastructure.hosts.base import Application
-from nexus.infrastructure.hosts.windows import WindowsHost
+from nexus.infrastructure.hosts.base import Application, HostError
+from nexus.infrastructure.hosts.windows import WindowsHost, _installed, behind
 from tests.fakes import FakeHands, FakeHost
 
 STORE = "shell:AppsFolder\\"
@@ -194,3 +194,99 @@ async def test_the_window_can_list_what_can_be_opened(tmp_path: Path) -> None:
     assert {"id": "calculatrice", "name": "Calculatrice", "program": "calculator"} in found
     assert {"id": "paramètres", "name": "Paramètres", "program": "settings"} in found
     nexus.database.close()
+
+
+# -- the program behind a name ----------------------------------------------------------------------
+
+
+def shortcut(target: str, wide: bool = False) -> bytes:
+    """The parts of a Windows shortcut that say where it leads, laid out as Microsoft describes them ([MS-SHLLINK])."""
+    head = 0x24 if wide else 0x1C
+    volume, plain = bytes(16), target.encode("cp1252", "replace") + b"\0"
+    at = head + len(volume)
+    named = [head, 1, head, at, 0, at + len(plain) - 1]
+    if wide:
+        named += [at + len(plain), at + len(plain)]
+    body = b"".join(number.to_bytes(4, "little") for number in named) + volume + plain
+    body += (target + "\0").encode("utf-16-le") if wide else b""
+    info = (len(body) + 4).to_bytes(4, "little") + body
+    items = b"\x02\x00\x00\x00"  # a list of places, which is skipped by its length
+    header = b"\x4c\0\0\0" + bytes(16) + (0b11).to_bytes(4, "little") + bytes(52)
+    return header + len(items).to_bytes(2, "little") + items + info
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_a_shortcut_says_which_program_it_starts(tmp_path: Path, wide: bool) -> None:
+    program = tmp_path / ("Éditeur.exe" if wide else "Editor.exe")
+    program.write_bytes(b"MZ")
+    link = tmp_path / "Editor.lnk"
+    link.write_bytes(shortcut(str(program), wide))
+    assert behind(link) == str(program)
+    program.unlink()
+    assert behind(link) is None, "a program that is gone is not started"
+
+
+@pytest.mark.parametrize("content", [b"", b"\x4c\0\0\0", bytes(200), shortcut("x")[:90]])
+def test_a_broken_shortcut_leads_nowhere(tmp_path: Path, content: bytes) -> None:
+    link = tmp_path / "Broken.lnk"
+    link.write_bytes(content)
+    assert behind(link) is None and behind(tmp_path / "gone.lnk") is None and behind(tmp_path / "x.exe") is None
+
+
+@pytest.fixture
+def folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folders in which Windows keeps programs, and nothing in the path."""
+    for name, place in (("LOCALAPPDATA", "local"), ("ProgramFiles", "all"), ("ProgramFiles(x86)", "old")):
+        (tmp_path / place).mkdir()
+        monkeypatch.setenv(name, str(tmp_path / place))
+    monkeypatch.setattr("nexus.infrastructure.hosts.windows._told_to_windows", lambda file: None)
+    monkeypatch.setattr("nexus.infrastructure.hosts.windows.shutil.which", lambda name: None)
+    return tmp_path
+
+
+def test_an_editor_is_found_although_its_command_is_not_in_the_path(
+    folders: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The box “Add to PATH” was not ticked, or NEXUS started with Windows and sees an older path."""
+    looks: list[int] = []
+    monkeypatch.setattr("nexus.infrastructure.hosts.windows._installed", lambda: looks.append(1) or _installed())
+    host = WindowsHost()
+    assert host.editor() is None and host.editor("cursor") is None
+    assert len(looks) == 1, "one look through these folders answers for every editor"
+    monkeypatch.setattr("nexus.infrastructure.hosts.windows._LOOKS_AGAIN", 0)
+    code = folders / "local" / "Programs" / "Microsoft VS Code" / "code.exe"
+    code.parent.mkdir(parents=True)
+    code.write_bytes(b"MZ")
+    assert host.editor() == (str(code), "VS Code") and host.editor("code") == host.editor("VS Code") == host.editor()
+    assert host.editor("cursor") is None
+    code.unlink()
+    assert host.editor() is None, "an editor that was removed is not remembered"
+
+
+async def test_a_browser_is_started_with_the_page_and_not_through_its_shortcut(
+    folders: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[list[str]] = []
+
+    async def spawn(self: WindowsHost, argv: list[str], cwd: Path | None = None) -> int:
+        started.append(argv)
+        return 1
+
+    monkeypatch.setattr(WindowsHost, "spawn", spawn)
+    chrome = folders / "all" / "Google" / "Chrome" / "Application" / "chrome.exe"
+    chrome.parent.mkdir(parents=True)
+    chrome.write_bytes(b"MZ")
+    page = 'https://example.org/a?b=1" --flag'
+    await WindowsHost().open_address(page, Application("google chrome", "Google Chrome", "C:\\x\\Google Chrome.lnk"))
+    assert started == [[str(chrome), page]], "one argument, whatever stands in it"
+    # One that NEXUS has no name for is found through its shortcut.
+    other = folders / "Surf.exe"
+    other.write_bytes(b"MZ")
+    link = folders / "Surf.lnk"
+    link.write_bytes(shortcut(str(other)))
+    await WindowsHost().start_with(Application("surf", "Surf", str(link)), "https://example.org/")
+    assert started[-1] == [str(other), "https://example.org/"]
+    with pytest.raises(HostError, match="Edge was not found"):
+        await WindowsHost().start_with(Application("microsoft edge", "Microsoft Edge", "x.lnk"), "https://example.org/")
+    with pytest.raises(HostError, match="Only web addresses"):
+        await WindowsHost().open_address("file:///c:/x", Application("google chrome", "Google Chrome", "x.lnk"))

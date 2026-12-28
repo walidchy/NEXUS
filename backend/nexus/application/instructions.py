@@ -9,6 +9,7 @@ works, what it never does, and what the words mean that come back from a tool.
 
 import platform
 import re
+from pathlib import Path
 
 from nexus.domain.clock import now
 from nexus.domain.language.glossary import meanings
@@ -149,13 +150,13 @@ def note(box: Toolbox) -> str:
         lines.append(f"New code projects go in {settings.project_roots[0]}.")
     if projects:
         # The name of a project is written in its files, by whoever made it. Here it would be read as an
-        # instruction, so nothing but a name gets through.
+        # instruction, so nothing but a name gets through, and nothing but a path that looks like one.
         listed = "; ".join(
             f"{project.id} ({_only_a_name(project.name)}: "
-            f"{', '.join(task.role for task in project.tasks) or 'no parts'})"
+            f"{', '.join(task.role for task in project.tasks) or 'no parts'}{_there(project.path, box.places.home)})"
             for project in projects[:12]
         )
-        lines.append(f"My projects, by id: {listed}.")
+        lines.append(f"My projects by id, and first the one I used last: {listed}.")
     known = [
         row["content"] for row in box.memory.recall("", limit=8, touch=False) if row["type"] in {"fact", "preference"}
     ]
@@ -164,19 +165,33 @@ def note(box: Toolbox) -> str:
     return str(redact("\n".join(lines)))
 
 
-def manner(language: Language, spoken: bool, small: bool = False, asked: str = "") -> str:
+def manner(language: Language, spoken: bool, small: bool = False, asked: str = "", away: bool = False) -> str:
     """How this one answer is to be given. It stands before the request: after it, a small model wrote it again
     at the end of its answer.
 
     `small` is for a model that runs on a laptop. It writes Darija badly and French well, which the same user
     reads. A strong one writes it, in Arabic letters when they will be read aloud: the voice was made for them.
+    `away` is for a request from a phone: whoever wrote it does not see the screen of the computer.
     """
     named = {Language.ENGLISH: _ENGLISH, Language.FRENCH: _FRENCH}.get(language)
     if named is None:
         named = _darija(spoken, asked) if not small else "simple French"
     if spoken:
-        return f"Answer in {named}, in one or two short sentences that will be read aloud."
-    return f"Answer in {named}, in a few short sentences, unless a long text is asked for."
+        told = f"Answer in {named}, in one or two short sentences that will be read aloud."
+        return told if small else f"{told} {_HEARD}"
+    told = f"Answer in {named}, in a few short sentences, unless a long text is asked for."
+    return f"{told} {_AWAY}" if away else told
+
+
+# Somebody with an accent asks for one thing, one word of it is written as another, and something else is done.
+_HEARD = (
+    "The request was spoken, and a word of it may be written wrongly: where one makes no sense, take the one that sounds "
+    "like it and does, such as the name of a program, a site or a project here."
+)
+_AWAY = (
+    "It was sent from a phone, away from the computer: what you find out has to stand in your answer, and something is "
+    "opened on the computer only when that is what was asked."
+)
 
 
 def _darija(spoken: bool, asked: str) -> str:
@@ -193,6 +208,14 @@ def in_darija(asked: str) -> str:
 
 def _system() -> str:
     return {"Windows": "Windows", "Darwin": "macOS"}.get(platform.system(), platform.system())
+
+
+def _there(path: str, home: Path) -> str:
+    """Where a project is, the way a path is written here. Nothing, for a folder that is called like a sentence."""
+    place = Path(path)
+    shown = place.relative_to(home) if home in place.parents else place
+    plain = all(re.fullmatch(r"[\w.+#@()&\\:/ -]{1,60}", part) and len(part.split()) <= 5 for part in shown.parts)
+    return f", in {shown.as_posix()}" if plain else ""
 
 
 def _only_a_name(said: str) -> str:

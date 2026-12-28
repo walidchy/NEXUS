@@ -4,7 +4,8 @@
 # here, the way the window starts it. Phone Link is turned on through the door the window uses, and then everything
 # a phone does is done here over the network card of this machine: the certificate is fetched and compared, the
 # connection is checked by Windows against that certificate and nothing else, a key is made, the phone is paired,
-# it reads the state with signed messages, it is removed, and the door is closed again.
+# it reads the state with signed messages, it gives an order that only reads once it may, it is removed, and the door
+# is closed again.
 #
 # It is not a phone. What iOS does with the certificate, and what the firewall of Windows does with another
 # device, is not tried here.
@@ -232,6 +233,25 @@ try {
     'refused: 409 for the copy, 401 without a signature and for another message, 404 for a route of the window'
   }
 
+  Check 'A phone that may only watch gives no order, and one that may gives it once and reads the answer' {
+    $body = @{ order = 'windows-played-this-1'; text = 'what time is it?' } | ConvertTo-Json -Compress
+    $refused = Door $phoneBrowser POST /order $body (Signed POST /order $body)
+    if ($refused.status -ne 403 -or $refused.said.error -ne 'permission') { throw "a phone that may only watch was answered $($refused.status) $($refused.text)" }
+    $null = Ask PATCH "/phone/phones/$($script:phone)" @{ orders = $true }
+    # The answer to the first one is lost on its way, so the phone sends the same order again.
+    foreach ($try in 1..2) {
+      $given = Door $phoneBrowser POST /order $body (Signed POST /order $body)
+      if ($given.status -ne 200) { throw "the order was answered $($given.status) $($given.text)" }
+    }
+    $lines = { @((Door $phoneBrowser GET /state '' (Signed GET /state '')).said.said) }
+    if (-not (Until { @((& $lines) | Where-Object { $_.by -eq 'nexus' -and $_.text -match '\d\d?[:h.]\d\d' }).Count } 20)) { throw "no time came back: $((& $lines) | ConvertTo-Json -Compress)" }
+    $asked = @((& $lines) | Where-Object { $_.by -eq 'user' })
+    if ($asked.Count -ne 1) { throw "the order is in the conversation $($asked.Count) times" }
+    $orders = @((Ask GET '/audit?kind=phone') | Where-Object { $_.kind -eq 'phone.order' })
+    if ($orders.Count -ne 1) { throw "the log has $($orders.Count) orders" }
+    "403 while it may only watch, then: $(@((& $lines) | Where-Object { $_.by -eq 'nexus' })[-1].text)"
+  }
+
   Check 'Removed at the desk, it is a stranger at once' {
     $null = Ask DELETE "/phone/phones/$($script:phone)"
     $after = Door $phoneBrowser GET /state '' (Signed GET /state '')
@@ -263,6 +283,6 @@ finally {
 
 Get-Content check-phone.json
 $failed = @($results | Where-Object { -not $_.ok })
-if ($results.Count -lt 10) { throw "Only $($results.Count) of 10 checks ran" }
+if ($results.Count -lt 11) { throw "Only $($results.Count) of 11 checks ran" }
 if ($failed) { throw "$($failed.Count) of $($results.Count) did not work: $(($failed | ForEach-Object { $_.check }) -join ', ')" }
 Write-Host "All $($results.Count) worked in the installed program"

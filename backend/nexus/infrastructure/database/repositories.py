@@ -75,6 +75,20 @@ class Conversations(Repository):
             )
             return _message(row)
 
+    def rewrite(self, id: str, body: str, language: str) -> dict[str, Any] | None:
+        """Another text for a line that is there already: the sentence behind it went on. What NEXUS answered to the
+        first half of it goes."""
+        with self.database.session() as session:
+            row = session.get(Message, id)
+            if row is None:
+                return None
+            later = Message.created_at >= row.created_at
+            session.execute(
+                delete(Message).where(Message.conversation_id == row.conversation_id, Message.role == "nexus", later)
+            )
+            row.text, row.language = body, language
+            return _message(row)
+
     def messages(self, conversation: str, limit: int = 200) -> list[dict[str, Any]]:
         with self.database.session() as session:
             rows = session.scalars(
@@ -85,6 +99,14 @@ class Conversations(Repository):
                 .limit(limit)
             ).all()
             return [_message(row) for row in reversed(rows)]
+
+    def last(self, id: str | None = None) -> tuple[str, str] | None:
+        """The latest conversation, or this one if it is still there, and when something was last said in it."""
+        query = select(Conversation.id, Conversation.updated_at)
+        query = query.where(Conversation.id == id) if id else query.order_by(Conversation.updated_at.desc()).limit(1)
+        with self.database.session() as session:
+            row = session.execute(query).first()
+            return (row[0], row[1]) if row else None
 
     def recent(self, limit: int = 50) -> list[dict[str, Any]]:
         with self.database.session() as session:
@@ -277,9 +299,13 @@ def _step(row: ExecutionStep) -> Step:
 
 
 class Projects(Repository):
+    # Under this name the settings keep the folders of projects that were removed: NEXUS does not find them again.
+    _LEFT_OUT = "projects.left_out"
+
     def save(self, project: Project) -> Project:
         """Add a project or refresh it. Entries the user edited keep their values."""
         with self.database.session() as session:
+            self._leave_out(session, project.path, False)
             row = session.scalars(select(ProjectRow).where(ProjectRow.path == project.path)).one_or_none()
             if row is None:
                 id = self._free_id(session, project.id)
@@ -340,6 +366,11 @@ class Projects(Repository):
             rows = session.scalars(select(ProjectRow).order_by(ProjectRow.used_at.desc().nulls_last(), ProjectRow.name))
             return [_project(row) for row in rows]
 
+    def paths(self) -> tuple[str, ...]:
+        """Only where they are, for whoever asks at every step."""
+        with self.database.session() as session:
+            return tuple(session.scalars(select(ProjectRow.path).order_by(ProjectRow.path)))
+
     def get(self, id: str) -> Project | None:
         with self.database.session() as session:
             row = session.get(ProjectRow, id)
@@ -362,9 +393,12 @@ class Projects(Repository):
             session.flush()
             return _project(row)
 
-    def touch(self, id: str) -> None:
+    def touch(self, id: str, at: str | None = None) -> None:
+        """It was used now, or at this moment. What was used later since then stays so."""
+        at = at or stamp()
+        older = ProjectRow.used_at.is_(None) | (ProjectRow.used_at < at)
         with self.database.session() as session:
-            session.execute(update(ProjectRow).where(ProjectRow.id == id).values(used_at=stamp()))
+            session.execute(update(ProjectRow).where(ProjectRow.id == id, older).values(used_at=at))
 
     def last_used(self) -> str | None:
         with self.database.session() as session:
@@ -380,8 +414,21 @@ class Projects(Repository):
             row = session.get(ProjectRow, id)
             if row is None:
                 return False
+            self._leave_out(session, row.path, True)
             session.delete(row)
             return True
+
+    def left_out(self) -> frozenset[str]:
+        with self.database.session() as session:
+            row = session.get(Setting, self._LEFT_OUT)
+            return frozenset(row.value["paths"]) if row else frozenset()
+
+    def _leave_out(self, session: Session, path: str, gone: bool) -> None:
+        row = session.get(Setting, self._LEFT_OUT)
+        paths = set(row.value["paths"]) if row else set()
+        if (path in paths) != gone:
+            paths ^= {path}
+            session.merge(Setting(key=self._LEFT_OUT, value={"paths": sorted(paths)}))
 
 
 def _project(row: ProjectRow) -> Project:
@@ -576,6 +623,15 @@ class Phones(Repository):
         )
         with self.database.session() as session:
             return bool(changed(session.execute(query)))
+
+    def allow(self, id: str, permissions: list[str]) -> bool:
+        """Say anew what this phone may do."""
+        with self.database.session() as session:
+            row = session.get(Phone, id)
+            if row is None:
+                return False
+            row.permissions = list(permissions)
+            return True
 
     def remove(self, id: str) -> bool:
         with self.database.session() as session:

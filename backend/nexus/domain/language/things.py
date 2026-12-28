@@ -150,7 +150,7 @@ class Things:
 
     def named(self, said: Sequence[str], kinds: frozenset[Kind] = OPENABLE) -> Found:
         """The one thing these words name, or everything that fits as well."""
-        using, end = self._using(said)
+        using, end = self.used(said)
         found = self._best(said[:end], kinds)
         return Found(
             found.target,
@@ -197,7 +197,7 @@ class Things:
             return Found(missing=best.named.label, spent=spent, score=best.score)
         return Found(best.named.target, spent=spent, score=best.score)
 
-    def _using(self, said: Sequence[str]) -> tuple[Target | None, int]:
+    def used(self, said: Sequence[str]) -> tuple[Target | None, int]:
         """`YouTube in Firefox`: the program at the end is what to use, not what to open."""
         for index in range(len(said) - 1, 0, -1):
             if said[index] in _WITH and any(key not in lex.FILLER for key in said[:index]):
@@ -211,7 +211,11 @@ class Things:
         return None, len(said)
 
     def apps(self, said: Sequence[str]) -> list[Match]:
-        return [match for match in self._apps.matches(said) if not match.named.id.startswith(ABSENT)]
+        return [match for match in self.programs(said) if not match.named.id.startswith(ABSENT)]
+
+    def programs(self, said: Sequence[str]) -> list[Match]:
+        """The programs these words name, whether they are on this computer or not."""
+        return self._apps.matches(said)
 
     def program(self, said: Sequence[str]) -> str | None:
         """How a program is written when only its sound was given: `krom` is `chrome`."""
