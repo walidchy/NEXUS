@@ -30,3 +30,5 @@ jobs:
         run: pytest tests/test_hearing.py -k real -v -s
         env:
           NEXUS_TEST_MODELS: ${{ github.workspace }}/backend/models
+          # The console of the runner knows no Arabic letters, and what was heard is printed.
+          PYTHONUTF8: '1'

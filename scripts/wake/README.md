@@ -72,14 +72,15 @@ Nothing below was trained with: other people, other recordings, other pieces of 
 | Music, ten kinds (GTZAN, every eighth recording) | 65 min | 0 | 0 | 0 | 0 |
 | A television: people talking as loud as music | 30 min | 0 | 0 | 0 | 0 |
 | A television: people talking twice as loud as music | 30 min | 1 | 0 | 0 | 0 |
-| NEXUS itself, saying every sentence it knows, in two or three voices | 38 to 62 min | 0 | 0 | 0 | 0 |
+| NEXUS itself, saying every sentence it knows, in two or three voices | 38 to 62 min | 0 | 0 | 0 | 1 |
 | Sentences made to be mistaken for the phrase | 64 and 86 min | 11 | 2 | 24 | 25 |
 
 Set to *keen*, the same two hours of music and television wake the first detector four times and the second one never.
 Set to *careful*, once and never.
 
-The Moroccan recordings are the two parts of `Morocco-MITNRA-Labs/DarijaCS-asr-eval` (CC BY 4.0). “Hey NEXUS” is the phrase that ordinary Darija comes closest to, which is one more reason why it is not
-listened for unless somebody turns it on.
+The Moroccan recordings are the two parts of `Morocco-MITNRA-Labs/DarijaCS-asr-eval` (CC BY 4.0). “Hey NEXUS” is
+the phrase that ordinary Darija comes closest to, which is one more reason why it is not listened for unless somebody
+turns it on.
 
 When NEXUS says its own name aloud, “Hey NEXUS” answers to it once or twice in half a minute of such
 sentences. While it runs, NEXUS knows where in its own words that happens and does not take it for a call:
