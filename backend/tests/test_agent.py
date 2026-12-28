@@ -375,7 +375,22 @@ async def test_what_was_read_is_added_up_for_a_small_model(desk: Desk) -> None:
     desk.model.asked.clear()
     desk.plays([("files.read", {"path": "Documents/spent.csv"})], "1093 dirhams.")
     await desk.ask("how much did I spend in all, says spent.csv?")
-    assert desk.model.asked[1][-1]["content"].endswith("(NEXUS has added this up: dirhams adds up to 1093.)")
+    assert desk.model.asked[1][-1]["content"].endswith(
+        "(NEXUS has added this up: dirhams adds up to 1093, on average 364.33.)"
+    )
+    # A table that is read in parts is not added up part by part.
+    rows = "\n".join(f"a longer name for a thing that was bought, number {n},{n}" for n in range(1, 700))
+    (desk.home / "Documents" / "long.csv").write_text(f"what,which,dirhams\n{rows}\n")
+    desk.model.asked.clear()
+    desk.plays(
+        [("files.read", {"path": "Documents/long.csv"})],
+        [("files.read", {"path": "Documents/long.csv", "start": 200})],
+        "I read it.",
+    )
+    await desk.ask("how much did I spend in all, says long.csv?")
+    for turns in desk.model.asked[1:]:
+        assert "more lines. Read on" in turns[-1]["content"] or "added this up" not in turns[-1]["content"]
+        assert "added this up" not in turns[-1]["content"]
     # Nobody asked for a sum: a small model takes what stands around a text for a part of it.
     desk.model.asked.clear()
     desk.plays([("files.read", {"path": "Documents/spent.csv"})], "Three things.")
@@ -423,7 +438,11 @@ async def test_a_script_that_wants_pandas_gets_the_table_itself(desk: Desk) -> N
     assert states(plan) == [("files.read", "done")] and answer == "Vous avez dépensé 365 dirhams."
     told = desk.model.asked[1][-1]["content"]
     assert told.startswith("There is no pandas here, so the script did not run.") and "bread,48" in told
-    assert told.endswith("(NEXUS has added this up: dirhams adds up to 365.)")
+    assert told.endswith("(NEXUS has added this up: dirhams adds up to 365, on average 182.5.)")
+    # One that only writes a table is run, and fails with the reason.
+    desk.plays([("code.run", {"code": "import pandas as pd\npd.DataFrame().to_excel('new.xlsx')"})], "It did not work.")
+    plan, _ = await desk.ask("make me an empty table new.xlsx with a script, would you")
+    assert plan is not None and plan.steps[0].tool == "code.run"
 
 
 # -- who decides ---------------------------------------------------------------------------------

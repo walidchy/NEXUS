@@ -304,7 +304,7 @@ async def table_it_cannot_read(code: str, box: Toolbox) -> str:
     A small model writes that without being asked twice, reads that the library is missing, and gives up.
     """
     tables = set(_A_TABLE.findall(code))
-    if "pandas" not in _beyond(code) or len(tables) != 1:
+    if "pandas" not in _beyond(code) or len(tables) != 1 or not re.search(r"\bread_(?:csv|excel|table)\(", code):
         return ""
     python, there = await _python(code, box), False
     if python == sys.executable:

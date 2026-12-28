@@ -291,7 +291,9 @@ class Agent:
         private = refused = False
         looked_again: set[str] = set()
         sums = 0
-        texts: list[str] = []
+        # The files that were read, and whether one was read in part: of a part of a table nothing may be added up.
+        texts: dict[str, str] = {}
+        parts = False
         # An answer given earlier in this conversation may quote a page that was read then.
         earlier = told.outside = any(turn["content"].startswith(_QUOTE) for turn in task.history[:-1])
         outside = False
@@ -367,10 +369,11 @@ class Agent:
                         private, outside = private or "private" in brought, outside or "outside" in brought
                         told.outside = told.outside or outside
                         if step.tool == "files.read":
-                            texts.append(result.removeprefix(_INSTEAD))
+                            parts = parts or not step.data.get("whole")
+                            texts[step.data["path"]] = result.removeprefix(_INSTEAD)
                         if "outside" in brought or step.data.get("named_outside"):
                             result = quoted(result)
-                        if small and texts and call is calls[-1] and (added := added_up(plan.request, texts)):
+                        if small and not parts and call is calls[-1] and (added := added_up(plan.request, texts)):
                             result = f"{result}\n\n{added}"
                         if then := self._registry.get(step.tool).then:
                             result = f"{result}\n{then}"
@@ -568,7 +571,7 @@ class Agent:
         except (ToolError, Forbidden, ValidationError) as error:
             return None, f"FAILED: {_first_line(error)}"
         await self._runner.perform(plan, step)
-        return step, instead + result_of(step)
+        return step, (instead if step.state in SATISFIED else "") + result_of(step)
 
     def _placed(self, plan: Plan, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """The same request, with the place of a file that was named without one.

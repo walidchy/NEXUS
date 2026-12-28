@@ -50,22 +50,47 @@ def test_a_long_table_is_looked_at_in_a_moment() -> None:
     assert made_up("add up the amounts", "123456789", [], [table]) == ["123456789"]
 
 
+def _files(*texts: str) -> dict[str, str]:
+    return {f"/home/sara/Documents/{n}.txt": text for n, text in enumerate(texts, 1)}
+
+
+TAXED = "Net: 300 MAD\nVAT 20 %: 60 MAD\nTotal to pay: 360 MAD, due by 2026-03-01\nThank you, 0522-334455\n"
+
+
 @pytest.mark.parametrize(
     ("texts", "added"),
     [
-        ([BUDGET], "amount adds up to 5249"),
-        ([SALES], "sold adds up to 20445; returned adds up to 46"),
-        (["quoi;prix\npain;4,50\nlait;12,00 dh\nthé;1 120,25\n"], "prix adds up to 1136.75"),
-        (INVOICES, "320 + 475 + 590 = 1385"),
-        (["Total: 320 MAD\nPaid on 2026-03-01", "Total: 75.5 MAD\nPaid on 2026-04-01"], "320 + 75.5 = 395.5"),
-        # Not in every line a number, no table, one that has nothing, and a table of names.
-        (["item,amount\nrent,3200\nfood,about 1400\ntransport,350\n"], ""),
-        (["The rent is 3200 and the food 1400."], ""),
-        ([*INVOICES, "nothing here"], ""),
-        (["name,town\nSara,Rabat\nAli,Fes\n"], ""),
+        (_files(BUDGET), "amount adds up to 5249, on average 1312.25"),
+        (_files(SALES), "sold adds up to 20445, on average 6815; returned adds up to 46, on average 15.33"),
+        (_files("quoi;prix\npain;4,50\nlait;12,00 dh\nthé;1 120,25\n"), "prix adds up to 1136.75, on average 378.92"),
+        (_files(BUDGET, "just words"), "in 1.txt, amount adds up to 5249, on average 1312.25"),
+        (_files(*INVOICES), "320 + 475 + 590 = 1385"),
+        # The tax, a date and a telephone number stand beside the amount.
+        (_files(TAXED, "Total: 75.5 MAD\nPaid on 2026-04-01"), "360 + 75.5 = 435.5"),
+        # Not in every line a number, no table, one that names no amount, and a table of names.
+        (_files("item,amount\nrent,3200\nfood,about 1400\ntransport,350\n"), ""),
+        (_files("The rent is 3200 and the food 1400."), ""),
+        (_files(*INVOICES, "Call the dentist on Monday at 10."), ""),
+        (_files("name,town\nSara,Rabat\nAli,Fes\n"), ""),
+        ({}, ""),
     ],
 )
-def test_what_is_added_up(texts: list[str], added: str) -> None:
+def test_what_is_added_up(texts: dict[str, str], added: str) -> None:
     line = f"(NEXUS has added this up: {added}.)" if added else ""
     assert added_up("what does it come to in all?", texts) == line
-    assert added_up("what is in there?", texts) == ""
+    for asked in ("what is in there?", "how much more is the first than the second?", "what is 20% of the first?"):
+        assert added_up(asked, texts) == ""
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "add up my bills",
+        "how much did I spend?",
+        "combien j'ai dépensé en tout ?",
+        "jme3 liya chhal khserto",
+        "ch7al khsert?",
+    ],
+)
+def test_what_asks_for_a_sum(asked: str) -> None:
+    assert added_up(asked, _files(BUDGET))

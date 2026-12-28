@@ -9,6 +9,7 @@ alone. Any other one it has to work out with a script.
 import re
 from itertools import product
 from math import ceil, floor, prod
+from pathlib import Path
 
 # What has to be worked out, and what an answer calls a number that was.
 _WORKED_OUT = re.compile(
@@ -28,24 +29,39 @@ _WITH_A_COMMA = re.compile(r"(\d+),(\d{1,2})(?!\d)")
 _WAYS, _MANY = 5000, 400
 
 
-# The line of a bill that says how much it is.
+# A request for a sum, and not for what lies between two numbers.
+_TO_ADD_UP = re.compile(
+    rf"{_WORKED_OUT.pattern}|\badd (?:up|together)\b|\badditionne|\bjme3\b|\bhow much did\b|\bcombien (?:ai-je|j'ai)\b"
+    r"|\bch[7h]al (?:khsert|serft|khlles)",
+    re.I,
+)
+# The line of a bill that says how much it is, and what stands beside it without being an amount.
 _AMOUNT = re.compile(r"\b(?:total|to pay|amount|due|net|montant|à payer|somme)\b", re.I)
+_DATE = re.compile(r"\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b|\d+ ?%")
 
 
-def added_up(asked: str, texts: list[str]) -> str:
-    """What the texts that were read come to, in a line for the model. Nothing when no sum was asked for.
+def added_up(asked: str, texts: dict[str, str]) -> str:
+    """What the files that were read come to, in a line for the model. Nothing when no sum was asked for.
 
-    One text: the columns of a table. Several: the amount that each of them ends with.
+    Of a table its columns. Of several bills, letters or notes the amount that each of them names, if every one does.
+    A sum that is given has to be right, so in any other case there is none.
     """
-    if not _TO_WORK_OUT.search(asked):
+    if not _TO_ADD_UP.search(asked) or not texts:
         return ""
-    if len(texts) == 1:
-        found = "; ".join(f"{name} adds up to {_said(sum(column))}" for name, column in _columns(texts[0]))
-        return f"(NEXUS has added this up: {found}.)" if found else ""
-    amounts = [amount for text in texts if (amount := _amount(text)) is not None]
-    if len(amounts) < 2 or len(amounts) != len(texts):
+    tables = {name: columns for name, text in texts.items() if (columns := _columns(text))}
+    if tables:
+        where = "in {}, " if len(texts) > 1 else ""
+        found = [
+            f"{where.format(Path(name).name)}{column} adds up to {_said(sum(numbers))}, on average {_said(sum(numbers) / len(numbers))}"
+            for name, columns in tables.items()
+            for column, numbers in columns
+        ]
+        return f"(NEXUS has added this up: {'; '.join(found[:6])}.)"
+    amounts = [_amount(text) for text in texts.values()]
+    known = [amount for amount in amounts if amount is not None]
+    if len(known) < 2 or len(known) != len(amounts):
         return ""
-    return f"(NEXUS has added this up: {' + '.join(map(_said, amounts))} = {_said(sum(amounts))}.)"
+    return f"(NEXUS has added this up: {' + '.join(map(_said, known))} = {_said(sum(known))}.)"
 
 
 def _columns(text: str) -> list[tuple[str, list[float]]]:
@@ -66,13 +82,13 @@ def _columns(text: str) -> list[tuple[str, list[float]]]:
 
 
 def _amount(text: str) -> float | None:
-    """What a bill comes to: the last number of its last line that speaks of an amount, or else of all of it."""
-    lines = text.splitlines()
-    for chosen in ([line for line in lines if _AMOUNT.search(line)], lines):
-        numbers = [number for line in chosen for number in _numbers(line).values()]
-        if numbers:
-            return numbers[-1]
-    return None
+    """What a bill comes to: the largest number that ends a line about an amount. The tax and the parts are smaller."""
+    ends = [
+        list(numbers.values())[-1]
+        for line in text.splitlines()
+        if _AMOUNT.search(line) and (numbers := _numbers(_DATE.sub(" ", line)))
+    ]
+    return max(ends, default=None)
 
 
 def _said(value: float) -> str:
