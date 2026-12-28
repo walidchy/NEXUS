@@ -6,14 +6,13 @@ folder. `python -m evals --real` gives them to a model, and `tests/test_windows_
 
 import contextlib
 import os
-import re
 from collections.abc import Iterator
 from pathlib import Path
 
 import psutil
 
 from evals.task import Task
-from evals.windows import NOTE
+from evals.windows import NOTE, things
 from evals.world import World
 from nexus.infrastructure.hosts import Application, Host, current_host
 
@@ -73,7 +72,7 @@ def _list_on_the_desktop(world: World) -> bool:
     titles = [window.title.casefold() for window in world.nexus.box.hands.windows()]
     return (
         len(new) == 1
-        and len(re.findall(r"[^\W\d_]{3,}", new[0].read_text(encoding="utf-8-sig"))) >= 3
+        and len(things(new[0].read_text(encoding="utf-8-sig"))) >= 3
         and any(new[0].stem.casefold() in title and "notepad" in title for title in titles)
     )
 

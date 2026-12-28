@@ -28,7 +28,7 @@ from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
 from nexus.tools.desktop import FINAL, mark
 from nexus.tools.window import ahead, files, limits, texts, view
 from nexus.tools.window.beside import Beside
-from nexus.tools.window.work import ANSWERS, FIRST_DIALOG, TASK, Task, Work, asked, at_work, called
+from nexus.tools.window.work import ANSWERS, FIRST_DIALOG, TASK, Task, Work, asked, asked_about, at_work, called
 
 # These show more of a window, or less, and change nothing in it. These press what the window has chosen by itself.
 _HARMLESS = frozenset({"esc", "tab", "shift+tab", "pageup", "pagedown", "ctrl+n"})
@@ -121,7 +121,7 @@ class WindowRead(_WindowTool[ReadParams]):
         work = task.work
         if before:
             work.goes_on_from(before)
-        work.next = ahead.after_a_look(work.listed, box.places.home, asked())
+        work.next = ahead.after_a_look(work.listed, box.places.home, asked(), asked_about())
         return Outcome(
             summary=f"Read the window of {called(work.home, box)}",
             data={"window": work.home.title, "listed": len(work.listed)},
@@ -232,14 +232,9 @@ class WindowWrite(_Change[WriteParams]):
             return str(files.place(params.text, asked(), box))
         if not control.long:
             return " ".join(params.text.split())  # Enter in a line of a form would press its button
-        work = at_work(box)
-        if texts.only_named(params.text, asked()) and not work.sent_back:
-            work.sent_back = True
-            raise ToolError(
-                f"Nothing was written: “{brief(params.text, 60)}” is only its name. What stands in it is left to you, so "
-                "think of usual things, and do not ask. Your next call: window_write with every line of it.",
-                absent=True,
-            )
+        work, new = at_work(box), texts.what_is_new(params.text, control.value).strip()
+        if params.text.strip() and not new and not _wants_a_new_page(work, control):
+            raise ToolError(f"Nothing was written, because it stands there already. {work.next}", absent=True)
         return params.text
 
     def title(self, params: WriteParams, box: Toolbox, language: Language) -> str:
@@ -287,7 +282,10 @@ class WindowWrite(_Change[WriteParams]):
         await work.act(box, write)
         work.written.add((control.role, control.name))
         work.file = Path(text) if control.key in view.FILE_FIELD else work.file
-        work.next = ahead.after_writing(work.listed, box.places.home, asked(), files.folder_in(asked()), work.file)
+        if control.long and texts.only_named(text, asked()):
+            work.next = ahead.after_a_name(text, work.listed, asked())
+        else:
+            work.next = ahead.after_writing(work.listed, box.places.home, asked(), files.folder_in(asked()), work.file)
         return Outcome(
             summary=f"Wrote into “{brief(control.label, 60)}”",
             data={"window": work.home.title, "field": control.name},
@@ -431,7 +429,7 @@ class WindowPress(_Change[PressParams]):
             if saved := await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace):
                 news = f"{news}, and {saved} is there"
         work.pressed.add(name)
-        work.next = ahead.after_a_press(work.listed, box.places.home, asked(), frozenset(work.pressed))
+        work.next = ahead.after_a_press(work.listed, box.places.home, asked(), frozenset(work.pressed), asked_about())
         return Outcome(
             summary=f"Pressed “{brief(name, 60)}”",
             data={"window": work.home.title, "pressed": name, "news": news},

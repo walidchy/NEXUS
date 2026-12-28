@@ -10,6 +10,7 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
+from typing import ClassVar
 
 from nexus.infrastructure.hands import Control, HandsError, Window
 from nexus.infrastructure.hosts import Application
@@ -95,9 +96,15 @@ class Screen(FakeHands):
 
     pace = 0.0
 
-    def __init__(self, *running: Program, starts: dict[str, Callable[[], Program]] | None = None) -> None:
+    def __init__(
+        self,
+        *running: Program,
+        starts: dict[str, Callable[[], Program]] | None = None,
+        names: dict[str, str] | None = None,
+    ) -> None:
+        """`starts` are the programs that can be opened, and `names` what they are called on a Windows in French."""
         super().__init__()
-        self.programs, self._starts = list(running), starts or {}
+        self.programs, self._starts, self.names = list(running), starts or {}, names or {}
 
     def start(self, app: str) -> None:
         if make := self._starts.get(app):
@@ -178,7 +185,7 @@ class ScreenHost(FakeHost):
         self._screen = screen
 
     def applications(self) -> list[Application]:
-        more = {"notepad": "Notepad", "contacts": "Contacts", "paper": "Paper"}
+        more = {"notepad": "Notepad", "contacts": "Contacts", "paper": "Paper", **self._screen.names}
         return [
             *super().applications(),
             *(Application(id, name, f"{id}.exe", f"{id}.exe") for id, name in more.items()),
@@ -354,13 +361,13 @@ class Notepad(Program):
 class TabbedNotepad(Notepad):
     """Notepad of Windows 11. It has tabs, many buttons, and still holds what was not saved the last time."""
 
-    def __init__(self, home: Path, left: str = "") -> None:
+    def __init__(self, home: Path, file: Path | None = None, left: str = "") -> None:
         self.others: list[tuple[Path | None, Widget, str]] = []
         self.switches = dict.fromkeys(
             ("Word wrap", "Formatting", "Recent Files", "Spell check", "Autocorrect", "Writing tools"), "on"
         )
-        super().__init__(home)
-        self.page.value = left
+        super().__init__(home, file)
+        self.page.value += left
         self._show()
 
     @staticmethod
@@ -433,7 +440,57 @@ class TabbedNotepad(Notepad):
         ]
 
     def _turn(self, switch: Widget) -> None:
-        self.switches[switch.name] = switch.state = "off" if switch.state == "on" else "on"
+        name = switch.key.removesuffix("Switch")  # what is on the screen may be in another language
+        self.switches[name] = switch.state = "off" if switch.state == "on" else "on"
+
+
+class FrenchNotepad(TabbedNotepad):
+    """The same on a Windows in French. Nobody has copied these names from one: they are what is known of them."""
+
+    _NAMES: ClassVar[dict[str, str]] = {
+        "Text editor": "Éditeur de texte",
+        "Close Tab": "Fermer l'onglet",
+        "Add New Tab": "Ajouter un nouvel onglet",
+        "File": "Fichier",
+        "Edit": "Modifier",
+        "View": "Affichage",
+        "Headings": "Titres",
+        "Lists": "Listes",
+        "More options": "Plus d'options",
+        "Writing tools": "Outils d'écriture",
+        "What's new": "Nouveautés",
+        "Settings": "Paramètres",
+        "Plain text": "Texte brut",
+        "Word wrap": "Retour automatique à la ligne",
+        "Spell check": "Vérification orthographique",
+        "Autocorrect": "Correction automatique",
+        "Back": "Retour",
+        "File name:": "Nom du fichier :",
+        "Save as type:": "Type :",
+        "Encoding:": "Encodage :",
+        "Save": "Enregistrer",
+        "Cancel": "Annuler",
+    }
+
+    def _in_french(self) -> None:
+        pane = self.front
+        pane.title = pane.title.replace("Untitled", "Sans titre").replace(" - Notepad", " - Bloc-notes")
+        pane.title = pane.title.replace("Save As", "Enregistrer sous")
+        for widget in pane.widgets:
+            name = self._NAMES.get(widget.name, widget.name)
+            widget.name = name.replace("Untitled. Unmodified", "Sans titre. Non modifié")
+
+    def _show(self) -> None:
+        super()._show()
+        self._in_french()
+
+    def save_as(self) -> None:
+        super().save_as()
+        self._in_french()
+
+    def _settings(self) -> None:
+        super()._settings()
+        self._in_french()
 
 
 class Contacts(Program):

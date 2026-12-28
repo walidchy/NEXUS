@@ -125,15 +125,15 @@ async def test_a_note_is_written_and_saved_with_two_questions(at: Desks, home: P
         ("window.write", "done"),
         ("window.save", "done"),
     ]
-    assert (home / "Desktop" / "shopping list.txt").read_text() == "Shopping list\n- milk\n- bread"
+    saved = home / "Desktop" / "shopping list.txt"
+    assert saved.read_text() == "Shopping list\n- milk\n- bread"
     assert questions == [
         "Write “Shopping list - milk - bread” into “Text Editor” of Notepad [Notepad · Untitled - Notepad · Text Editor]",
-        "Save it from Notepad as shopping list.txt in Desktop "
-        f"[Notepad · *Untitled - Notepad · {home / 'Desktop' / 'shopping list.txt'}]",
+        f"Save it from Notepad as shopping list.txt in Desktop [Notepad · *Untitled - Notepad · {saved}]",
     ]
     assert [step.evidence[0].label for step in plan.steps[2:]] == [
         "The text is in the field",
-        f"{home / 'Desktop' / 'shopping list.txt'} is there, 28 bytes",
+        f"{saved} is there, {saved.stat().st_size} bytes",
     ]
 
 
@@ -370,7 +370,8 @@ async def test_a_program_without_new_pages_is_asked_for_twice(at: Desks) -> None
     assert paper.main.widgets[0].value.endswith("drips.\nHello!")
 
 
-async def test_the_name_of_a_thing_is_sent_back_once(at: Desks, home: Path) -> None:
+async def test_the_name_of_a_thing_is_its_first_line_and_the_rest_is_asked_for(at: Desks, home: Path) -> None:
+    """A small model writes “Shopping list” and takes that for the list. Whatever it says then, it is true."""
     desk, request = at(notepad=lambda: Notepad(home)), "open Notepad and write a shopping list"
     beside(desk, request)
     plan, _ = await through(
@@ -378,10 +379,15 @@ async def test_the_name_of_a_thing_is_sent_back_once(at: Desks, home: Path) -> N
         request,
         [("app.open", {"app": "Notepad"})],
         write(1, "Shopping list"),
-        write(1, "A shopping list:", "milk"),
+        write("1", "Shopping list"),
+        write(1, "Shopping list", "- milk", "- bread"),
     )
-    assert "is only its name" in desk.model.results()[1]
-    assert states(plan) == [("app.open", "done"), ("window.write", "done")]
+    _, named, again, _ = desk.model.results()
+    assert "“Shopping list” is only its name, and not the list. A list has at least five lines." in named
+    assert again.startswith("FAILED: Nothing was written, because it stands there already.")
+    assert states(plan) == [("app.open", "done"), ("window.write", "done"), ("window.write", "done")]
+    notepad = desk.hands.program("notepad")
+    assert notepad.page.value == "Shopping list\n- milk\n- bread"
 
 
 # -- saving --------------------------------------------------------------------------------------------

@@ -84,9 +84,8 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
         if task.before:
             task.before(home)
         nexus = build(base / "data", host=host, hands=hands, model=model, applications=host.applications(), web=web)
-        nexus.settings.update(
-            {"trust": "full", "trust_chosen": True, "desktop_control": task.real or screen is not None}
-        )
+        control = control or task.real or screen is not None
+        nexus.settings.update({"trust": "full", "trust_chosen": True, "desktop_control": control})
         world = World(home, host, web, nexus, screen)
         answering = asyncio.create_task(_answer(nexus, world, task.approve))
         problem = ""

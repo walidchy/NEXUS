@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from nexus.application.instructions import FIRST
+from nexus.application.instructions import FIRST, SAY_IT
 from nexus.bootstrap import Nexus
 from nexus.domain.language.text import fold
 from nexus.infrastructure.hands import Control, Window
@@ -293,6 +293,39 @@ def test_the_way_to_an_option_is_said_step_by_step() -> None:
     assert ahead.after_a_press(alone, HOME, SPELLING, frozenset(pressed)).endswith("1 is on now. Say that it is done.")
 
 
+FRENCH = row(
+    ("text", "Paramètres"),
+    ("button", "Retour automatique à la ligne", {"state": "on"}),
+    ("button", "Vérification orthographique", {"state": "closed"}),
+    ("button", "Vérification orthographique", {"state": "on"}),
+    ("button", "Outils d'écriture", {"state": "on"}),
+    ("button", "Au démarrage de Notepad"),
+)
+
+
+def test_the_settings_are_found_beside_what_only_sounds_like_them() -> None:
+    window = row(
+        ("tab", "lundi.txt. Non modifié."),
+        ("tab", "Sans titre. Non modifié.", {"state": "chosen"}),
+        ("button", "Plus d'options"),
+        ("button", "Outils d'écriture"),
+        ("button", "Paramètres"),
+    )
+    for asked in ("turn off spell check in the settings of Notepad", "désactive la vérification orthographique"):
+        told = ahead.after_a_look(window, HOME, asked, "Notepad")
+        assert told.endswith('Your next call: window_press(what: "5. Paramètres")')
+
+
+def test_an_option_may_have_its_name_in_another_language() -> None:
+    """The model knows both languages, so it is asked to choose. The name of the program leads to none."""
+    asked = "turn off spell check in the settings of Notepad"
+    told = ahead.after_a_press(FRENCH, HOME, asked, frozenset({"Paramètres"}), "Notepad")
+    assert "in another language" in told and told.endswith("window_press(what: the number of the one that is meant)")
+    off = [*FRENCH[:3], control("button", FRENCH[3].name, 3, state="off"), *FRENCH[4:]]
+    pressed = frozenset({"Paramètres", FRENCH[3].name})
+    assert ahead.after_a_press(off, HOME, asked, pressed, "Notepad").endswith("4 is off now. Say that it is done.")
+
+
 def test_turning_something_off_ends_when_it_is_off() -> None:
     told = ahead.after_a_look(WRITING, HOME, "turn off the spelling check in the options of Paper")
     assert "3 is off now" in told
@@ -344,6 +377,31 @@ def test_what_is_new_is_told_from_what_goes_on(asked: str, goes_on: bool) -> Non
 )
 def test_the_model_is_told_to_write_it_out_when_it_is_left_to_it(asked: str, left_to_the_model: bool) -> None:
     assert bool(ahead.how_to_write(asked)) is left_to_the_model
+
+
+@pytest.mark.parametrize(
+    ("asked", "only_named"),
+    [
+        ("Open Notepad, write a shopping list, and save it on my desktop", True),
+        ("make a to-do list in Notepad", True),
+        ("Ouvre le bloc-notes, écris une liste de courses et enregistre-la sur le bureau", True),
+        ("Ouvre le bloc-notes et fais une liste d’invités", True),
+        ("ouvre le bloc-notes et écris la liste des courses et enregistre-la sur le bureau", True),
+        ("write my shopping list in Notepad", True),
+        ("Open Notepad and write a list with milk, bread and eggs", False),
+        ("write a list of ten countries in Notepad", False),
+        ("Ouvre le bloc-notes et écris une liste de courses avec du lait et du pain", False),
+        ("écris une liste de trois cadeaux dans le bloc-notes", False),
+        ("ajoute du lait à la liste de courses", False),
+        ("add milk to my shopping list in Notepad", False),
+        ("write 'a shopping list' in Notepad", False),
+        ("write a letter to my neighbour", False),
+    ],
+)
+def test_a_list_that_is_only_named_is_said_to_have_lines(asked: str, only_named: bool) -> None:
+    told = ahead.after_a_look(OLDER, HOME, asked)
+    assert ("A list has at least five lines." in told) is only_named
+    assert told.endswith("Your next call: window_write(field: 1, lines: […])")
 
 
 # -- texts and files -----------------------------------------------------------------------------------
@@ -514,6 +572,18 @@ def test_other_requests_get_none(with_notepad: Nexus, asked: str) -> None:
     assert line(with_notepad, asked) == ""
 
 
+@pytest.mark.parametrize(
+    ("asked", "name"),
+    [("open Notepad and write hello", "Notepad"), ("ouvre le bloc-notes et écris bonjour", "Bloc-notes")],
+)
+def test_a_program_is_known_by_its_name_in_another_language(nexus: Nexus, asked: str, name: str) -> None:
+    """The list of a Windows in French, where the Notepad of the Store has no file."""
+    nexus.box.applications[:] = [
+        Application("bloc-notes", "Bloc-notes", "shell:x", "", "Microsoft.WindowsNotepad_8wekyb3d8bbwe")
+    ]
+    assert line(nexus, asked).startswith(f"[{name} is a program on this computer. Begin with app_open")
+
+
 def test_the_line_says_once_what_it_says(with_notepad: Nexus, hands: FakeHands) -> None:
     """A turn is read again in every round. If its words changed, the model would have to read everything after it anew."""
     beside = Beside(with_notepad.box)
@@ -523,6 +593,16 @@ def test_the_line_says_once_what_it_says(with_notepad: Nexus, hands: FakeHands) 
     assert first and beside(turn) == first
     assert beside({"role": "user", "content": "The task is not done. Put it right."}) == ""
     assert (beside.asked, beside.program) == ("open Notepad and write hello", "Notepad")
+
+
+@pytest.mark.parametrize("name", ["bloc-notes", "lbloc-notes", "Notepad"])
+def test_a_name_that_was_lost_in_french_is_taken_from_what_was_said(with_notepad: Nexus, name: str) -> None:
+    beside = Beside(with_notepad.box)
+    beside({"role": "user", "content": f"[words]\n\n{SAY_IT}\n\nzid 'jib l khobz' f la note li f {name}"})
+    line = beside(
+        {"role": "user", "content": f"{FIRST}\n\najoute 'prends le pain' dans la note qui est dans les notes"}
+    )
+    assert line.strip() == "[Notepad is a program on this computer. Begin with app_open, then window_read.]"
 
 
 def test_after_the_program_was_opened_its_window_is_read(with_notepad: Nexus) -> None:

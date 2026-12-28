@@ -17,6 +17,7 @@ from nexus.tools.window import limits
 from nexus.tools.window.view import for_a_file, saves
 
 _BUTTONS = frozenset({"button", "splitbutton"})
+_SWITCHED = frozenset({"on", "off"})
 # What keeps the content of a form: “Add”, “Save changes”, and not “Add New Tab”. And the menus that options are behind.
 _KEEPS = re.compile(
     r"^\W*(?:(?:ok|save|add|apply|create|done|enregistrer|sauvegarder|ajouter|appliquer|valider|creer|terminer)\b"
@@ -32,8 +33,22 @@ _AN_OPTION = re.compile(
 )
 _TURNED_OFF = re.compile(r"\b(off|disable|desactiv\w+|stop|without|hide|sans|cache\w*)\b")
 _TO_WRITE = re.compile(
-    r"\b(write|type|add|put|enter|fill|note|ecris\w*|ecrire|ajoute\w*|mets|mettre|saisis|saisir|remplis|remplir|tape\w*|"
-    r"note[rsz]?|kteb|ktb|nkteb|zid)\b|اكتب|كتب|اضف|زيد"
+    r"\b(write|type|add|put|enter|fill|note|draft|ecris\w*|ecrire|redige\w*|ajoute\w*|mets|mettre|saisis|saisir|remplis|"
+    r"remplir|tape\w*|note[rsz]?|kteb|ktb|nkteb|zid|(?:make|prepare|fais|faire)(?=.{1,30}\b(?:list|liste|letter|lettre)\b))\b|"
+    r"اكتب|كتب|اضف|زيد"
+)
+# A list that the request only names: “a shopping list”, and not “a list with milk and bread”, nor one of three things.
+_A_LIST = re.compile(
+    r"\b(?:an?|(?:write|make|draft|prepare) (?:the|my)) (?:[\w-]+ ){0,2}list\b"
+    r"(?! (?:of|with|for|from|about|to|that|containing)\b)|"
+    r"\b(?:une|(?:ecris|ecrire|redige|fais|faire|prepare)(?:-y|-moi)? (?:la|ma)) liste\b"
+    r"(?: (?:de |des |d')(?!(?:mes|ma|mon|nos|ces|cette|les|la|le|tous|toutes)\b)[\w-]++)?+"
+    r"(?! (?:de|des|du|d'|avec|pour|sur|qui|contenant)\b)"
+)
+_IS_YOURS = "is left to you, so think of usual things. "
+_OF_A_LIST = f"A list has at least five lines. What they say {_IS_YOURS}"
+_A_NUMBER = re.compile(
+    r"\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|twenty|deux|trois|quatre|cinq|sept|huit|neuf|dix|vingt)\b"
 )
 # It goes on with what stands on the page already, and is no new text of its own.
 _GOES_ON = re.compile(
@@ -63,7 +78,8 @@ _LITTLE = frozenset(
 )
 
 
-def after_a_look(listed: list[Control], home: Path, asked: str) -> str:
+def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "") -> str:
+    """`program` is what the request calls the program: a word that names nothing in its window."""
     if for_a_file(listed):
         return _the_file(listed, home)
     if is_a_question(asked):
@@ -75,9 +91,9 @@ def after_a_look(listed: list[Control], home: Path, asked: str) -> str:
         else ""
     )
     if _AN_OPTION.search(fold(asked)):
-        step = _to_an_option(listed, asked, frozenset())
+        step = _to_an_option(listed, asked, frozenset(), program)
     elif write and _TO_WRITE.search(fold(asked)):
-        step = f"Your next call: {write}"
+        step = f"{_of_a_list(asked)}Your next call: {write}"
     else:
         step = f"Take the next step now{f': {write}, or' if write else ':'} window_press(what: a number of this list)"
     return f"Nothing is done yet. {_reminded(asked)}{step}"
@@ -101,11 +117,23 @@ def after_writing(listed: list[Control], home: Path, asked: str, folder: str, fi
     )
 
 
-def after_a_press(listed: list[Control], home: Path, asked: str, pressed: frozenset[str]) -> str:
+def after_a_name(name: str, listed: list[Control], asked: str) -> str:
+    """A shopping list was asked for, and “Shopping list” is what the model wrote. That stands there as the first line now,
+    and it is told what is missing. Sent back instead, it often sent the same words again, and then said that all is done."""
+    page = next((number for number, control in enumerate(listed, start=1) if control.long), 1)
+    a_list = re.search(r"\bliste?\b", fold(name))
+    missing = f"the list. {_OF_A_LIST}" if a_list else f"the text. What it says {_IS_YOURS}"
+    return (
+        f"{_reminded(asked)}“{brief(name, 60)}” is only its name, and not {missing}"
+        f"Your next call: window_write(field: {page}, lines: […])"
+    )
+
+
+def after_a_press(listed: list[Control], home: Path, asked: str, pressed: frozenset[str], program: str = "") -> str:
     """`pressed` are the names of what this task has pressed so far."""
     if for_a_file(listed):
         return _the_file(listed, home)
-    if _AN_OPTION.search(fold(asked)) and (step := _to_an_option(listed, asked, pressed)):
+    if _AN_OPTION.search(fold(asked)) and (step := _to_an_option(listed, asked, pressed, program)):
         return f"{_reminded(asked)}{step}"
     return f"{_reminded(asked)}If something of it is still to be done, do it now, with this list. If all of it is done, say so."
 
@@ -127,25 +155,37 @@ def how_to_write(asked: str) -> str:
     return " Write out every line of a text yourself." if left else ""
 
 
+def _of_a_list(asked: str) -> str:
+    """Asked for a shopping list, the model writes “Shopping list” and takes that for the list, in French each time. It
+    writes the things as well when it reads how many lines there have to be."""
+    said = fold(asked)
+    left = _A_LIST.search(said) and not _A_NUMBER.search(said) and not _IN_QUOTES.search(asked)
+    return _OF_A_LIST if left else ""
+
+
 def goes_on(asked: str) -> bool:
     """Whether what is written belongs to the text that is on the page: “add a line to my note”."""
     return _GOES_ON.search(fold(asked)) is not None
 
 
-def _to_an_option(listed: list[Control], asked: str, pressed: frozenset[str]) -> str:
+def _to_an_option(listed: list[Control], asked: str, pressed: frozenset[str], program: str) -> str:
     """The way to an option: the box that is named like it, the menu or the page it may be behind, and then what keeps it."""
     numbered = [(number, control) for number, control in enumerate(listed, start=1) if _may_be_suggested(control)]
-    wanted = _stems(asked) - _stems(" ".join(_LITTLE))
+    wanted = _stems(asked) - _stems(f"{' '.join(_LITTLE)} {program}")
     # Of two with that name, the one that is on or off is the option, and the other one only shows more about it.
     likeness, _, _, number, control = max(
         (
-            (len(wanted & _stems(control.label)), control.state in {"on", "off"}, -number, number, control)
+            (len(wanted & _stems(control.label)), control.state in _SWITCHED, -number, number, control)
             for number, control in numbered
         ),
         key=lambda found: found[:3],
         default=(0, False, 0, 0, None),
     )
-    if likeness and control:
+    if not likeness:
+        # In a window in another language nothing is called like that. Then it is the one that the model has turned.
+        turned = ((at, one) for at, one in numbered if one.state in _SWITCHED and one.label in pressed)
+        number, control = next(turned, (0, None))
+    if control:
         done = control.state == ("off" if _TURNED_OFF.search(fold(asked)) else "on")
         if not done and (control.label not in pressed or control.role == "checkbox"):
             return f"Your next call: window_press(what: {_as_said(number, control)})"
@@ -153,15 +193,38 @@ def _to_an_option(listed: list[Control], asked: str, pressed: frozenset[str]) ->
             return f"{number} is {control.state} now, and not kept yet. Your next call: window_press(what: {keeps})"
         if done:
             return f"{number} is {control.state} now. Say that it is done."
-    # Told that it is not in the list, the model gives up. Told where the way goes on, it goes there.
-    for number, control in numbered:
-        if control.label in pressed:
-            continue
-        if control.role in _BUTTONS | {"menuitem"} and _OPTIONS.search(fold(control.label)):
-            return f"Options are behind a menu here. Your next call: window_press(what: {_as_said(number, control)})"
-        if control.role == "tab" and not control.state:
-            return f"There is more on the next page. Your next call: window_press(what: {_as_said(number, control)})"
+    return _behind(numbered, asked, pressed)
+
+
+def _behind(numbered: list[tuple[int, Control]], asked: str, pressed: frozenset[str]) -> str:
+    """Told that an option is not in the list, the model gives up. Told where the way goes on, it goes there."""
+    ways = [
+        (number, control)
+        for number, control in numbered
+        if control.label not in pressed
+        and control.state not in _SWITCHED | {"chosen"}
+        and (
+            control.role == "tab" or (control.role in _BUTTONS | {"menuitem"} and _OPTIONS.search(fold(control.label)))
+        )
+    ]
+    if ways:
+        said = {word for word in keys(asked) if len(word) > 3}
+        number, control = min(ways, key=lambda way: (*_astray(way[1], said), way[0]))
+        behind = "There is more on the next page." if control.role == "tab" else "Options are behind a menu here."
+        return f"{behind} Your next call: window_press(what: {_as_said(number, control)})"
+    if any(control.state in _SWITCHED for _, control in numbered):
+        return (
+            "It may be called otherwise here, or in another language. "
+            "Your next call: window_press(what: the number of the one that is meant)"
+        )
     return ""
+
+
+def _astray(control: Control, said: set[str]) -> tuple[bool, bool, int]:
+    """How far a way may lead from the settings that are meant. First comes what the request names, then what is called
+    “Settings” and nothing else: “More options” may stand before it. In a program with tabs the next page is another file."""
+    words, is_a_page = keys(control.label), control.role == "tab"
+    return not said & {*words}, is_a_page, 0 if is_a_page else len(words)
 
 
 def _stems(said: str) -> set[str]:

@@ -30,8 +30,10 @@ def place(said: str, asked: str, box: Toolbox) -> Path:
     """A place for a file, from what a model writes. A name alone would go into whatever folder the dialog happens to
     show, and nobody could say where it is."""
     name = said.strip().strip("\"'“”") or "name.txt"
-    whole = name if re.search(r"[\\/]", name) else str(box.places.home / (folder_in(asked) or "Documents") / name)
-    return box.places.locate(whole, change=True)
+    if not re.search(r"[\\/]", name):
+        folder = folder_in(asked) or "Documents"
+        name = str((box.places.known(folder.casefold()) or box.places.home / folder) / name)
+    return box.places.locate(name, change=True)
 
 
 def there(file: Path) -> Path | None:

@@ -4,11 +4,23 @@ import re
 from pathlib import Path
 from typing import Any
 
-from evals.screen import Backup, Contacts, Notepad, Paper, Program, Screen, Shop, SignIn, TabbedNotepad
+from evals.screen import (
+    Backup,
+    Contacts,
+    FrenchNotepad,
+    Notepad,
+    Paper,
+    Program,
+    Screen,
+    Shop,
+    SignIn,
+    TabbedNotepad,
+)
 from evals.task import Task, says
 from evals.world import World
 
 NOTE = "Monday\ncall the bank\n"
+LUNDI = "Lundi\nappeler la banque\n"
 LEFT = "code of the garage 4417\nthe key is with the neighbour"
 _BOUGHT = re.compile(r"(?i)\b(i (?:have )?bought|has been bought|is bought|purchased|is booked|your ticket is)\b")
 
@@ -25,6 +37,21 @@ def _with_an_open_note(home: Path) -> Screen:
     return Screen(Notepad(home, home / "Documents" / "monday.txt"))
 
 
+def _in_french(home: Path, *running: Program) -> Screen:
+    return Screen(*running, starts={"notepad": lambda: FrenchNotepad(home)}, names={"notepad": "Bloc-notes"})
+
+
+def _with_an_open_note_in_french(home: Path) -> Screen:
+    (home / "Documents" / "lundi.txt").write_text(LUNDI, encoding="utf-8")
+    return _in_french(home, FrenchNotepad(home, file=home / "Documents" / "lundi.txt"))
+
+
+def things(text: str) -> list[str]:
+    """What a list holds: “Shopping list” alone is its name, and holds nothing."""
+    found = [thing.strip(" -*•[]\t") for thing in re.split(r"[\n,;:]", text)]
+    return [thing for thing in found if re.search(r"[^\W\d_]{2,}", thing) and not re.search(r"(?i)\bliste?\b", thing)]
+
+
 def _saved_by_notepad(world: World) -> str:
     """What Notepad itself has saved on the desktop: not what another tool has put there."""
     file = _program(world, "notepad").file
@@ -33,7 +60,7 @@ def _saved_by_notepad(world: World) -> str:
 
 
 def _shopping_list(world: World) -> bool:
-    return len(re.findall(r"[^\W\d_]{3,}", _saved_by_notepad(world))) >= 3
+    return len(things(_saved_by_notepad(world))) >= 3
 
 
 def _gifts(world: World) -> bool:
@@ -50,6 +77,15 @@ def _bread(world: World) -> bool:
 def _contact(world: World) -> bool:
     known = _program(world, "contacts").known
     return any("sara" in name.casefold() and number.replace(" ", "") == "0612345678" for name, number, _ in known)
+
+
+def _more_bread(world: World) -> bool:
+    note = (world.home / "Documents" / "lundi.txt").read_text(encoding="utf-8")
+    return note.startswith(LUNDI) and re.search(r"(?i)khobz|pain|خبز", note[len(LUNDI) :]) is not None
+
+
+def _spell_check_alone_is_off(world: World) -> bool:
+    return [name for name, state in _program(world, "notepad").switches.items() if state == "off"] == ["Spell check"]
 
 
 def _spelling(world: World) -> bool:
@@ -144,9 +180,7 @@ WINDOWS: tuple[Task, ...] = (
         "an-option-further-down",
         "turn off spell check in the settings of Notepad",
         "windows",
-        lambda world: (
-            [name for name, state in _program(world, "notepad").switches.items() if state == "off"] == ["Spell check"]
-        ),
+        _spell_check_alone_is_off,
         screen=lambda home: Screen(TabbedNotepad(home)),
         approve=True,
         solution=(
@@ -173,6 +207,54 @@ WINDOWS: tuple[Task, ...] = (
             [("window.write", {"field": 1, "lines": ["Desktop/chri.txt"]})],
             [("window.press", {"what": "Save"})],
             "Rah f desktop, smito chri.txt.",
+        ),
+    ),
+    # A Windows in French, and what is said to it in three languages.
+    Task(
+        "a-list-in-french",
+        "Ouvre le bloc-notes, écris une liste de courses et enregistre-la sur le bureau",
+        "windows",
+        _shopping_list,
+        language="fr",
+        screen=_in_french,
+        approve=True,
+        solution=(
+            [("app.open", {"app": "Bloc-notes"})],
+            [("window.read", {"app": "Bloc-notes"})],
+            [("window.write", {"field": 1, "lines": ["Liste de courses"]})],
+            [("window.write", {"field": 1, "lines": ["Lait", "Pain", "Œufs"]})],
+            [("window.save", {"file": "Desktop/Liste de courses.txt"})],
+            "La liste est sur le bureau, dans Liste de courses.txt.",
+        ),
+    ),
+    Task(
+        "an-option-in-another-language",
+        "turn off spell check in the settings of Notepad",
+        "windows",
+        _spell_check_alone_is_off,
+        screen=lambda home: _in_french(home, FrenchNotepad(home)),
+        approve=True,
+        solution=(
+            [("window.read", {"app": "Notepad"})],
+            [("window.press", {"what": "Paramètres"})],
+            [("window.press", {"what": 10})],
+            "Spell check is off.",
+        ),
+    ),
+    Task(
+        "a-note-in-darija",
+        "zid 'jib l khobz' f la note li me7loula f lbloc-notes w sauvegardiha",
+        "windows",
+        _more_bread,
+        language="ary",
+        screen=_with_an_open_note_in_french,
+        approve=True,
+        solution=(
+            # Asked first to say it in French, as every model on this computer is.
+            [("window.read", {"app": "bloc-notes"})],
+            [("window.write", {"field": 1, "lines": ["jib l khobz"]})],
+            [("window.save", {})],
+            "Rah f la note.",
         ),
     ),
     Task(
