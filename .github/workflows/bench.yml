@@ -1,0 +1,75 @@
+name: Try out
+
+# For this branch alone, while it is worked on. Nothing is published, and it goes again before this work is handed over.
+on:
+  push:
+    branches: ['work/voice']
+    paths: ['.github/workflows/bench.yml', '.github/bench/**']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  HF_HUB_DISABLE_PROGRESS_BARS: '1'
+  PYTHONUNBUFFERED: '1'
+  TEACH: '52346204011'
+
+jobs:
+  beam:
+    name: Two ways of reading (${{ matrix.way }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        way: ['0 1.5 plain', '4 1.5 plain', '2 1.5 plain', '4 3 hot', '4 4 hot', '4 5 hot']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -q -e "backend[voice]" scipy soundfile && python scripts/packs.py models ears
+      - run: |
+          mkdir read && cd read
+          for l in fr_fr en_us; do
+            curl -sSfL --retry 8 --retry-all-errors -o $l.tsv https://huggingface.co/datasets/google/fleurs/resolve/main/data/$l/test.tsv
+            curl -sSfL --retry 8 --retry-all-errors -o $l-test.tar.gz https://huggingface.co/datasets/google/fleurs/resolve/main/data/$l/audio/test.tar.gz
+          done
+      - run: python .github/bench/beam.py 250 ${{ matrix.way }}
+
+  looks:
+    name: What may have been a call
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg
+      - run: pip install -q -e "backend[voice]" scipy soundfile huggingface_hub pyarrow onnx && python scripts/packs.py models ears
+      - name: Fetch
+        run: |
+          python scripts/wake/gather.py DATA talk && rm -rf DATA/packed DATA/talk-test DATA/darija-test
+          mkdir -p heads && for d in wake fi9; do gh run download $TEACH -R ${{ github.repository }} -n head-$d-half -D h-$d && mv h-$d/head.npz heads/$d.npz; done
+          until gh run download $TEACH -R ${{ github.repository }} -n material -D m; do sleep 60; done
+          mv m/* DATA/ && ls DATA
+      - name: Say
+        run: |
+          python -m venv speak && speak/bin/pip install -q "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
+          speak/bin/python scripts/wake/gather.py V voices > /dev/null && rm -rf V/packed
+          speak/bin/python -c "import sys; sys.path.insert(0, 'scripts/wake'); import speak, pathlib; speak.mixed(pathlib.Path('V/voices'))"
+          for k in 0 1 2 3; do speak/bin/python .github/bench/say.py V/voices DATA/said-few $k/4 > /dev/null 2>&1 & done
+          wait
+          ls -la DATA/said-few && rm -rf V
+      - run: python .github/bench/looks.py heads looks.json DATA said:quiet said:noisy people talk music television noise
+      - uses: actions/upload-artifact@v7
+        with:
+          name: looks
+          path: |
+            looks.json
+            DATA/said-few
+          if-no-files-found: error
+          retention-days: 5

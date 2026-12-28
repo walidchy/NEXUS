@@ -16,7 +16,8 @@ import numpy as np
 
 from nexus.infrastructure.sound import BLOCK, RATE, Pcm, Wave, at_16k
 
-_MEASURED = np.load(Path(__file__).parent / "sounds" / "rooms.npz")
+with np.load(Path(__file__).parent / "sounds" / "rooms.npz") as _store:
+    _MEASURED = {name: _store[name] for name in _store.files}
 ROOMS = ("office", "meeting", "kitchen", "lecture")
 
 
