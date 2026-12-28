@@ -62,3 +62,12 @@ def test_a_system_that_does_not_say_has_only_fast_cores(broken: Exception, monke
         assert hardware.cores().slow == 0 and hardware.cores().fast >= 1
     finally:
         hardware.cores.cache_clear()
+
+
+def test_the_kinds_of_the_cores_are_said_where_there_are_two() -> None:
+    laptop = {
+        "system": "Windows 11", "processor": "12th Gen Intel(R) Core(TM) i5-1235U", "cores": 10, "slow_cores": 8,
+        "threads": 12, "memory_gb": 15.7, "graphics": [], "sound": {"available": False},
+    }  # fmt: skip
+    assert "10 cores (2 fast and 8 slow) and 12 threads" in hardware.written(laptop)
+    assert "10 cores and 12 threads" in hardware.written({**laptop, "slow_cores": 0})

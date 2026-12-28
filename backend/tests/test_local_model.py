@@ -32,7 +32,9 @@ class Engine(http.server.BaseHTTPRequestHandler):
         self.send_response(code); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
         self.end_headers(); self.wfile.write(body)
     def do_GET(self):
-        self.answer(200, b"{{}}")
+        said = b"# TYPE llamacpp:tokens_predicted_total counter\\nllamacpp:tokens_predicted_total 400\\nllamacpp:tokens_predicted_seconds_total 25\\n" \\
+            b"llamacpp:prompt_tokens_total 3000\\nllamacpp:prompt_seconds_total 1.2e+1\\nllamacpp:requests_processing 0\\n"
+        self.answer(200, said if self.path == "/metrics" else b"{{}}")
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.headers.get("Authorization") != "Bearer " + os.environ["LLAMA_API_KEY"]:
@@ -199,3 +201,12 @@ async def test_the_engine_is_told_how_many_threads_write_and_how_many_read(
     started = json.loads(bench.log.read_text().splitlines()[0])["argv"]
     assert started[started.index("--threads") + 1] == "6"
     assert started[started.index("--threads-batch") + 1] == "9"
+
+
+async def test_the_engine_says_how_fast_it_was_also_after_it_was_let_go(bench: Bench) -> None:
+    model = bench.model()
+    assert await model.speed() is None, "it was never started"
+    await ask(model, "Hello?")
+    assert await model.speed() == (16.0, 250.0)
+    await model.close()
+    assert await model.speed() == (16.0, 250.0)

@@ -144,8 +144,9 @@ def _fixed() -> dict[str, Any]:
     return {
         "system": f"{platform.system()} {platform.release()}",
         "processor": _processor(),
-        "cores": psutil.cpu_count(logical=False),
-        "threads": psutil.cpu_count(logical=True),
+        "cores": cores().all,
+        "slow_cores": cores().slow,
+        "threads": cores().threads,
         "memory_gb": round(psutil.virtual_memory().total / 2**30, 1),
         "graphics": _graphics(),
     }
@@ -212,9 +213,10 @@ def written(found: dict[str, Any]) -> str:
         f"{card['name']}" + (f" ({card['memory_gb']} GB)" if card.get("memory_gb") else "")
         for card in found["graphics"]
     )
-    sound = found["sound"]
+    sound, slow = found["sound"], found["slow_cores"]
+    kinds = f" ({found['cores'] - slow} fast and {slow} slow)" if slow else ""
     lines = [
-        f"{found['system']}, {found['processor']}, {found['cores'] or '?'} cores and {found['threads']} threads, "
+        f"{found['system']}, {found['processor']}, {found['cores']} cores{kinds} and {found['threads']} threads, "
         f"{found['memory_gb']} GB of memory.",
         f"Graphics: {cards or 'none found'}.",
     ]

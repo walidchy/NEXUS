@@ -222,6 +222,11 @@ async def test_the_diagnosis_counts_all_of_nexus_and_names_who_keeps_the_compute
     assert found["usage"]["busiest"] and {"name", "cpu", "own"} == set(found["usage"]["busiest"][0])
     text = diagnostics.written(found, Path("no such log"))
     assert "NEXUS itself: processor 40.5%" in text and "model: processor 40.0%" in text and "busiest now: " in text
+    assert "It writes with" not in text, "no model runs on this computer"
+    found["brain"] |= {"threads": (6, 9), "speed": (16.04, 250.4)}
+    text = diagnostics.written(found, Path("no such log"))
+    assert "It writes with 6 threads of the processor and reads with 9." in text
+    assert "it wrote 16.0 tokens a second, and read 250." in text
     nexus.monitor.history.append(vitals.model_copy(update={"cpu": 4.0}))
     assert (await diagnostics.report(nexus))["usage"]["busiest"] == [], "a computer at rest has nobody to name"
 
