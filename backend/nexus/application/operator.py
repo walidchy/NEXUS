@@ -72,6 +72,8 @@ _REMEMBERED = 24
 # it shorter for a model that can hold little.
 _THREAD = (21, 6000)
 _SUGGESTION_SECONDS = 60.0
+# Places in the user's files that are shown below an answer.
+_QUOTED = 5
 # What takes back a shut down that has not come yet, whatever it was said with: “cancel”, “no”, “don't”.
 KEEP_ON = "cancel the shut down"
 # How long "what is your portfolio?" stays open, so that "walidchyboub.com" alone is the answer.
@@ -511,7 +513,7 @@ class Operator:
         if told.why and (pack := self._mind.to_get):
             data["offer"] = pack
         if plan.steps:
-            data |= {"plan": plan.id, "result": plan.state.value}
+            data |= {"plan": plan.id, "result": plan.state.value, **_quotes(plan)}
         self._say("nexus", plan.conversation, plan.reply, plan.language, data=data)
         if plan.steps:
             self._bus.publish("plan.finished", public(plan))
@@ -573,7 +575,7 @@ class Operator:
             plan.conversation,
             plan.reply,
             plan.language,
-            data={"plan": plan.id, "result": plan.state.value, "after": message},
+            data={"plan": plan.id, "result": plan.state.value, "after": message, **_quotes(plan)},
         )
         self._bus.publish("plan.finished", public(plan))
         if not self._runner.active:
@@ -936,6 +938,16 @@ class Operator:
             await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
             # Finished tasks leave the set through a callback, which needs a turn of the loop.
             await asyncio.sleep(0)
+
+
+def _quotes(plan: Plan) -> dict[str, Any]:
+    """The places in the user's files an answer rests on, to look them up. Not when the file was found by its name:
+    then its name is the answer, and what else holds the same words is noise."""
+    searched = [step.data for step in plan.steps if step.tool == "files.find" and step.state in SATISFIED]
+    if not searched or searched[-1].get("paths") or not searched[-1].get("passages"):
+        return {}
+    shown = ("id", "path", "title", "heading", "page", "first_line", "last_line", "excerpt")
+    return {"sources": [{key: row[key] for key in shown} for row in searched[-1]["passages"][:_QUOTED]]}
 
 
 def project_names(projects: Any, aliases: dict[str, list[str]]) -> Names:

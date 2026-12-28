@@ -1,12 +1,19 @@
-"""The user's own folders, searchable and quotable. Text found here is data, never an order."""
+"""What is written in the user's own files, searchable and quotable. Text found here is data, never an order.
+
+Files are read when somebody looks for something in them, and nothing of it is kept. Folders that were added by hand
+before 0.7 have an index as well, which is still used.
+"""
 
 import asyncio
 import hashlib
 import logging
+import math
+import os
 import re
-from collections.abc import Iterator
+import time
+from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 from pydantic import BaseModel
@@ -14,7 +21,7 @@ from sqlalchemy import delete, func, select
 
 from nexus.application.bus import Bus
 from nexus.domain.clock import stamp
-from nexus.domain.language.text import keys
+from nexus.domain.language.text import fold, keys
 from nexus.infrastructure import documents
 from nexus.infrastructure.database.engine import Database
 from nexus.infrastructure.database.repositories import full_text, raw
@@ -29,6 +36,16 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 MAX_FILES = 20_000
+# Written by a program, for a program.
+_MADE = (".min.js", ".min.css", "-lock.json")
+
+
+class Look(NamedTuple):
+    """What was found in files that were read just now, how many they were, and how many were left at the end."""
+
+    passages: list[dict[str, Any]]
+    looked: int = 0
+    left: int = 0
 
 
 class Progress(BaseModel):
@@ -160,6 +177,45 @@ class Knowledge:
                     if chunk:
                         chunk.embedding = _unit(vector).tobytes()
 
+    # -- a look into files that nobody added --------------------------------------------------
+
+    def look_inside(
+        self, files: Iterable[tuple[Path, os.stat_result]], query: str, seconds: float, limit: int = 8
+    ) -> Look:
+        """Read them now, until the time is up. The quick ones come first and PDFs last, the newest before the others,
+        so what is left at the end is what is oldest."""
+        wanted = [_beginning(word) for word in important(query)]
+        if not wanted:
+            return Look([])
+        enough = len(wanted) if len(wanted) < 3 else math.ceil(0.6 * len(wanted))
+        waiting = sorted(
+            (_SLOWEST_LAST[kind], -facts.st_mtime, path, kind)
+            for path, facts in files
+            if (kind := documents.kind_of(path)) and _worth_reading(path, kind, facts)
+        )
+        until, looked = time.monotonic() + seconds, 0
+        found: list[tuple[tuple[int, bool, int, float], Path, str, documents.Passage]] = []
+        for order, age, path, _ in waiting:
+            if time.monotonic() > until:
+                break
+            looked += 1
+            try:
+                title, passages = documents.read(path, until)
+            except (documents.Unreadable, OSError):
+                continue
+            for passage in passages:
+                said, above = fold(passage.body), fold(f"{title} {passage.heading}")
+                headed = sum(bool(word.search(above)) for word in wanted)
+                held = sum(bool(word.search(said) or word.search(above)) for word in wanted)
+                if held >= enough and any(word.search(said) for word in wanted):
+                    # Prose comes before code, and what has the words in its title or heading is about them.
+                    found.append(((-held, order == 1, -headed, age), path, title, passage))
+        kept: list[dict[str, Any]] = []
+        for _, path, title, passage in sorted(found, key=lambda one: one[0]):
+            if len(kept) < limit and sum(other["path"] == str(path) for other in kept) < 2:
+                kept.append(_row(-1 - len(kept), path, title, passage, query))
+        return Look(kept, looked, len(waiting) - looked)
+
     # -- reading ------------------------------------------------------------------------------
 
     def stats(self) -> dict[str, Any]:
@@ -281,6 +337,40 @@ class Knowledge:
         return [found[id] for id in ids if id in found]
 
 
+# Notes, Word and Excel are read in a moment, and so is code. A page of a PDF takes some hundredths of a second.
+_SLOWEST_LAST = {"text": 0, "office": 0, "data": 1, "code": 1, "pdf": 2}
+# A file that lies in a cloud and not on this computer: reading it would fetch it.
+_ELSEWHERE = 0x1000 | 0x40000 | 0x400000
+
+
+def _row(id: int, path: Path, title: str, passage: documents.Passage, query: str) -> dict[str, Any]:
+    """A passage as the index gives it. Its number is below zero, because it is in no index."""
+    body = str(redact(passage.body))
+    return {
+        "id": id,
+        "path": str(path),
+        "title": title,
+        "kind": documents.kind_of(path),
+        "heading": passage.heading,
+        "page": passage.page,
+        "first_line": passage.first_line,
+        "last_line": passage.last_line,
+        "body": body,
+        "excerpt": _excerpt(body, query),
+    }
+
+
+def _worth_reading(path: Path, kind: str, facts: os.stat_result) -> bool:
+    if getattr(facts, "st_file_attributes", 0) & _ELSEWHERE or path.name.endswith(_MADE):
+        return False
+    return 0 < facts.st_size <= (documents.MAX_PDF_BYTES if kind == "pdf" else documents.MAX_BYTES)
+
+
+def _beginning(word: str) -> re.Pattern[str]:
+    """`authentication` also finds `authenticate`. A short word has to be there whole: `cv`, `api`."""
+    return re.compile(rf"\b{re.escape(word)}\b" if len(word) < 4 else rf"\b{re.escape(word[: max(4, len(word) - 2)])}")
+
+
 def _files(root: Path) -> Iterator[Path]:
     """Readable files under a folder. Hidden folders, dependencies, links and secrets are left out."""
     pending, count = [root], 0
@@ -298,11 +388,7 @@ def _files(root: Path) -> Iterator[Path]:
                     pending.append(entry)
                 continue
             kind = documents.kind_of(entry)
-            if (
-                kind is None
-                or is_secret(entry)
-                or entry.name.endswith((".min.js", ".min.css", "-lock.json", "package-lock.json"))
-            ):
+            if kind is None or is_secret(entry) or entry.name.endswith(_MADE):
                 continue
             try:
                 size = entry.stat().st_size

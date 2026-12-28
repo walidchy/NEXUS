@@ -486,6 +486,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "J'ai trouvé {count} passages dans {names}.",
         "L9it {count} passages f {names}.",
     ),
+    "fact.looked_inside": (
+        "I looked inside the newest {count} files. {left} more are too many for one look.",
+        "J'ai regardé dans les {count} fichiers les plus récents. Il en reste {left}, trop pour une seule fois.",
+        "9ellebt f {count} fichiers, li jdad. B9aw {left}, bezzaf 3la merra we7da.",
+    ),
     "fact.found_one": (
         "I found one passage in {names}.",
         "J'ai trouvé un passage dans {names}.",

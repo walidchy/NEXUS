@@ -183,25 +183,6 @@ export interface Memory {
   expires_at?: string | null
 }
 
-export interface KnowledgeProgress {
-  running: boolean
-  root: string
-  seen: number
-  added: number
-  unchanged: number
-  removed: number
-  skipped: number
-}
-
-export interface Knowledge {
-  roots: { path: string; files: number; exists: boolean }[]
-  passages: number
-  duplicates: number
-  vectors: number
-  progress: KnowledgeProgress
-  documents: { id: number; path: string; title: string; kind: string; size: number; modified: number; duplicate_of: number | null }[]
-}
-
 export interface Permission {
   id: string
   tool: string
@@ -487,7 +468,7 @@ export interface Events {
   'machine.recovered': Events['machine.alert']
   notification: Notice
   'reminders.changed': object
-  'knowledge.progress': KnowledgeProgress
+  'knowledge.progress': object
   'downloads.progress': Pick<Download, 'state' | 'done' | 'total' | 'error'> & { pack: string }
   'downloads.changed': { pack: string }
   'automations.changed': object

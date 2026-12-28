@@ -9,6 +9,7 @@ import sys
 import time
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,9 +21,10 @@ from nexus.bootstrap import Nexus
 from nexus.domain.clock import new_id, stamp
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Origin, Plan, Step, StepState
-from nexus.infrastructure import clipboard
+from nexus.infrastructure import clipboard, office
 from nexus.security.places import Forbidden
 from nexus.tools import shell
+from tests.test_files import make_pdf, old
 
 
 async def use(nexus: Nexus, tool: str, **params: Any) -> Step:
@@ -166,6 +168,64 @@ async def test_a_file_is_found_by_a_part_of_its_name_wherever_it_lies(free: Nexu
 
     missing = await use(free, "files.find", text="no such thing")
     assert missing.state is StepState.FAILED and "Nothing matches" in (missing.error or "")
+
+
+async def test_a_file_is_found_by_what_is_written_in_it_with_nothing_to_add_first(free: Nexus, home: Path) -> None:
+    deep = home / "Documents" / "house" / "2026"
+    deep.mkdir(parents=True)
+    (deep / "scan-0412.md").write_text(
+        "# Lease\n\nThe rent is 4200 dirhams, due on the fifth.\n\npassword: hunter2hunter2\n"
+    )
+    (home / "Documents" / "current.txt").write_text("The current plan holds no such word.")
+    (home / "Documents" / "shop.py").write_text("def rent(car):\n    return car.price\n")
+    assert free.settings.current.file_roots == []
+
+    step = await use(free, "files.find", text="when is the rent due")
+    assert step.state is StepState.DONE
+    best = step.data["passages"][0]
+    assert Path(best["path"]).name == "scan-0412.md"
+    assert (best["title"], best["heading"], best["first_line"]) == ("Lease", "Lease", 2)
+    assert "The rent is 4200 dirhams, due on the fifth." in best["excerpt"]["text"]
+    assert "scan-0412.md: The rent is 4200 dirhams" in step.told, "a model is given the words, and where they are"
+    assert "hunter2" not in str(step.data)
+    assert free.knowledge.empty(), "nothing of it is kept"
+
+    step = await use(free, "files.find", text="rent")
+    found = [Path(row["path"]).name for row in step.data["passages"]]
+    assert found == ["scan-0412.md", "shop.py"], "what only has the letters is not it, and code comes after prose"
+
+
+async def test_a_word_or_excel_file_and_a_pdf_are_looked_into_as_well(free: Nexus, home: Path) -> None:
+    folder = home / "Downloads"
+    folder.joinpath("contract.docx").write_bytes(office.write(Path("contract.docx"), "The caution is two months."))
+    make_pdf(folder / "thesis.pdf", "Introduction to foraging", "Neural controllers evolve")
+    step = await use(free, "files.find", text="caution months")
+    assert [Path(row["path"]).name for row in step.data["passages"]] == ["contract.docx"]
+    step = await use(free, "files.find", text="neural controllers")
+    assert [(Path(row["path"]).name, row["page"]) for row in step.data["passages"]] == [("thesis.pdf", 2)]
+
+
+async def test_a_file_that_lies_in_a_cloud_is_not_fetched_for_a_look(free: Nexus, home: Path) -> None:
+    path = home / "Documents" / "far.md"
+    path.write_text("The rent is far away.")
+    here = path.stat()
+    away = SimpleNamespace(st_mtime=here.st_mtime, st_size=here.st_size, st_file_attributes=0x400000)
+    assert free.knowledge.look_inside([(path, here)], "rent", 5).looked == 1
+    assert free.knowledge.look_inside([(path, away)], "rent", 5) == ([], 0, 0)  # type: ignore[list-item]
+
+
+async def test_a_look_that_ran_out_of_time_says_what_is_left(free: Nexus, home: Path, monkeypatch) -> None:
+    for number in range(3):
+        old(home / "Documents" / f"note{number}.md", "Nothing about it.")
+    monkeypatch.setattr("nexus.tools.files._LOOKING_INSIDE", 0.0)
+    step = await use(free, "files.find", text="rent apartment")
+    assert step.state is StepState.FAILED
+    assert "I looked inside the newest 0 files. 3 more are too many for one look." in (step.error or "")
+
+
+async def test_a_name_with_an_ending_is_not_looked_for_inside_the_files(free: Nexus, home: Path) -> None:
+    (home / "Documents" / "readme.md").write_text("Run check.py first.")
+    assert (await use(free, "files.find", text="check.py")).state is StepState.FAILED
 
 
 async def test_what_holds_keys_is_not_found(free: Nexus, home: Path) -> None:
@@ -430,8 +490,8 @@ async def test_many_files_are_renamed_in_one_step(free: Nexus, home: Path) -> No
 async def test_the_name_of_the_first_counts_on(free: Nexus, home: Path, name: str, names: list[str]) -> None:
     folder = home / "Pictures"
     folder.mkdir(exist_ok=True)
-    for old in ("b.jpg", "a.jpg"):
-        (folder / old).write_text(old)
+    for picture in ("b.jpg", "a.jpg"):
+        (folder / picture).write_text(picture)
     assert (await use(free, "files.move", path="Pictures", only="*.jpg", name=name)).state is StepState.DONE
     assert [(folder / new).read_text() for new in names] == ["a.jpg", "b.jpg"]
 

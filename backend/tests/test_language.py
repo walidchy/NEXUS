@@ -250,3 +250,20 @@ def test_two_orders_are_two_when_the_second_has_no_verb_of_its_own(said: str, ex
 
 def test_the_microphone_is_not_the_sound() -> None:
     assert [goal.verb for goal in grammar.read("mute the microphone").goals] == [Verb.ABOUT]
+
+
+@pytest.mark.parametrize(
+    ("said", "text"),
+    [
+        ("search my files for rent", "rent"),
+        ("search my documents for invoice 2026", "invoice 2026"),
+        ("which of my files talks about rent", "rent"),
+        ("which file mentions the caution", "caution"),
+        ("quel fichier parle de loyer", "loyer"),
+        ("cherche dans mes fichiers le loyer", "loyer"),
+        ("ina fichier fih lkra", "lkra"),
+    ],
+)
+def test_what_to_look_for_in_the_files(said: str, text: str) -> None:
+    (goal,) = grammar.read(said).goals
+    assert (goal.verb, goal.text) == (Verb.FIND, text)

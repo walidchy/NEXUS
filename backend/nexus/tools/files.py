@@ -25,6 +25,7 @@ from pydantic import ConfigDict
 from rapidfuzz import fuzz
 from send2trash import send2trash
 
+from nexus.application.knowledge import Look
 from nexus.application.say import say
 from nexus.domain.clock import now
 from nexus.domain.language.text import fold
@@ -234,8 +235,8 @@ class FilesFind(Tool[FindParams]):
     name = "files.find"
     risk = Risk.READ_ONLY
     summary = (
-        "Find a file or folder by its name, or a part of it, anywhere in the user's folders: cv, invoice, *.pdf. "
-        "Folders the user added to NEXUS are searched by content too."
+        "Find a file or folder in the user's folders by its name or a part of it, like cv, invoice or *.pdf, or by the "
+        "words that are written in it, like rent apartment."
     )
     brings = frozenset({"private"})
     params = FindParams
@@ -245,16 +246,22 @@ class FilesFind(Tool[FindParams]):
         return say(self.name, language, text=params.text)
 
     def scope(self, params: FindParams, box: Toolbox) -> Scope:
-        return Scope(key="knowledge", label="Your folders, and the ones you added")
+        return Scope(key="knowledge", label="Your folders")
 
     async def run(self, params: FindParams, box: Toolbox) -> Outcome:
-        named = await asyncio.to_thread(_by_name, box, params.text)
-        found = await box.knowledge.search(params.text, limit=8)
+        named, files = await asyncio.to_thread(_by_name, box, params.text)
+        look, found = Look([]), []
+        if not _is_a_name(params.text):
+            seconds = _LOOKING_ON if named else _LOOKING_INSIDE
+            look = await asyncio.to_thread(box.knowledge.look_inside, files, params.text, seconds)
+            read = {row["path"] for row in look.passages}
+            kept = [row for row in await box.knowledge.search(params.text) if row["path"] not in read]
+            found = [*look.passages, *(row for row in kept if Path(row["path"]).is_file())][:_PASSAGES]
         if not found and not named:
-            raise ToolError(
-                f"Nothing matches “{params.text}” in your folders.",
-                hint="add-folder" if box.knowledge.empty() else None,
-            )
+            why = f"Nothing matches “{params.text}” in your folders."
+            if look.left:
+                why += f" I looked inside the newest {look.looked} files. {look.left} more are too many for one look."
+            raise ToolError(why)
         facts, told = [], []
         if named:
             shown = ", ".join(path.name for path in named[:3])
@@ -264,7 +271,9 @@ class FilesFind(Tool[FindParams]):
         if found:
             key = "fact.found_one" if len(found) == 1 else "fact.found"
             facts.append(Fact(key=key, values={"count": len(found), "names": ", ".join(titles[:3])}))
-            told.append("By content:\n" + "\n".join(f"{row['title']}: {row.get('text', '')[:200]}" for row in found))
+            told.append("By content:\n" + "\n".join(f"{row['path']}: {row['excerpt']['text']}" for row in found))
+        if look.left:
+            facts.append(Fact(key="fact.looked_inside", values={"count": look.looked, "left": look.left}))
         return Outcome(
             summary=f"{len(named)} files by name, {len(found)} passages in {len(titles)} files",
             facts=facts,
@@ -276,25 +285,36 @@ class FilesFind(Tool[FindParams]):
 # Folders that hold thousands of files nobody looks for by name.
 _THICKETS = frozenset({"node_modules", "__pycache__", "venv", "env", "site-packages", "target", "dist", "appdata"})
 _FOUND, _DEEP, _LOOKING, _TOP = 12, 6, 4.0, 25
+# Seconds for reading what is written in the files: when nothing has the name, and when something has.
+_LOOKING_INSIDE, _LOOKING_ON, _PASSAGES = 10.0, 1.5, 8
 # How much one zip may take in.
 _PACKED = 4_000_000_000
 
 
-def _by_name(box: Toolbox, text: str) -> list[Path]:
-    """Files and folders whose name holds these words, the closest first and the newest before the others.
+def _is_a_name(text: str) -> bool:
+    """`*.pdf`, `check.py`: nobody asks for these by what is written in a file."""
+    return "*" in text or documents.kind_of(Path(text.strip())) is not None
+
+
+def _by_name(box: Toolbox, text: str) -> tuple[list[Path], list[tuple[Path, os.stat_result]]]:
+    """Files and folders whose name holds these words, the closest first and the newest before the others, and every
+    file that was passed on the way.
 
     It looks level by level, so what lies near the top is found before the time is up.
     """
     wanted, words = text.strip().strip("\"'").casefold(), fold(text).replace("*", " ").split()
     if not words:
-        return []
+        return [], []
     found: list[tuple[int, float, Path]] = []
-    for path, _, facts in _around(box, [*box.places.roots, box.places.home], _DEEP):
+    files: list[tuple[Path, os.stat_result]] = []
+    for path, inside, facts in _around(box, [*box.places.roots, box.places.home], _DEEP):
+        if not inside:
+            files.append((path, facts))
         name = path.name.casefold()
         near = 0 if name == wanted else 1 if path.stem.casefold() == wanted else 2
         if near < 2 or fnmatch.fnmatch(name, wanted) or all(word in fold(path.name) for word in words):
             found.append((near, -facts.st_mtime, path))
-    return [path for _, _, path in sorted(found)[:_FOUND]]
+    return [path for _, _, path in sorted(found)[:_FOUND]], files
 
 
 def _around(box: Toolbox, folders: list[Path], deep: int) -> Iterator[tuple[Path, bool, os.stat_result]]:

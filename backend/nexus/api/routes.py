@@ -339,7 +339,8 @@ async def add_folder(request: Request, body: Folder) -> dict[str, Any]:
 async def remove_folder(request: Request, path: str) -> dict[str, Any]:
     """Forget a folder and everything read from it."""
     app = nexus(request)
-    app.settings.update({"file_roots": [root for root in app.settings.current.file_roots if root != path]})
+    left = [root for root in app.settings.current.file_roots if root != path]
+    app.bus.publish("settings.changed", app.settings.update({"file_roots": left}))
     await app.knowledge.index()
     return app.knowledge.stats()
 

@@ -3,12 +3,12 @@ import { api, ApiError, connect, forgetConnection, inTauri, socket } from '@/lib
 import { levels, show, silence } from '@/lib/levels'
 import { shell } from '@/lib/shell'
 import type {
-  Assistant, Chat, Download, KnowledgeProgress, LiveEvent, MachineFacts, Message, Mind, Notice, Phase, PhoneLink, Plan, Reply, Run, Settings,
+  Assistant, Chat, Download, LiveEvent, MachineFacts, Message, Mind, Notice, Phase, PhoneLink, Plan, Reply, Run, Settings,
   State, Trial, Update, Vitals, VoiceStatus,
 } from '@/lib/types'
 
 const SCREENS = [
-  'center', 'conversation', 'machine', 'projects', 'knowledge', 'timeline', 'settings',
+  'center', 'conversation', 'machine', 'projects', 'timeline', 'settings',
 ] as const
 export type Screen = (typeof SCREENS)[number]
 type Link = 'starting' | 'live' | 'lost' | 'refused'
@@ -49,7 +49,6 @@ interface Store {
   phone: PhoneLink | null
   notices: Notice[]
   downloads: Record<string, Partial<Download>>
-  indexing: KnowledgeProgress | null
   /** Goes up when a list on another screen may have changed. */
   changes: { automations: number; downloads: number; reminders: number; timeline: number }
   firstRun: boolean
@@ -85,7 +84,6 @@ const EMPTY: Store = {
   phone: null,
   notices: [],
   downloads: {},
-  indexing: null,
   changes: { automations: 0, downloads: 0, reminders: 0, timeline: 0 },
   firstRun: false,
   watching: false,
@@ -275,9 +273,6 @@ export function receive(event: LiveEvent): void {
       break
     case 'reminders.changed':
       bump('reminders')
-      break
-    case 'knowledge.progress':
-      set({ indexing: event.data })
       break
     case 'downloads.progress': {
       const { pack, ...progress } = event.data

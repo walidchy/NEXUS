@@ -309,3 +309,17 @@ async def test_an_early_answer_must_fit_the_step(nexus: Nexus, shop: str) -> Non
     assert not later.allowed
     await nexus.runner.cancel(plan.id)
     await nexus.operator.wait()
+
+
+async def test_what_was_found_in_the_files_is_shown_below_the_answer(nexus: Nexus, drive, home: Path) -> None:
+    (home / "Documents" / "lease.md").write_text("# Lease\n\nThe rent is due on the fifth.\n")
+    plan = await drive("search my files for rent")
+    assert plan.reply == "I found one passage in Lease."
+    answer = nexus.conversations.messages(plan.conversation)[-1]
+    (source,) = answer["data"]["sources"]
+    assert (source["title"], source["excerpt"]["text"]) == ("Lease", "The rent is due on the fifth.")
+    assert "body" not in source
+
+    # Found by its name, the name is the answer.
+    named = await drive("find lease")
+    assert "sources" not in nexus.conversations.messages(named.conversation)[-1]["data"]

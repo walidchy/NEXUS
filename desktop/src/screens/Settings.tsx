@@ -280,8 +280,12 @@ function Models() {
   )
 }
 
+function Folders({ paths, forget }: { paths: string[]; forget: (path: string) => void }) {
+  return <ul>{paths.map((path) => <li key={path} className="flex items-center justify-between border-t border-line py-2 text-body first:border-0 first:pt-1"><span className="num" title={path}>{place(path)}</span><Button small tone="ghost" onClick={() => forget(path)}>Forget</Button></li>)}</ul>
+}
+
 function Stored() {
-  const { project_roots: roots } = useStore((state) => state.settings)!
+  const { project_roots: roots, file_roots: added } = useStore((state) => state.settings)!
   const [backups, reload] = useLoad(() => api.get<{ name: string; created_at: string; bytes: number }[]>('/backups'), 'backups')
   const [restoring, setRestoring] = useState<string | null>(null)
   return (
@@ -302,7 +306,13 @@ function Stored() {
       </Card>
       {roots.length > 0 && (
         <Card title="Folders with projects">
-          <ul>{roots.map((root) => <li key={root} className="flex items-center justify-between border-t border-line py-2 text-body first:border-0 first:pt-1"><span className="num" title={root}>{place(root)}</span><Button small tone="ghost" onClick={() => void change({ project_roots: roots.filter((other) => other !== root) })}>Forget</Button></li>)}</ul>
+          <Folders paths={roots} forget={(root) => void change({ project_roots: roots.filter((other) => other !== root) })} />
+        </Card>
+      )}
+      {added.length > 0 && (
+        <Card title="Folders you added to your files">
+          <p className="mb-2 max-w-read text-note text-pretty text-soft">NEXUS looks inside your own folders when you ask for a file. These are searched as well.</p>
+          <Folders paths={added} forget={(root) => void attempt(api.remove(`/knowledge/folders?path=${encodeURIComponent(root)}`))} />
         </Card>
       )}
     </>

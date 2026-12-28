@@ -20,7 +20,7 @@ function Marked({ text, words }: { text: string; words: string[] }) {
   return text.split(pattern).map((part, index) => (index % 2 ? <mark key={index} className="rounded-tag bg-cyan/20 px-0.5 text-ink">{part}</mark> : <Fragment key={index}>{part}</Fragment>))
 }
 
-export function Source({ passage, number }: { passage: Passage; number?: number }) {
+function Source({ passage, number }: { passage: Passage; number?: number }) {
   const [shown, setShown] = useState(false)
   const where = passage.page ? `page ${passage.page}` : passage.first_line ? `line ${passage.first_line}` : ''
   return (

@@ -3,7 +3,9 @@
 import csv
 import io
 import json
+import logging
 import re
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import pairwise
@@ -48,6 +50,8 @@ TEXT = frozenset(["md", "markdown", "txt", "rst", "adoc", "log", "tex"])
 DATA = frozenset(["json", "csv", "tsv", "yaml", "yml", "toml", "ini", "cfg", "xml"])
 OFFICE = frozenset(["docx", "xlsx", "pptx"])
 READABLE = CODE | TEXT | DATA | OFFICE | {"pdf"}
+# It tells of every font it does not know, once for each page.
+logging.getLogger("pypdf").setLevel(logging.ERROR)
 MAX_BYTES = 1_500_000
 MAX_PDF_BYTES = 40_000_000
 _SIZE = 1400
@@ -75,13 +79,13 @@ def kind_of(path: Path) -> str | None:
     return "pdf" if suffix == "pdf" else "code" if suffix in CODE else "data" if suffix in DATA else "text"
 
 
-def read(path: Path) -> tuple[str, list[Passage]]:
-    """The document's title and its passages."""
+def read(path: Path, until: float = float("inf")) -> tuple[str, list[Passage]]:
+    """The document's title and its passages. A long PDF is read page by page, no longer than `until`."""
     kind = kind_of(path)
     if kind is None:
         raise Unreadable("This kind of file is not supported.")
     if kind == "pdf":
-        return _pdf(path)
+        return _pdf(path, until)
     if kind == "office":
         try:
             text = office.read(path)
@@ -203,7 +207,7 @@ def _table(text: str, separator: str) -> Iterator[Passage]:
         )
 
 
-def _pdf(path: Path) -> tuple[str, list[Passage]]:
+def _pdf(path: Path, until: float) -> tuple[str, list[Passage]]:
     try:
         from pypdf import PdfReader
         from pypdf.errors import PyPdfError
@@ -217,6 +221,8 @@ def _pdf(path: Path) -> tuple[str, list[Passage]]:
         title = str(stated or "").strip() or path.name
         passages = []
         for number, page in enumerate(reader.pages, start=1):
+            if time.monotonic() > until:
+                break
             lines = [line.rstrip() for line in (page.extract_text() or "").split("\n")]
             passages += list(_pack(lines, 1, f"Page {number}", number))
     except (PyPdfError, ValueError, KeyError, OSError, RecursionError) as error:

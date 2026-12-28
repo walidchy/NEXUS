@@ -121,18 +121,14 @@ test('permission given once: what is asked for is done without a question', asyn
   expect(await (await request.get('/api/settings', { headers: { authorization: `Bearer ${TOKEN}` } })).json()).toMatchObject({ trust: 'ask' })
 })
 
-test('a document is found, quoted, and cannot give orders', async ({ page, request }) => {
-  await open(page, 'knowledge')
-  await page.getByLabel('Folder to index').fill(`${home}/Documents`)
-  await page.getByRole('button', { name: 'Add folder' }).click()
-  await expect(page.getByText('lease.md')).toBeVisible()
-  await page.getByLabel('Search inside your files').fill('rent')
-  await page.getByRole('button', { name: /Lease/ }).click()
-  await expect(page.locator('mark', { hasText: 'rent' })).toBeVisible()
-  await accessible(page)
+test('a document is found by what is written in it, quoted, and cannot give orders', async ({ page, request }) => {
   await open(page, 'conversation')
+  // Nobody has added a folder: the user's own ones are looked into when somebody asks.
   await say(page, 'search my files for rent')
   await expect(page.getByText(/in Lease/).first()).toBeVisible()
+  await page.getByRole('button', { name: /Lease/ }).first().click()
+  await expect(page.locator('mark', { hasText: 'rent' })).toBeVisible()
+  await accessible(page)
   // A question is not answered with a file. It takes a model, and that is what it says.
   await say(page, 'when is the rent due?')
   await expect(page.getByText(/I need a language model for that\. Choose one in Settings/)).toBeVisible()

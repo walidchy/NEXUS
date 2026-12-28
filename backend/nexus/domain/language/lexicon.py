@@ -111,9 +111,19 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
         ),
     },
     Verb.FIND: {
-        EN: ("find", "find me", "look for", "locate", "where is", "where are", "where's", "where did i put"),
-        FR: ("trouve", "trouver", "trouve-moi", "retrouve", "retrouver", "où est", "où sont", "où se trouve"),
-        ARY: ("fin kayn", "fin kayna", "fin", "fayn", "l9a liya", "l9a"),
+        EN: (
+            *("find", "find me", "look for", "locate", "where is", "where are", "where's", "where did i put"),
+            *("which file talks about", "which file mentions", "which document talks about", "which document mentions"),
+            *("which of my files talks about", "which of my files mentions", "which of my files talk about"),
+        ),
+        FR: (
+            *("trouve", "trouver", "trouve-moi", "retrouve", "retrouver", "où est", "où sont", "où se trouve"),
+            *("quel fichier parle de", "quel fichier contient", "quel document parle de", "dans quel fichier"),
+        ),
+        ARY: (
+            *("fin kayn", "fin kayna", "fin", "fayn", "l9a liya", "l9a"),
+            *("ina fichier fih", "chmen fichier fih", "ama fichier fih", "ina fichier kayhder 3la"),
+        ),
     },
     Verb.SEARCH: {
         EN: (*("search for", "search", "search me", "do a search for", "make a search for", "look up", "google"),),
