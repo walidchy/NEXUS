@@ -48,25 +48,35 @@ class Work:
 
     @classmethod
     def begin(cls, name: str, box: Toolbox) -> "Work":
-        """Find the window of this program, or the one in front, and look at it once it has come to rest."""
-        try:
-            window = _find(name, box)
-            if reason := limits.of_window(window):
-                raise Forbidden(reason)
-            work = cls(window)
-            work.look(box)
-            last, until = None, time.monotonic() + ANSWERS * box.hands.pace
-            # One that has just been opened shows its frame first, and its fields a moment later.
-            while (now := work._state()) != last and time.monotonic() < until:
-                last = now
-                time.sleep(0.2 * box.hands.pace)
-                work.look(box)
-        except HandsError as error:
-            raise ToolError(str(error)) from error
-        return work
+        """Find the window of this program, or the one in front, and look at it once it has come to rest.
+
+        A program that is starting may show another window first, for a moment, and its own one empty.
+        """
+        until = time.monotonic() + _COMES * box.hands.pace
+        while True:
+            try:
+                work = cls(_find(name, box, until))
+                work._settle(box)
+            except HandsError as error:
+                if time.monotonic() >= until:
+                    raise ToolError(str(error)) from error
+                time.sleep(0.3)
+            else:
+                return work
+
+    def _settle(self, box: Toolbox) -> None:
+        """Look until there is something in the window and it looks the same twice, or for a moment at least."""
+        self.look(box)
+        last, until = None, time.monotonic() + ANSWERS * box.hands.pace
+        while ((now := self._state()) != last or not self.listed) and time.monotonic() < until:
+            last = now
+            time.sleep(0.2)
+            self.look(box)
 
     def look(self, box: Toolbox) -> None:
         """See what is in the window now, or in the dialog that has come up over it."""
+        if reason := limits.of_window(self.home):
+            raise Forbidden(reason)
         window = box.hands.active(self.home.id)
         if reason := limits.of_window(window):
             raise Forbidden(reason)
@@ -152,10 +162,11 @@ def called(window: Window, box: Toolbox) -> str:
     return next((app.name for app in box.applications if app.file == file), window.app[:1].upper() + window.app[1:])
 
 
-def _find(name: str, box: Toolbox) -> Window:
+def _find(name: str, box: Toolbox, until: float) -> Window:
     """The window that is meant, or the one in front. A program that was opened a moment ago gets the time to show one."""
+    if name and (reason := limits.of_window(Window(0, name, name))):
+        raise Forbidden(reason)
     files = {app.file.removesuffix(".exe") for app in installed(name, box) if app.file} if name else set()
-    until = time.monotonic() + _COMES * box.hands.pace
     while True:
         windows = box.hands.windows()
         found = next((window for window in windows if window.app.casefold() in files), None) or _by_name(

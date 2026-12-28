@@ -5,8 +5,8 @@ folder. `python -m evals --real` gives them to a model, and `tests/test_windows_
 """
 
 import contextlib
+import os
 import re
-import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -36,7 +36,7 @@ def _running(name: str) -> set[psutil.Process]:
 def _open_a_note(home: Path) -> None:
     note = home / "Documents" / "monday.txt"
     note.write_text(NOTE, encoding="utf-8")
-    subprocess.Popen(["notepad.exe", str(note)])
+    os.startfile(note)  # type: ignore[attr-defined]  # noqa: S606
 
 
 def _list_on_the_desktop(world: World) -> bool:

@@ -29,7 +29,7 @@ jobs:
           Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 20
           Get-AppxPackage Microsoft.WindowsNotepad | Select-Object Name, Version, Architecture
-      - run: pytest tests/test_windows_desktop.py -v -x --durations=0
+      - run: pytest tests/test_windows_desktop.py -v --durations=8
         timeout-minutes: 8
         env:
           PYTHONUTF8: '1'
