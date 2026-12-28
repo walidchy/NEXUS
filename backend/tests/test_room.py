@@ -345,7 +345,7 @@ async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room) -> None
     stops, sounds = room.loudspeaker.stopped, len(room.loudspeaker.began)
     room.say("What is consuming my RAM?")
     await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
-    await asyncio.sleep(1.0)
+    await asyncio.sleep(0.3)  # an answer comes in pieces, and the first one is short
     began, seconds = room.loudspeaker.began[sounds]
     assert began + seconds - time.monotonic() > 1.5, "the name has to fall into the middle of a sentence"
     room.say("Hey Jarvis.")

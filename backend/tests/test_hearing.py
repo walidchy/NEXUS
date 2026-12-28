@@ -56,8 +56,6 @@ class Bench:
         for part in ("engine", "fihria"):
             downloads.path(part).mkdir(parents=True)
             (downloads.path(part) / ".complete").touch()
-        downloads.path("silero-vad").parent.mkdir(parents=True, exist_ok=True)
-        downloads.path("silero-vad").write_text("vad")
         binary = downloads.path("engine") / "llama-server"
         binary.write_text(ENGINE.format(python=sys.executable, log=str(self.log), says=str(self.says)))
         binary.chmod(0o755)
@@ -185,7 +183,7 @@ def _gone(pid: int) -> bool:
 
 def test_the_pack_holds_all_it_takes_to_hear_darija(tmp_path: Path) -> None:
     pack = PACKS["ears-darija"]
-    assert pack.kind == "ears" and pack.parts == ("engine", "fihria", "silero-vad") and pack.licence == "Apache-2.0"
+    assert pack.kind == "ears" and pack.parts == ("engine", "fihria") and pack.licence == "Apache-2.0"
     part = PARTS["fihria"]
     assert part.bytes == sum(file.bytes for file in part.files) and all(len(file.sha256) == 64 for file in part.files)
     assert "/resolve/9214202587e33a5d26772567df96ab529b5e5343/" in part.url, "one commit, which never changes"

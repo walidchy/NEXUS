@@ -67,6 +67,9 @@ _OPEN = 45.0  # seconds after a call or an answer in which NEXUS listens on, and
 _STAY = 300.0  # the same, once it was told to keep listening
 _BY_FORM = 5  # sentences in a row that are taken for how they are put alone: a television asks questions too
 _FAINT = 10.0  # decibels below the voice that talks with NEXUS, from which on a sentence is from somewhere else
+# How loud a voice is that the detector of speech notices at once, and by how many decibels it is helped where the
+# microphone hears its user softly. How softly is not known before the first word.
+_CLEAR, _HELP, _AT_FIRST = -22.0, 18.0, -32.0
 _SAME = 3.0  # seconds after a sentence was taken in which whoever speaks on is still saying it
 _YIELDS = 8.0  # seconds that NEXUS waits with its answer, at most, while the user is speaking
 _OWN_WORDS = 15.0  # seconds in which a sentence that sounds like its own is taken for its echo
@@ -242,6 +245,8 @@ class Assistant:
         self._taken: Sentence | None = None
         # How loud the voice is that talks with NEXUS, in decibels.
         self._level: float | None = None
+        # How loud this microphone hears who speaks to NEXUS. That stays true after a conversation.
+        self._as_heard = _AT_FIRST
         self._shown_at = -_LONG_AGO
         self._voiced: deque[tuple[float, str]] = deque(maxlen=8)
         self._called_at = -_LONG_AGO
@@ -571,7 +576,8 @@ class Assistant:
 
     async def _listen(self, block: Pcm, now: float) -> None:
         if self._session is None:
-            self._session = await asyncio.to_thread(self._engine.session, "talk")
+            louder = 10 ** (min(_HELP, max(0.0, _CLEAR - self._as_heard)) / 20)
+            self._session = await asyncio.to_thread(self._engine.session, "talk", louder)
         self._show_level(block)
         session = self._session
         change, finished = await asyncio.to_thread(session.feed, block.tobytes())
@@ -783,6 +789,8 @@ class Assistant:
         # The name is said into a silence or into a conversation, and what was kept is no older than either.
         if before is None:
             before = list(self._recent)[-_KEPT:] if by == "phrase" else []
+        if by == "phrase" and before:
+            self._as_heard = loudness(np.concatenate(before).astype(np.float32) / np.float32(32768))
         self._recent.clear()
         self._quit_turn()
         self._stop_reading()
@@ -1098,6 +1106,7 @@ class Assistant:
         self._invited, self._by_form = False, self._by_form + 1 if verdict.by_form else 0
         loud = loudness(sentence.parts[-1])
         self._level = loud if self._level is None or not verdict.by_form else max(loud, self._level - 3)
+        self._as_heard = loud
         # What was asked may still be going on. “Louder” was all of it.
         self._taken, sentence.took = None if verdict.word else sentence, now
         self._begin(self._act(verdict.order, heard.language, verdict.word, sentence))
