@@ -22,6 +22,7 @@ when a block of sound has been heard, so nothing has to be waited for and a slow
 import asyncio
 import contextlib
 import functools
+import gc
 import subprocess
 import sys
 import tempfile
@@ -271,6 +272,9 @@ class House:
         await asyncio.gather(self._running, return_exceptions=True)
         self.nexus.voice.release()
         self.nexus.database.close()
+        # Everything in it knows everything else, and it holds its models until it is looked for.
+        del self.nexus, self.assistant, self.microphone, self.loudspeaker
+        gc.collect()
 
     @property
     def view(self) -> Any:
@@ -306,7 +310,8 @@ class House:
         async with self.assistant._gate:
             if self.view.mode is self.mode.SLEEPING:
                 await self.assistant._wake("button", "", greet=False)
-            self.assistant._invited = False  # as after the order that this is the answer to
+            # As after the order that this is the answer to.
+            self.assistant._invited, self.assistant._held_until = False, 0.0
             self.assistant._begin(answer())
         while self.view.mode is not self.mode.SPEAKING:
             await asyncio.sleep(0.001)

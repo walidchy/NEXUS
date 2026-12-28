@@ -83,7 +83,7 @@ class Parakeet:
         stream = self._recogniser.create_stream(self._NAMES)
         stream.accept_waveform(RATE, np.concatenate([samples, np.zeros(RATE // 2, np.float32)]))  # room for the end
         self._recogniser.decode_stream(stream)
-        text = " ".join(_ACCENT.sub("frontend", stream.result.text).split())
+        text = " ".join(_STOP.sub("Stop", _ACCENT.sub("frontend", stream.result.text)).split())
         return "" if _NOISE.match(text) else text
 
     def close(self) -> None:
@@ -92,6 +92,8 @@ class Parakeet:
 
 # English words of the trade, as they are written when they are said with a French accent.
 _ACCENT = re.compile(r"(?i)\bfront(?:ant|an|on|and)s?\b")
+# “Stop”, said alone, is sometimes written as in Russian, where the word is the same.
+_STOP = re.compile(r"(?i)\bст[оа][пб]\b")
 # What this one writes when it hears breathing or music.
 _NOISE = re.compile(
     r"(?i)^\W*(?:thank you(?: for watching)?|thanks for watching|you|bye|okay|oh|hm+|merci d'avoir regardé.*|\[.*\]|\(.*\)|♪.*)\W*$"

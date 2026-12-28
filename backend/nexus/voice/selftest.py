@@ -75,6 +75,17 @@ def _phrases() -> str:
     return f"loaded ({', '.join(names)}), silent in a quiet room"
 
 
+def _somebody() -> str:
+    from nexus.voice.engine import detector
+
+    ear = detector(0.5)
+    for at in range(0, len(_QUIET) - 511, 512):
+        ear.accept_waveform(_QUIET[at : at + 512].astype(np.float32) / 32768)
+        if ear.is_speech_detected():
+            raise ValueError("heard somebody speak in a quiet room")
+    return "loaded, silent in a quiet room"
+
+
 def _ending() -> str:
     ending = Ending(MODELS / "ending.onnx")
     ending.load()
@@ -173,6 +184,7 @@ def run() -> list[Check]:
         _tried("Sound to numbers", True, _embedding),
         _tried("Two claps", True, _claps),
         _tried("Wake phrases", True, _phrases),
+        _tried("Somebody speaks", True, _somebody),
         _tried("End of a sentence", True, _ending),
         _tried("Cost of waiting for a call", False, _cost),
         _tried("Its own voice taken away", True, _own_voice),

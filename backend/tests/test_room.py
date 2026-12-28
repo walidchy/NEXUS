@@ -257,9 +257,11 @@ async def answering(room: Room) -> None:
     sounds = len(room.loudspeaker.began)
     room.say("What is consuming my RAM?")
     await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
+    # An answer begins with a few words. What is said over it comes in the longer piece after them.
+    began = room.loudspeaker.began
+    await room.until("saying more than its first words", lambda: len(began) > sounds and began[-1][1] > 2.6, 8)
     await asyncio.sleep(1.0)
-    began, seconds = room.loudspeaker.began[sounds]
-    assert began + seconds - time.monotonic() > 1.5, "it has to happen in the middle of a sentence"
+    assert sum(began[-1]) - time.monotonic() > 1.5, "it has to happen in the middle of a sentence"
 
 
 @pytest.mark.parametrize("echo", [0.5, 0.0], ids=["loud", "headphones"])

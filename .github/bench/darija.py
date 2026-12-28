@@ -17,7 +17,7 @@ from collections import deque
 def begin(models):
     global L, F
     known = [Head.load(MODELS / n) for n in ("wake.npz", "fi9.npz")]
-    sure = assistant.levels(known, called.PHRASES); L = Listener(Ears(), known, sure, dict.fromkeys(sure, 0.2)); F = Fihria(Downloads(Path(models), Bus()))
+    sure = assistant.levels(known, called.PHRASES); L = Listener(Ears(), known, sure, dict.fromkeys(sure, 0.2)); F = Fihria(Downloads(Path(models).resolve(), Bus()))
 def follow(sound):
     L.forget(); past = deque(maxlen=assistant._PAST); out = []
     for b in range(0, len(sound) - BLOCK + 1, BLOCK):

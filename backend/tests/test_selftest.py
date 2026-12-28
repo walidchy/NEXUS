@@ -20,6 +20,7 @@ def test_the_detectors_work_on_sound_made_here() -> None:
         "Sound to numbers",
         "Two claps",
         "Wake phrases",
+        "Somebody speaks",
         "End of a sentence",
         "Cost of waiting for a call",
         "Its own voice taken away",
@@ -28,7 +29,14 @@ def test_the_detectors_work_on_sound_made_here() -> None:
         "Phone Link",
         "Tools and time zones",
     ]
-    for name in ("Speech library", "Sound to numbers", "Two claps", "Wake phrases", "End of a sentence"):
+    for name in (
+        "Speech library",
+        "Sound to numbers",
+        "Two claps",
+        "Wake phrases",
+        "Somebody speaks",
+        "End of a sentence",
+    ):
         assert found[name].fine, found[name].detail
         assert found[name].needed
     assert "hey_jarvis, wake_up_jarvis, hey_nexus, fi9_jarvis" in found["Wake phrases"].detail

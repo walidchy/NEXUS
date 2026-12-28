@@ -17,7 +17,7 @@ from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.types import Verb
 from nexus.settings import readable
 from nexus.voice.darija import _LOANS, in_arabic_script
-from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, spoken, to_wav, trimmed
+from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, detector, spoken, to_wav, trimmed
 from nexus.voice.hearing import _NOISE
 
 
@@ -53,6 +53,14 @@ def test_signs_are_written_as_words_before_they_are_said() -> None:
     )
     assert spoken("PostgreSQL répond sur le port 5432.", "fr") == "Postgres répond sur le port 54 32."
     assert spoken("Port 3000 is free. See https://example.com/a?b=1", "en") == "Port 3000 is free. See a link"
+
+
+def test_sizes_are_said_as_people_say_them() -> None:
+    assert spoken("It receives 84 KB/s and sends 1.5 MB/s.", "en") == (
+        "It receives 84 kilobytes a second and sends 1 point 5 megabytes a second."
+    )
+    assert spoken("1 GB of 2 TB, in 3 Go files", "en") == "1 gigabyte of 2 terabytes, in 3 Go files"
+    assert spoken("Il reçoit 84 KB/s, il reste 16 Go.", "fr") == "Il reçoit 84 kilos par seconde, il reste 16 gigas."
 
 
 def test_darija_is_respelled_so_its_digits_are_not_read_as_numbers() -> None:
@@ -139,9 +147,77 @@ async def test_an_utterance_keeps_the_moment_before_it() -> None:
     session.feed(pcm(1.024, 100))
     session.feed(pcm(0.512, 9000))
     _, finished = session.feed(pcm(0.512, 0))
-    before = finished[0][: int(16_000 * 0.4)]
+    before = finished[0][: int(16_000 * 0.3)]
     assert np.allclose(before, 100 / 32768)
-    assert len(finished[0]) >= int(16_000 * 0.9)
+    assert len(finished[0]) >= int(16_000 * 0.8)
+
+
+def test_all_that_leads_up_to_a_voice_belongs_to_it() -> None:
+    """Of “open Notepad” the detector is sure from the second word on. The first one is in front of it, in the sound."""
+    session = Session(FakeEngine(), FakeDetector(), "talk")  # type: ignore[arg-type]
+    session.feed(pcm(2.048, 20))  # the room
+    session.feed(pcm(0.32, 2000))  # a soft word, which the detector does not notice
+    session.feed(pcm(0.16, 20))
+    session.feed(pcm(0.512, 9000))
+    _, finished = session.feed(pcm(0.512, 0))
+    said = np.abs(finished[0])
+    assert (said > 0.05).sum() == pytest.approx(16_000 * (0.32 + 0.512), abs=700)
+
+
+def test_a_sound_long_before_a_voice_is_not_part_of_it() -> None:
+    session = Session(FakeEngine(), FakeDetector(), "talk")  # type: ignore[arg-type]
+    session.feed(pcm(2.048, 20))
+    session.feed(pcm(0.32, 2000))
+    session.feed(pcm(0.64, 20))
+    session.feed(pcm(0.512, 9000))
+    _, finished = session.feed(pcm(0.512, 0))
+    assert not ((np.abs(finished[0]) > 0.05) & (np.abs(finished[0]) < 0.1)).any()
+
+
+def test_nothing_is_read_twice() -> None:
+    """Two words close to one another are two sentences for the detector. The end of the first is not the start of the next."""
+    session = Session(FakeEngine(), FakeDetector(), "talk")  # type: ignore[arg-type]
+    session.feed(pcm(1.024, 20))
+    _, first = session.feed(pcm(0.512, 9000) + pcm(0.128, 20))
+    _, second = session.feed(pcm(0.512, 12000) + pcm(0.512, 20))
+    assert len(first) == len(second) == 1
+    loud = [round(float(np.abs(part).max()) * 32768) for part in (first[0], second[0])]
+    assert loud == [9000, 12000]
+    assert not np.isclose(np.abs(second[0]), 9000 / 32768).any(), "the first word is read once"
+
+
+def test_a_soft_voice_is_made_louder_only_for_the_detector() -> None:
+    ear = FakeDetector()
+    session = Session(FakeEngine(), ear, "talk", None, 4.0)  # type: ignore[arg-type]
+    session.feed(pcm(0.512, 1000))
+    assert session._speech, "the detector heard it four times as loud"
+    _, finished = session.feed(pcm(0.512, 0))
+    assert np.abs(finished[0]).max() == pytest.approx(1000 / 32768), "and what is read is the sound as it was"
+
+
+# One word each by five people, from the Speech Commands dataset by Google (CC BY 4.0): yes/9a7c1f83_nohash_5,
+# stop/43fc47a7_nohash_0, go/893705bb_nohash_2, up/1acc97de_nohash_3, off/0c540988_nohash_1.
+WORDS = np.load(Path(__file__).parent / "sounds" / "words.npz")
+
+
+@pytest.mark.parametrize("word", WORDS.files)
+def test_a_word_alone_is_noticed(word: str) -> None:
+    """The detector that came with the hearing before never noticed these five, and so NEXUS did not stop at “stop”."""
+    pytest.importorskip("sherpa_onnx")
+    said = WORDS[word].astype(np.float32) / np.abs(WORDS[word].astype(np.float32)).max() * 0.25
+    room = np.random.default_rng(1).normal(0, 0.0004, 16_000 * 4).astype(np.float32)
+    room[24_000 : 24_000 + len(said)] += said
+    session = Session(FakeEngine(), detector(0.5), "talk")  # type: ignore[arg-type]
+    _, finished = session.feed((room * 32768).astype(np.int16).tobytes())
+    assert len(finished) == 1
+    assert np.abs(finished[0]).max() > 0.24, "and its loudest sound is in what is read"
+
+
+def test_a_quiet_room_is_nobody() -> None:
+    pytest.importorskip("sherpa_onnx")
+    session = Session(FakeEngine(), detector(0.5), "talk", None, 8.0)  # type: ignore[arg-type]
+    room = np.random.default_rng(2).normal(0, 10 ** (-66 / 20) * 32768, 16_000 * 20).astype(np.int16)
+    assert session.feed(room.tobytes()) == (None, [])
 
 
 async def test_letting_go_of_the_button_ends_the_order() -> None:

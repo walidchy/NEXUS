@@ -67,6 +67,9 @@ _OPEN = 45.0  # seconds after a call or an answer in which NEXUS listens on, and
 _STAY = 300.0  # the same, once it was told to keep listening
 _BY_FORM = 5  # sentences in a row that are taken for how they are put alone: a television asks questions too
 _FAINT = 10.0  # decibels below the voice that talks with NEXUS, from which on a sentence is from somewhere else
+# How loud a voice is that the detector of speech notices at once, and by how many decibels it is helped where the
+# microphone hears its user softly. How softly is not known before the first word.
+_CLEAR, _HELP, _AT_FIRST = -22.0, 18.0, -32.0
 _SAME = 3.0  # seconds after a sentence was taken in which whoever speaks on is still saying it
 _ONE_WORD = 1.6  # seconds of sound that hold a word or two, with the silence around them
 _YIELDS = 8.0  # seconds that NEXUS waits with its answer, at most, while the user is speaking
@@ -305,6 +308,8 @@ class Assistant:
         self._taken: Sentence | None = None
         # How loud the voice is that talks with NEXUS, in decibels.
         self._level: float | None = None
+        # How loud this microphone hears who speaks to NEXUS. That stays true after a conversation.
+        self._as_heard = _AT_FIRST
         self._shown_at = -_LONG_AGO
         self._voiced: deque[tuple[float, str]] = deque(maxlen=8)
         self._called_at = -_LONG_AGO
@@ -689,7 +694,7 @@ class Assistant:
         on a computer whose loudspeaker is so poor that it takes its own voice for another."""
         listens = not self._settling and self._hears
         if listens and self._aloud and not self._echo.at_work:
-            self._between = self._between or await asyncio.to_thread(self._engine.session, "talk")
+            self._between = self._between or await asyncio.to_thread(self._engine.session, "talk", self._louder)
             change, _ = await asyncio.to_thread(self._between.feed, block.tobytes())
             other = 1.0 if change else 0.0
         else:
@@ -720,9 +725,14 @@ class Assistant:
         else:
             self._unheard.append(block)
 
+    @property
+    def _louder(self) -> float:
+        """What the detector of speech is helped with where the microphone hears its user softly."""
+        return float(10 ** (min(_HELP, max(0.0, _CLEAR - self._as_heard)) / 20))
+
     async def _new_session(self) -> Session:
         """An open ear, for what was said just now too."""
-        session = await asyncio.to_thread(self._engine.session, "talk")
+        session = await asyncio.to_thread(self._engine.session, "talk", self._louder)
         for past in self._unheard:
             await asyncio.to_thread(session.feed, past.tobytes())
         self._unheard.clear()
@@ -1005,6 +1015,8 @@ class Assistant:
         # The name is said into a silence or into a conversation, and what was kept is no older than either.
         if before is None:
             before = list(self._recent)[-_KEPT:] if by == "phrase" else []
+        if by == "phrase" and before:
+            self._as_heard = loudness(np.concatenate(before).astype(np.float32) / np.float32(32768))
         self._recent.clear()
         self._unheard.clear()
         self._quit_turn()
@@ -1319,6 +1331,7 @@ class Assistant:
         self._invited, self._by_form = False, self._by_form + 1 if verdict.by_form else 0
         loud = loudness(sentence.parts[-1])
         self._level = loud if self._level is None or not verdict.by_form else max(loud, self._level - 3)
+        self._as_heard = loud
         # What was asked may still be going on. “Louder” was all of it.
         self._taken, sentence.took = None if verdict.word else sentence, now
         self._begin(self._act(verdict.order, heard.language, verdict.word, sentence))

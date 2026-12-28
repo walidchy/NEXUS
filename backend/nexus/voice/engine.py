@@ -31,15 +31,20 @@ from nexus.voice.ending import Ending
 from nexus.voice.george import George
 from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
 from nexus.voice.owner import Owner
-from nexus.voice.wake import Head, heads
+from nexus.voice.wake import MODELS, Head, heads
 
 log = logging.getLogger(__name__)
 
 __all__ = ["RATE", "Heard", "Session", "VoiceEngine", "VoiceError", "addressed", "after_wake_word", "is_call", "to_wav"]
 _WINDOW = 512
 _FOLLOW_UP_SECONDS = 8.0
-# The detector needs a moment to notice a voice. Without this margin "Nexus" loses its first letter.
-_BEFORE, _AFTER, _KEPT = RATE * 2 // 5, RATE // 5, RATE * 24
+# From how sure on, and for how long, it is somebody who speaks. With 0.2 s one “stop” in five was never noticed.
+SPEECH, _SOMEBODY, _A_WORD = MODELS / "speech.onnx", 0.35, 0.1
+# What is kept around the voice that the detector noticed: at least so much before and after it, and all that led up to it.
+_BEFORE, _AFTER, _KEPT = RATE * 3 // 10, RATE // 5, RATE * 24
+# How that is found: in steps of 20 ms, what is so many decibels above the room, without a gap longer than 0.2 s, and at
+# most a second back. The room is what the two seconds before were like.
+_STEP, _ABOVE, _GAP, _BACK, _ROOM = RATE // 50, 9.0, 10, 50, 100
 # More steps sound cleaner and take longer. Five answers in about a sixth of the time it takes to say.
 _STEPS = 5
 # A pause this short does not end an order. It is long enough to see that nothing follows a name.
@@ -94,6 +99,25 @@ class Heard:
     text: str
     language: str
     seconds: float
+
+
+def detector(still: float) -> Any:
+    """Says where somebody speaks in a sound. `still` is the silence after which what they said is given back.
+
+    The network is Silero VAD 6.3 (MIT, see `models/speech.LICENSE`). It is part of the program: with version 4, which came
+    with the hearing, a soft “stop” or “yes” was often not noticed at all."""
+    import sherpa_onnx
+
+    if not SPEECH.is_file():
+        raise VoiceError("The part that notices a voice is missing from this build.")
+    config = sherpa_onnx.VadModelConfig()
+    config.silero_vad.model = str(SPEECH)
+    config.silero_vad.threshold = _SOMEBODY
+    config.silero_vad.min_silence_duration = still
+    config.silero_vad.min_speech_duration = _A_WORD
+    config.silero_vad.max_speech_duration = 20.0
+    config.sample_rate = RATE
+    return sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=40)
 
 
 class VoiceEngine:
@@ -200,30 +224,11 @@ class VoiceEngine:
         """How likely it is that whoever said this has finished, by the sound of it. From 0 to 1."""
         return await asyncio.to_thread(self._ending.chance, samples)
 
-    def session(self, mode: Mode) -> "Session":
+    def session(self, mode: Mode, louder: float = 1.0) -> "Session":
+        """An open ear. `louder` is for a microphone that hears its user softly: the detector of speech needs more."""
         if not self._downloads.ready(self.hearing.pack):
             raise VoiceError("Hearing is not installed. Get it in Settings, under Voice.")
-        import sherpa_onnx
-
-        config = sherpa_onnx.VadModelConfig()
-        config.silero_vad.model = str(self._downloads.path("silero-vad"))
-        config.silero_vad.threshold = 0.5
-        config.silero_vad.min_silence_duration = _STILL[mode]
-        config.silero_vad.min_speech_duration = 0.2
-        config.silero_vad.max_speech_duration = 20.0
-        config.sample_rate = RATE
-        pause = sherpa_onnx.VadModelConfig()
-        pause.silero_vad.model = config.silero_vad.model
-        pause.silero_vad.threshold = 0.5
-        pause.silero_vad.min_silence_duration = _PAUSE
-        pause.silero_vad.min_speech_duration = 0.1
-        pause.sample_rate = RATE
-        return Session(
-            self,
-            sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=40),
-            mode,
-            sherpa_onnx.VoiceActivityDetector(pause, buffer_size_in_seconds=10),
-        )
+        return Session(self, detector(_STILL[mode]), mode, detector(_PAUSE), louder)
 
     # -- speaking -----------------------------------------------------------------------------
 
@@ -317,8 +322,8 @@ class VoiceEngine:
 class Session:
     """One open microphone. Feed it sound, read what it understood."""
 
-    def __init__(self, engine: VoiceEngine, detector: Any, mode: Mode, pause: Any = None) -> None:
-        self._engine, self._detector, self.mode = engine, detector, mode
+    def __init__(self, engine: VoiceEngine, detector: Any, mode: Mode, pause: Any = None, louder: float = 1.0) -> None:
+        self._engine, self._detector, self.mode, self._louder = engine, detector, mode, louder
         # A second, impatient detector. It ends nothing: it says whether somebody is speaking right now.
         self._pause = pause
         self.talking = False
@@ -332,6 +337,8 @@ class Session:
         # The last seconds, so an utterance can be taken from just before the detector noticed it.
         self._recent = np.zeros(0, dtype=np.float32)
         self._heard = 0
+        # Up to where the sound has been given away. What was read once is not read again.
+        self._given = 0
         self._speech = False
         self._awake_for = 0.0
 
@@ -345,9 +352,10 @@ class Session:
         self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
         self.rings = self._fades()
         for start in range(0, whole, _WINDOW):
-            self._detector.accept_waveform(samples[start : start + _WINDOW])
+            window = np.clip(samples[start : start + _WINDOW] * self._louder, -1, 1)
+            self._detector.accept_waveform(window)
             if self._pause is not None:
-                self._pause.accept_waveform(samples[start : start + _WINDOW])
+                self._pause.accept_waveform(window)
         if self._pause is not None:
             while not self._pause.empty():
                 self._pause.pop()
@@ -384,8 +392,10 @@ class Session:
         while not self._detector.empty():
             segment = self._detector.front
             oldest = self._heard - len(self._recent)
-            begin = max(0, segment.start - _BEFORE - oldest)
-            end = max(0, segment.start + len(segment.samples) + _AFTER - oldest)
+            start = max(0, segment.start - oldest)
+            begin = max(0, self._given - oldest, min(start, _onset(self._recent, start)) - _BEFORE)
+            end = start + len(segment.samples) + _AFTER
+            self._given = min(end, len(self._recent)) + oldest
             yield self._recent[begin:end].copy()
             self._detector.pop()
 
@@ -405,16 +415,44 @@ class Session:
         return None, False
 
 
+def _onset(sound: np.ndarray, at: int) -> int:
+    """Where the sound that leads up to `at` began. The detector is sure of a voice only when it is well under way: of
+    “open Notepad” it noticed the second word."""
+    frames = sound[at % _STEP : at].reshape(-1, _STEP)[-_ROOM:]
+    if not len(frames):
+        return at
+    level = 10 * np.log10((frames.astype(np.float64) ** 2).mean(axis=1) + 1e-10)
+    begin = last = len(level)
+    for frame in np.flatnonzero(level > np.percentile(level, 20) + _ABOVE)[::-1]:
+        if begin - frame > _GAP or last - frame > _BACK:
+            break
+        begin = int(frame)
+    return at - (last - begin) * _STEP
+
+
+# From here on the detector of its name thinks it more likely that NEXUS was called than not.
+HALF_SURE = 0.5
 # "Nexus" is often written as another word that sounds like it. These count only before a clear order.
 _MAYBE = ("next", "next is", "nex", "nexa", "nixes", "texas")
 # What may come before the name in a call, in the three languages and as the hearing writes it.
-HALF_SURE = 0.5
 _CALLING = frozenset(
     re.findall(
         r"\w+",
         """hey hi hello ok okay oh a ah ay eh he hei hay ey ya yo wake up week weak make walk woke now
         bonjour salut dis reveille reveil toi fi9 fik fiq fick fique feek feq fic
         هاي هي ها آ أ ا اه آه يا أيا فيق فيك فايق سلام اوكي أوكي ويك اب نوض""",
+    )
+)
+
+
+# What stands before the name when it is talked about, and nobody is called.
+_ABOUT = frozenset(
+    re.findall(
+        r"\w+",
+        """know knows knew called name named is was about like likes with for of from saw see watched met love
+        connais connait appelle est cest vu voir avec pour de du sur comme aime parle chez
+        kan3ref kat3ref chft smito smitou dyal m3a 3la b7al
+        كنعرف كتعرف كيعرف شفت سميتو ديال مع على بحال""",
     )
 )
 
@@ -492,12 +530,17 @@ def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
 def is_call(text: str, sure: float) -> bool:
     """Whether the hearing found the name in a sound of which the small detector was only so `sure`, from 0 to 1.
 
-    The sound ends where the detector thought that it was called, and there the name has to be. What was said before it
-    does not matter: that may be a television, or what an accent makes of “hey”. A name with nothing before it is also
-    what a hearing that expects one makes of a noise, so it counts from a detector that was at least half sure.
+    The sound ends where the detector thought that it was called, and there the name has to be, once or twice: a hearing
+    that expects a name makes a row of them of some noises. What was said before it does not matter to a detector that was
+    at least half sure: that may be a television, or what an accent makes of “hey”. To one that was not, a name with nothing
+    before it may be a noise as well, and “Do you know Jarvis?” is somebody talking about it.
     """
-    names = [_is_name(fold(word), 80) for word in re.findall(r"[^\W_]+", text)]
-    return bool(names) and names[-1] and sum(names) <= 2 and (not all(names) or sure >= HALF_SURE)
+    words = [fold(word) for word in re.findall(r"[^\W_]+", text)]
+    names = [_is_name(word, 80) for word in words]
+    if not names or not names[-1] or sum(names) > 2:
+        return False
+    before = words[: len(words) - (2 if names[-2:] == [True, True] else 1)]
+    return sure >= HALF_SURE or (bool(before) and before[-1] not in _ABOUT)
 
 
 def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:
@@ -521,6 +564,18 @@ def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:
 _EDGES = " ,.!?;:-–،؛؟"
 
 
+_SIZES = {"K": ("kilobyte", "kilo"), "M": ("megabyte", "méga"), "G": ("gigabyte", "giga"), "T": ("terabyte", "téra")}
+
+
+def _size(found: re.Match[str], french: bool) -> str:
+    """“84 KB/s”, as it is said."""
+    many, unit, octet, a_second = found.groups()
+    if octet == "o" and not french:
+        return found[0]  # “3 Go files” are written in Go
+    said = f"{many} {_SIZES[unit][french]}{'' if many == '1' else 's'}"
+    return said + (" par seconde" if french else " a second") if a_second else said
+
+
 def spoken(text: str, language: str) -> str:
     """Written signs as words, so a voice does not trip over them."""
     french = language != "en"
@@ -529,8 +584,7 @@ def spoken(text: str, language: str) -> str:
     if not french:
         text = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", text)  # 1,250 is no fraction
     text = re.sub(r"\s?%", " pour cent" if french else " percent", text)
-    text = re.sub(r"(\d)\s?(?:GB|Go)\b", r"\1 gigas" if french else r"\1 gigabytes", text)
-    text = re.sub(r"(\d)\s?(?:MB|Mo)\b", r"\1 mégas" if french else r"\1 megabytes", text)
+    text = re.sub(r"(\d[\d.,]*)\s?([KMGT])(B|o)(/s)?\b", lambda found: _size(found, french), text)
     text = re.sub(r"\bPostgreSQL\b", "Postgres", text)
     # A port is read in pairs: "fifty-four thirty-two". Round ones such as 3000 stay whole.
     text = re.sub(r"(?i)(\bport\s)(\d\d)(?!00\b)(\d\d)\b", r"\1\2 \3", text)
