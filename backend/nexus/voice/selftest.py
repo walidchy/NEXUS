@@ -113,7 +113,7 @@ def _phone() -> str:
 
     if not PAGE.is_file():
         raise FileNotFoundError("the page with the certificate is not part of this build")
-    found = pages()
+    found, _ = pages()
     identity = Identity.create("selftest")
     identity.context("192.168.1.20")
     return f"{len(found)} files of the page, a certificate was made and loaded"

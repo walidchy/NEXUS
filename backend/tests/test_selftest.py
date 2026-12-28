@@ -35,7 +35,7 @@ def test_the_detectors_work_on_sound_made_here() -> None:
     assert cost.fine and not cost.needed, cost.detail
     assert float(cost.detail.split("which is ")[1].split("%")[0]) < 50
     assert found["Phone Link"].fine and found["Phone Link"].needed, found["Phone Link"].detail
-    assert "7 files of the page" in found["Phone Link"].detail
+    assert "8 files of the page" in found["Phone Link"].detail
     # A computer may have no microphone. That is said, and it is not a fault of the program.
     assert not found["Microphone"].needed
     assert found["Sound system"].needed == (sys.platform == "win32")

@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-page="">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
 <meta name="theme-color" content="#07090b">
 <meta name="color-scheme" content="dark">
 <meta name="robots" content="noindex">
@@ -19,10 +20,10 @@
 <body>
 <main id="app" data-view="start">
   <header class="top">
-    <img src="/icon.svg" alt="" width="28" height="28">
-    <span class="brand">NEXUS</span>
-    <span id="computer" class="computer"></span>
+    <span class="sign"><img src="/icon.svg" alt="" width="28" height="28"><canvas class="core" data-nodes="40" aria-hidden="true"></canvas></span>
+    <span class="names"><span class="brand">NEXUS</span><span id="computer" class="computer"></span></span>
     <span id="link" class="link" role="status" aria-live="polite"></span>
+    <button id="more" type="button" class="more" aria-label="More" aria-expanded="false" aria-controls="drawer" hidden><i></i><i></i><i></i></button>
   </header>
 
   <section id="start" class="view" aria-busy="true">
@@ -56,9 +57,17 @@
   </section>
 
   <section id="watch" class="view" hidden>
-    <div class="core" id="core" data-voice="off" data-phase="idle" aria-hidden="true"><i></i><i></i><i></i></div>
-    <h1 id="doing" class="doing" aria-live="polite"></h1>
-    <p id="doing-more" class="quiet"></p>
+    <div id="drawer" class="drawer" hidden>
+      <p>This phone keeps a key that only this computer knows. Forgetting the computer throws the key away.</p>
+      <button type="button" class="plain" data-forget>Forget this computer</button>
+    </div>
+    <p id="lost" class="banner" hidden>The computer does not answer. Is it on and awake, on this Wi-Fi, with Phone Link turned on?</p>
+
+    <div class="glance">
+      <canvas class="core" data-nodes="190" aria-hidden="true"></canvas>
+      <h1 id="doing" class="doing" aria-live="polite"></h1>
+      <p id="doing-more" class="quiet"></p>
+    </div>
 
     <dl class="vitals" aria-label="The computer right now">
       <div><dt>Processor</dt><dd><span id="cpu" class="value">–</span><span class="bar"><i id="cpu-bar"></i></span></dd></div>
@@ -67,11 +76,28 @@
       <div id="battery-box"><dt>Battery</dt><dd><span id="battery" class="value">–</span><span class="bar"><i id="battery-bar"></i></span></dd></div>
     </dl>
 
-    <section id="plans" aria-label="What NEXUS is working on"></section>
-    <section id="said" class="said" aria-label="The last things that were said"></section>
+    <div id="thread" class="thread" tabindex="-1">
+      <section id="empty" class="empty" hidden>
+        <canvas class="core" data-nodes="190" aria-hidden="true"></canvas>
+        <h2>What should I do on <span id="where"></span>?</h2>
+        <p class="quiet">Write in English, French or Darija. It is done there, and the answer comes here.</p>
+        <div id="starters" class="chips"></div>
+      </section>
+      <section id="said" class="said" role="log" aria-label="The conversation"></section>
+      <section id="plans" class="plans" aria-label="What NEXUS is working on"></section>
+    </div>
+
+    <section id="asks" class="asks" aria-label="What NEXUS asks" aria-live="polite"></section>
+    <form id="order" class="order" novalidate hidden>
+      <label for="text" class="unseen">Write to NEXUS</label>
+      <textarea id="text" rows="1" maxlength="2000" placeholder="Write to NEXUS" enterkeyhint="send" autocomplete="off"
+                autocorrect="off" autocapitalize="sentences" spellcheck="false"></textarea>
+      <button id="send" type="submit" class="send" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+    </form>
 
     <footer class="foot">
-      <button id="forget" type="button" class="plain">Forget this computer</button>
+      <p id="only" class="quiet">This phone may only watch. To let it give orders, open Settings, Phone on the computer.</p>
+      <button type="button" class="plain" data-forget>Forget this computer</button>
     </footer>
   </section>
 
@@ -82,6 +108,7 @@
   </section>
 </main>
 <noscript><p class="problem">This page needs JavaScript to keep a key for this phone.</p></noscript>
+<script src="/core.js" defer></script>
 <script src="/app.js" defer></script>
 </body>
 </html>
