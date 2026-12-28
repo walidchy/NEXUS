@@ -818,8 +818,9 @@ class FilesRead(Tool[ReadParams]):
     name = "files.read"
     risk = Risk.READ_ONLY
     summary = (
-        "Read a text file, code, CSV, JSON, PDF, Word, Excel or PowerPoint. A long file comes in parts: "
-        "ask again with `start` set to the line it stopped at."
+        "Read what is in a file: text, code, CSV, JSON, PDF, Word, Excel or PowerPoint. Every question about what a "
+        "file says, or how much is in it, begins here. A long file comes in parts: ask again with `start` set to the "
+        "line it stopped at."
     )
     params = ReadParams
     offered = True

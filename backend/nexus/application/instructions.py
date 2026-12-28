@@ -103,7 +103,8 @@ def brief_for_a_small_model(box: Toolbox) -> str:
         "until it is done. Do not write what you are going to do or the name of a tool, and do not ask for "
         "permission: the computer asks by itself when it must.",
         "- To make a folder: files_folder. To make a file, which is any name with a dot, like hello.txt, app.py, "
-        "letter.docx for Word or table.xlsx for Excel: files_write.",
+        "letter.docx for Word or table.xlsx for Excel: files_write. A script they ask you to write is a file too, also "
+        "one that has to run every night: write it first, and say after it how to schedule it.",
         "- What is in a folder, like Desktop or Downloads: files_list. What a file says: files_read. A file "
         "whose place you do not know: files_find. To move, rename, copy or delete: files_move, files_copy, "
         "files_trash. To zip: files_copy with zip set to true.",

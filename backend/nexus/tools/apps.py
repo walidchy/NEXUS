@@ -186,8 +186,8 @@ class FilesOpen(FolderOpen):
 
     name = "files.open"
     summary = (
-        "Open a file for the user the way a double click does: a PDF, a Word or Excel file, a picture, a song, a video, "
-        "a web page they made. Or show a folder in the file manager. It reads nothing back to you."
+        "Show the user a file on the screen, the way a double click does: a PDF, a picture, a song, a video, a web page "
+        "they made. Or show a folder in the file manager. You read nothing from it."
     )
     offered = True
 
