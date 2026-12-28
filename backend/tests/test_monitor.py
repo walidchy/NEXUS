@@ -100,7 +100,7 @@ class Pretend:
         return contextlib.nullcontext()
 
     def cpu_times(self) -> object:
-        return psutil._pswindows.pcputimes(self.spent, 0.0, 0.0, 0.0) if sys.platform == "win32" else _Times(self.spent)
+        return _Times(self.spent)
 
     def memory_info(self) -> object:
         return _Memory(self.pid * 1_000_000)
