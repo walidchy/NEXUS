@@ -194,7 +194,7 @@ class WindowRead(_WindowTool[ReadParams]):
     params = ReadParams
 
     def title(self, params: ReadParams, box: Toolbox, language: Language) -> str:
-        return say("desktop.read", language, app=params.app or say("window.front", language))
+        return say(self.name, language, app=params.app or say("window.front", language))
 
     def scope(self, params: ReadParams, box: Toolbox) -> Scope:
         name = params.app.strip()
@@ -447,7 +447,7 @@ class WindowPress(_Change[PressParams]):
         meant, app = self._meant(params, work), _called(work.home, box)
         if isinstance(meant, str):
             return say("desktop.press", language, keys=meant.replace("+", " + ").title(), app=app)
-        return say("desktop.click", language, name=meant.label, app=app)
+        return say(self.name, language, name=meant.label, app=app)
 
     def risk_of(self, params: PressParams) -> Risk:
         task = _TASK.get()
