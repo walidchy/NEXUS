@@ -30,16 +30,12 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v7
+      # The script needs nothing but Node itself.
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-      - run: npm ci
-        working-directory: desktop
       - name: Fetch the installer
         env:
           RUN: ${{ inputs.run }}
@@ -64,3 +60,4 @@ jobs:
         with:
           name: cost
           path: desktop/cost.json
+
