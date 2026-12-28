@@ -259,7 +259,8 @@ def test_the_microphone_is_not_the_sound() -> None:
         ("search my documents for invoice 2026", "invoice 2026"),
         ("which of my files talks about rent", "rent"),
         ("which file mentions the caution", "caution"),
-        ("quel fichier parle de loyer", "loyer"),
+        ("quel fichier parle du loyer ?", "loyer"),
+        ("quel document parle de la caution", "caution"),
         ("cherche dans mes fichiers le loyer", "loyer"),
         ("ina fichier fih lkra", "lkra"),
     ],
@@ -267,3 +268,11 @@ def test_the_microphone_is_not_the_sound() -> None:
 def test_what_to_look_for_in_the_files(said: str, text: str) -> None:
     (goal,) = grammar.read(said).goals
     assert (goal.verb, goal.text) == (Verb.FIND, text)
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["what is an automation", "how does an automation work", "make a folder called Automations", "home automation"],
+)
+def test_a_word_about_automation_is_not_about_the_ones_of_the_user(said: str) -> None:
+    assert not any(goal.text == "automations" and goal.verb is Verb.ABOUT for goal in grammar.read(said).goals)

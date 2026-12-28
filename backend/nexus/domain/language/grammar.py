@@ -30,7 +30,7 @@ from nexus.domain.language.things import (
 from nexus.domain.language.tokens import tokens_of
 from nexus.domain.language.tongue import language_in, language_of
 from nexus.domain.language.types import Goal, Kind, Language, Reason, Target, Trigger, Unclear, Understanding, Verb
-from nexus.domain.language.verbs import Opening, opening_at
+from nexus.domain.language.verbs import Opening, begins_an_order, opening_at
 from nexus.domain.language.when import duration, find_trigger
 
 __all__ = ["Catalogue", "Context", "Grammar", "language_of"]
@@ -118,7 +118,7 @@ class Grammar:
     # -- reading ------------------------------------------------------------------------------
 
     def read(self, text: str) -> Understanding:
-        said, text = text, with_digits(text)
+        said, text = text, _without_preamble(with_digits(text))
         read = tokens_of(text, self.things.knows)
         self._darija = read.darija
         tokens = without_wake_word(list(read.words))
@@ -258,6 +258,8 @@ class Grammar:
     def _about(self, clause: _Clause, whole: list[str], source: str, mentioned: str | None) -> _Read | None:
         """The sound, the machine, the time and NEXUS itself: their words may stand in any order."""
         verb = clause.verb
+        if topics.automations(whole):
+            return _Read.goal(Verb.ABOUT, source, text="automations")
         if power := self._power(clause, source):
             return power
         if topics.allows_the_screen(whole):
@@ -830,6 +832,25 @@ def _trim(tokens: Sequence[Word]) -> list[Word]:
     while trimmed and (trimmed[-1].key in {",", ";", ":"} or trimmed[-1].key in lex.JOINERS):
         trimmed.pop()
     return trimmed
+
+
+# “Make an automation that opens YouTube every day at 9” is “open YouTube every day at 9”, said the long way.
+_PREAMBLE = re.compile(
+    r"^\W*(?:please\s+)?(?:create|make|add|set\s+up|build|schedule|crée|cree|fais|ajoute)(?:[\s-]+(?:me|moi))?\s+"
+    r"(?:an?|une?)\s+(?:automation|automatisation|routine|task|tâche|tache)\s+(?P<how>that|which|to|qui|pour)\s+(?P<verb>\w+)",
+    re.IGNORECASE,
+)
+
+
+def _without_preamble(text: str) -> str:
+    found = _PREAMBLE.match(text)
+    if not found or not find_trigger(tokens_of(text, lambda _: False).words):
+        return text
+    verb = found["verb"]
+    if found["how"].lower() in {"that", "which"}:
+        # “closes” is close, and “searches” is search.
+        verb = next((short for short in (verb[:-1], verb[:-2]) if begins_an_order(short.lower())), verb)
+    return verb + text[found.end() :]
 
 
 def _is_whole(tokens: Sequence[Word]) -> bool:

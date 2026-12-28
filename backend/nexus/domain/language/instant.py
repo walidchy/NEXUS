@@ -111,7 +111,9 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     # “Shut down the computer when the download is done” names no program that is called “when download done”.
     if any(goal.target and goal.target.kind is Kind.PROCESS and not things.spelled(goal.target) for goal in goals):
         return False
-    own = all(goal.verb in _OWN_WORDS | _NOTHING_ELSE or goal in motions for goal in goals)
+    # Which automation is meant is no concern of the answer: it names them all, and says where they are changed.
+    listed = [goal for goal in goals if goal.verb is Verb.ABOUT and goal.text == "automations"]
+    own = all(goal.verb in _OWN_WORDS | _NOTHING_ELSE or goal in [*motions, *listed] for goal in goals)
     read = written.tokens_of(with_digits(reading.text), grammar.things.knows)
     said = {word.key for word in read.words}
     # "List" means the projects when nothing else is named. "Which files are in my downloads?" names something else.

@@ -651,10 +651,16 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     ),
     "list.runs": ("Running now: {names}.", "En cours : {names}.", "Khddamin daba: {names}."),
     "list.no_runs": ("NEXUS has not started anything.", "NEXUS n'a rien démarré.", "NEXUS ma demarra walo."),
-    "list.automations": (
-        "You have {count} automations: {names}.",
-        "Tu as {count} automatisations : {names}.",
-        "3ndek {count} automations: {names}.",
+    "about.automations": (
+        "These run by themselves: {names}. You turn one off, run it now or delete it in Settings, under Automations.",
+        "Celles-ci tournent toutes seules : {names}. Dans Settings, sous Automations, tu peux en couper une, la lancer "
+        "ou la supprimer.",
+        "Hado kaykhdmo b wa7edhom: {names}. T9der ttfi we7da, tlanciha wla tmse7ha f Settings, f Automations.",
+    ),
+    "about.no_automations": (
+        "Nothing runs by itself. Say when and what, like “every day at 18:00 remind me to drink water”, and say yes.",
+        "Rien ne tourne tout seul. Dis quand et quoi, comme « tous les jours à 18h rappelle-moi de boire », puis oui.",
+        "7ta 7aja ma katkhdem b wa7edha. Goul imta w chno, b7al “kol nhar f 18:00 fekkerni nchreb lma”, w goul ah.",
     ),
     # What starts an automation, and the offer to keep one
     "when.every_day": ("Every day at {at}", "Tous les jours à {at}", "Kol nhar f {at}"),

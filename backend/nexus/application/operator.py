@@ -81,6 +81,7 @@ _QUESTION_SECONDS = 180.0
 # A program installed a minute ago is not in the list yet. It is read again before NEXUS says it is missing,
 # and not more often than this.
 _LOOK_AGAIN_SECONDS = 20.0
+_ENDS_ONE = re.compile(r"(?i)^\W*(?:please\s+)?(?:stop\s+\w+ing\b|arr[êe]te\s+(?:de|d')\s*)")
 _IT_IS = re.compile(r"(?i)^(?:it is|it's|its|that is|that's|c'est|hiya|hia|huwa|howa|rah|ra)?\s*(\S+?)[.!]?$")
 
 
@@ -293,6 +294,9 @@ class Operator:
         origin = Origin(channel=channel)
         goals, unclear = list(reading.goals), list(reading.unclear)
 
+        if reading.trigger and _ends_one(reading):
+            reply, data = await self._about("automations", language)
+            return self._answer(chat, reply, language, data)
         if reading.trigger:
             return await self._offer_automation(chat, reading, language)
         if any(item.reason == "missing" for item in unclear) and await self._look_again():
@@ -374,6 +378,11 @@ class Operator:
             return say("about.version", language, version=__version__), {}
         if topic == "doing":
             return self.doing(language), {}
+        if topic == "automations":
+            on = [f"{row['name']} ({', '.join(row['when'])})" for row in self.automations.all() if row["enabled"]]
+            if not on:
+                return say("about.no_automations", language), {}
+            return say("about.automations", language, names="; ".join(on[:6])), {}
         if topic == "privacy" and self._mind.model and not self._mind.model.private:
             return say("about.privacy_online", language, name=self._mind.model.called), {}
         return say(f"about.{topic}", language), {}
@@ -938,6 +947,12 @@ class Operator:
             await asyncio.gather(*tuple(self._tasks), return_exceptions=True)
             # Finished tasks leave the set through a callback, which needs a turn of the loop.
             await asyncio.sleep(0)
+
+
+def _ends_one(reading: Understanding) -> bool:
+    """`don't open YouTube every day at 9`, `stop reminding me every day`: about one that runs, and not a new one."""
+    about = any(goal.verb is Verb.ABOUT and goal.text == "automations" for goal in reading.goals)
+    return about or bool(reading.refused and not reading.goals) or bool(_ENDS_ONE.match(reading.text))
 
 
 def _quotes(plan: Plan) -> dict[str, Any]:

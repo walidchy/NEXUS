@@ -21,7 +21,15 @@ from tests.fakes import ScriptedModel, ScriptedService, Use
 
 
 @pytest.mark.parametrize(
-    "order", ["open Spotify", "volume 30", "pause", "volume 30 and pause", "hey nexus open spotify please"]
+    "order",
+    [
+        "open Spotify",
+        "volume 30",
+        "pause",
+        "volume 30 and pause",
+        "hey nexus open spotify please",
+        "turn off the automation that opens my page at night",  # the model has no tool for them
+    ],
 )
 async def test_a_plain_order_never_waits_for_a_model(desk: Desk, order: str) -> None:
     await desk.ask(order)

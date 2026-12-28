@@ -348,6 +348,25 @@ def allows_the_screen(said: Sequence[str]) -> bool:
     return len(said) <= 9 and any(find_phrase(said, phrase) >= 0 for phrase in _SCREEN_ON)
 
 
+# What runs by itself, and what is done with one that exists. “How does an automation work?” is another question.
+_ROUTINES = _set("automation automations automatisation automatisations routine routines l-automation l-automations")
+_MANAGED = _set(
+    "my list show turn off stop delete remove cancel pause disable enable create make add edit change"
+    " mon ma mes liste montre supprime annule arrete desactive active cree fais ajoute modifie"
+    " dyali dyawli dyawle werrini wrini tfi 7eyyed mse7 ch3el 7bes sayeb sawb dir zid beddel"
+)
+_NOT_THEM = _set(
+    "how why comment pourquoi kifach 3lach explain explique"
+    " folder file project note called named dossier fichier projet appele nomme smito smitou"
+)
+
+
+def automations(said: Sequence[str]) -> bool:
+    """`list my automations`, `turn off the automation that opens YouTube`: they are looked at and changed in one place."""
+    words = set(said)
+    return bool(words & _ROUTINES and words & _MANAGED and not words & _NOT_THEM)
+
+
 About = Literal["model", "microphone", "identity", "version", "privacy", "doing"]
 
 
@@ -400,7 +419,7 @@ VOCABULARY = (
     | _SLOW
     | _COMPUTER
     | (_PLAYING | _PAUSE | _RESUME | _NEXT | _PREVIOUS)
-    | (_MODEL | _ENGINE_USE | _MICROPHONE)
+    | (_MODEL | _ENGINE_USE | _MICROPHONE | _ROUTINES)
     | frozenset(
         key for phrases in (_TIME, _DATE, _HEARS, _WHO, _VERSION, _PRIVATE, _DOING) for p in phrases for key in p
     )

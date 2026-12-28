@@ -118,7 +118,8 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
         ),
         FR: (
             *("trouve", "trouver", "trouve-moi", "retrouve", "retrouver", "où est", "où sont", "où se trouve"),
-            *("quel fichier parle de", "quel fichier contient", "quel document parle de", "dans quel fichier"),
+            *("quel fichier parle de", "quel fichier parle du", "quel fichier parle des", "quel fichier contient"),
+            *("quel document parle de", "quel document parle du", "quel document parle des", "dans quel fichier"),
         ),
         ARY: (
             *("fin kayn", "fin kayna", "fin", "fayn", "l9a liya", "l9a"),

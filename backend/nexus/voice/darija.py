@@ -156,6 +156,7 @@ _OPENERS = frozenset(
         "mal9it",
         "l9it",
         "hada",
+        "hado",
         "hadi",
         "had",
         "ha",

@@ -371,3 +371,43 @@ async def test_while_all_of_them_are_paused_a_yes_says_so(nexus: Nexus) -> None:
     offered = await nexus.operator.submit("every day at 9 open Spotify")
     reply = await nexus.operator.submit("yes", offered.conversation)
     assert "all automations are paused" in reply.message["text"]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "create an automation that opens Spotify every day at 9",
+        "please set up a routine to open Spotify every day at 9",
+        "crée une automatisation qui ouvre Spotify tous les jours à 9h",
+    ],
+)
+async def test_one_is_made_by_asking_for_one_as_well(nexus: Nexus, said: str) -> None:
+    offered = await nexus.operator.submit(said)
+    assert [step["title"] for step in offered.message["data"]["automation"]["steps"]] in (
+        ["Open Spotify"],
+        ["Ouvrir Spotify"],
+    )
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "list my automations",
+        "turn off the automation that opens Spotify",
+        "delete the automation that opens Spotify every day at 9",
+        "stop opening Spotify every day at 9",
+        "don't open Spotify every day at 9",
+    ],
+)
+async def test_what_runs_by_itself_is_named_with_the_place_to_change_it(nexus: Nexus, said: str) -> None:
+    """There was “nothing to list yet”, whatever ran."""
+    reply = await nexus.operator.submit(said)
+    assert reply.message["text"].startswith("Nothing runs by itself.")
+    offered = await nexus.operator.submit("every day at 9 open Spotify")
+    await nexus.operator.submit("yes", offered.conversation)
+    reply = await nexus.operator.submit(said)
+    assert reply.message["text"] == (
+        "These run by themselves: Open Spotify (Every day at 09:00). You turn one off, run it now or delete it in "
+        "Settings, under Automations."
+    )
+    assert len(nexus.automations.all()) == 1
