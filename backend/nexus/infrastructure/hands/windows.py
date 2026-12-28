@@ -42,6 +42,8 @@ _ROLES = {
 _NAME, _TYPE, _RECT, _ENABLED, _PASSWORD, _OFFSCREEN = 30005, 30003, 30001, 30010, 30019, 30022
 _PATIENCE = 15.0
 _INVOKE, _TOGGLE, _SELECT, _EXPAND = 10000, 10015, 10010, 10005
+# The Start menu, and the search that opens with it.
+_OVER_ALL = frozenset({"startmenuexperiencehost", "searchhost", "searchapp"})
 # A field of Windows itself, of its kind for longer texts, and either of them in a program made with Windows Forms.
 _A_FIELD = re.compile(r"(?i)(?:WindowsForms10\.)?(?:Edit(?:$|\.)|RichEdit)")
 _LINES, _CLOSED = 0x0004, 0x0800  # it has more than one line; it can only be read
@@ -110,6 +112,10 @@ def _send(events: list[_Input]) -> None:
 
 def _key(vk: int = 0, scan: int = 0, flags: int = 0) -> _Input:
     return _Input(1, _Union(key=_Key(vk, scan, flags, 0, None)))
+
+
+def _mouse(flags: int, data: int = 0) -> _Input:
+    return _Input(0, _Union(mouse=_Mouse(0, 0, data, flags, 0, None)))
 
 
 class _Thread(ctypes.Structure):
@@ -233,23 +239,17 @@ class WindowsHands(Hands):
         def visit(handle: int, _: int) -> bool:
             if not user32.IsWindowVisible(handle) or user32.GetWindow(handle, 4):  # owned windows are dialogs
                 return True
-            size = user32.GetWindowTextLengthW(handle)
             cloaked = wintypes.DWORD()
             ctypes.windll.dwmapi.DwmGetWindowAttribute(
                 wintypes.HWND(handle), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
             )
-            if size == 0 or cloaked.value:
+            title = _title(handle)
+            if not title or cloaked.value:
                 return True
-            text = ctypes.create_unicode_buffer(size + 1)
-            user32.GetWindowTextW(handle, text, size + 1)
-            pid = wintypes.DWORD()
-            user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
-            if pid.value in own or text.value == "Program Manager":
+            process = _process(handle)
+            if process in own or title == "Program Manager":
                 return True
-            name = ""
-            with contextlib.suppress(psutil.Error):
-                name = PureWindowsPath(psutil.Process(pid.value).name()).stem
-            found.append(Window(handle, text.value, name))
+            found.append(Window(handle, title, _program(process)))
             return True
 
         user32.EnumWindows(visit, 0)
@@ -264,15 +264,22 @@ class WindowsHands(Hands):
         self._front(window)
 
     def _front(self, window: int) -> None:
-        if user32.GetForegroundWindow() == window:
+        front = user32.GetForegroundWindow()
+        if front == window:
             return
-        # Windows only lets the active program give focus away. A tap on Alt counts as activity.
-        _send([_key(0x12), _key(0x12, flags=2)])
-        user32.SetForegroundWindow(window)
-        for _ in range(20):
-            if user32.GetForegroundWindow() == window:
-                return
-            time.sleep(0.05)
+        if _program(_process(front)).casefold() in _OVER_ALL:
+            # Nothing comes in front of the Start menu and its search until they are closed, which Escape does.
+            _send([_key(_VK["esc"]), _key(_VK["esc"], flags=2)])
+            time.sleep(0.3)
+        # Windows lets only that program choose the window in front from which the last input came. The mouse that moves by
+        # nothing is input, and so is a tap on Alt, which some programs take for a call of their menu.
+        for nudge in ([_mouse(0x0001)], [_key(0x12), _key(0x12, flags=2)]):
+            _send(nudge)
+            user32.SetForegroundWindow(window)
+            for _ in range(10):
+                if user32.GetForegroundWindow() == window:
+                    return
+                time.sleep(0.05)
         raise HandsError("Windows kept this application in the background.")
 
     def close(self, window: int) -> None:
@@ -323,18 +330,16 @@ class WindowsHands(Hands):
         return found
 
     def press(self, window: int, control: Control) -> None:
+        with contextlib.suppress(HandsError):
+            # A list or a menu that opens in a window behind another one shuts again at once.
+            self._front(window)
         if self._automation(lambda: self._activate(control)):
             return
         # Some controls only react to a real click.
         self._front(window)
         x, y = control.center
         user32.SetCursorPos(x, y)
-        _send(
-            [
-                _Input(0, _Union(mouse=_Mouse(0, 0, 0, 0x0002, 0, None))),
-                _Input(0, _Union(mouse=_Mouse(0, 0, 0, 0x0004, 0, None))),
-            ]
-        )
+        _send([_mouse(0x0002), _mouse(0x0004)])
 
     def _activate(self, control: Control) -> bool:
         """Press through the accessibility layer, which works even when something covers the control."""
@@ -386,7 +391,7 @@ class WindowsHands(Hands):
         user32.SetCursorPos((area.left + area.right) // 2, (area.top + area.bottom) // 2)
         step = -120 if amount > 0 else 120
         for _ in range(abs(amount) * 5):
-            _send([_Input(0, _Union(mouse=_Mouse(0, 0, step & 0xFFFFFFFF, 0x0800, 0, None)))])
+            _send([_mouse(0x0800, step & 0xFFFFFFFF)])
             time.sleep(0.015)
 
     def pointer(self) -> tuple[int, int]:
@@ -396,6 +401,26 @@ class WindowsHands(Hands):
 
     def interrupted(self) -> bool:
         return bool(user32.GetAsyncKeyState(_VK["esc"]) & 0x8000)
+
+
+def _title(window: int) -> str:
+    size = user32.GetWindowTextLengthW(window)
+    text = ctypes.create_unicode_buffer(size + 1)
+    user32.GetWindowTextW(window, text, size + 1)
+    return text.value
+
+
+def _process(window: int) -> int:
+    number = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(window, ctypes.byref(number))
+    return number.value
+
+
+def _program(process: int) -> str:
+    """The name of its file, without the end: `notepad`."""
+    with contextlib.suppress(psutil.Error):
+        return PureWindowsPath(psutil.Process(process).name()).stem
+    return ""
 
 
 def _own_processes() -> set[int]:
