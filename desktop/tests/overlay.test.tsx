@@ -159,6 +159,7 @@ describe('what the card says', () => {
     expect(shownText(true, thinking, 'Chrome is open.')).toEqual({ text: '“open chrome”', heard: true })
     expect(shownText(true, assistant('speaking', { heard: 'open chrome', said: 'Chrome' }), 'Chrome is open.')).toEqual({ text: 'Chrome', heard: false })
     expect(shownText(true, assistant('listening'), 'Chrome is open.')).toEqual({ text: '', heard: true })
+    expect(shownText(true, assistant('hearing', { heard: 'open the' }), 'Chrome is open.')).toEqual({ text: '“open the”', heard: true })
   })
   it('stays longer for a longer answer, and never more than twenty seconds', () => {
     expect(rest('Yes?')).toBeLessThan(rest('Memory is at 20%, 6.2 GB are free. python uses the most, 1.3 GB.'))

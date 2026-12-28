@@ -67,11 +67,11 @@ class Sight:
     ) -> None:
         self._monitor, self._runner, self._operator = monitor, runner, operator
         self._assistant, self._conversations, self._thread = assistant, conversations, thread
-        # A line does not change once it is written, so it is made ready for a phone once.
-        self._ready: OrderedDict[tuple[str, bool], str] = OrderedDict()
+        # A line hardly ever changes once it is written, so it is made ready for a phone once.
+        self._ready: OrderedDict[tuple[str, bool, int], str] = OrderedDict()
 
     def _text(self, message: dict[str, Any], whole: bool) -> str:
-        key = (str(message["id"]), whole)
+        key = (str(message["id"]), whole, hash(message["text"]))
         if key not in self._ready:
             self._ready[key] = _whole(message["text"]) if whole else _short(message["text"], 600)
             while len(self._ready) > _KNOWN:
@@ -83,9 +83,10 @@ class Sight:
             return []
         most = _OWN_LINES if orders else _LINES
         found = self._conversations.messages(chat, 2 * most)
-        # "On it." has said what it had to say once the answer stands below it.
+        # A question about a plan has said what it had to say once the answer stands below it. A plan that needed no
+        # question has a line without words, for the window that draws the plan there.
         over = {row["data"].get("after") for row in found}
-        found = [row for row in found if row["id"] not in over][-most:]
+        found = [row for row in found if row["text"] and row["id"] not in over][-most:]
         if not orders:
             return [{"by": row["role"], "text": self._text(row, False)} for row in found]
         lines = [{"id": row["id"], "by": row["role"], "text": self._text(row, True)} for row in found]

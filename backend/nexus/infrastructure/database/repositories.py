@@ -75,6 +75,20 @@ class Conversations(Repository):
             )
             return _message(row)
 
+    def rewrite(self, id: str, body: str, language: str) -> dict[str, Any] | None:
+        """Another text for a line that is there already: the sentence behind it went on. What NEXUS answered to the
+        first half of it goes."""
+        with self.database.session() as session:
+            row = session.get(Message, id)
+            if row is None:
+                return None
+            later = Message.created_at >= row.created_at
+            session.execute(
+                delete(Message).where(Message.conversation_id == row.conversation_id, Message.role == "nexus", later)
+            )
+            row.text, row.language = body, language
+            return _message(row)
+
     def messages(self, conversation: str, limit: int = 200) -> list[dict[str, Any]]:
         with self.database.session() as session:
             rows = session.scalars(

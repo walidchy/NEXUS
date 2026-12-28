@@ -13,7 +13,7 @@ import time
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 from nexus.application.agent import Agent, Told, quoted
 from nexus.application.briefing import Briefing
@@ -92,6 +92,8 @@ class Reply(BaseModel):
     message: dict[str, Any]
     plan: dict[str, Any] | None = None
     phase: Phase
+    # The line in the conversation that holds the request itself. Not told to anybody outside.
+    _line: str = PrivateAttr(default="")
 
 
 # Where a request was written or said.
@@ -140,6 +142,8 @@ class Operator:
         self._done: dict[str, Plan] = {}
         # For a spoken task: what can be said of its answer before it is whole. See `telling`.
         self._telling: dict[str, list[str | None]] = {}
+        # Plans that were begun with the first half of a sentence, and ended when the rest of it came.
+        self._taken_back: set[str] = set()
         self._conversations, self._plans, self._audit, self._bus = conversations, plans, audit, bus
         self.lifecycle = Lifecycle()
         self._runner.on_change = self._follow
@@ -276,11 +280,14 @@ class Operator:
         conversation: str | None = None,
         channel: Channel = "typed",
         device: str = "",
+        instead_of: Reply | None = None,
     ) -> Reply:
-        """`device` is the name of the phone it came from."""
-        text, spoken, away = plain(text).strip(), channel == "voice", channel == "phone"
-        if not spoken and (answered := self._answered(text, conversation, channel, device)):
+        """`device` is the name of the phone it came from. `instead_of` is what the first half of this sentence led to,
+        when it was taken for all of it: that ends, and its line in the conversation gets the whole sentence."""
+        text, away = plain(text).strip(), channel == "phone"
+        if channel != "voice" and (answered := self._answered(text, conversation, channel, device)):
             return answered
+        half = await self._take_back(instead_of) if instead_of else None
         chat = self._conversations.open(conversation, title=text)
         if (
             self.lifecycle.phase not in RESTING
@@ -297,8 +304,27 @@ class Operator:
         reading = grammar.read(text)
         if instead := self._behind(chat, reading, away):
             text, reading = instead, grammar.read(instead)
-        language = self._language(reading.language)
-        said = self._say("user", chat, str(redact(text)), language, channel, _from(device))
+        language, line = self._language(reading.language), str(redact(text))
+        said = self._conversations.rewrite(half, line, language.value) if half else None
+        if said:
+            self._bus.publish("message.added", said)
+        else:
+            said = self._say("user", chat, line, language, channel, _from(device))
+        reply = await self._answer_to(said, text, grammar, reading, language, channel)
+        reply._line = said["id"]
+        return reply
+
+    async def _answer_to(
+        self,
+        said: dict[str, Any],
+        text: str,
+        grammar: Grammar,
+        reading: Understanding,
+        language: Language,
+        channel: Channel,
+    ) -> Reply:
+        """`said` is the line in the conversation that holds the request."""
+        chat, spoken, away = str(said["conversation"]), channel == "voice", channel == "phone"
         offered, self._offered = self._offered, None
         if offered and offered.chat == chat and time.monotonic() < offered.until:
             word = command_of(text)
@@ -499,6 +525,35 @@ class Operator:
 
     # -- a task for the model -----------------------------------------------------------------
 
+    def untouched(self, id: str) -> bool:
+        """Whether this plan has changed nothing so far: it still thinks, or it only looked."""
+        plan = self._runner.find(id) or self._plans.get(id)
+        waits = {StepState.PENDING, StepState.WAITING}
+        return plan is None or all(step.risk is Risk.READ_ONLY or step.state in waits for step in plan.steps)
+
+    async def _take_back(self, reply: Reply) -> str | None:
+        """End what the first half of a sentence led to. Returns its line in the conversation. When something was
+        changed for it, it was an order of its own, and stays."""
+        id = str(reply.plan["id"]) if reply.plan else ""
+        if id and not self.untouched(id):
+            return None
+        if self._runner.find(id):
+            self._taken_back.add(id)
+            await self._runner.cancel(id)
+            for _ in range(100):  # it lets go of the model first, which takes a moment
+                if self._runner.find(id) is None:
+                    break
+                await asyncio.sleep(0.01)
+        return reply._line
+
+    def _was_half(self, plan: Plan) -> bool:
+        """The sentence behind this plan went on, and another one answers all of it. Nothing is said about this half."""
+        if plan.id not in self._taken_back:
+            return False
+        self._taken_back.discard(plan.id)
+        self._telling.pop(plan.id, None)
+        return True
+
     async def _work(self, chat: str, text: str, language: Language, channel: Channel, said: dict[str, Any]) -> Reply:
         """Hand the request to the agent. It goes on in the background, and its answer comes when it is done."""
         self.enter(Phase.PLANNING)
@@ -524,6 +579,8 @@ class Operator:
         async with self._runner.working(plan):
             history = self._history(plan.conversation, plan.request)
             told = await self._agent.work(plan, history, spoken, ahead.append)
+        if self._was_half(plan):
+            return
         well = not (told.problem or told.unfinished or told.stopped) and plan.state is not PlanState.CANCELLED
         plan.reply = self._agent.reply(plan, told, spoken)
         self._runner.close(plan, PlanState.COMPLETED if well else PlanState.FAILED)
@@ -572,8 +629,8 @@ class Operator:
             return await self._cannot(chat, text, plan.unclear, language, origin.channel == "voice")
         waiting = any(step.decision == "ask" for step in plan.steps)
         missed = [self.explain(item, language) for item in plan.unclear]
-        # How many depends on what is already so, and that is only known once each step has looked.
-        opening = say("needs_you" if waiting else "working", language)
+        # That it begins needs no words: the plan is there to be seen. A question does.
+        opening = say("needs_you", language) if waiting else ""
         message = self._say(
             "nexus",
             chat,
@@ -601,6 +658,8 @@ class Operator:
 
     async def _carry_out(self, plan: Plan, message: str) -> None:
         await self._runner.run(plan)
+        if self._was_half(plan):
+            return
         plan.reply = self._report(plan)
         self._plans.save(plan)
         self._say(
@@ -743,7 +802,7 @@ class Operator:
         return self._answer(chat, say("nothing_to_undo", language), language)
 
     def _history(self, chat: str, question: str) -> list[Turn]:
-        rows = self._conversations.messages(chat, limit=_THREAD[0])
+        rows = [row for row in self._conversations.messages(chat, limit=_THREAD[0]) if row["text"]]
         turns: list[Turn] = []
         for row in rows:
             # The request itself is given whole. What came before it is there for the thread of the talk.

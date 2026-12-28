@@ -337,7 +337,7 @@ export interface VoiceReport {
   calls: { all: number; phrase: number; claps: number; dropped: number; with_request: number; without_request: number; without_request_per_hour: number | null }
   windows: number
   spoken: number
-  heard: { sentences: number; seconds: number; to_nexus: number; why: Record<string, number> }
+  heard: { sentences: number; seconds: number; paused: number; to_nexus: number; why: Record<string, number> }
   latency_ms: Record<'call_to_window' | 'call_to_sound' | 'speech_end_to_text' | 'speech_end_to_reply' | 'speech_end_to_voice', Spread | null>
   rest: { readings: number; cpu: number | null; cpu_max: number | null; memory_mb: number | null }
 }

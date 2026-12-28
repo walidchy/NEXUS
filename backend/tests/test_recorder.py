@@ -110,7 +110,7 @@ ROOM = [
     event(3600.1, "summon", view="overlay"),
     event(3600.2, "mode", to="listening", was="sleeping"),
     event(3600.4, "call", by="phrase", phrase="hey_jarvis", score=0.9, taken=False, during="listening"),
-    event(3603.0, "heard", seconds=1.5, read_ms=300, words=5),
+    event(3603.0, "heard", seconds=1.5, read_ms=300, waited_ms=1100, pieces=2, words=5),
     event(3603.0, "decision", to_nexus=True, why="right after a call", did="order"),
     event(3603.5, "reply", plan=False, letters=40),
     event(3603.5, "summon", view="overlay"),
@@ -129,6 +129,7 @@ def test_a_call_that_no_request_followed_is_where_a_false_activation_is() -> Non
     }  # fmt: skip
     assert found["hours"] == {"resting": 1.99, "awake": 0.01}
     assert (found["windows"], found["spoken"]) == (3, 2)
+    assert (found["heard"]["sentences"], found["heard"]["paused"]) == (2, 1)
     assert found["heard"]["why"] == {
         "not to NEXUS: no name, and no order it knows": 1,
         "to NEXUS: right after a call": 1,
@@ -139,17 +140,18 @@ def test_time_is_counted_from_the_end_of_the_sentence_to_the_first_word_aloud() 
     times = report.summary(ROOM)["latency_ms"]
     assert times["call_to_window"] == {"p50": 50, "p95": 100, "n": 2}
     assert times["call_to_sound"] == {"p50": 700, "p95": 700, "n": 1}, "the second call was answered by an order"
-    # 0.6 s of silence before a sentence counts as finished, then the reading, then what came after.
-    assert times["speech_end_to_text"] == {"p50": 900, "p95": 1000, "n": 2}
-    assert times["speech_end_to_reply"] == {"p50": 1400, "p95": 1400, "n": 1}
-    assert times["speech_end_to_voice"] == {"p50": 2100, "p95": 2100, "n": 1}
+    # How long it waited is in the line. One written by an older NEXUS has 0.6 s of silence, and then the reading.
+    assert times["speech_end_to_text"] == {"p50": 1000, "p95": 1100, "n": 2}
+    assert times["speech_end_to_reply"] == {"p50": 1600, "p95": 1600, "n": 1}
+    assert times["speech_end_to_voice"] == {"p50": 2300, "p95": 2300, "n": 1}
     assert report.summary(ROOM)["rest"] == {"readings": 2, "cpu": 1.0, "cpu_max": 1.5, "memory_mb": 310}
 
 
 def test_the_report_reads_like_a_sentence_and_says_what_is_missing() -> None:
     text = report.written(report.summary(ROOM), {"service": 1, "window": 1, "model": 0})
     assert "1 were followed by a request, 1 by none: 0.5 an hour" in text
-    assert "from the end of a sentence to the first word aloud: 2100 ms in the middle" in text
+    assert "from the end of a sentence to the first word aloud: 2300 ms in the middle" in text
+    assert "1 had a pause in the middle" in text
     assert "Processes now: 1 service, 1 window, 0 model." in text
     empty = report.written(report.summary([]))
     assert "not measured yet" in empty and "0 by none." in empty

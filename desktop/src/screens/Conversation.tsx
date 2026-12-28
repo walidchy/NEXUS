@@ -56,13 +56,13 @@ function Line({ message, card, picked, onPick }: { message: Message; card: boole
   return (
     <div className="max-w-[88%]">
       {notice && <p className="mb-2 flex items-start gap-2 text-note text-pretty text-amber"><CloudAlert size={15} className="mt-0.5 shrink-0" aria-hidden />{notice}</p>}
-      {by ? <Answer text={message.text} /> : <p dir="auto" className="selectable max-w-read text-body break-words whitespace-pre-line">{message.text}</p>}
+      {by ? <Answer text={message.text} /> : message.text && <p dir="auto" className="selectable max-w-read text-body break-words whitespace-pre-line">{message.text}</p>}
       {by && <p className="mt-1 text-note text-faint">Written by {by}</p>}
       {offer && <OfferedPack id={offer} />}
       {suggestion && <Button className="mt-2.5" onClick={() => void order(suggestion)}>Yes, {suggestion}</Button>}
       {automation?.workflow && <Offered offer={automation} className="mt-2.5 max-w-read" />}
       {sources && sources.length > 0 && <ul className="mt-3 grid gap-1.5">{sources.map((source, index) => <Source key={source.id} passage={source} number={index + 1} />)}</ul>}
-      {plan && <PlanCard plan={plan} picked={picked} onPick={onPick} className="mt-3 max-h-115 rounded-card border border-line bg-graphite" />}
+      {plan && <PlanCard plan={plan} picked={picked} onPick={onPick} className={cx('max-h-115 rounded-card border border-line bg-graphite', message.text && 'mt-3')} />}
     </div>
   )
 }

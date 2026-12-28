@@ -217,7 +217,14 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Le micro est coupé. Tu peux le rallumer depuis l'icône près de l'horloge, ou dans la fenêtre.",
         "L-micro tsedd. T9der t3awed tch3lou mn l-icône 7da sa3a, wla f l-window.",
     ),
-    "working": ("On it.", "Je m'en occupe.", "Khddam 3liha."),
+    # Aloud, and only when a task takes long without a word.
+    "still.moment": ("One moment.", "Un instant.", "Wa7ed d9i9a."),
+    "still.on_it": ("Still working on it.", "J'y travaille encore.", "Mazal khddam 3liha."),
+    "still.longer": (
+        "This one takes a little longer.",
+        "Celle-ci prend un peu plus de temps.",
+        "Hadi katakhod chwiya dyal lwa9t.",
+    ),
     # What NEXUS says itself at the end of a task a model carried out. A model's words never stand in for these.
     "agent.model_failed": (
         "The language model did not answer. {problem}",

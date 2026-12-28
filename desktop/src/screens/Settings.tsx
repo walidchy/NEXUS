@@ -120,7 +120,7 @@ function Hearing() {
         <Switch on={microphone} label="Microphone" detail="Off means off: nothing is opened. Sound is understood on this computer and not saved." onChange={(on) => void change({ voice: { microphone: on } })} />
         {assistant?.mode === 'error' && <p className="py-3 text-body text-amber">{assistant.problem}</p>}
         <Row label="I speak" detail={hears === 'darija' ? 'Darija as it is spoken, with French and English words in it. A whole sentence in French is read less well.' : 'Darija has a hearing of its own. Choose it if that is what you speak.'}><Choices label="I speak" value={hears} onChange={(chosen) => void change({ voice: { hears: chosen } })} options={spoken} /></Row>
-        <Switch on={wake_word} disabled={!microphone || (!native && !status?.ears)} label={phrases.length ? `Wake when I say ${phrases.map((phrase) => `“${PHRASES[phrase]}”`).join(' or ')}` : 'Wake when I say its name'} detail="A small detector waits for the phrase. Everything else is dropped at once. After an answer NEXUS listens for eight seconds, then rests." onChange={(on) => void change({ voice: { wake_word: on } })} />
+        <Switch on={wake_word} disabled={!microphone || (!native && !status?.ears)} label={phrases.length ? `Wake when I say ${phrases.map((phrase) => `“${PHRASES[phrase]}”`).join(' or ')}` : 'Wake when I say its name'} detail="A small detector waits for the phrase. Everything else is dropped at once. After a call it listens on for as long as you talk with it, without its name, and rests after 45 seconds of silence." onChange={(on) => void change({ voice: { wake_word: on } })} />
         <Switch on={claps} disabled={!microphone || !native} label="Wake when I clap twice" detail={native ? 'Two claps in a row, a quarter to half a second apart, then silence.' : 'This needs the desktop application.'} onChange={(on) => void change({ voice: { claps: on } })} />
         <Switch on={speaks} label="Answer aloud" detail="When you spoke to it, in one or two sentences." onChange={(on) => void change({ voice: { speak: on } })} />
       </div>
@@ -235,7 +235,7 @@ function Voices() {
           <div className="py-3.5">
             <p className="text-body font-medium">What you can say to NEXUS itself</p>
             <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Sentences NEXUS answers by itself">{SAID.map((line) => <li key={line} className="rounded-tag border border-line-strong px-2 py-0.5 text-note text-soft">{line}</li>)}</ul>
-            <p className="mt-3 max-w-read text-note text-pretty text-soft">While it speaks, say its name first: that is what stops it. Say “keep listening” and it stays for as long as you talk to it by its name. “Mute your microphone” closes the microphone until you open it again from the icon near the clock.</p>
+            <p className="mt-3 max-w-read text-note text-pretty text-soft">While it speaks, say its name first: that is what stops it. While it thinks or works, it hears you: go on with your sentence, ask for the next thing, or say “stop”. A short pause ends nothing, “safi” does. Say “keep listening” and it stays for five minutes of silence. “Mute your microphone” closes the microphone until you open it again from the icon near the clock.</p>
           </div>
         </div>
       </Card>

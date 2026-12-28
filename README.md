@@ -167,3 +167,5 @@ Not shown yet: eight hours in a room without a false call, how fast the model is
 ## License
 
 [MIT](LICENSE), by [Walid Chyboub](https://walidchyboub.com). The models have their own licenses, shown before each download.
+One comes with the program: [Smart Turn](https://github.com/pipecat-ai/smart-turn) by Daily, under BSD-2-Clause, which hears
+whether somebody has finished their sentence.

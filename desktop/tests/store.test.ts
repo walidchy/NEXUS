@@ -33,6 +33,16 @@ describe('live events', () => {
     expect(now().messages.map(({ id }) => id)).toEqual(['m1'])
   })
 
+  it('put the whole sentence in the place of its first half, when the user went on with it', () => {
+    const asked = message('m1', { role: 'user', text: 'what is the weather like' })
+    receive(event('message.added', asked))
+    receive(event('message.added', message('m2', { text: 'Where?' })))
+    receive(event('message.added', asked))
+    expect(now().messages).toHaveLength(2)
+    receive(event('message.added', message('m1', { role: 'user', text: 'what is the weather like in Rabat' })))
+    expect(now().messages.map(({ text }) => text)).toEqual(['what is the weather like in Rabat'])
+  })
+
   it('take the window to the conversation that goes on by phone', async () => {
     receive(event('message.added', message('m1')))
     const asked = message('m2', { role: 'user', channel: 'phone', conversation: 'chat_phone', created_at: '2026-12-24T20:00:02Z' })

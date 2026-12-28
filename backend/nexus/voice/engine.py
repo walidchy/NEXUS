@@ -13,7 +13,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 from rapidfuzz import fuzz
@@ -26,12 +26,13 @@ from nexus.domain.language.types import Language
 from nexus.infrastructure.downloads import Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice.darija import in_arabic_script
+from nexus.voice.ending import Ending
 from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
 from nexus.voice.wake import Head, heads
 
 log = logging.getLogger(__name__)
 
-__all__ = ["RATE", "Heard", "Session", "VoiceEngine", "VoiceError", "after_wake_word", "is_call", "to_wav"]
+__all__ = ["RATE", "Heard", "Session", "VoiceEngine", "VoiceError", "addressed", "after_wake_word", "is_call", "to_wav"]
 _WINDOW = 512
 _FOLLOW_UP_SECONDS = 8.0
 # The detector needs a moment to notice a voice. Without this margin "Nexus" loses its first letter.
@@ -40,7 +41,11 @@ _BEFORE, _AFTER, _KEPT = RATE * 2 // 5, RATE // 5, RATE * 24
 _STEPS = 5
 # A pause this short does not end an order. It is long enough to see that nothing follows a name.
 _PAUSE = 0.25
-# Short sentences are said again and again: “Yes?”, “On it.”, “Done.” Once made, they are kept as sound.
+# The silence after which what was said so far is read. In a conversation that ends nothing yet: whether the sentence
+# is over is told by `ending`. A window with a button has nobody who tells it, so there the silence is a longer one.
+_STILL = {"talk": 0.5, "push": 1.2, "wake": 0.8}
+Mode = Literal["talk", "push", "wake"]
+# Short sentences are said again and again: “Yes?”, “One moment.”, “Done.” Once made, they are kept as sound.
 _SHORT, _SOUNDS = 64, 24
 # The voice puts about half a second of silence before and after everything it says. What is kept of it, in
 # seconds: a moment before the first sound, the pause after a sentence, and the shorter one after a comma.
@@ -87,6 +92,7 @@ class VoiceEngine:
         # What the user speaks decides which of the two reads it.
         self._hearings: dict[str, Hearing] = {"european": Parakeet(downloads), "darija": Fihria(downloads)}
         self._voice: Any = None
+        self._ending = Ending()
         self._heads: list[Head] | None = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
         self.reads: Callable[[str], bool] = lambda text: True
@@ -123,6 +129,7 @@ class VoiceEngine:
         """Reads both large models, the hearing first: it is needed first."""
         with self._hearing:
             self._load_ears()
+        self._ending.load()
         if self._downloads.ready("voice"):
             with self._speaking:
                 self._load_voice()
@@ -135,6 +142,7 @@ class VoiceEngine:
         with self._hearing:
             for hearing in self._hearings.values():
                 hearing.close()
+        self._ending.close()
         with self._speaking:
             self._voice = None
         gc.collect()
@@ -168,7 +176,11 @@ class VoiceEngine:
         """What was said. `name` is what NEXUS was just called, when the call is part of the sound."""
         return await asyncio.to_thread(self._transcribe, samples, name)
 
-    def session(self, mode: Literal["push", "wake"]) -> "Session":
+    async def ending(self, samples: np.ndarray) -> float | None:
+        """How likely it is that whoever said this has finished, by the sound of it. From 0 to 1."""
+        return await asyncio.to_thread(self._ending.chance, samples)
+
+    def session(self, mode: Mode) -> "Session":
         if not self._downloads.ready(self.hearing.pack):
             raise VoiceError("Hearing is not installed. Get it in Settings, under Voice.")
         import sherpa_onnx
@@ -176,7 +188,7 @@ class VoiceEngine:
         config = sherpa_onnx.VadModelConfig()
         config.silero_vad.model = str(self._downloads.path("silero-vad"))
         config.silero_vad.threshold = 0.5
-        config.silero_vad.min_silence_duration = 0.6 if mode == "push" else 0.8
+        config.silero_vad.min_silence_duration = _STILL[mode]
         config.silero_vad.min_speech_duration = 0.2
         config.silero_vad.max_speech_duration = 20.0
         config.sample_rate = RATE
@@ -268,11 +280,13 @@ class VoiceEngine:
 class Session:
     """One open microphone. Feed it sound, read what it understood."""
 
-    def __init__(self, engine: VoiceEngine, detector: Any, mode: Literal["push", "wake"], pause: Any = None) -> None:
+    def __init__(self, engine: VoiceEngine, detector: Any, mode: Mode, pause: Any = None) -> None:
         self._engine, self._detector, self.mode = engine, detector, mode
         # A second, impatient detector. It ends nothing: it says whether somebody is speaking right now.
         self._pause = pause
         self.talking = False
+        # Seconds since the last word.
+        self.quiet = 0.0
         # Seconds in which somebody spoke since `mark`.
         self.after = 0.0
         self._left = np.zeros(0, dtype=np.float32)
@@ -296,8 +310,9 @@ class Session:
         if self._pause is not None:
             while not self._pause.empty():
                 self._pause.pop()
-            self.talking = bool(self._pause.is_speech_detected())
+            talked, self.talking = self.talking, bool(self._pause.is_speech_detected())
             self.after += whole / RATE if self.talking else 0.0
+            self.quiet = 0.0 if self.talking else max(self.quiet, _PAUSE if talked else 0.0) + whole / RATE
         self._left = samples[whole:]
         self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
         self._heard += whole
@@ -358,33 +373,69 @@ _WRITTEN = ("jarfis", "gerfis", "jarface", "jarubis", "charvis")
 _IN_ARABIC = ("جارفيس", "جرفيس", "جافيس", "نيكسوس", "نكسس")
 
 
+def _is_name(word: str, like: float) -> bool:
+    if is_arabic(word):
+        # `جاري` is a neighbour, and only one letter further away than this.
+        return max(fuzz.ratio(word, name) for name in _IN_ARABIC) >= 83
+    return max(fuzz.ratio(word, name) for name in (*WAKE_WORDS, *_WRITTEN)) >= like
+
+
 def _name_at(words: list[str]) -> tuple[int, int] | None:
     """Where the name is among the first words, and in how many words it was written: “Jarvis”, or “jar vis”."""
     for index, word in enumerate(words[:3]):
-        if is_arabic(word):
-            # `جاري` is a neighbour, and only one letter further away than this.
-            if max(fuzz.ratio(word, name) for name in _IN_ARABIC) >= 83:
-                return index, 1
-            continue
-        pair = "".join(words[index : index + 2])
-        if max(fuzz.ratio(word, name) for name in (*WAKE_WORDS, *_WRITTEN)) >= 80:
+        if _is_name(word, 80):
             return index, 1
-        if max(fuzz.ratio(pair, name) for name in WAKE_WORDS) >= 83:
+        pair = "".join(words[index : index + 2])
+        if not is_arabic(word) and max(fuzz.ratio(pair, name) for name in WAKE_WORDS) >= 83:
             return index, 2
     return None
 
 
-def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
-    """`Hey, Nexus, open Chrome` → (`open Chrome`, yes). Small hearing mistakes are forgiven."""
+class Addressed(NamedTuple):
+    """A sentence without the name of NEXUS, and whether the name was in it."""
+
+    order: str
+    name: Literal["no", "maybe", "yes"]
+    # The name came last: “stop, Jarvis”. What stands before it may also be “hey” as the hearing wrote it.
+    last: bool = False
+
+
+def addressed(text: str) -> Addressed:
+    """What is asked of NEXUS in a sentence that has its name in it. Small hearing mistakes are forgiven.
+
+    `Hey, Nexus, open Chrome`, `Open Chrome, Jarvis` and `Can you, Jarvis, open Chrome` ask for the same."""
     pieces = list(re.finditer(r"[^\W_]+", text))
     words = [fold(piece.group()) for piece in pieces]
     if name := _name_at(words):
-        last = min(sum(name), len(pieces)) - 1
-        return text[pieces[last].end() :].strip(_EDGES), "yes"
+        first, last = name[0], min(sum(name), len(pieces)) - 1
+        if last + 1 < len(pieces):
+            return Addressed(text[pieces[last].end() :].strip(_EDGES), "yes")
+        before = "" if all(word in _CALLING for word in words[:first]) else text[: pieces[first].start()]
+        return Addressed(before.strip(_EDGES), "yes", last=True)
     if words and words[0] in _MAYBE:
         both = " ".join(words[:2]) in _MAYBE and len(pieces) > 1
-        return text[pieces[1 if both else 0].end() :].strip(_EDGES), "maybe"
-    return "", "no"
+        return Addressed(text[pieces[1 if both else 0].end() :].strip(_EDGES), "maybe")
+    for at in range(len(words) - 1, 2, -1):
+        if not _is_name(words[at], 83):
+            continue
+        before, after = text[: pieces[at].start()], text[pieces[at].end() :]
+        if at + 1 == len(words):
+            return Addressed(before.strip(_EDGES), "yes", last=True)
+        begin = at
+        while begin and words[begin - 1] in _CALLING:
+            begin -= 1
+        if begin < at or re.search(r"[.!?…؟]\s*$", before):
+            # Something was said to somebody else, and then “Jarvis, …”.
+            return Addressed(after.strip(_EDGES), "yes")
+        if re.search(r"[,،]\s*$", before) or re.match(r"\s*[,،]", after):
+            return Addressed(f"{before.rstrip(_EDGES)} {after.strip(_EDGES)}", "yes")
+        break  # it is talked about: “I saw Jarvis yesterday”
+    return Addressed("", "no")
+
+
+def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
+    """`Hey, Nexus, open Chrome` → (`open Chrome`, yes)."""
+    return addressed(text)[:2]
 
 
 def is_call(text: str) -> bool:

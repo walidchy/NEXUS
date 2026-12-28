@@ -5,7 +5,8 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-# The hearing calls a sentence finished after this much silence. It is part of every wait for an answer.
+# Up to 0.7 the hearing called a sentence finished after this much silence. It was part of every wait for an answer.
+# Since then each line says itself how long NEXUS waited.
 ENDPOINT_MS = 600
 _AWAKE = {"listening", "hearing", "thinking", "speaking"}
 _WINDOW_WITHIN, _SOUND_WITHIN = 3.0, 5.0  # seconds after a call in which its window and its first sound count
@@ -36,7 +37,7 @@ def summary(events: Iterable[dict[str, Any]]) -> dict[str, Any]:
     to_text: list[float] = []
     to_reply: list[float] = []
     to_voice: list[float] = []
-    read_seconds, sentences, to_nexus, summons, spoken = 0.0, 0, 0, 0, 0
+    read_seconds, sentences, paused, to_nexus, summons, spoken = 0.0, 0, 0, 0, 0, 0
     rest: list[dict[str, Any]] = []
     for run in runs.values():
         mode, last = "off", None
@@ -68,7 +69,8 @@ def summary(events: Iterable[dict[str, Any]]) -> dict[str, Any]:
             elif kind == "heard":
                 sentences += 1
                 read_seconds += float(event.get("seconds", 0.0))
-                text = ENDPOINT_MS + float(event.get("read_ms", 0.0))
+                paused += int(event.get("pieces", 1)) > 1
+                text = float(event.get("waited_ms", ENDPOINT_MS + float(event.get("read_ms", 0.0))))
                 to_text.append(text)
                 turn = _until(later, "heard")
                 decided = next((item for item in turn if item.get("kind") == "decision"), None)
@@ -108,12 +110,14 @@ def summary(events: Iterable[dict[str, Any]]) -> dict[str, Any]:
         "heard": {
             "sentences": sentences,
             "seconds": round(read_seconds, 1),
+            "paused": paused,
             "to_nexus": to_nexus,
             "why": dict(why.most_common()),
         },
         "latency_ms": {
             "call_to_window": spread(to_window),
             "call_to_sound": spread(to_sound),
+            # The silence that ends a sentence is in it, and the reading.
             "speech_end_to_text": spread(to_text),
             "speech_end_to_reply": spread(to_reply),
             "speech_end_to_voice": spread(to_voice),
@@ -176,7 +180,8 @@ def written(found: dict[str, Any], processes: dict[str, int] | None = None) -> s
         f"  {calls['with_request']} were followed by a request, {calls['without_request']} by none"
         + (f": {rate} an hour. A false activation is one of these." if rate is not None else "."),
         f"The window came up {found['windows']} times, and NEXUS spoke {found['spoken']} times.",
-        f"Sentences read: {heard['sentences']} ({heard['seconds']} s of sound), {heard['to_nexus']} of them taken for NEXUS.",
+        f"Sentences read: {heard['sentences']} ({heard['seconds']} s of sound), {heard['to_nexus']} of them taken for NEXUS. "
+        f"{heard['paused']} had a pause in the middle.",
         *[f"  {count} x {reason}" for reason, count in heard["why"].items()],
         "Time:",
         time("call_to_window", "from a call to the window"),

@@ -256,10 +256,13 @@ export function receive(event: LiveEvent): void {
       }
       set((state) => {
         if (state.chat && message.conversation !== state.chat) return {}
-        const known = state.messages.some(({ id }) => id === message.id)
+        const at = state.messages.findIndex(({ id }) => id === message.id)
+        // A line that is there already comes again with another text when the user went on with the sentence it holds.
+        // What was answered to its first half is gone.
+        const changed = at >= 0 && state.messages[at]?.text !== message.text
         return {
           chat: message.conversation,
-          messages: known ? state.messages : [...state.messages, message],
+          messages: at < 0 ? [...state.messages, message] : changed ? [...state.messages.slice(0, at), message] : state.messages,
           ...(message.role === 'nexus' ? { piece: '' } : {}),
         }
       })

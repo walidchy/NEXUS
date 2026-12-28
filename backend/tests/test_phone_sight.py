@@ -5,6 +5,7 @@ from typing import Any
 
 from nexus.bootstrap import Nexus
 from nexus.phone.sight import Sight
+from nexus.security.policy import Approval
 from tests.desk import Desk
 
 PHONE = {"id": "phone_0123456789ab", "name": "Walid's iPhone"}
@@ -51,11 +52,36 @@ async def test_the_last_lines_of_the_conversation_are_shown_short_and_without_se
 async def test_what_was_announced_makes_room_for_what_came_of_it(nexus: Nexus) -> None:
     sight = _sight(nexus)
     reply = await nexus.operator.submit("open chrome")
-    assert [line["text"] for line in sight.now()["said"]] == ["open chrome", "On it."]
+    assert [line["text"] for line in sight.now()["said"]] == ["open chrome"], "the plan itself says that it runs"
     await nexus.operator.wait()
     said = [line["text"] for line in sight.now()["said"]]
-    assert said[0] == "open chrome" and len(said) == 2 and said[1] != "On it."
+    assert said == ["open chrome", "Done. Google Chrome is open."]
     assert len(nexus.conversations.messages(reply.conversation)) == 3, "the conversation itself keeps every line"
+
+
+async def test_a_question_makes_room_for_what_came_of_it(nexus: Nexus, shop: str) -> None:
+    sight = _sight(nexus)
+    await nexus.operator.submit("start the backend of shop")
+    async with asyncio.timeout(5):
+        while not (nexus.runner.active and nexus.runner.active[0].waiting):
+            await asyncio.sleep(0.01)
+    assert sight.now()["said"][-1]["text"] == "I need your permission first."
+    plan = nexus.runner.active[0]
+    step = plan.waiting[0]
+    nexus.runner.answer(plan.id, step.id, Approval(choice="refuse", fingerprint=step.fingerprint))
+    await nexus.operator.wait()
+    said = [line["text"] for line in sight.now()["said"]]
+    assert len(said) == 2 and said[1] != "I need your permission first."
+
+
+async def test_a_sentence_that_went_on_is_shown_as_it_ended(nexus: Nexus) -> None:
+    sight = _sight(nexus)
+    chat = nexus.conversations.open()
+    line = nexus.conversations.add(chat, "user", "what is the weather like")
+    assert [said["text"] for said in sight.now()["said"]] == ["what is the weather like"]
+    nexus.conversations.rewrite(line["id"], "what is the weather like in Rabat", "en")
+    assert [said["text"] for said in sight.now()["said"]] == ["what is the weather like in Rabat"]
+    assert nexus.conversations.rewrite("msg_gone", "x", "en") is None
 
 
 async def test_a_new_line_is_shown_at_the_next_look_and_a_deleted_conversation_is_gone(nexus: Nexus) -> None:

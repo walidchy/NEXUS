@@ -21,11 +21,12 @@ export const rest = (text: string): number => Math.min(20_000, 6000 + 50 * text.
 const GOODBYE = 900
 const FADE = 160
 
-/** What the card says. A spoken turn shows the words of NEXUS as they are heard, not before. */
+/** What the card says. A spoken turn shows what NEXUS has heard so far, while the user is still speaking, and then its
+ *  own words as they are heard, not before. */
 export function shownText(aloud: boolean, assistant: Assistant | null, written: string): { text: string; heard: boolean } {
   if (!aloud || !assistant) return { text: written, heard: false }
   if (assistant.said) return { text: assistant.said, heard: false }
-  return { text: assistant.mode === 'thinking' && assistant.heard ? `“${assistant.heard}”` : '', heard: true }
+  return { text: (assistant.mode === 'hearing' || assistant.mode === 'thinking') && assistant.heard ? `“${assistant.heard}”` : '', heard: true }
 }
 
 /** NEXUS over any application: a line to write or speak on, and only what matters now above it. */
