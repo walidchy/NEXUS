@@ -1,8 +1,10 @@
 name: CI
 
+# Work that is not finished goes to a branch of its own, `work/<part>`. It is checked like `main`, installer included,
+# and nothing is published from there.
 on:
   push:
-    branches: [main]
+    branches: [main, 'work/**']
   pull_request:
 
 permissions:
@@ -10,7 +12,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   service:
@@ -153,6 +155,7 @@ jobs:
 
   # A version that is not out yet is published once everything above has passed.
   publish:
+    if: github.ref == 'refs/heads/main'
     needs: [installer, journeys, start]
     runs-on: ubuntu-24.04
     permissions:
