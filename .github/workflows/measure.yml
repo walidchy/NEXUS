@@ -15,54 +15,36 @@ env:
   GH_TOKEN: ${{ github.token }}
   HF_HUB_DISABLE_PROGRESS_BARS: '1'
   PYTHONUNBUFFERED: '1'
-  # The voices that nothing was taught with were said in the first. In the other four detectors learned, each from
-  # another seed.
-  FIRST: '52334862792'
-  TAUGHT: '52352671709'
+  # The recordings and the voices that nothing was taught with were fetched in this run.
+  TESTS: '52363204666'
 
 defaults:
   run:
     working-directory: scripts/wake
 
 jobs:
-  data:
-    name: Fetch what nothing was taught with
+  calls:
+    name: Calls (${{ matrix.what }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [calls, hours, quiet, owner, more]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg && pip install -q "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
-      - name: Recordings
+      - run: pip install -e "../../backend[voice,dev]" scipy soundfile huggingface_hub pyarrow onnx
+      - run: python ../packs.py models voice ears print
+      - name: Fetch
         run: |
-          python - <<'END'
-          from pathlib import Path
-          import gather
-          root, real = Path("DATA"), gather.fetched
-          taught = ("dev-clean", "/train.tar", "/dev.tar")
-          gather.fetched = lambda url, packed: None if any(part in url for part in taught) else real(url, packed)
-          for step in (gather.speech, gather.talk, gather.sounds, gather.music, gather.television):
-              step(root)
-          END
-          rm -rf DATA/packed DATA/noise DATA/music DATA/people DATA/talk && du -sh DATA/*
-      - name: Voices
-        run: |
-          python gather.py DATA voices && rm -rf DATA/packed
-          python -c "import speak, pathlib; speak.mixed(pathlib.Path('DATA/voices'))"
-          for part in 0 1 2 3; do python speak.py DATA/voices DATA/said-read $part/4 read & done
-          wait
-          rm -rf DATA/voices
-          gh run download $FIRST -R ${{ github.repository }} -p 'test-*' -D tests
-          mkdir -p DATA/said DATA/said-fi9 && find tests | head -20
-          for folder in said said-fi9; do for one in tests/*/$folder/voices-*; do [ -e "$one" ] && cp "$one" DATA/$folder/; done; done
-          ls DATA/said | wc -l; ls DATA/said-fi9 | wc -l; ls DATA/said-read | wc -l
-          tar cf tests.tar DATA && ls -la tests.tar
-      - uses: actions/upload-artifact@v7
-        with:
-          name: tests
-          path: scripts/wake/tests.tar
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 0
+          if [ ${{ matrix.what }} = more ]; then
+            sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg
+            python gather.py DATA more && rm -rf DATA/packed && du -sh DATA/more-test/*
+          else
+            gh run download $TESTS -R ${{ github.repository }} -n tests -D t && tar xf t/tests.tar && rm -r t
+          fi
+      - name: Measure
+        run: python called.py ${{ matrix.what }} DATA models
