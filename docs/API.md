@@ -147,6 +147,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | :-- | :-- | :-- |
 | `GET /api/phone` | Whether a phone can reach NEXUS, where, and which phones are paired |  |
 | `POST /api/phone/on` | Open the door on the network this computer is on now. Only on that network, until it is turned off |  |
+| `POST /api/phone/network` | Open the page of the Windows settings that says whether this network is private. The user changes it there |  |
 | `POST /api/phone/off` | Close the door, and every connection through it, now. Paired phones stay paired |  |
 | `POST /api/phone/welcome` | Offer the certificate to a phone that does not trust this computer yet, while a phone is being added |  |
 | `DELETE /api/phone/welcome` | Stop offering the certificate |  |

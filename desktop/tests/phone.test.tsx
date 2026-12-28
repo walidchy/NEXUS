@@ -128,15 +128,18 @@ describe('the page of Phone Link in Settings', () => {
   })
 
   it.each([
-    ['elsewhere', 'This is another network than the one where Phone Link was turned on. It stays closed here.', true],
-    ['public', 'Windows treats this network as a public place, and Phone Link only opens on a network of your own.', false],
-    ['no_network', 'This computer is not on a home or office network right now.', false],
-    ['port', 'Another program is using the port of Phone Link.', false],
-  ] as const)('closed because of %s: it says why, and no phone can be added', async (state, problem, here) => {
+    ['elsewhere', 'This is another network than the one where Phone Link was turned on. It stays closed here.', 'Use it on this network', 'POST /phone/on'],
+    ['public', 'Windows treats this network as a public place, so Phone Link stays closed on it.', 'Open that page in Windows', 'POST /phone/network'],
+    ['no_network', 'This computer is not on a home or office network right now.', null, null],
+    ['port', 'Another program is using the port of Phone Link.', null, null],
+  ] as const)('closed because of %s: it says why, what can be done, and no phone can be added', async (state, problem, way, call) => {
     await show(link({ state, problem, address: null, card: null }))
     expect(status()).toContain(problem)
     expect(screen.queryByRole('button', { name: 'Add a phone' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Use it on this network' }) !== null).toBe(here)
+    const ways = within(screen.getByRole('status')).queryAllByRole('button')
+    expect(ways.map((button) => button.textContent)).toEqual(way ? [way] : [])
+    if (way) await userEvent.click(ways[0]!)
+    expect(calls()).toEqual(call ? [call] : [])
   })
 
   it('warns when the key of the certificate will not outlive this start', async () => {

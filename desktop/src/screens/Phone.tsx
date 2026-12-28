@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2 } from 'lucide-react'
+import { Check, CircleAlert, ExternalLink, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2 } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { QR } from '@/components/QR'
 import { Button, Card, cx, Switch } from '@/components/ui'
@@ -209,6 +209,7 @@ export default function Phone() {
             <div className="flex flex-wrap items-center gap-3">
               <p className="flex items-center gap-2 text-amber"><CircleAlert size={15} aria-hidden />{phone.problem}</p>
               {phone.state === 'elsewhere' && <Button small disabled={busy} onClick={() => void turn(true)}>Use it on this network</Button>}
+              {phone.state === 'public' && <Button small icon={ExternalLink} onClick={() => void attempt(api.post('/phone/network'))}>Open that page in Windows</Button>}
             </div>
           )}
           {!phone.kept && phone.fingerprint && <p className="mt-2 text-amber">This computer has no credential store that NEXUS can use, so the key of the certificate lasts until NEXUS closes. After that every phone has to trust this computer again.</p>}

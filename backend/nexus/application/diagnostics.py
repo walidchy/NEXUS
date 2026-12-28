@@ -202,7 +202,9 @@ async def report(app: "Nexus") -> dict[str, Any]:
             )
         )
     else:
-        parts.append(_part("phone", "Phone Link", "warn", f"Closed: {phone.problem} {paired}"))
+        # On a network that is not the user's own it is closed on purpose. That is no fault.
+        state = "warn" if phone.state in {"port", "identity"} else "off"
+        parts.append(_part("phone", "Phone Link", state, f"Closed. {phone.problem} {paired}"))
 
     active = app.runner.active
     programs = sum(1 for run in app.supervisor.runs if run.view().state == "running")

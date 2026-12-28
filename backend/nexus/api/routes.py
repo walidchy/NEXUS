@@ -19,6 +19,7 @@ from nexus.domain.workflow import AutomationError, Workflow
 from nexus.infrastructure import sound
 from nexus.infrastructure.database import RestoreError
 from nexus.infrastructure.detect import git_state
+from nexus.infrastructure.hosts import Application, HostError
 from nexus.infrastructure.machine import Machine
 from nexus.phone.link import LinkError, View
 from nexus.providers import ModelError
@@ -888,6 +889,16 @@ async def phone_on(request: Request) -> dict[str, Any]:
     try:
         return _phone(await nexus(request).phone.turn_on())
     except LinkError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.post("/phone/network", tags=["phone"], status_code=204)
+async def phone_network(request: Request) -> None:
+    """Open the page of the Windows settings that says whether this network is private. The user changes it there."""
+    page = Application(id="network", name="the settings of the network", path="ms-settings:network")
+    try:
+        await nexus(request).box.host.launch(page)
+    except HostError as error:
         raise HTTPException(409, str(error)) from error
 
 

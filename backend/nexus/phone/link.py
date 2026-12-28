@@ -46,8 +46,8 @@ _WORDS: dict[State, str] = {
     "on": "",
     "no_network": "This computer is not on a home or office network right now.",
     "public": (
-        "Windows treats this network as a public place, and Phone Link only opens on a network of your own. "
-        "In Windows: Settings, Network & internet, the properties of this network, then Private network."
+        "Windows treats this network as a public place, so Phone Link stays closed on it. If this is your own network, "
+        "tell Windows: Properties, then Private network. Not on the Wi-Fi of a café, a school or a hotel."
     ),
     "elsewhere": "This is another network than the one where Phone Link was turned on. It stays closed here.",
     "port": "Another program is using the port of Phone Link.",
