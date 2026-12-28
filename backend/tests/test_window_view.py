@@ -1,16 +1,17 @@
-"""What a small model reads about a window, and which windows and buttons are out of bounds.
+"""What a small model reads about a window, what is typed in it, and which windows and buttons are out of bounds.
 
 The controls are the ones that Windows Server 2025 and Windows 11 have shown to NEXUS, with their real names and numbers.
 """
 
 import re
+from pathlib import Path
 
 import pytest
 
 from nexus.domain.language.text import fold
 from nexus.infrastructure.hands import Control, Window
 from nexus.tools import desktop
-from nexus.tools.window import limits, view
+from nexus.tools.window import files, limits, texts, view
 
 
 def control(role: str, name: str = "", at: int = 0, **more: object) -> Control:
@@ -171,6 +172,44 @@ def test_what_nobody_can_use_gets_no_number() -> None:
 )
 def test_a_name_is_read_as_it_is_on_the_screen(name: str, label: str) -> None:
     assert control("button", name).label == label
+
+
+# -- texts and files -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("sent", "held", "typed"),
+    [
+        ("call the plumber", "", "call the plumber"),
+        ("call the plumber", "Monday\r\n", "call the plumber"),
+        ("call the plumber", "Monday", "\ncall the plumber"),
+        ("Monday\ncall the plumber", "Monday\r", "call the plumber"),
+        ("Monday\ncall the plumber", "Monday", "\ncall the plumber"),
+        ("Monday", "Monday\n", ""),
+    ],
+)
+def test_only_what_is_new_is_typed(sent: str, held: str, typed: str) -> None:
+    assert texts.what_is_new(sent, held) == typed
+
+
+def test_the_name_of_a_thing_is_told_from_the_thing() -> None:
+    asked = "Open Notepad, write a shopping list, and save it on my desktop"
+    assert texts.only_named("Shopping List", asked) and not texts.only_named("milk", asked)
+    assert texts.only_named("Une lettre", "écris une lettre") is False, (
+        "it stands there with its article, as a title may"
+    )
+    assert not texts.only_named("", asked)
+
+
+def test_a_file_is_found_with_the_ending_that_a_program_gave_it(tmp_path: Path) -> None:
+    assert files.there(tmp_path / "list") is None
+    (tmp_path / "list.txt").write_text("milk")
+    (tmp_path / "list (2).txt").write_text("milk")
+    assert files.there(tmp_path / "list") == files.there(tmp_path / "list.txt") == tmp_path / "list.txt"
+    assert files.free(tmp_path / "list.txt") == tmp_path / "list (3).txt"
+    assert files.comes(tmp_path / "list", (tmp_path / "list.txt").stat().st_mtime + 60, 0) is None, (
+        "an old one is not new"
+    )
 
 
 # -- what is out of bounds -----------------------------------------------------------------------------
