@@ -52,7 +52,8 @@ if __name__=="__main__":
             with Pool(n,begin,(heads,data,None)) as p: got=p.map(hours,[(what,paths[k::16]) for k in range(16)],1)
             res["hours"][what]=sum(g[0] for g in got); res["looks"]+=[x for g in got for x in g[1]]; print(what,round(res["hours"][what],2),"h",flush=True)
     every=[(c["looks"],k) for c in res["calls"] for k in range(len(c["looks"]))]+[(x,"look") for x in res["looks"]]; sounds=[h[k][4] for h,k in every]; texts={}
-    for name,method,score,hot in (("plain","greedy_search",1.5,False),("hot2","modified_beam_search",2.0,True),("hot3","modified_beam_search",3.0,True),("hot4","modified_beam_search",4.0,True),("hot5","modified_beam_search",5.0,True)):
+    import os; ways=[("plain","greedy_search",1.5,False),("hot2","modified_beam_search",2.0,True),("hot3","modified_beam_search",3.0,True),("hot4","modified_beam_search",4.0,True),("hot5","modified_beam_search",5.0,True)]; only=os.environ.get("WAYS","").split()
+    for name,method,score,hot in [w for w in ways if not only or w[0] in only]:
         with Pool(n,reader,(method,score)) as p: texts[name]=p.map(read,[(x,hot) for x in sounds],8)
         print(name,len(sounds),"read; names",sum("arvis" in t for t in texts[name]),flush=True)
     for j,(h,k) in enumerate(every): at,phrase,score,sure,_=h[k]; h[k]=dict(at=round(at,2),phrase=phrase,score=round(score,3),sure=sure,**{name:texts[name][j] for name in texts})
