@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from nexus import __version__
-from nexus.infrastructure import hardware, sound
+from nexus.infrastructure import hardware, llama, sound
+from nexus.providers.local import LocalModel
 from nexus.security.redaction import redact
 from nexus.voice import recorder
 from nexus.voice import report as voice_report
@@ -277,9 +278,13 @@ async def _brain(app: "Nexus") -> dict[str, Any]:
     status = await app.mind.status()
     since = (datetime.now(UTC) - timedelta(days=7)).isoformat(timespec="seconds")
     tasks = [entry.body for entry in app.audit.read(limit=500, kind="task.finished", since=since)]
+    here = app.mind.model if isinstance(app.mind.model, LocalModel) else None
     return {
         "model": status["label"],
         "private": status["private"],
+        # Tokens a second, written and read, and how many threads of the processor it is given for each.
+        "speed": await here.speed() if here else None,
+        "threads": llama.threads(hardware.cores()) if here else None,
         "suited": status["suited"]["pack"],
         "tasks": len(tasks),
         "completed": sum(task.get("state") == "completed" for task in tasks),
@@ -292,6 +297,12 @@ async def _brain(app: "Nexus") -> dict[str, Any]:
 def _brain_written(brain: dict[str, Any]) -> list[str]:
     where = "on this computer" if brain["private"] else "a service: what it is asked leaves this computer"
     lines = [f"{brain['model']} ({where}). The built-in model that fits this computer: {brain['suited']}."]
+    if brain["threads"]:
+        writing, reading = brain["threads"]
+        lines.append(f"It writes with {writing} threads of the processor and reads with {reading}.")
+    if brain["speed"]:
+        wrote, read = brain["speed"]
+        lines.append(f"Since it was started last it wrote {wrote:.1f} tokens a second, and read {read:.0f}.")
     if not brain["tasks"]:
         return [*lines, "No task was given to a model yet."]
     first, took = brain["first_ms"], brain["took_ms"]

@@ -56,7 +56,7 @@ def launch(folder: Path, leash: Leash, weights: Path, context: int, *more: str) 
         *("--host", "127.0.0.1", "--port", str(port)),
         *("--ctx-size", str(context), "--parallel", "1"),
         *("--threads", str(writing), "--threads-batch", str(reading)),
-        *("--jinja", "--no-webui", "--log-disable", "--no-warmup"),
+        *("--jinja", "--no-webui", "--log-disable", "--no-warmup", "--metrics"),
         # Whole conversations that are over, up to eight gigabytes of them, unless it is told not to.
         *("--cache-ram", "0"),
         *more,

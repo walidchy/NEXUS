@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import re
 import shutil
 import time
 from collections.abc import AsyncIterator, Callable
@@ -28,6 +29,7 @@ log = logging.getLogger(__name__)
 _PUSHED_OUT = 8
 _FREE = 2 * 1024**3  # bytes the disk must have left before such a file is written
 _FORGOTTEN = 30 * 86_400.0  # seconds after which the file of another model is let go
+_COUNTED = re.compile(r"(?m)^llamacpp:(\w+) ([\d.e+-]+)$")
 
 
 class LocalModel(LanguageModel):
@@ -61,6 +63,7 @@ class LocalModel(LanguageModel):
         self._used = clock()
         self._busy = 0
         self._sleeper: asyncio.Task[None] | None = None
+        self._speed: tuple[float, float] | None = None
 
     @property
     def awake(self) -> bool:
@@ -138,6 +141,22 @@ class LocalModel(LanguageModel):
         finally:
             self._busy -= 1
             self._used = self._clock()
+
+    async def speed(self) -> tuple[float, float] | None:
+        """How many tokens a second it wrote and read since it was started last, by the count of the engine itself."""
+        if self._slot is None:
+            return self._speed
+        with contextlib.suppress(httpx.HTTPError):
+            counted = dict(_COUNTED.findall((await self._slot.get("/metrics")).text))
+
+            def a_second(tokens: str, seconds: str) -> float:
+                return float(counted.get(tokens, 0)) / (float(counted.get(seconds, 0)) or 1)
+
+            wrote = a_second("tokens_predicted_total", "tokens_predicted_seconds_total")
+            read = a_second("prompt_tokens_total", "prompt_seconds_total")
+            if wrote and read:
+                self._speed = wrote, read
+        return self._speed
 
     # -- what it has read ---------------------------------------------------------------------
 
