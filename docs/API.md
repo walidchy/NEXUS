@@ -176,6 +176,8 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `POST /api/voice/listen` | Wake NEXUS by hand. It listens at once, without a greeting | `by` `button`, `shortcut` |
 | `POST /api/voice/rest` | Stop listening and speaking, and wait for the next call |  |
 | `POST /api/voice/quiet` | Stop speaking, and listen |  |
+| `POST /api/voice/learn` | Learn the voice NEXUS belongs to, from three sentences read aloud. What is to be read is in the state of the voice |  |
+| `DELETE /api/voice/learn` | End the lesson. Without one, remove what NEXUS knows of the voice: nothing of it stays on this computer |  |
 | `POST /api/voice/trial` | Count wake phrases and claps instead of waking, to see how well this room works |  |
 | `DELETE /api/voice/trial` | The counts of the trial that has just ended |  |
 
