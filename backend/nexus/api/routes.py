@@ -195,6 +195,16 @@ async def machine(request: Request) -> dict[str, Any]:
     }
 
 
+class Windows(Body):
+    hidden: int = Field(ge=0, le=9)
+
+
+@router.put("/machine/windows", tags=["machine"], status_code=204)
+async def windows(request: Request, body: Windows) -> None:
+    """How many windows of NEXUS are open and not on the screen. For them alone nothing is measured every second."""
+    nexus(request).monitor.windows_hidden(body.hidden)
+
+
 @router.get("/machine/applications", tags=["machine"])
 async def applications(request: Request) -> list[dict[str, Any]]:
     """The programs NEXUS can open, and which well-known program each one is, if any."""
