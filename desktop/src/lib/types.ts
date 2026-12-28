@@ -264,6 +264,8 @@ export interface Settings {
     speaker: string
     /** What the user speaks. Darija has a hearing of its own, which reads the French and English words in it too. */
     hears: Hears
+    /** The window that comes when NEXUS is called by its name or with claps. */
+    shows: 'small' | 'full'
   }
   alerts: { enabled: boolean }
   /** Days a conversation is kept after its last word. 0 keeps it until it is deleted. */

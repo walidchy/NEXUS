@@ -80,6 +80,8 @@ class Voice(_Section):
     speaker: Speaker = "george"
     # What the user speaks: English or French, or Darija with both of them in it. Each has a hearing of its own.
     hears: Hears = "european"
+    # The window that comes when NEXUS is called: the small one over any application, or the whole one.
+    shows: Literal["small", "full"] = "small"
 
 
 class Alerts(_Section):

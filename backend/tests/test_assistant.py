@@ -902,6 +902,33 @@ async def test_the_window_comes_back_for_every_order_and_leaves_with_every_go_to
     assert room.shell.did("dismiss") == [(False,), (False,)], "the second time too"
 
 
+async def test_the_whole_window_comes_with_the_call_for_whoever_chose_it(room: Room) -> None:
+    """It takes the place of what is there. So an answer does not bring it back over what NEXUS has just opened, and it
+    leaves when it is told to sleep, but not by itself: somebody may still be reading in it."""
+    await room.set(shows="full")
+    await awake(room)
+    assert room.shell.did("summon") == [("full",)], "once, also with a greeting right after it"
+    room.clock.now += 3
+    await room.ask("how much RAM is free?")
+    assert {view for (view,) in room.shell.did("summon")[1:]} == {"aside"}
+    room.clock.now += 3
+    await room.hear(CALL)
+    assert room.shell.did("summon")[-1] == ("full",), "called again, it comes again"
+    await room.quiet(1)
+    await room.until(Mode.SPEAKING, Mode.LISTENING)
+    await room.until(Mode.LISTENING)
+    room.clock.now += 60
+    await room.quiet(1)
+    await room.until(Mode.SLEEPING)
+    assert room.shell.did("dismiss") == [(False,)]
+    await room.hear(CALL)
+    await room.quiet(1)
+    await room.until(Mode.SPEAKING, Mode.LISTENING)
+    await room.until(Mode.LISTENING)
+    await room.ask("Go to sleep.")
+    assert room.shell.did("dismiss")[1:] == [(True,)]
+
+
 @pytest.mark.parametrize("said", ["Turn off.", "Jarvis, turn off please", "Éteins-toi.", "tfi", "Close the window."])
 async def test_told_to_turn_off_it_rests_and_every_window_goes(room: Room, said: str) -> None:
     await awake(room)

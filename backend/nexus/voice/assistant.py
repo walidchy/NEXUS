@@ -831,15 +831,21 @@ class Assistant:
             log.exception("The answers to a call could not be made ahead")
 
     def _show(self, called: bool = False) -> None:
-        """The small window, over whatever the user is doing: NEXUS was called, has taken an order, or speaks.
+        """A window over whatever the user is doing: NEXUS was called, has taken an order, or speaks.
 
-        The full window takes the keyboard, so it comes only when NEXUS is called.
+        Who chose the whole window gets it with the call. It takes the place of what is there, so an order or an answer
+        alone does not bring it back over the program that was just opened: the small one comes `aside`.
         """
         if self._clock() - self._shown_at >= 1:
             # Asked for once: the greeting that follows a call would otherwise ask for it a second time.
             self._shown_at = self._clock()
-            self._shell.summon("overlay")
-            self._recorder.note("summon", view="overlay")
+            view = "overlay" if not self._whole else "full" if called else "aside"
+            self._shell.summon(view)
+            self._recorder.note("summon", view=view)
+
+    @property
+    def _whole(self) -> bool:
+        return self._settings.current.voice.shows == "full"
 
     async def sleep(self, away: bool = False) -> None:
         """The conversation is over, by a word or by hand. NEXUS waits for its name again. Told to turn off or to go
@@ -1088,7 +1094,8 @@ class Assistant:
                 await self._runner.cancel(plan.id)
             await self._see_through(plan.id, allowed=word == "yes")
         elif word in {"sleep", "away"}:
-            await self.sleep(away=word == "away")
+            # The whole window came with the call, so it goes with the word.
+            await self.sleep(away=word == "away" or self._whole)
             return
         elif word == "wake":
             await self._greet()

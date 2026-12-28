@@ -101,7 +101,7 @@ def test_the_knobs_of_an_older_version_are_let_go_and_the_choices_are_kept(datab
     assert (found.alerts.enabled, found.retention.conversations_days, found.trust) == (False, 90, "full")
     assert set(found.voice.model_dump()) == {
         "microphone", "speak", "wake_word", "phrases", "claps", "greeting", "chime", "device", "speed", "volume", "hears",
-        "speaker",
+        "speaker", "shows",
     }  # fmt: skip
 
 

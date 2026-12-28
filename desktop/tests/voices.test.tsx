@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { App } from '@/App'
 import { api } from '@/lib/api'
 import type { Download, Settings as Chosen, VoiceStatus } from '@/lib/types'
 import * as voice from '@/lib/voice'
@@ -15,7 +16,7 @@ const status: VoiceStatus = {
 }
 const settings = {
   interface: { reply_in: 'auto', name: '' }, model: { provider: 'none', url: '', name: '', embedder: '' }, alerts: { enabled: false }, retention: { conversations_days: 90 },
-  voice: { microphone: true, speak: true, wake_word: true, phrases: ['hey_jarvis'], claps: true, greeting: true, chime: true, device: '', speed: 1, volume: 0.9, speaker: 'george', hears: 'european' },
+  voice: { microphone: true, speak: true, wake_word: true, phrases: ['hey_jarvis'], claps: true, greeting: true, chime: true, device: '', speed: 1, volume: 0.9, speaker: 'george', hears: 'european', shows: 'small' },
   project_roots: [], file_roots: [], trust: 'full', trust_chosen: true, shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Escape',
 } as unknown as Chosen
 
@@ -59,4 +60,21 @@ it('lets a voice that is here say who he is', async () => {
   fireEvent.click(await screen.findByRole('radio', { name: /^George ?British man, 143 Hz$/ }))
   await waitFor(() => expect(said).toHaveBeenCalledWith('I am George. This is how I sound.', 'en'))
   expect(asked).not.toHaveBeenCalled()
+})
+
+it('asks which window comes when it is called, where there are windows', async () => {
+  show('', 'atlas', [part('ears', { kind: 'ears' }), speech])
+  fireEvent.click(await screen.findByRole('radio', { name: 'Whole window' }))
+  await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/settings', { voice: { shows: 'full' } }))
+  await screen.findByText(/The whole window comes in front/)
+  act(() => useStore.setState({ voice: { ...status, native: false } }))
+  expect(screen.queryByRole('radio', { name: 'Whole window' })).toBeNull()
+})
+
+it('comes with the page that shows what is heard, whatever was open in it', async () => {
+  vi.spyOn(api, 'get').mockResolvedValue([])
+  render(<App />)
+  act(() => useStore.setState({ screen: 'settings', detail: 'updates' }))
+  act(() => { dispatchEvent(new Event('nexus:front')) })
+  await waitFor(() => expect(useStore.getState().screen).toBe('center'))
 })
