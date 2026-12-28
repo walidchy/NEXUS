@@ -37,6 +37,10 @@ class Hearing(Protocol):
 
     def read(self, samples: np.ndarray, name: str) -> str: ...
 
+    def read_call(self, samples: np.ndarray) -> str:
+        """The same for something that may have been a call: whatever sounds like its name is written as its name."""
+        ...
+
     def close(self) -> None: ...
 
 
@@ -45,6 +49,10 @@ class Parakeet:
 
     pack: ClassVar[str] = "ears"
     called: ClassVar[str] = "Parakeet"
+    # Its two names, in the pieces it writes them in, and how much sooner it writes them when it is told to expect them.
+    # What an Arabic accent makes of “Hey Jarvis” is “Hi jar fees” otherwise. In 500 sentences in which nobody said a
+    # name, it wrote none, at 5 as at 3.
+    _NAMES, _SOONER = "▁J ar vis/▁Ne x us", 4.0
 
     def __init__(self, downloads: Downloads) -> None:
         self._downloads = downloads
@@ -67,11 +75,22 @@ class Parakeet:
             tokens=str(folder / "tokens.txt"),
             num_threads=2,
             model_type="nemo_transducer",
+            # It keeps four readings of a sentence until its end. Only so can it be told what to expect.
+            decoding_method="modified_beam_search",
+            max_active_paths=4,
+            hotwords_score=self._SOONER,
+            modeling_unit="",
         )
 
     def read(self, samples: np.ndarray, name: str) -> str:
+        return self._read(samples, self._NAMES if name else None)
+
+    def read_call(self, samples: np.ndarray) -> str:
+        return self._read(samples, self._NAMES)
+
+    def _read(self, samples: np.ndarray, names: str | None) -> str:
         self.load()
-        stream = self._recogniser.create_stream()
+        stream = self._recogniser.create_stream(names)
         stream.accept_waveform(RATE, np.concatenate([samples, np.zeros(RATE // 2, np.float32)]))  # room for the end
         self._recogniser.decode_stream(stream)
         text = " ".join(_ACCENT.sub("frontend", stream.result.text).split())
@@ -171,6 +190,10 @@ class Fihria:
             self.close()  # the next sentence starts it anew
             raise VoiceError("The hearing did not answer. Say it once more.") from error
         return " ".join(self._MARK.sub("", text, count=1).split())
+
+    def read_call(self, samples: np.ndarray) -> str:
+        """It has heard Moroccans say the name, and writes it where it is not told to. Told so, it writes it anywhere."""
+        return self.read(samples, "")
 
     def close(self) -> None:
         engine, self._engine = self._engine, None
