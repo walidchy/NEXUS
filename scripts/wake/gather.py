@@ -32,10 +32,12 @@ import csv
 import io
 import json
 import random
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import wave
 import zipfile
@@ -118,14 +120,20 @@ def write(path: Path, sound: np.ndarray, rate: int) -> None:
 
 
 def fetched(url: str, packed: Path) -> Path | None:
-    if not packed.exists():
+    """A file from its address. A server that is busy is asked again, later and later."""
+    for wait in (30, 60, 120, 240, 480, 0):
+        if packed.exists():
+            return packed
         packed.parent.mkdir(parents=True, exist_ok=True)
         try:
-            urllib.request.urlretrieve(url, packed)  # noqa: S310  the addresses are the constants above
+            partial = packed.with_name(packed.name + ".part")
+            with urllib.request.urlopen(url, timeout=120) as answer, partial.open("wb") as file:  # noqa: S310  the addresses are the constants above
+                shutil.copyfileobj(answer, file, 1 << 20)
+            partial.rename(packed)
         except OSError as error:
-            print("MISSING", url, error, flush=True)
-            return None
-    return packed
+            print("MISSING" if not wait else f"again in {wait} s", url, error, flush=True)
+            time.sleep(wait)
+    return None
 
 
 def voices(root: Path) -> None:
