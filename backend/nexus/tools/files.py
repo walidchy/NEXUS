@@ -537,7 +537,13 @@ def _renamed(path: Path, wanted: str, number: int) -> str:
     stem = Path(wanted).stem if Path(wanted).suffix.casefold() == path.suffix.casefold() else wanted
     if re.search(r"[\\/]", stem):
         raise ToolError("`name` is a name, without a folder. The folder goes in `destination`.")
-    return (stem.replace("*", path.stem) if "*" in stem else f"{stem}-{number}" if number else stem) + path.suffix
+    if "*" in stem:
+        return stem.replace("*", path.stem) + path.suffix
+    # `trip-1.jpg` for three photos is the name of the first of them. `trip 2026` is a name.
+    first = re.fullmatch(r"(.*[^\d])(0*1)", stem)
+    if number and first:
+        return f"{first[1]}{number:0{len(first[2])}}{path.suffix}"
+    return (f"{stem}-{number}" if number else stem) + path.suffix
 
 
 def _told_many(done: str, pairs: list[list[str]], place: Path) -> str:
@@ -756,7 +762,12 @@ class FilesList(Tool[ListParams]):
             when = f"{datetime.fromtimestamp(facts.st_mtime):%Y-%m-%d %H:%M}"
             lines.append(f"{name}/" if entry.is_dir() else f"{name}  {_size(facts.st_size)}  {when}")
         more = f"\n… and {len(found) - _LISTED} more. Use `pattern` to narrow it." if len(found) > _LISTED else ""
-        shown = "\n".join(lines) or "(nothing here)" if not params.pattern else "\n".join(lines) or "(no match)"
+        shown = "\n".join(lines) or "(nothing here)"
+        if not lines and params.pattern:
+            # Two real models looked for *.pdf among invoices that were text, and said that there were none.
+            there = await asyncio.to_thread(self._entries, folder, params.model_copy(update={"pattern": ""}), box)
+            names = ", ".join(path.name for path in there[:12])
+            shown = f"Nothing here matches {params.pattern}." + (f" What is here: {names}." if names else "")
         return Outcome(
             summary=f"{len(found)} entries in {folder.name or folder}",
             # Names are not a text that was read: moving what is in Downloads must not turn into a question.

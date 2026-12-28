@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from evals.task import PYTHON
 from nexus.application.agent import result_of
 from nexus.application.say import say
 from nexus.bootstrap import Nexus
@@ -65,7 +66,9 @@ async def test_a_folder_is_listed_with_sizes_and_what_holds_keys_is_left_out(fre
     assert "plan.md" in (await use(free, "files.list", path="documents", deep=True)).told
     only = await use(free, "files.list", path="documents", pattern="*.pdf")
     assert only.told.splitlines()[1:] == [lines[3]]
-    assert (await use(free, "files.list", path="documents", pattern="*.xyz")).told.endswith("(no match)")
+    assert (await use(free, "files.list", path="documents", pattern="*.xyz")).told.endswith(
+        "What is here: work, notes.txt, report.pdf."
+    )
 
 
 async def test_a_folder_that_is_not_there_says_where_one_with_that_name_is(free: Nexus, home: Path) -> None:
@@ -415,6 +418,24 @@ async def test_many_files_are_renamed_in_one_step(free: Nexus, home: Path) -> No
     assert step.state is StepState.FAILED and len(there()) == 4
 
 
+@pytest.mark.parametrize(
+    ("name", "names"),
+    [
+        ("trip-1.jpg", ["trip-1.jpg", "trip-2.jpg"]),
+        ("photo 01", ["photo 01.jpg", "photo 02.jpg"]),
+        ("trip 2026", ["trip 2026-1.jpg", "trip 2026-2.jpg"]),
+        ("trip-11", ["trip-11-1.jpg", "trip-11-2.jpg"]),
+    ],
+)
+async def test_the_name_of_the_first_counts_on(free: Nexus, home: Path, name: str, names: list[str]) -> None:
+    folder = home / "Pictures"
+    folder.mkdir(exist_ok=True)
+    for old in ("b.jpg", "a.jpg"):
+        (folder / old).write_text(old)
+    assert (await use(free, "files.move", path="Pictures", only="*.jpg", name=name)).state is StepState.DONE
+    assert [(folder / new).read_text() for new in names] == ["a.jpg", "b.jpg"]
+
+
 async def test_a_folder_is_packed_into_a_zip(free: Nexus, home: Path) -> None:
     (home / "Documents" / "shop" / "src").mkdir(parents=True)
     (home / "Documents" / "shop" / "src" / "app.py").write_text("print(1)")
@@ -440,6 +461,13 @@ async def test_a_whole_personal_folder_stays_where_it_is(free: Nexus, home: Path
         step = await use(free, "files.move", path=folder, destination="Pictures")
         assert step.state is StepState.FAILED and "stays where it is" in str(step.error)
     assert (home / "Downloads" / "a.jpg").is_file()
+
+
+async def test_a_folder_where_nothing_matches_says_what_it_holds(free: Nexus, home: Path) -> None:
+    for name in ("march.txt", "april.txt"):
+        (home / "Documents" / name).write_text("12")
+    step = await use(free, "files.list", path="Documents", pattern="*.pdf")
+    assert "Nothing here matches *.pdf. What is here: april.txt, march.txt." in step.told
 
 
 async def test_a_list_can_begin_with_the_biggest_or_the_newest(free: Nexus, home: Path) -> None:
@@ -468,14 +496,28 @@ async def test_a_command_that_misses_a_file_says_where_it_ran(free: Nexus, home:
     (home / "Documents" / "notes.txt").write_text("a b c")
     script = "import sys\ntry:\n    open('notes.txt')\nexcept OSError:\n    print('notes.txt introuvable')"
     for step in (
-        await use(free, "shell.run", command=f'"{sys.executable}" -c "open(\'notes.txt\')"'),
+        await use(free, "shell.run", command=f"{PYTHON} -c \"open('notes.txt')\""),
         await use(free, "code.run", code="open('notes.txt')"),
         await use(free, "code.run", code=script),
     ):
         assert f"It ran in {home}" in step.told and str(home / "Documents" / "notes.txt") in step.told
         # It is said to whoever wrote the command. The user reads what the program said.
         assert "It ran in" not in f"{step.error} {step.data['output']}"
+    beside = await use(free, "shell.run", command=f"{PYTHON} -c \"open('Documents/notes.txt')\"", folder="Documents")
+    assert "and notes.txt is right there: name it without a folder" in beside.told
     assert "It ran in" not in (await use(free, "shell.run", command="echo hello")).told
+
+
+async def test_a_script_that_misses_a_module_is_told_whose_it_is(free: Nexus, home: Path) -> None:
+    shop = home / "Documents" / "shop"
+    shop.mkdir(parents=True)
+    (shop / "calc.py").write_text("total = sum")
+    code = "from calc import total\nprint(total([1, 2]))"
+    step = await use(free, "code.run", code=code)
+    assert step.state is StepState.FAILED and f"calc.py is in {shop}. Call shell_run now" in step.told
+    assert "calc.py is in" not in str(step.error)
+    step = await use(free, "code.run", code="import no_such_library_at_all")
+    assert "import only what Python has" in step.told
 
 
 async def test_a_script_begins_where_every_other_tool_does(free: Nexus, home: Path) -> None:

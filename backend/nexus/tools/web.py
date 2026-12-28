@@ -33,6 +33,8 @@ class WebSearch(Tool[SearchParams]):
     offered = True
     sends = True
     brings = frozenset({"outside"})
+    # Two real models summed up a page they had seen one line of.
+    then = "These are only the first words of each page. Read the best one with web_fetch now, and answer from it."
     limit: ClassVar[float] = 60.0
 
     def title(self, params: SearchParams, box: Toolbox, language: Language) -> str:

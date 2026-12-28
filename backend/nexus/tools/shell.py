@@ -60,6 +60,7 @@ _NOT_THERE = re.compile(
     re.I,
 )
 _FILE = re.compile(r"[\w()-]+(?:\.[\w()-]+)*\.\w{1,5}\b")
+_NO_MODULE = re.compile(r"ModuleNotFoundError: No module named '(\w+)")
 _POWERSHELL = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "
 
 
@@ -222,14 +223,33 @@ def _what_helps(output: str, folder: Path, box: Toolbox) -> str:
 
     A real model tried four times to find out why `open('notes.txt')` found nothing, and two others gave up.
     """
-    if "ModuleNotFoundError" in output:
+    if missing := _NO_MODULE.search(output):
+        # A real model imported the user's own `calc.py` from another folder, was told to import only what Python has,
+        # and wrote the same again.
+        if own := [path for path in box.places.named(f"{missing[1]}.py", limit=1) if path.parent != folder]:
+            there = own[0].parent
+            return f"\n({own[0].name} is in {there}. Call shell_run now, with that as its folder, to run a script that needs it.)"
         return "\n(That library is not here. Call code_run again now, and import only what Python has: csv, json, statistics.)"
     if not _NOT_THERE.search(output):
         return ""
-    names = list(dict.fromkeys(_FILE.findall(output)))[-3:]
-    near = [path for name in names for path in box.places.named(name, limit=2) if path.parent != folder]
-    found = f"There is {' and '.join(map(str, near[:3]))}." if near else "files.find says where a file is."
+    near = missed(output, box)
+    if here := [path.name for path in near if path.parent == folder]:
+        return f"\n(It ran in {folder}, and {here[0]} is right there: name it without a folder.)"
+    # Told only where the file is, a real model passed on that it was not found. So it is told what to do.
+    found = (
+        f"There is {' and '.join(map(str, near[:3]))}. Try again now, with that whole path, or in {near[0].parent}."
+        if near
+        else "files.find says where a file is."
+    )
     return f"\n(It ran in {folder}, and paths begin there. {found})"
+
+
+def missed(text: str, box: Toolbox) -> list[Path]:
+    """The files that a text says were not found, where they are in the user's folders."""
+    if not _NOT_THERE.search(text):
+        return []
+    names = list(dict.fromkeys(_FILE.findall(text)))[-3:]
+    return [path for name in names for path in box.places.named(name, limit=2)]
 
 
 def _brief(command: str, length: int = 80) -> str:

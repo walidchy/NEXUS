@@ -1,6 +1,7 @@
 """What a task is, and the first things a check can look for in an answer."""
 
 import re
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,9 @@ from evals.world import World
 
 Use = tuple[str, dict[str, object]]
 Turns = tuple["str | list[Use]", ...]
+
+# The Python that runs this, as the first word of a command. For PowerShell a text in quotes is only a text, until `&`.
+PYTHON = f'{"& " if sys.platform == "win32" else ""}"{sys.executable}"'
 
 
 @dataclass(frozen=True)

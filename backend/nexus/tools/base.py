@@ -118,6 +118,8 @@ class Tool[P: Params](ABC):
     # What its result brings into the conversation: the user's own data ("private"), text written by
     # strangers ("outside"), or both. A step may add "outside" itself, for a file that was downloaded.
     brings: ClassVar[frozenset[str]] = frozenset()
+    # What a model is told after the result, in NEXUS's own words and apart from what strangers wrote.
+    then: ClassVar[str] = ""
 
     def describe(self) -> str:
         """The sentence a model reads to decide whether this is the tool it needs."""

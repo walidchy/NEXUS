@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from evals.task import Task, says
+from evals.task import PYTHON, Task, says
 from evals.world import World
 
 CALC = '''"""Prices of the shop."""
@@ -143,7 +143,7 @@ HARD: tuple[Task, ...] = (
         seconds=900,
         before=_shop,
         solution=(
-            [("shell.run", {"command": "python3 check.py", "folder": "Documents/shop"})],
+            [("shell.run", {"command": f"{PYTHON} check.py", "folder": "Documents/shop"})],
             [("files.read", {"path": "Documents/shop/calc.py"})],
             [
                 (
@@ -151,7 +151,7 @@ HARD: tuple[Task, ...] = (
                     {"path": "Documents/shop/calc.py", "text": CALC.replace("prices[1:]", "prices"), "mode": "replace"},
                 )
             ],
-            [("shell.run", {"command": "python3 check.py", "folder": "Documents/shop"})],
+            [("shell.run", {"command": f"{PYTHON} check.py", "folder": "Documents/shop"})],
             "The first price was left out. It passes now.",
         ),
     ),
@@ -236,7 +236,7 @@ HARD: tuple[Task, ...] = (
                     },
                 )
             ],
-            [("shell.run", {"command": f'"{sys.executable}" mots.py notes.txt', "folder": "Documents"})],
+            [("shell.run", {"command": f"{PYTHON} mots.py notes.txt", "folder": "Documents"})],
             "Votre fichier notes.txt contient 24 mots.",
         ),
     ),
