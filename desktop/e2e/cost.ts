@@ -43,6 +43,23 @@ Add-Type -Namespace Native -Name Screen -MemberDefinition '
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int left, int top);
   [DllImport("user32.dll")] public static extern bool IsHungAppWindow(System.IntPtr window);
   [DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint what, uint size, System.IntPtr value, uint how);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(System.IntPtr window);
+  [DllImport("user32.dll")] static extern int GetWindowTextLengthW(System.IntPtr window);
+  delegate bool Each(System.IntPtr window, System.IntPtr extra);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each each, System.IntPtr extra);
+  // Every program of this kind also keeps a window without a title and a size that Windows calls visible, and takes
+  // for its main one. The one that is meant is the one a person sees, or could call back from the taskbar.
+  public static System.IntPtr Of(uint wanted) {
+    System.IntPtr found = System.IntPtr.Zero;
+    EnumWindows(delegate(System.IntPtr window, System.IntPtr extra) {
+      uint process;
+      GetWindowThreadProcessId(window, out process);
+      if (process != wanted || !IsWindowVisible(window) || GetWindowTextLengthW(window) == 0) return true;
+      found = window;
+      return false;
+    }, System.IntPtr.Zero);
+    return found;
+  }
   [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);'
 $ErrorActionPreference = 'Stop'
 while ($null -ne ($line = [Console]::In.ReadLine())) {
@@ -82,8 +99,8 @@ const press = (...keys: number[]): Promise<string> =>
   shell(`foreach ($key in ${keys.join(', ')}) { [Native.Screen]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }; Start-Sleep -Milliseconds 120; foreach ($key in ${keys.toReversed().join(', ')}) { [Native.Screen]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }`)
 const [ALT, CONTROL, SPACE] = [0x12, 0x11, 0x20]
 /** Brings the window of a process to the front. Windows lets only a program do that from which the last input came. */
-const front = (id: string, how = 9): Promise<string> =>
-  shell(`$window = (Get-Process -Id ${id}).MainWindowHandle; [Native.Screen]::ShowWindow($window, ${how}) | Out-Null; [Native.Screen]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); [Native.Screen]::SetForegroundWindow($window) | Out-Null`)
+const front = (id: number | undefined, how = 9): Promise<string> =>
+  shell(`$window = [Native.Screen]::Of(${id ?? 0}); [Native.Screen]::ShowWindow($window, ${how}) | Out-Null; [Native.Screen]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); [Native.Screen]::SetForegroundWindow($window) | Out-Null`)
 const inFront = (): Promise<string> =>
   shell(`$owner = [uint32]0; [Native.Screen]::GetWindowThreadProcessId([Native.Screen]::GetForegroundWindow(), [ref]$owner) | Out-Null; (Get-Process -Id $owner).ProcessName`).catch(() => 'nothing')
 
@@ -266,19 +283,19 @@ try {
     before = after
   }
   note({ state: 'the first minute on the Center, every five seconds', of_one_core: first })
-  await front(String(child.pid))
+  await front(child.pid)
   await measure('in front, on the Center')
 
   const other = spawn('pwsh', encoded(OTHER), { stdio: 'ignore', windowsHide: true })
-  await until('another program', async () => (await shell(`(Get-Process -Id ${other.pid}).MainWindowHandle`)) !== '0')
-  await front(String(other.pid), 3)
+  await until('another program', async () => (await shell(`[Native.Screen]::Of(${other.pid ?? 0})`)) !== '0')
+  await front(other.pid, 3)
   await measure('behind another program that covers it')
   other.kill()
 
-  await front(String(child.pid))
+  await front(child.pid)
   await click('main', 'Minimise')
   await measure('minimised')
-  note({ state: 'called back from being minimised', first_picture_ms: await awake('main', () => front(String(child.pid))) })
+  note({ state: 'called back from being minimised', first_picture_ms: await awake('main', () => front(child.pid)) })
   await click('main', 'Settings')
   await measure('in front, on the Settings')
   await click('main', 'Center')
