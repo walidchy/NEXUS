@@ -1,0 +1,25 @@
+name: A look at Notepad
+on:
+  push:
+    branches: ['look/**']
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[windows,dev]"
+      - run: python ../scripts/look_notepad.py
+        timeout-minutes: 5
+        env:
+          PYTHONIOENCODING: utf-8
