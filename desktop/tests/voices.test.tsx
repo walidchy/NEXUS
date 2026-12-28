@@ -78,3 +78,12 @@ it('comes with the page that shows what is heard, whatever was open in it', asyn
   act(() => { dispatchEvent(new Event('nexus:front')) })
   await waitFor(() => expect(useStore.getState().screen).toBe('center'))
 })
+
+it('says in a trial why two claps were not taken for a call', async () => {
+  vi.spyOn(api, 'remove').mockResolvedValue({})
+  show('advanced', 'atlas', [speech])
+  act(() => useStore.setState({ trial: { phrases: {}, claps: 0, missed: 'after', seconds: 4, loudest: -12, quietest: -60 } }))
+  await screen.findByText(/something as loud came right after them/)
+  act(() => useStore.setState({ trial: { phrases: {}, claps: 1, missed: '', seconds: 5, loudest: -12, quietest: -60 } }))
+  expect(screen.queryByText(/something as loud came right after them/)).toBeNull()
+})

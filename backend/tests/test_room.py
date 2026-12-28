@@ -78,8 +78,9 @@ class Microphone:
     def devices(self) -> list[str]:
         return ["The room"]
 
-    def open(self, device: str, hear: Callable[[Pcm], None], lost: Callable[[], None]) -> None:
+    def open(self, device: str, hear: Callable[[Pcm], None], lost: Callable[[], None], plain: Any = None) -> bool:
         self.hear, self.opened = hear, self.opened + 1
+        return False
 
     def close(self) -> None:
         self.hear = None

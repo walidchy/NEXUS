@@ -408,7 +408,9 @@ export interface Assistant {
 }
 
 /** What a trial of the wake phrases and the claps has counted so far. */
-export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; seconds: number; loudest: number; quietest: number }
+export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; missed: Missed; seconds: number; loudest: number; quietest: number }
+/** What spoke against the last two sounds that were nearly two claps. */
+export type Missed = 'unlike' | 'apart' | 'before' | 'between' | 'after' | 'room' | ''
 
 export type Why = 'credit' | 'key' | 'busy' | 'offline' | 'request' | 'other'
 

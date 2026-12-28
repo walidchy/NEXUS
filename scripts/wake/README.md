@@ -132,5 +132,18 @@ times in four, and the claps of four of them, one in front of a laptop, are part
 | Sounds of a home and a street, one after the other (ESC-50, fold 5) | 0.5 h | 14: fireworks, a crackling fire, water drops |
 | Applause | 15 recordings | 7: at its beginning or its end |
 
+**What the noise cleaner of a laptop leaves of them.** 150 of these pairs, as they are and cleaned first:
+
+| | Near | Far | Too loud |
+| :-- | :-- | :-- | :-- |
+| As they are | 64% | 60% | 70% |
+| The cleaner of WebRTC, at its strongest | 70% | 54% | 74% |
+| RNNoise, a small network that lets only voices through | 6% | 0% | 0% |
+
+Laptops of the last years have a cleaner of the second kind. So on Windows NEXUS opens the microphone a second time,
+without the effects of its driver, and listens for claps there (`infrastructure/sound.py`). That there is such a way, and
+what comes through it, depends on the driver: it was not tried on a laptop. When two sounds were nearly two claps, the
+trial in Settings and the flight recorder say what spoke against them.
+
 **What was tried and left out.** A second network that weighed the pairs. On the people it learned from it was better
 than the rules, and on everybody else worse.

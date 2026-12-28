@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from itertools import pairwise
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 
@@ -32,11 +32,15 @@ _BEFORE_THEM = 200  # hops before a pair that are looked at, a second
 _AFTER_THEM = 46  # the fewest hops after a pair before it is weighed. In a rhythm, the third clap has come by then
 _ECHO = 24  # hops in which a softer sound is still the same one
 _WEAKEST = -1.5  # one of the two may be a poor clap, and not something else
+_NEARLY = -0.7  # from here on, one time in three, a pair that was not taken is worth a word
 _NOTHING = -40.0  # decibels below the claps: as good as silence
 _KEPT = 900  # hops after which a sound is forgotten
 _QUIET_AFTER = 200  # hops, a second, in which the same claps are not counted again
 
 Rows = np.ndarray[Any, np.dtype[np.float64]]
+Against = Literal["unlike", "apart", "before", "between", "after", "room", ""]
+"""They do not sound like claps, one is much louder than the other, something as loud came before, between or after them,
+or the room is nearly as loud."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,9 +66,22 @@ class Pair:
     after: float
     room: float
 
+    def against(self, needed: float) -> Against:
+        """What speaks against two claps, or nothing."""
+        if self.sure <= needed or self.weaker <= _WEAKEST:
+            return "unlike"
+        if self.apart >= 20:
+            return "apart"
+        if self.before >= 1:
+            return "before"
+        if self.between >= -4:
+            return "between"
+        if self.after >= -6:
+            return "after"
+        return "room" if self.room >= -12 else ""
+
     def claps(self, needed: float) -> bool:
-        alone = self.before < 1 and self.between < -4 and self.after < -6 and self.room < -12
-        return self.sure > needed and self.weaker > _WEAKEST and self.apart < 20 and alone
+        return not self.against(needed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +145,8 @@ class Claps:
         self._needed = float(np.log(needed / (1 - needed)))
         self._folder = folder
         self._lock = threading.Lock()
+        self.missed: tuple[Pair, Against] | None = None
+        """What was nearly two claps in the sound that came last, and what spoke against it."""
         self.forget()
 
     @cached_property
@@ -143,9 +162,12 @@ class Claps:
 
     def hear(self, sound: np.ndarray[Any, np.dtype[np.int16]]) -> bool:
         """True when a pair of claps has just been followed by silence."""
-        heard = False
+        heard, self.missed = False, None
         for now, pair in self.weigh(sound):
-            if pair.claps(self._needed) and now - self._woke > _QUIET_AFTER:
+            against = pair.against(self._needed)
+            if against and pair.sure > _NEARLY:
+                self.missed = pair, against
+            elif not against and now - self._woke > _QUIET_AFTER:
                 self._woke, heard = now, True
         return heard
 

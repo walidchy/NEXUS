@@ -1,12 +1,13 @@
 """The two small detectors that listen while NEXUS rests, on sound and not on a pretend room."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from nexus.voice.claps import Claps
+from nexus.voice.claps import Claps, Pair
 from nexus.voice.wake import RATE, STEP, Ears, Heard, Listener
 
 # Claps by four people (one of them in front of a laptop), a knock at a door, typing on a laptop and a cough: public
@@ -45,6 +46,23 @@ def test_two_claps_are_heard_near_far_and_too_loud(person: str) -> None:
 @pytest.mark.parametrize("times", [1, 3, 4, 7])
 def test_one_clap_and_a_rhythm_are_no_call(person: str, times: int) -> None:
     assert hears(clapping(person, times)) == 0
+
+
+def test_it_says_what_spoke_against_two_claps() -> None:
+    """In a trial the user is told, and the flight recorder keeps it for somebody who asks why nothing happened."""
+    claps = Claps()
+    reasons = set()
+    rhythm = clapping(PEOPLE[0], 5)
+    for at in range(0, len(rhythm), STEP):
+        assert not claps.hear(rhythm[at : at + STEP])
+        if claps.missed:
+            reasons.add(claps.missed[1])
+    assert reasons and reasons <= {"before", "between", "after"}
+    pair = Pair(sure=2.0, weaker=1.0, apart=2.0, before=-40.0, between=-40.0, after=-40.0, room=-30.0)
+    assert (pair.claps(0.4), pair.against(0.4)) == (True, "")
+    against = {"sure": 0.1, "weaker": -2.0, "apart": 25.0, "before": 3.0, "between": 0.0, "after": 0.0, "room": -5.0}
+    found = {name: replace(pair, **{name: value}).against(0.4) for name, value in against.items()}
+    assert found == {**dict.fromkeys(("sure", "weaker"), "unlike"), **{name: name for name in list(against)[2:]}}
 
 
 @pytest.mark.parametrize("sound", ["knock", "typing", "cough"])

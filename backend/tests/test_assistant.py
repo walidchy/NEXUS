@@ -15,6 +15,7 @@ from nexus.bootstrap import Nexus
 from nexus.domain.language.arabic import is_arabic
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
 from nexus.voice.assistant import Assistant, Mode, envelope, pieces
+from nexus.voice.claps import Pair
 from nexus.voice.engine import Heard as Understood
 from nexus.voice.recorder import Recorder, read
 from nexus.voice.report import summary
@@ -41,11 +42,12 @@ class Detector:
 
     def __init__(self, kind: int) -> None:
         self.kind, self.own = kind, []
+        self.missed: Any = None
 
     def forget(self) -> None: ...
 
     def hear(self, sound: np.ndarray) -> Any:
-        loud = int(np.abs(sound).max())
+        loud = int(np.abs(sound).max(initial=0))
         if self.kind == CALL and loud == PERHAPS:
             return Heard("hey_jarvis", 0.4, sure=False)
         if loud != self.kind:
@@ -871,6 +873,63 @@ async def test_two_claps_call_it_again_in_an_open_conversation_but_not_over_some
     assert summons(room) == shown + 1
 
 
+async def test_claps_are_heard_in_the_sound_before_the_computer_cleans_it(room: Room) -> None:
+    """The noise cleaner of a laptop lets a voice through and takes two claps for noise."""
+    room.microphone.plain = True
+    await room.set(microphone=True, claps=True)
+    assert room.microphone.uncleaned
+    room.microphone.uncleaned(block(CLAPS))
+    await room.hear(0)
+    await room.quiet(1)
+    assert summons(room) == 1
+    # What was clapped more than a second ago, while NEXUS spoke, is gone. And its own ear is never asked.
+    assert room.assistant._plain.maxlen == 12
+
+
+async def test_a_line_that_gives_nothing_does_not_make_it_deaf_to_claps(room: Room) -> None:
+    room.microphone.plain = True
+    await room.set(microphone=True, claps=True)
+    await room.hear(CLAPS)
+    assert summons(room) == 0, "for a moment, what comes on the other line counts"
+    await room.quiet(4.2)
+    await room.hear(CLAPS)
+    assert summons(room) == 1
+
+
+async def test_the_second_line_is_there_only_for_claps(room: Room) -> None:
+    room.microphone.plain = True
+    await room.set(microphone=True, wake_word=True, claps=False)
+    assert room.microphone.hear and room.microphone.uncleaned is None
+    await room.set(claps=True)
+    assert room.microphone.uncleaned
+    await room.set(claps=False)
+    assert room.microphone.hear and room.microphone.uncleaned is None
+    await room.assistant.begin_trial()
+    assert room.microphone.uncleaned, "a trial counts them whatever is chosen"
+    await room.assistant.end_trial()
+    assert room.microphone.uncleaned is None
+
+
+async def test_what_was_nearly_two_claps_is_written_down_and_shown_in_a_trial(room: Room, tmp_path: Path) -> None:
+    room.assistant._recorder = Recorder(tmp_path, clock=room.clock)
+    await room.set(microphone=True, claps=True)
+    nearly = Pair(sure=1.2, weaker=0.4, apart=3.0, before=-40.0, between=-40.0, after=-2.0, room=-31.0)
+    room.claps.missed = nearly, nearly.against(0.4)
+    await room.hear(0)
+    room.claps.missed = None
+    await room.hear(0)
+    [line] = [line for line in recorded(tmp_path) if line["kind"] == "claps"]
+    assert (line["against"], line["sure"], line["room"], line["plain"]) == ("after", 1.2, -31.0, False)
+
+    trial = await room.assistant.begin_trial()
+    room.claps.missed = nearly, "after"
+    await room.hear(0)
+    assert (trial.claps, trial.missed) == (0, "after")
+    room.claps.missed = None
+    await room.hear(CLAPS)
+    assert (trial.claps, trial.missed) == (1, "")
+
+
 @pytest.mark.parametrize("words", ["Jarvis?", "Hey Jarvis.", "Hey, wake up.", "Wake up!", "Are you there?"])
 async def test_its_name_alone_or_wake_up_is_a_call_when_it_is_read_as_words(room: Room, words: str) -> None:
     """The detector missed it, or the user said “wake up” without the name. The hearing read it: NEXUS answers."""
@@ -1351,7 +1410,7 @@ async def test_a_call_and_an_order_leave_their_lines_and_no_words(room: Room, tm
     await room.ask("how much RAM is free?")
     lines = recorded(tmp_path)
     kinds = [line["kind"] for line in lines if line["kind"] != "mode"]
-    assert kinds[:3] == ["call", "summon", "audio"], "called, shown once, and answered aloud"
+    assert kinds[:4] == ["microphone", "call", "summon", "audio"], "called, shown once, and answered aloud"
     turn = kinds[kinds.index("heard") :]
     assert turn[:4] == ["heard", "decision", "summon", "reply"]
     assert set(turn[4:]) == {"audio"}, "and then the answer, sentence by sentence"

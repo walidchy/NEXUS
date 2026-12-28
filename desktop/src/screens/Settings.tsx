@@ -11,7 +11,7 @@ import { api } from '@/lib/api'
 import { bytes, percent, place, when } from '@/lib/format'
 import { levels } from '@/lib/levels'
 import { shell, type Taken } from '@/lib/shell'
-import type { Backup, Hears, Person, WakePhrase } from '@/lib/types'
+import type { Backup, Hears, Missed, Person, WakePhrase } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { speak } from '@/lib/voice'
 import { attempt, change, open, toast, useStore } from '@/state/store'
@@ -61,6 +61,15 @@ function useTaken(): Taken | null {
 }
 
 const TAKEN = 'Another program already uses this key, so it does nothing here. Choose another one.'
+/** Why two sounds were not taken for two claps, for whoever claps and is not heard. */
+const MISSED: Record<Exclude<Missed, ''>, string> = {
+  unlike: 'Two sudden sounds, but they did not sound like claps. Clap with flat hands, a little closer.',
+  apart: 'Two claps, but one was much louder than the other.',
+  before: 'Two claps, but something as loud came just before them. Two claps and nothing else.',
+  between: 'Two claps, but something as loud came between them. Two claps and nothing else.',
+  after: 'Two claps, but something as loud came right after them. Two claps, then stay still for a second.',
+  room: 'Two claps, but hardly louder than the room.',
+}
 /** Counts what the detectors hear, instead of waking: how well this room, this voice and these hands work. */
 function Trial() {
   const trial = useStore((state) => state.trial)
@@ -92,6 +101,7 @@ function Trial() {
             ))}
             <li className="rounded-row border border-line px-3.5 py-3"><span className="flex items-center gap-1.5 text-note text-soft"><Hand size={14} aria-hidden />Two claps</span><span className="figure mt-2 block text-ink">{trial?.claps ?? 0}</span></li>
           </ul>
+          {trial?.missed && <p className="text-note text-amber">{MISSED[trial.missed]}</p>}
           <p className="text-note text-soft">Counted less often than you called? Come closer, or try the other phrases. Counted when you did not call? Keep one phrase only.</p>
         </div>
       )}
