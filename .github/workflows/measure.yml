@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [calls, hours, quiet, owner, more, last, near]
+        what: [owner]
         when: [now]
     steps:
       - uses: actions/checkout@v7

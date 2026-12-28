@@ -89,9 +89,8 @@ THE_CALL = 1.3
 # in a book that was read aloud. A call is over in so many seconds. In the time before it, again in seconds, the room has to
 # be so many decibels quieter than the name was, or loud with something else than a voice.
 _IS_OVER, _TIME_BEFORE, _NAME_TAKES, _QUIETER = 1.44, 0.64, 1.12, 10.0
-_ITS_END = (
-    0.2  # seconds until the name is over, when the detector was sure before that. What is read has to end with it
-)
+# The detector may be sure before the name is over, and what is read has to end with it: so many seconds later.
+_ITS_END = 0.2
 # “Learn my voice”: how often a sentence may be read aloud again, and how long NEXUS waits for it.
 _TRIES, _SAY_WITHIN = 4, 40.0
 # The last seconds of a question for permission, “shall I?”: what it is for has been said, and a yes may follow. What is
