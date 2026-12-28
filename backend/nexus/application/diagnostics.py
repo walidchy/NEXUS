@@ -8,7 +8,6 @@ import asyncio
 import contextlib
 import getpass
 import logging
-import os
 import platform
 import re
 import socket
@@ -17,8 +16,6 @@ from collections import deque
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
-
-import psutil
 
 from nexus import __version__
 from nexus.infrastructure import hardware, sound
@@ -33,6 +30,8 @@ State = Literal["ok", "warn", "bad", "off"]
 
 _STARTED = time.monotonic()
 _KEPT_ERRORS = 60
+# From this share of the processor on it is worth saying who takes it.
+_BUSY = 50.0
 _LOG_LINES = 400
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # The folder of any user, also in the short form Windows gives to long names: C:\\Users\\WALIDC~1.
@@ -238,9 +237,8 @@ async def report(app: "Nexus") -> dict[str, Any]:
             ],
         }
 
-    vitals, process = app.monitor.latest, psutil.Process(os.getpid())
-    with process.oneshot():
-        own_memory, own_cpu = process.memory_info().rss, process.cpu_percent(None)
+    vitals, own = app.monitor.latest, await asyncio.to_thread(app.monitor.machine.own)
+    busiest = await app.monitor.busiest(limit=4) if vitals.cpu >= _BUSY else []
     heard = await asyncio.to_thread(recorder.read, app.recorder.file)
     return {
         "hardware": await asyncio.to_thread(hardware.probe),
@@ -263,8 +261,11 @@ async def report(app: "Nexus") -> dict[str, Any]:
             "memory": vitals.memory,
             "memory_used": vitals.memory_used,
             "memory_total": vitals.memory_total,
-            "nexus_cpu": round(own_cpu, 1),
-            "nexus_memory": own_memory,
+            # All of NEXUS, and a share of the whole processor like the line above it.
+            "nexus_cpu": round(sum(part.cpu for part in own), 1),
+            "nexus_memory": sum(part.memory_bytes for part in own),
+            "nexus": [part.model_dump() for part in own],
+            "busiest": [{"name": row.name, "cpu": row.cpu, "own": row.own} for row in busiest],
         },
     }
 
@@ -300,10 +301,24 @@ def _brain_written(brain: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _usage_written(usage: dict[str, Any]) -> list[str]:
+    """What the computer and NEXUS take, and who else is at work when there is much of it."""
+    megabytes = 1024 * 1024
+    lines = [
+        f"processor {usage['cpu']:.0f}%, memory {usage['memory']:.0f}% of {usage['memory_total'] / megabytes / 1024:.1f} GB",
+        f"NEXUS itself: processor {usage['nexus_cpu']:.1f}%, memory {usage['nexus_memory'] / megabytes:.0f} MB",
+    ]
+    lines += [
+        f"  {part['part']}: processor {part['cpu']:.1f}%, memory {part['memory_bytes'] / megabytes:.0f} MB"
+        for part in usage["nexus"]
+    ]
+    if usage["busiest"]:
+        lines.append("busiest now: " + ", ".join(f"{row['name']} {row['cpu']:.0f}%" for row in usage["busiest"]))
+    return lines
+
+
 def written(found: dict[str, Any], log: Path) -> str:
     """The report as plain text, followed by the end of the log. Sanitised once more as a whole."""
-    megabytes = 1024 * 1024
-    usage = found["usage"]
     lines = [
         f"NEXUS {found['version']} diagnostics, {found['at']}",
         f"{found['system']}, running for {found['uptime_seconds']} s",
@@ -312,8 +327,7 @@ def written(found: dict[str, Any], log: Path) -> str:
         *(f"  [{part['state']:>4}] {part['name']}: {part['detail']}" for part in found["parts"]),
         "",
         "COMPUTER",
-        f"  processor {usage['cpu']:.0f}%, memory {usage['memory']:.0f}% of {usage['memory_total'] / megabytes / 1024:.1f} GB",
-        f"  NEXUS itself: processor {usage['nexus_cpu']:.1f}%, memory {usage['nexus_memory'] / megabytes:.0f} MB",
+        *(f"  {line}" for line in _usage_written(found["usage"])),
         *(f"  {line}" for line in hardware.written(found["hardware"]).splitlines()),
         "",
         "BRAIN (the last seven days)",
