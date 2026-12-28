@@ -180,9 +180,6 @@ export interface Memory {
   importance: number
   pinned: boolean
   created_at: string
-  used_at: string | null
-  uses?: number
-  expires_at?: string | null
 }
 
 export interface Permission {
@@ -213,6 +210,9 @@ export interface AuditEntry {
 }
 
 export interface AuditCheck { intact: boolean; entries: number; head: string; broken_at: number | null; reason: string | null }
+
+/** A copy of the database. */
+export interface Backup { name: string; created_at: string; bytes: number }
 
 export interface Notice {
   id: string

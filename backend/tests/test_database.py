@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
+from nexus.domain.clock import now
 from nexus.infrastructure.database import Database, RestoreError
 from nexus.infrastructure.database.repositories import Conversations, SettingsTable, full_text, raw
 from nexus.infrastructure.database.tables import Base
@@ -279,7 +281,13 @@ def test_only_a_healthy_backup_is_restored(database: Database, tmp_path: Path) -
 def test_old_backups_make_room(database: Database) -> None:
     for _ in range(13):
         database.backup()
-    assert len(database.list_backups()) == 10
+    listed = database.list_backups()
+    assert len(listed) == 10
+    # The newest first, with the names the window reads.
+    newest = listed[0]
+    assert set(newest) == {"name", "created_at", "bytes"} and newest["bytes"] > 0
+    assert abs((datetime.fromisoformat(newest["created_at"]) - now()).total_seconds()) < 60
+    assert [copy["created_at"] for copy in listed] == sorted((copy["created_at"] for copy in listed), reverse=True)
 
 
 @pytest.mark.parametrize("query", ["", '"', "a AND", "NEAR(", "drop table; --", "élan vital", "a*b", "-x", "c++"])

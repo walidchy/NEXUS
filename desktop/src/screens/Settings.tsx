@@ -11,7 +11,7 @@ import { api } from '@/lib/api'
 import { bytes, percent, place, when } from '@/lib/format'
 import { levels } from '@/lib/levels'
 import { shell, type Taken } from '@/lib/shell'
-import type { Hears, WakePhrase } from '@/lib/types'
+import type { Backup, Hears, WakePhrase } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { speak } from '@/lib/voice'
 import { attempt, change, open, toast, useStore } from '@/state/store'
@@ -286,7 +286,7 @@ function Folders({ paths, forget }: { paths: string[]; forget: (path: string) =>
 
 function Stored() {
   const { project_roots: roots, file_roots: added } = useStore((state) => state.settings)!
-  const [backups, reload] = useLoad(() => api.get<{ name: string; created_at: string; bytes: number }[]>('/backups'), 'backups')
+  const [backups, reload] = useLoad(() => api.get<Backup[]>('/backups'), 'backups')
   const [restoring, setRestoring] = useState<string | null>(null)
   return (
     <>
