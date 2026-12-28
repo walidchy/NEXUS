@@ -334,7 +334,7 @@ def test_a_schema_is_told_in_as_few_words_as_it_takes() -> None:
             "timeout": {"default": 120, "type": "integer"},
             "background": {"type": "boolean"},
         },
-        "required": ["command"],
+        "required": ["command", "folder"],
     }
 
 
@@ -343,7 +343,7 @@ def test_a_schema_is_told_in_as_few_words_as_it_takes() -> None:
 
 @pytest.mark.parametrize(
     ("memory", "pack", "context"),
-    [(3.8, "mind-quick", 8192), (7.7, "mind-quick", 12288), (15.8, "mind-able", 16384), (31.7, "mind-able", 16384)],
+    [(3.8, "mind-quick", 8192), (7.7, "mind-quick", 12288), (15.8, "mind-quick", 16384), (31.7, "mind-quick", 16384)],
 )
 def test_the_built_in_model_is_chosen_from_the_computers_memory(memory: float, pack: str, context: int) -> None:
     from nexus.providers.choice import context_for, suited
@@ -355,7 +355,7 @@ def test_the_built_in_model_is_chosen_from_the_computers_memory(memory: float, p
 async def test_the_model_that_fits_is_told_with_the_state_of_the_model(tmp_path: Path) -> None:
     nexus, _, _ = with_model(tmp_path)
     suited = (await nexus.mind.status())["suited"]
-    assert suited["pack"] in {"mind-quick", "mind-able"} and "GB of memory" in suited["why"]
+    assert suited["pack"] == "mind-quick" and "GB of memory" in suited["why"]
 
 
 async def test_somebody_with_an_old_model_is_offered_the_better_one_and_gets_it_with_one_press(nexus: Nexus) -> None:
@@ -370,7 +370,7 @@ async def test_somebody_with_an_old_model_is_offered_the_better_one_and_gets_it_
             path.write_text("old")
     nexus.settings.update({"model": {"provider": "local", "name": "mind-medium"}})
     better = (await mind.status())["better"]
-    assert better["pack"] in {"mind-quick", "mind-able"} and better["bytes"] > 2_000_000_000
+    assert better["pack"] == "mind-quick" and better["bytes"] > 2_000_000_000
     assert not await mind.upgrade(), "it is not here yet, and the old one goes on"
     assert nexus.settings.current.model.name == "mind-medium"
 

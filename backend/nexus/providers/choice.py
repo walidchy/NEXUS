@@ -11,11 +11,17 @@ class Fit(NamedTuple):
 
 
 def suited(memory_gb: float) -> Fit:
-    """The largest model that leaves the computer room to breathe."""
-    if memory_gb >= 15:
-        return Fit("mind-able", 16384, f"{memory_gb:.0f} GB of memory: enough for tasks of many steps")
-    room = 12288 if memory_gb >= 7.5 else 8192
-    return Fit("mind-quick", room, f"{memory_gb:.0f} GB of memory: a quick model, for everyday tasks")
+    """The quick model, with as much room as the computer has.
+
+    It used to be the largest one that fits. On NEXUS's own tasks the larger Gemma did no better and took twice as
+    long, and whoever has spoken waits. It is in the list for those who want it.
+    """
+    room = 16384 if memory_gb >= 15 else 12288 if memory_gb >= 7.5 else 8192
+    return Fit(
+        "mind-quick",
+        room,
+        f"{memory_gb:.0f} GB of memory: the quick model, which did best at NEXUS's own tasks for its speed",
+    )
 
 
 def idle_for(memory_gb: float) -> float:
