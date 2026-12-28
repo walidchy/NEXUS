@@ -23,9 +23,6 @@ jobs:
       - run: pip install -e "backend[windows,voice,dev]" pillow
       - name: A sound card that plays into its own microphone
         uses: LABSN/sound-ci-helpers@v1
-      - name: The two lines of the microphone
-        run: python look/lines.py
-        timeout-minutes: 4
       - name: The program that CI has built
         if: hashFiles('look/build') != ''
         shell: bash

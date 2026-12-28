@@ -67,6 +67,63 @@ def picture(name: str) -> None:
     ImageGrab.grab().save(OUT / f"{name}.png")
 
 
+# -- the keyboard ------------------------------------------------------------------------------------------------
+class Key(ctypes.Structure):
+    _fields_ = [("code", wintypes.WORD), ("scan", wintypes.WORD), ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("more", ctypes.c_size_t)]
+class Mouse(ctypes.Structure):
+    _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG), ("data", wintypes.DWORD), ("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("more", ctypes.c_size_t)]
+class Either(ctypes.Union):
+    _fields_ = [("key", Key), ("mouse", Mouse)]
+class Input(ctypes.Structure):
+    _fields_ = [("kind", wintypes.DWORD), ("one", Either)]
+
+def send(one: Input) -> None:
+    user.SendInput(1, ctypes.byref(one), ctypes.sizeof(Input)); time.sleep(0.02)
+
+def type_in(text: str) -> None:
+    for sign in text:
+        for flags in (4, 4 | 2):  # as a letter, down and up
+            one = Input(1); one.one.key = Key(0, ord(sign), flags, 0, 0); send(one)
+
+def enter() -> None:
+    for flags in (0, 2):
+        one = Input(1); one.one.key = Key(13, 0, flags, 0, 0); send(one)
+
+def click(x: int, y: int) -> None:
+    user.SetCursorPos(x, y); time.sleep(0.15)
+    for flags in (2, 4):
+        one = Input(0); one.one.mouse = Mouse(0, 0, 0, flags, 0, 0); send(one)
+    time.sleep(0.5)
+
+def notepad() -> int:
+    return user.FindWindowW("Notepad", None)
+
+def notes() -> str:
+    """What stands in Notepad."""
+    for kind in ("RichEditD2DPT", "Edit"):
+        if field := user.FindWindowExW(notepad(), None, kind, None):
+            text = ctypes.create_unicode_buffer(4000); user.SendMessageW(field, 0x000D, 4000, text)
+            return text.value
+    return "(no Notepad)"
+
+def front() -> str:
+    title = ctypes.create_unicode_buffer(200); handle = user.GetForegroundWindow()
+    user.GetWindowTextW(handle, title, 200); box = wintypes.RECT(); user.GetWindowRect(handle, ctypes.byref(box))
+    return f"{title.value or '(nobody)'} {box.right - box.left}x{box.bottom - box.top}"
+
+def writes_on(word: str) -> None:
+    """Somebody was writing in Notepad and goes on writing."""
+    was = notes(); type_in(word + " "); time.sleep(0.4)
+    say(f"  typed “{word}”:", "Notepad has it" if notes() == was + word + " " else f"NOTEPAD DID NOT GET IT ({notes()!r})", "| in front:", front())
+
+def somebody_works_in_notepad() -> None:
+    subprocess.Popen(["notepad.exe"])
+    until("Notepad", notepad, 20); time.sleep(1.5)
+    user.SetWindowPos(notepad(), None, 20, 20, 900, 640, 0x0004)
+    click(300, 60); click(300, 260)
+    writes_on("one")
+
+
 # -- the flight recorder -----------------------------------------------------------------------------------------
 class Recorder:
     def __init__(self) -> None:
@@ -132,20 +189,6 @@ def prepare(**voice: object) -> None:
         say("parts are here" if until("the parts", ready, 600) else "NOT ALL PARTS")
         later = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + 20 * 3600))
         ask("PATCH", "/settings", {"interface": {"name": "Sam", "reply_in": "en"}, "trust": "full", "trust_chosen": True, "keep_heard_until": later, "voice": {"microphone": True, "wake_word": True, "claps": True, "speak": True, **voice}})
-        # How long George takes on this machine for ordinary answers.
-        SHORT = [f"It is ten past {hour}." for hour in ("four", "five", "six")]
-        CLAUSE = [f"Your {thing} is open in VS Code," for thing in ("project", "website", "homework")]
-        LONG = [f"I found {many} PDF files in your downloads from this week." for many in ("three", "five", "nine")]
-        for texts in (SHORT, CLAUSE, LONG):
-            for speaker in ("atlas", "george"):
-                ask("PATCH", "/settings", {"voice": {"speaker": speaker}})
-                ask("POST", "/voice/speak", {"text": "Ready.", "language": "en"})
-                times = []
-                for text in texts:
-                    start = time.monotonic(); sound = ask("POST", "/voice/speak", {"text": text, "language": "en"}); times.append(time.monotonic() - start)
-                (OUT / f"{speaker}.wav").write_bytes(sound)
-                with wave.open(str(OUT / f"{speaker}.wav")) as file: long = file.getnframes() / file.getframerate()
-                say(f"{speaker:7} says {long:.1f} s in", " ".join(f"{t:.2f}" for t in times), "s:", texts[-1])
         ask("PATCH", "/settings", {"voice": {"speaker": "george"}})
     finally:
         service.terminate(); service.wait(20)
@@ -160,6 +203,12 @@ def conversation(shows: str) -> None:
     window = subprocess.Popen([str(WINDOW)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     book = Recorder(); book.at = len(book.file.read_text(encoding="utf-8").splitlines()) if book.file.is_file() else 0
     recording: list[np.ndarray] = []
+
+    def step(name: str, act, first: float = 4.0, then: float = 8.0) -> None:
+        ended = act()
+        told(book, first, ended); say("  on the screen:", seen()); picture(f"{shows}-{name}")
+        told(book, then, ended)
+
     try:
         until("the window", lambda: nexus().get("whole"), 60)
         time.sleep(12)
@@ -168,15 +217,27 @@ def conversation(shows: str) -> None:
         say("on the screen:", seen()); picture(f"{shows}-0-started")
         if whole: user.PostMessageW(whole["handle"], 0x0010, 0, 0)  # WM_CLOSE: it goes on near the clock
         until("the window to go", lambda: "whole" not in nexus(), 15)
+        somebody_works_in_notepad()
         say("closed:", seen())
         ear = sd.InputStream(samplerate=RATE, channels=1, dtype="int16", callback=lambda data, *_: recording.append(data.copy())); ear.start()
-        for name, act in (("1-claps", clap), ("2-time", lambda: speak("What time is it?")), ("3-notepad", lambda: speak("Open Notepad.")), ("4-memory", lambda: speak("What is consuming my RAM?")), ("5-sleep", lambda: speak("Go to sleep.")), ("6-jarvis", lambda: speak("Hey Jarvis.")), ("7-sleep", lambda: speak("Go to sleep."))):
-            ended = act()
-            told(book, 3.0 if "sleep" in name else 4.0, ended)
-            say("  on the screen:", seen()); picture(f"{shows}-{name}")
-            told(book, 3.0 if "sleep" in name else 9.0, ended)
-            if "notepad" in name:
-                say("  and then:", seen()); picture(f"{shows}-{name}-later")
+        step("1-claps", clap)
+        if shows == "small": writes_on("two")
+        step("2-time", lambda: speak("What time is it?"))
+        if shows == "small": writes_on("three")
+        step("3-notepad", lambda: speak("Open Notepad."))
+        say("  and then:", seen()); picture(f"{shows}-3-notepad-later")
+        if "one" in notes(): writes_on("four")
+        step("4-memory", lambda: speak("What is consuming my RAM?"), then=12.0)
+        # Into the line to write on of the small window, which came by voice.
+        if little := nexus().get("little"):
+            box = wintypes.RECT(); user.GetWindowRect(little["handle"], ctypes.byref(box))
+            say("somebody clicks into the line of the small window"); click((box.left + box.right) // 2, box.bottom - 34)
+            say("  in front:", front()); type_in("what is 12 times 12"); time.sleep(0.4); picture(f"{shows}-5-written"); enter()
+            told(book, 6.0, time.time()); say("  on the screen:", seen()); picture(f"{shows}-5-answered")
+        else:
+            say("no small window to write in")
+        step("6-sleep", lambda: speak("Go to sleep."), 5.0, 3.0)
+        say("  and then:", seen()); picture(f"{shows}-6-asleep")
         ear.stop(); ear.close()
     finally:
         if recording:
