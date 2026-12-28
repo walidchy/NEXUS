@@ -283,7 +283,7 @@ class House:
                 await self._heard.wait()
             # What NEXUS reads or prepares takes no time here: the next block waits for it.
             await asyncio.sleep(0)
-            while (reading := self.assistant._weighing) and not reading.done():
+            while any(task and not task.done() for task in (self.assistant._weighing, self.assistant._reading_beside)):
                 await asyncio.sleep(0.001)
             while self.view.mode is self.mode.THINKING or self._makes_the_next():
                 await asyncio.sleep(0.001)
@@ -330,11 +330,11 @@ async def _spoken_over(house: House, said: Wave, louder: float, chance: np.rando
     await house.passes(float(chance.uniform(2.5, 5.0)))
     begins = house.says(said, louder)
     await house.passes(len(said) / RATE + 2.5)
-    stopped = house.since(begins, "held", "call")
+    stopped = house.since(begins, "stopped", "call")
     decided = [more for _, kind, more in house.since(begins, "decision", "call", "goes on")]
     speaks = house.view.mode is house.mode.SPEAKING
     woken = any("phrase" in more and more.get("taken") for more in decided)
-    named = any(more.get("why") == "its name" for more in decided)
+    named = any(str(more.get("why")).startswith("its name") for more in decided)
     after = "called" if woken or named else "goes on" if speaks else "silent"
     await house.silent()
     return stopped[0][0] - begins if stopped else None, after
@@ -399,7 +399,7 @@ async def itself(models: Path) -> None:
                 await house.passes(0.4)
             spoke += house.clock.now - begins
             await house.passes(float(chance.uniform(0.4, 1.5)))
-        wrong = house.since(first, "held", "call", "perhaps")
+        wrong = house.since(first, "stopped", "call")
         working, heard = house.cost
         print(
             f"  {room:8} {spoke / 60:.0f} min: stopped or called by itself {len(wrong)} times;"

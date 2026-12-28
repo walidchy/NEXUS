@@ -1195,7 +1195,9 @@ class Assistant:
             **self._recorder.said(heard.text),
         )
         due, self._greeting_due = self._greeting_due, False
-        did = "greeting" if verdict.call and not sentence.over else f"word: {verdict.word}" if verdict.word else "order"
+        did = f"word: {verdict.word}" if verdict.word else "order"
+        if verdict.call:
+            did = "listening" if sentence.over else "greeting"
         self._recorder.note(
             "decision", to_nexus=verdict.to_nexus, why=verdict.why, did=did if verdict.to_nexus else "nothing"
         )

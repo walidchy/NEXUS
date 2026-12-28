@@ -4,10 +4,10 @@
 
 It leaves these folders there, or only those that were named:
 
-    voices/       the voices that say the phrases (speak.py), from Hugging Face and one release of sherpa-onnx
+    voices/       the voices that say the phrases (speak.py), from one release of sherpa-onnx, and one of Hugging Face
     people/       ordinary speech that holds no wake phrase, to train with   (LibriSpeech dev-clean)
     people-test/  the same, from other people, to test with                  (LibriSpeech test-clean)
-    talk/         people who speak French, Arabic and Darija, to train with  (FLEURS dev and train, DODa)
+    talk/         people who speak French and Arabic, to train with          (FLEURS dev and train)
     talk-test/    the same, from other people, to test with                  (FLEURS test)
     darija-test/  Moroccans who mix in French and English, to test with      (DarijaCS-ASR-Eval)
     noise/        sounds of a home and a street, to train with               (ESC-50, folds 1 to 4)
@@ -24,7 +24,7 @@ It leaves these folders there, or only those that were named:
     devices-test/ the same, from other devices again, to test with           (all three from the AEC Challenge)
 
 About 24 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
-It needs `git`, `huggingface_hub`, `soundfile`, `scipy`, `pyarrow` and `onnx`. Nothing of this is part of NEXUS: only the small
+It needs `git`, `ffmpeg`, `huggingface_hub`, `soundfile`, `scipy`, `pyarrow` and `onnx`. Nothing of this is part of NEXUS: only the small
 detectors that come out of train.py and apart.py are.
 """
 
@@ -35,6 +35,7 @@ import random
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 import wave
 import zipfile
@@ -77,15 +78,14 @@ VOICES = [
     "vits-piper-fa_IR-ganji-medium",
     "kokoro-int8-multi-lang-v1_0",
 ]
-SOUNDS_OF_WORDS = "espeak-ng-data"
-SUPERTONIC = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2"
+VOICE = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/{}.tar.bz2"
+SUPERTONIC = "sherpa-onnx-supertonic-3-tts-int8-2026-05-11"
 # A Moroccan voice, for the phrase in Darija. CC BY 4.0: DODa by AtlasIA, Jip7e and maromoya.
 MOROCCAN, SPOKEN_BY = "vits-piper-ary_MA-darija-medium", ("maromoya/piper-darija", "ary_MA-darija_m1-medium-v2.onnx")
 SPEECH = "https://www.openslr.org/resources/12/{}.tar.gz"
 # FLEURS, CC BY 4.0: sentences read aloud by many people, in the languages NEXUS hears most.
 TALK = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/{}/audio/{}.tar.gz"
-# DODa, MIT: seven Moroccans, ten hours. DarijaCS-ASR-Eval, CC BY 4.0: only to test with.
-DARIJA, DARIJA_TEST = "atlasia/DODa-audio-dataset", "Morocco-MITNRA-Labs/DarijaCS-asr-eval"
+DARIJA = "Morocco-MITNRA-Labs/DarijaCS-asr-eval"  # CC BY 4.0
 SOUNDS = "https://github.com/karolpiczak/ESC-50/archive/master.zip"
 MUSIC = ("marsyas/gtzan", "data/genres.tar.gz")
 ROOMS = "https://www.openslr.org/resources/28/rirs_noises.zip"
@@ -129,28 +129,17 @@ def fetched(url: str, packed: Path) -> Path | None:
 
 
 def voices(root: Path) -> None:
-    # Every voice of Piper brings the same 355 small files that say how words sound. They are fetched once.
-    sounds = root / "voices" / VOICES[0] / SOUNDS_OF_WORDS
-    for name in VOICES:
-        target = root / "voices" / name
-        if (target / "tokens.txt").exists():
+    for name, folder in (*((name, name) for name in VOICES), (SUPERTONIC, "supertonic")):
+        target, packed = root / "voices" / folder, root / "packed" / f"{name}.tar.bz2"
+        if target.is_dir() or not fetched(VOICE.format(name), packed):
             continue
-        shared = "piper" in name and sounds.is_dir()
-        try:
-            left_out = [f"{SOUNDS_OF_WORDS}/*"] if shared else None
-            snapshot_download(f"csukuangfj/{name}", local_dir=target, max_workers=4, ignore_patterns=left_out)
-        except (OSError, ValueError, RuntimeError) as error:  # not there any more, or no way out to it
-            print("MISSING", name, type(error).__name__, str(error)[:120], flush=True)
-            continue
-        if shared and not (target / SOUNDS_OF_WORDS).exists():
-            (target / SOUNDS_OF_WORDS).symlink_to(sounds.resolve(), target_is_directory=True)
-        print("voice", name, flush=True)
-    target = root / "voices" / "supertonic"
-    if not target.is_dir() and (packed := fetched(SUPERTONIC, root / "packed" / "supertonic.tar.bz2")):
-        target.mkdir(parents=True)
         with tarfile.open(packed) as archive:
-            archive.extractall(target, filter="data")
-        print("voice supertonic", flush=True)
+            archive.extractall(target.with_name(f"{folder}.new"), filter="data")
+        # An archive holds one folder with the name of the voice.
+        (target.with_name(f"{folder}.new") / name).rename(target)
+        target.with_name(f"{folder}.new").rmdir()
+        packed.unlink()
+        print("voice", folder, flush=True)
     if not (root / "voices" / MOROCCAN / "tokens.txt").exists():
         moroccan(root / "voices" / MOROCCAN, root / "voices" / "vits-piper-ar_JO-kareem-medium" / "espeak-ng-data")
 
@@ -208,29 +197,31 @@ def talk(root: Path) -> None:
                         write(target / Path(member.name).name, *soundfile.read(io.BytesIO(file.read()), dtype="float32"))
                         count += 1
             print(folder, language, part, count, "recordings", flush=True)
-    for repository, folder, most in ((DARIJA, "talk/darija", 6000), (DARIJA_TEST, "darija-test", 99_999)):
-        if not (root / folder).is_dir():
-            darija(repository, root / folder, root / "packed" / "darija", most)
+    if not (root / "darija-test").is_dir():
+        darija(root / "darija-test", root / "packed" / "darija")
 
 
-def darija(repository: str, target: Path, packed: Path, most: int) -> None:
-    """Recordings kept in the rows of a table. Every so many of them, so that everybody who speaks is there."""
+def darija(target: Path, packed: Path) -> None:
+    """Recordings kept in the rows of a table, most of them as a telephone makes them."""
     import pyarrow.parquet
 
     try:
-        folder = Path(snapshot_download(repository, repo_type="dataset", local_dir=packed / target.name, allow_patterns="*.parquet"))
+        folder = Path(snapshot_download(DARIJA, repo_type="dataset", local_dir=packed, allow_patterns="*.parquet"))
     except (OSError, ValueError, RuntimeError) as error:
-        print("MISSING", repository, type(error).__name__, str(error)[:120], flush=True)
+        print("MISSING", DARIJA, type(error).__name__, str(error)[:120], flush=True)
         return
-    files = [pyarrow.parquet.ParquetFile(path) for path in sorted(folder.rglob("*.parquet"))]
-    step, count = max(1, sum(file.metadata.num_rows for file in files) // most), 0
-    for file in files:
-        for batch in file.iter_batches(batch_size=64, columns=["audio"]):
+    count = 0
+    for path in sorted(folder.rglob("*.parquet")):
+        for batch in pyarrow.parquet.ParquetFile(path).iter_batches(batch_size=64, columns=["audio"]):
             for row in batch.to_pylist():
-                if count % step == 0:
-                    write(target / f"{count:06d}.wav", *soundfile.read(io.BytesIO(row["audio"]["bytes"]), dtype="float32"))
+                with tempfile.NamedTemporaryFile() as kept:
+                    kept.write(row["audio"]["bytes"])
+                    kept.flush()
+                    ask = ["ffmpeg", "-v", "error", "-i", kept.name, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"]
+                    sound = np.frombuffer(subprocess.run(ask, capture_output=True, check=True).stdout, np.float32)
+                write(target / f"{count:04d}.wav", sound, RATE)
                 count += 1
-    print(target.name, count // step, "recordings", flush=True)
+    print(target.name, count, "recordings", flush=True)
 
 
 def sounds(root: Path) -> None:
