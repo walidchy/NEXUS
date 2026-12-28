@@ -417,7 +417,14 @@ export interface Assistant {
   microphone: boolean
   /** The conversation does not end by itself: only “go to sleep” ends it. */
   staying: boolean
+  /** It knows the voice it belongs to. */
+  knows_you?: boolean
+  /** It is learning that voice now. */
+  lesson?: Lesson | null
 }
+
+/** “Learn my voice”: the sentence to read aloud now, and why the last one has to be read again. */
+export interface Lesson { state: 'getting' | 'listening' | 'reading'; sentence: string; step: number; of: number; problem: string }
 
 /** What a trial of the wake phrases and the claps has counted so far. */
 export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; missed: Missed; seconds: number; loudest: number; quietest: number }
