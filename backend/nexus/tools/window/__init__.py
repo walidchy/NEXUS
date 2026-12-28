@@ -2,4 +2,5 @@
 
 * `view.py` turns a window into a short list with numbers.
 * `limits.py` names what is not done this way, whatever the user answers.
+* `texts.py` and `files.py` are about what is typed there, and where a file goes that a program saves.
 """
