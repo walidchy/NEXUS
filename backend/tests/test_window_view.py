@@ -1,12 +1,16 @@
-"""What a small model reads about a window.
+"""What a small model reads about a window, and which windows and buttons are out of bounds.
 
 The controls are the ones that Windows Server 2025 and Windows 11 have shown to NEXUS, with their real names and numbers.
 """
 
+import re
+
 import pytest
 
+from nexus.domain.language.text import fold
 from nexus.infrastructure.hands import Control, Window
-from nexus.tools.window import view
+from nexus.tools import desktop
+from nexus.tools.window import limits, view
 
 
 def control(role: str, name: str = "", at: int = 0, **more: object) -> Control:
@@ -167,3 +171,74 @@ def test_what_nobody_can_use_gets_no_number() -> None:
 )
 def test_a_name_is_read_as_it_is_on_the_screen(name: str, label: str) -> None:
     assert control("button", name).label == label
+
+
+# -- what is out of bounds -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [
+        ("Pay 120 MAD", limits.MONEY),
+        ("Place your order", limits.MONEY),
+        ("Passer la commande", limits.MONEY),
+        ("تحويل الأموال", limits.MONEY),
+        ("Sign in", limits.ACCOUNTS),
+        ("Continue with Google", limits.ACCOUNTS),
+        ("Se connecter", limits.ACCOUNTS),
+        ("إنشاء حساب", limits.ACCOUNTS),
+        ("Turn off Microsoft Defender Firewall", limits.PROTECTION),
+        ("Protection en temps réel", limits.PROTECTION),
+        ("Virus & threat protection", limits.PROTECTION),
+    ],
+)
+def test_a_button_is_known_by_its_name_in_three_languages(name: str, reason: str) -> None:
+    assert limits.of_control(name) == reason
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Save",
+        "Next",
+        "Display",
+        "Repay later",
+        "Log",
+        "Design",
+        "Signature",
+        "Order by name",
+        "Paper",
+        "Checkbox",
+        "Trier par ordre",
+    ],
+)
+def test_a_word_that_only_looks_like_one_is_free(name: str) -> None:
+    assert limits.of_control(name) is None
+
+
+@pytest.mark.parametrize("name", ["Card number", "Numéro de carte", "CVV", "MM/YY", "رقم البطاقة"])
+def test_a_page_that_asks_for_a_card_is_not_written_on(name: str) -> None:
+    assert limits.of_page([control("edit", "Name"), control("edit", name, 1)]) == limits.MONEY
+    assert limits.of_page([control("text", name)]) is None
+
+
+@pytest.mark.parametrize(
+    ("app", "title"),
+    [
+        ("notepad", "messages.txt - Notepad"),
+        ("winword", "Inbox zero, a guide - Word"),
+        ("chrome", "Weather in Rabat - Google Chrome"),
+        ("mspaint", "passwords.png - Paint"),
+    ],
+)
+def test_the_name_of_a_file_closes_no_window(app: str, title: str) -> None:
+    assert limits.of_window(Window(1, title, app)) is None
+
+
+def test_every_arabic_word_is_written_the_way_names_are_compared() -> None:
+    """Names are compared without their small marks. A pattern that holds one would never match."""
+    patterns = [
+        found for module in (limits, desktop) for found in vars(module).values() if isinstance(found, re.Pattern)
+    ]
+    words = [word for found in patterns for word in re.findall(r"[\u0600-\u06ff]+", found.pattern)]
+    assert len(words) > 10 and [word for word in words if fold(word) != word] == []
