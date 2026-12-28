@@ -762,7 +762,7 @@ async def test_a_script_that_ends_on_a_value_shows_it(free: Nexus, code: str, pr
 @pytest.mark.parametrize(
     ("topic", "said"),
     [
-        ("memory", r"\d+% of the [\d.]+ GB of memory are used, [\d.]+ GB are free"),
+        ("memory", r"Memory is \d+% full, [\d.]+ GB of [\d.]+ GB are free"),
         ("network", r"The address of this computer on it is (?:\d+\.\d+\.\d+\.\d+|–)\."),
         ("uptime", r"has been on for \d+ h \d+ min"),
         ("system", r"This computer runs \w+.* on .+, with [\d.]+ GB of memory"),

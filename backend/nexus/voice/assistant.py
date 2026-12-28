@@ -1573,7 +1573,8 @@ class Assistant:
                 async for part in words:
                     before, text = text, f"{text} {part}".strip()
                     self._remember(text, language, keep)
-                    for piece, end in pieces(part):
+                    # Of an answer that is still being written, only the first sentence is waited for.
+                    for piece, end in pieces(part, 2 * _FIRST if before else _FIRST):
                         shown = f"{before} {part[:end]}".strip()
                         await ready.put((shown, *await self._engine.sound(piece, language.value)))
             except (VoiceError, SoundError) as error:
@@ -1873,42 +1874,34 @@ def question(steps: list[Any], language: Language, aloud: bool = False) -> str:
 _STOP = re.compile(r"(?<=[.!?…؟])\s+|\n+")
 # Where a clause ends: at a comma, and where somebody who says a long sentence takes a breath without one.
 _CLAUSE = re.compile(r"(?<=[,;:])\s+|\s+(?=(?:and|but|so|because|while|et|mais|donc|car|parce)\s)")
-# The first piece is what the user waits for. Making a sentence takes a moment however short it is, so a short
-# answer is one piece. A longer one begins with its first sentence, and a long first sentence with its first clause.
-_FIRST, _LONG, _ENOUGH, _JOINED = 40, 50, 16, 60
+# In letters, as they are heard. Nobody waits for more than the first piece. While one is heard the next is made, in two
+# thirds of the time it lasts where that is slow. So each may be half as long again as the one before it.
+_FIRST, _MOST, _ENOUGH = 40, 160, 16
 
 
-def pieces(text: str) -> list[tuple[str, int]]:
-    """What is said at a time, and where it ends in the text, so that the first is heard while the next is made."""
-    spans: list[list[int]] = []
+def _aloud(text: str) -> int:
+    """How many letters it takes to say this, about: every digit is a word."""
+    return len(text) + 4 * sum(map(str.isdigit, text))
+
+
+def pieces(text: str, room: int = _FIRST) -> list[tuple[str, int]]:
+    """What is said at a time, and where it ends in the text: sentences, or the clauses of a long one. `room` is how long
+    the first of them should be at most."""
+    stops = [*(found.end() for found in _STOP.finditer(text)), len(text)]
+    clauses = [found.end() for found in _CLAUSE.finditer(text)]
+    cut: list[tuple[str, int]] = []
     begin = 0
-    for cut in [*(found.end() for found in _STOP.finditer(text)), len(text)]:
-        if re.search(r"\w", text[begin:cut]):
-            spans.append([begin, cut])
-            begin = cut
-    if not spans:
-        return []
-    head, rest = spans[0], spans[1:]
-    clause = None
-    if head[1] - head[0] > _LONG:
-        clause = _CLAUSE.search(text, head[0] + _ENOUGH, head[1] - _ENOUGH)
-    if clause:
-        head, rest = [head[0], clause.end()], [[clause.end(), head[1]], *rest]
-    else:
-        while rest and len(text[head[0] : rest[0][1]].strip()) <= _FIRST:
-            head = [head[0], rest.pop(0)[1]]
-    joined = [head]
-    for begin, end in rest:
-        if len(joined) > 1 and len(text[joined[-1][0] : end].strip()) < _JOINED:
-            joined[-1][1] = end
-        else:
-            joined.append([begin, end])
-    ends = [begin + len(text[begin:end].rstrip()) for begin, end in joined]
-    ends[-1] = len(text)
-    said = [" ".join(text[begin:end].split()) for (begin, _), end in zip(joined, ends, strict=True)]
-    if clause and said[0][-1] not in ",;:":
-        said[0] += ","  # so that it does not sound like the end of the sentence
-    return list(zip(said, ends, strict=True))
+    while re.search(r"\w", text[begin:]):
+        ahead = [at for at in stops if re.search(r"\w", text[begin:at])]
+        fits = [at for at in ahead if _aloud(text[begin:at]) <= room]
+        inside = [at for at in clauses if begin + _ENOUGH <= at <= ahead[0] - _ENOUGH]
+        short = [at for at in inside if _aloud(text[begin:at]) <= room]
+        end = fits[-1] if fits else short[-1] if short else inside[0] if inside else ahead[0]
+        said = " ".join(text[begin:end].split())
+        # A clause that ends before an “and” would sound like the end of the sentence.
+        cut.append((said if end in stops or said[-1] in ",;:" else f"{said},", begin + len(text[begin:end].rstrip())))
+        begin, room = end, min(room * 3 // 2, _MOST)
+    return [*cut[:-1], (cut[-1][0], len(text))] if cut else []
 
 
 def unsaid(said: str, answer: str) -> str:

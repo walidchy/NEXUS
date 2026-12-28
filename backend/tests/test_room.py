@@ -218,7 +218,7 @@ async def test_a_whole_conversation_without_touching_anything(room: Room) -> Non
     # An order. No name, no click.
     room.say("What is consuming my RAM?")
     await room.until("hearing the question", lambda: "ram" in room.view.heard.lower(), 15)
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     await room.rests()
 
     # A second one, still without the name.
@@ -256,7 +256,7 @@ async def in_the_middle_of_an_answer(room: Room) -> None:
 async def answering(room: Room) -> None:
     sounds = len(room.loudspeaker.began)
     room.say("What is consuming my RAM?")
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     await asyncio.sleep(1.0)
     began, seconds = room.loudspeaker.began[sounds]
     assert began + seconds - time.monotonic() > 1.5, "it has to happen in the middle of a sentence"
@@ -279,7 +279,7 @@ async def test_its_name_stops_it_in_the_middle_of_a_sentence(room: Room, echo: f
     room.say("Open my downloads folder.")
     await room.until("opening the folder", lambda: any(path.endswith("Downloads") for path in room.host.opened), 20)
     await room.rests()
-    assert not any("of memory" in sentence for sentence in room.said[said:])
+    assert not any("Memory is" in sentence for sentence in room.said[said:])
 
 
 async def test_whoever_speaks_stops_it_and_it_goes_on_if_that_was_for_nobody(
@@ -366,7 +366,7 @@ async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room
     await room.rests()
 
     room.say("What is consuming my RAM?")
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     answer = room.view.said
     await room.rests()
     spoken = room.loudspeaker.seconds
@@ -438,7 +438,7 @@ async def test_called_again_in_an_open_conversation_it_shows_itself_and_answers_
     await room.rests()
 
     room.say("What is consuming my RAM?")
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     answer = room.first_sound_after(room.ended)
     await room.rests()
 
@@ -516,7 +516,7 @@ async def test_who_looks_for_a_word_is_not_cut_off_and_is_heard_while_it_works(
     room.air.add(room.air.person, first, begin)
     room.air.add(room.air.person, second, begin + len(first) + int(pause * RATE))
     ended = time.monotonic() + 0.1 + (len(first) + len(second)) / RATE + pause
-    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "of memory" in room.view.said, 20)
+    await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
     answer = room.first_sound_after(ended)
     await room.rests()
     chat = room.nexus.conversations.messages(room.view.conversation)
