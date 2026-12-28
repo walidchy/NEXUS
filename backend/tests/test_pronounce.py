@@ -36,7 +36,7 @@ will w ɪ l
 @pytest.fixture
 def say(tmp_path: Path) -> Pronunciation:
     listed = tmp_path / "words.txt"
-    listed.write_text(LISTED, encoding="utf-8")
+    listed.write_text(LISTED, encoding="utf-8", newline="\n")  # as it comes, on Windows too
     return Pronunciation(listed)
 
 
