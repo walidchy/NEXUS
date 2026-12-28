@@ -20,10 +20,11 @@ const port = 9333
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 const shell = (script: string): string => execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', maxBuffer: 32 << 20 })
 
-const child = spawn(program, [], {
-  env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
-  stdio: 'ignore',
-})
+// Asked for in the registry: a program that runs with the rights of an administrator, as on GitHub, does not listen to
+// the environment. It is taken back at the end.
+const KEY = 'HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'
+shell(`New-Item '${KEY}' -Force | Out-Null; Set-ItemProperty '${KEY}' -Name 'NEXUS.exe' -Value '--remote-debugging-port=${port}'`)
+const child = spawn(program, [], { stdio: 'ignore' })
 
 /** The processor time so far, in seconds, of the program and of everything it started, by what each one is for. */
 function used(): Record<string, number> {
@@ -88,7 +89,9 @@ async function connect(): Promise<Browser> {
     try {
       return await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
     } catch (error) {
-      if (turn > 60) throw error
+      if (turn < 60) continue
+      console.log(shell("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Select-Object -First 2 -ExpandProperty CommandLine"))
+      throw error
     }
   }
 }
@@ -158,4 +161,5 @@ try {
 } finally {
   writeFileSync('cost.json', JSON.stringify({ processors: cores, model: cpus()[0]?.model, results }, null, 2))
   child.kill()
+  shell(`Remove-ItemProperty '${KEY}' -Name 'NEXUS.exe' -ErrorAction SilentlyContinue`)
 }
