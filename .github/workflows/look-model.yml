@@ -1,0 +1,40 @@
+name: The model in the real Notepad
+on:
+  push:
+    branches: ['look/notepad*']
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 50
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PYTHONUTF8: '1'
+      NEXUS_HOME: ${{ github.workspace }}\backend\home
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - run: pip install -e ".[windows,dev]" pillow
+      - name: End the first questions of a new Windows
+        if: matrix.on == 'windows-11-arm'
+        run: |
+          Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 20
+      - name: Fetch the model the way the program does
+        run: python ../scripts/packs.py home/models mind-quick
+      - name: Give it the tasks in the real Notepad
+        run: python -m evals --builtin mind-quick --real --times 3 --out notepad.json
+        timeout-minutes: 35
+      - name: What it did
+        if: always()
+        run: python -c "import json; [print(one['id'], one['passed'], one['seconds'], *one['detail'], one['reply'], one['problem'], sep='\n   ') for one in json.load(open('notepad.json', encoding='utf-8'))['results']]"
