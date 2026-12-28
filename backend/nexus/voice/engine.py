@@ -30,6 +30,7 @@ from nexus.voice.darija import without_quotes
 from nexus.voice.ending import Ending, mended
 from nexus.voice.george import George
 from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
+from nexus.voice.owner import Owner
 from nexus.voice.wake import MODELS, Head, heads
 
 log = logging.getLogger(__name__)
@@ -136,6 +137,8 @@ class VoiceEngine:
         self._voice: Any = None
         self._george = George(downloads)
         self._ending = Ending()
+        # The voice it belongs to, if it was asked to learn it.
+        self.owner = Owner(downloads)
         self._heads: list[Head] | None = None
         self._notices: Any = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
@@ -196,6 +199,7 @@ class VoiceEngine:
             for hearing in self._hearings.values():
                 hearing.close()
         self._ending.close()
+        self.owner.release()
         with self._speaking:
             self._voice = None
             self._george.close()
