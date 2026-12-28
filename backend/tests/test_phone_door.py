@@ -87,6 +87,8 @@ async def giving(visit: Visit) -> FakePhone:
         ("/", "text/html; charset=utf-8"),
         ("/app.js", "text/javascript; charset=utf-8"),
         ("/core.js", "text/javascript; charset=utf-8"),
+        ("/talk.js", "text/javascript; charset=utf-8"),
+        ("/ear.js", "text/javascript; charset=utf-8"),
         ("/app.css", "text/css; charset=utf-8"),
         ("/manifest.webmanifest", "application/manifest+json"),
         ("/icon.svg", "image/svg+xml"),
@@ -107,16 +109,17 @@ async def test_the_page_is_served_with_strict_headers(visit: Visit, path: str, k
 
 
 async def test_the_page_says_nothing_about_the_computer_or_its_user(visit: Visit) -> None:
-    for path in ("/", "/app.js", "/core.js", "/app.css", "/manifest.webmanifest"):
+    for path in ("/", "/app.js", "/core.js", "/talk.js", "/app.css", "/manifest.webmanifest"):
         body = (await visit.client.get(path)).text
         assert "DESKTOP-Walid" not in body and visit.desk.link.door not in body
 
 
 async def test_the_page_has_no_code_in_it_that_the_policy_would_have_to_allow(visit: Visit) -> None:
     page = (await visit.client.get("/")).text
-    assert '<script src="/core.js" defer></script>\n<script src="/app.js" defer></script>' in page
-    assert page.count("<script") == 2 and "onclick" not in page and "style=" not in page and "<style" not in page
-    script = (await visit.client.get("/app.js")).text + (await visit.client.get("/core.js")).text
+    names = ("core", "talk", "app")
+    assert "\n".join(f'<script src="/{name}.js" defer></script>' for name in names) in page
+    assert page.count("<script") == 3 and "onclick" not in page and "style=" not in page and "<style" not in page
+    script = "".join([(await visit.client.get(f"/{name}.js")).text for name in (*names, "ear")])
     assert "innerHTML" not in script and "eval(" not in script and "document.write" not in script
     assert "extractable: false" in script or ", false, ['sign']" in script
 

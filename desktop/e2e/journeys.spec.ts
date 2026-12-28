@@ -612,3 +612,86 @@ test('a phone is added at the desk, gives orders, asks before a change, and is r
   await pocket.close()
   await safari?.close()
 })
+
+test('somebody talks with NEXUS on the phone: it listens, waits for the end, speaks, and listens again', async ({ request, browser }) => {
+  // No hearing and no voice are installed here, so what the computer hears and says is written into this test, and the
+  // microphone is a tone. What is tried is the page: when it listens, how a sentence ends, and when it stops.
+  test.skip(!networkInterfaces().some((card) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(card)), 'This machine has no address of a private network')
+  const headers = { authorization: `Bearer ${TOKEN}` }
+  const on = async (path: string, data?: object): Promise<PhoneLink> => (await (await request.post(`/api/phone${path}`, { headers, data })).json()) as PhoneLink
+  await on('/on')
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 15']
+  const pocket = await browser.newContext({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, ignoreHTTPSErrors: true })
+  const phone = await pocket.newPage()
+  await phone.goto((await on('/pairing')).pairing!.page)
+  await phone.getByLabel('A name for this phone').fill('Pocket')
+  await phone.getByRole('button', { name: 'Pair' }).click()
+  await expect(phone.getByRole('heading', { name: 'Look at your computer' })).toBeVisible()
+  await on('/pairing/answer', { yes: true, may: ['order'] })
+  const mic = phone.getByRole('button', { name: 'Talk to NEXUS' })
+  await expect(phone.getByLabel('Write to NEXUS')).toBeVisible()
+  await expect(mic).toBeHidden()
+
+  // Half a second of a tone, as the answer.
+  const sound = Buffer.alloc(44 + 24000)
+  sound.write('RIFF', 0)
+  sound.writeUInt32LE(sound.length - 8, 4)
+  sound.write('WAVEfmt ', 8)
+  sound.writeUInt32LE(16, 16)
+  sound.writeUInt16LE(1, 20)
+  sound.writeUInt16LE(1, 22)
+  sound.writeUInt32LE(24000, 24)
+  sound.writeUInt32LE(48000, 28)
+  sound.writeUInt16LE(2, 32)
+  sound.writeUInt16LE(16, 34)
+  sound.write('data', 36)
+  sound.writeUInt32LE(24000, 40)
+  for (let at = 0; at < 12000; at += 1) sound.writeInt16LE(Math.round(9000 * Math.sin(at / 9)), 44 + at * 2)
+  const asked: string[] = []
+  await pocket.route(/\/(listen|pause|speak|sound)(\/|$)/, async (route) => {
+    const [, way, , last] = new URL(route.request().url()).pathname.split('/')
+    asked.push(way === 'speak' ? `speak ${route.request().postDataBuffer()?.length ?? 0} bytes` : way === 'sound' ? `sound ${last}` : String(way))
+    if (way === 'sound' && last === '0') return route.fulfill({ body: sound, contentType: 'application/octet-stream' })
+    const said = { listen: { state: 'ready' }, pause: { heard: 'What is using my memory?', wait: 0.9 }, speak: { state: 'taken', heard: 'What is using my memory?' }, sound: { state: 'over' } }
+    return route.fulfill({ json: said[way as keyof typeof said] })
+  })
+  await phone.evaluate(() => {
+    const page = window as unknown as { microphones: MediaStream[]; take: (news: object, whole: boolean) => void }
+    page.microphones = []
+    navigator.mediaDevices.getUserMedia = async () => {
+      const room = new AudioContext()
+      const [way, voice, height] = [room.createMediaStreamDestination(), room.createOscillator(), room.createGain()]
+      voice.frequency.value = 300
+      height.gain.value = 0
+      if (!page.microphones.length) height.gain.setValueAtTime(0.3, room.currentTime + 0.4).setValueAtTime(0, room.currentTime + 1.6)
+      voice.connect(height).connect(way)
+      voice.start()
+      page.microphones.push(way.stream)
+      return Promise.resolve(way.stream)
+    }
+    page.take({ hears: true }, false)
+  })
+  const open = (): Promise<boolean[]> => phone.evaluate(() => (window as unknown as { microphones: MediaStream[] }).microphones.map((stream) => stream.getTracks().some((track) => track.readyState === 'live')))
+
+  const talk = phone.getByRole('region', { name: 'Talking with NEXUS' })
+  await mic.click()
+  await expect(talk.getByText('Listening')).toBeVisible()
+  await expect(phone.getByLabel('Write to NEXUS')).toBeHidden()
+  await accessible(phone)
+  // The words are on the screen as soon as somebody pauses. The sound goes to the computer once: nothing was said since.
+  await expect(talk.getByText('What is using my memory?')).toBeVisible()
+  await expect(talk.getByText('Speaking')).toBeVisible()
+  expect(await open()).toEqual([false])
+  // It listens again by itself. Nobody says anything, so the talk is over, and the microphone is closed.
+  await expect(talk.getByText('Listening')).toBeVisible()
+  expect(await open()).toEqual([false, true])
+  await expect(talk).toBeHidden({ timeout: 12_000 })
+  expect(await open()).toEqual([false, false])
+  expect(asked).toEqual(['listen', 'pause', 'speak 0 bytes', 'sound 0', 'sound 1'])
+  // Where something is written, the same button sends it.
+  await phone.getByLabel('Write to NEXUS').fill('hello')
+  await expect(mic).toBeHidden()
+  await expect(phone.getByRole('button', { name: 'Send' })).toBeVisible()
+  await pocket.close()
+  for (const { id } of (await on('/off')).phones) await request.delete(`/api/phone/phones/${id}`, { headers })
+})

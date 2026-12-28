@@ -175,7 +175,7 @@ class Room:
             Lines(),
         )
         self.listener, self.claps = Detector(CALL), Detector(CLAPS)
-        self.engine.reads = nexus.operator.reads
+        self.engine.reads, self.engine.begun = nexus.operator.reads, nexus.operator.begun
         self.assistant = Assistant(
             nexus.bus,
             nexus.settings,
@@ -1673,6 +1673,7 @@ async def test_a_pause_does_not_end_a_sentence(room: Room, slow: Any) -> None:
         ("open Chrome", 0.6, 0.9),
         ("open Chrome", 0.1, 1.3),  # a voice that hangs, though the order is whole
         ("open Chrome and", 0.95, 2.9),  # nobody ends with “and”
+        ("create a folder", 0.95, 2.9),  # an order that does not say yet what it is about
         ("open Chrome, safi", 0.1, 0.6),  # “safi”: I am done
         ("stop", 0.1, 0.6),  # a word for NEXUS itself needs no patience
         ("tell me about the history of", 0.95, 2.9),

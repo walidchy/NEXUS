@@ -183,6 +183,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Pour ça, il faut un oui sur l'ordinateur.",
         "Hadi khassha iyeh mn l-PC.",
     ),
+    "phone.touch": (
+        "A word is not enough for this one. Touch yes on the phone.",
+        "Un mot ne suffit pas pour ça. Touche oui sur le téléphone.",
+        "Hadi ma kafiahach lklma, khassek twerrek 3la iyeh f tilifoun.",
+    ),
     "phone.screen": (
         "Reading the screen is turned off, and it is turned on at the computer only.",
         "La lecture de l'écran est désactivée, et ne s'active que sur l'ordinateur.",

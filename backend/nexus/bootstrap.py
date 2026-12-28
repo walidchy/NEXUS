@@ -47,6 +47,7 @@ from nexus.phone.network import Network
 from nexus.phone.orders import Orders
 from nexus.phone.parcels import Parcels
 from nexus.phone.sight import Sight
+from nexus.phone.speech import Speech
 from nexus.providers import LanguageModel, Mind
 from nexus.security import AuditTrail, Policy
 from nexus.security.secrets import SecretStore
@@ -274,7 +275,7 @@ def build(
     operator = Operator(box, planner, runner, mind, briefing, conversations, plans, audit, bus, agent)
     automations = operator.automations = Automations(database, bus, operator, briefing, notifications, audit, settings)
     voice = VoiceEngine(downloads, settings)
-    voice.reads = operator.reads
+    voice.reads, voice.begun = operator.reads, operator.begun
     shell = Shell()
     # Whoever goes to the computer because the phone sent them there finds the question in front of them.
     runner.on_desk = lambda: shell.summon("overlay")
@@ -291,7 +292,10 @@ def build(
         recorder=recorder,
     )
     orders, parcels = Orders(operator, runner, conversations, audit), Parcels(box.places.home / "Downloads")
-    sight = Sight(monitor, runner, operator, assistant, conversations, orders.thread, parcels.offers)
+    speech = Speech(voice, settings, operator, runner, orders, assistant)
+    sight = Sight(
+        monitor, runner, operator, assistant, conversations, orders.thread, parcels.offers, lambda: speech.hears
+    )
     phone = PhoneLink(
         SettingsTable(database),
         Phones(database),
@@ -302,6 +306,7 @@ def build(
         sight.now,
         orders,
         parcels,
+        speech,
         network,
         tray=shell.phone,
     )

@@ -333,6 +333,15 @@ class Assistant:
             self._last_word = float("inf")
             await asyncio.to_thread(self._engine.release)
 
+    def expect(self) -> None:
+        """Somebody is about to speak to NEXUS somewhere else, on a phone. What that needs is read meanwhile."""
+        self.lent()
+        self._warm_soon()
+
+    def lent(self) -> None:
+        """The large models serve a phone. They leave the memory a while after that, as after a conversation here."""
+        self._last_word = self._clock()
+
     # -- the microphone -----------------------------------------------------------------------
 
     @property
@@ -760,7 +769,8 @@ class Assistant:
         """The silence after which this is finished. A word for NEXUS itself needs none, and neither does its name."""
         if not verdict.order or verdict.word is not None or without_done(text)[1]:
             return AT_ONCE
-        return patience(chance, verdict.order, self._engine.reads(verdict.order))
+        order = verdict.order
+        return patience(chance, order, self._engine.reads(order), self._engine.begun(order))
 
     def _take_turn(self, now: float) -> None:
         """The silence has been long enough: what was said is finished, and NEXUS takes its turn."""

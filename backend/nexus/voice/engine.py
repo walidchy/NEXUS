@@ -27,7 +27,7 @@ from nexus.infrastructure.downloads import Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice import george
 from nexus.voice.darija import in_arabic_script
-from nexus.voice.ending import Ending
+from nexus.voice.ending import Ending, mended
 from nexus.voice.george import George
 from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
 from nexus.voice.wake import MODELS, Head, heads
@@ -129,6 +129,8 @@ class VoiceEngine:
         self._heads: list[Head] | None = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
         self.reads: Callable[[str], bool] = lambda text: True
+        # Whether it is one that does not say yet what it is about.
+        self.begun: Callable[[str], bool] = lambda text: False
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
         self._sounds: OrderedDict[tuple[str, str, str, float], tuple[np.ndarray, int]] = OrderedDict()
         self._kept = threading.Lock()
@@ -204,7 +206,7 @@ class VoiceEngine:
     def _transcribe(self, samples: np.ndarray, name: str) -> Heard:
         with self._hearing:
             text = self._load_ears().read(samples, name)
-        text = text if re.search(r"\w", text) else ""
+        text = mended(text, self.begun) if re.search(r"\w", text) else ""
         # One word in Arabic letters is enough: nobody mixes them into a sentence that is French or English.
         language = Language.DARIJA if is_arabic(text) else language_of(text)
         return Heard(text, language.value, round(len(samples) / RATE, 2))

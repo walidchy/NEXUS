@@ -30,6 +30,7 @@ from nexus.phone.network import Card, Network
 from nexus.phone.orders import Orders
 from nexus.phone.pairing import Pairing, Request
 from nexus.phone.parcels import Declined, Parcels
+from nexus.phone.speech import Speech
 from nexus.phone.welcome import Welcome
 from nexus.security.audit import AuditTrail
 from nexus.security.secrets import SecretStore
@@ -232,6 +233,7 @@ class PhoneLink:
         sight: Callable[[str, frozenset[str]], dict[str, Any]],
         orders: Orders,
         parcels: Parcels,
+        speech: Speech,
         network: Network | None = None,
         computer: str | None = None,
         listen: Listen = listen,
@@ -240,7 +242,7 @@ class PhoneLink:
         self._table, self.phones, self._secrets, self.bus = table, phones, secrets, bus
         self._audit, self._notifications = audit, notifications
         # What a phone is shown, by its id and what it may do. And how it gives an order.
-        self.sight, self.orders, self.parcels = sight, orders, parcels
+        self.sight, self.orders, self.parcels, self.speech = sight, orders, parcels, speech
         # Files that have come and are not told of yet, by the phone they came from.
         self._came: dict[str, list[Path]] = {}
         self._soon: dict[str, asyncio.TimerHandle] = {}

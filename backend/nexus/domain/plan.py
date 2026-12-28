@@ -81,6 +81,8 @@ class Origin(BaseModel):
     automation: str | None = None
     # The phone it was written on. What it may say yes to is chosen for each of them.
     phone: str = ""
+    # It was spoken. The answer is a few words that are read aloud, and a yes that was only said allows less.
+    aloud: bool = False
 
 
 class Step(BaseModel):

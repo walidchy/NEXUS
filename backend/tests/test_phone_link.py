@@ -14,6 +14,7 @@ from nexus.infrastructure.database.repositories import Notifications, Phones, Se
 from nexus.phone.identity import Identity
 from nexus.phone.link import PHONES, LinkError, May, PhoneLink
 from nexus.phone.parcels import Parcels
+from nexus.phone.speech import Said
 from nexus.security.audit import AuditTrail
 from nexus.security.secrets import SecretStore
 from tests.fakes import HOME, OFFICE, FakeListen, FakeNetwork, FakePhone
@@ -29,7 +30,7 @@ class NoOrders:
         self.came: list[tuple[str, list[str]]] = []
         self.problem: Exception | None = None
 
-    async def give(self, phone: dict[str, Any], order: str, text: str) -> None:
+    async def give(self, phone: dict[str, Any], order: str, text: str, aloud: bool = False) -> None:
         self.given.append((phone["name"], order, text))
         if self.problem:
             raise self.problem
@@ -47,6 +48,32 @@ class NoOrders:
         self.came.append((phone["name"], [file.name for file in files]))
 
 
+class NoSpeech:
+    """Hears what a test has decided that it hears."""
+
+    def __init__(self) -> None:
+        self.hears, self.expected = True, 0
+        self.said = Said("open the report", None, 1.2)
+        self.sounds: list[tuple[str, str, int, int]] = []
+        self.parts: list[bytes] = []
+        self.problem: Exception | None = None
+
+    def expect(self) -> None:
+        self.expected += 1
+
+    async def heard(self, phone: str, order: str, sound: bytes, rate: int) -> Said:
+        self.sounds.append((phone, order, len(sound), rate))
+        if self.problem:
+            raise self.problem
+        return self.said
+
+    def last(self, phone: str, order: str) -> Said | None:
+        return self.said if any(known[:2] == (phone, order) for known in self.sounds) else None
+
+    async def piece(self, phone: str, order: str, number: int) -> bytes | str:
+        return self.parts[number] if number < len(self.parts) else "over"
+
+
 class Desk:
     """Everything a link needs, with nothing of a real computer in it."""
 
@@ -59,6 +86,7 @@ class Desk:
         self.orders = NoOrders()
         self._folder = tempfile.TemporaryDirectory(prefix="nexus-phone-")
         self.parcels = Parcels(Path(self._folder.name) / "Downloads")
+        self.speech = NoSpeech()
         self.tray: list[tuple[bool, int]] = []
         self.link = self.start()
 
@@ -74,6 +102,7 @@ class Desk:
             lambda _phone, may: {**self.picture, "orders": "order" in may},
             self.orders,  # type: ignore[arg-type]
             self.parcels,
+            self.speech,  # type: ignore[arg-type]
             network=self.network,
             computer="DESKTOP-Walid",
             listen=self.listen,

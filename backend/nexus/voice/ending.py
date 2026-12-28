@@ -10,6 +10,7 @@ the picture of sound that Whisper uses, which is made here with numpy.
 
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -121,6 +122,12 @@ _MAY_ASK_FOR_MORE = _words(
     le la les a en comme qui quand avec sans pour par dans sur sous chez vers son tu il elle on nous vous est sont puis plus
     fi wa7ed wahed ana لي واحد أنا انا"""
 )
+# Words with which a sentence goes on after a pause. A name that follows one keeps its capital letter.
+_GOES_ON = _words(
+    """called named with on in for to from of about and the a my
+    appelé appelée appele appelee nommé nommée nomme nommee qui avec sur dans pour de du des le la les un une mon ma
+    smito smitou smiytha b f l mn dyal"""
+)
 # “…, safi” says that one is done. It ends what comes before it, and is not part of the order.
 _DONE = re.compile(r"(?i)[\s,.،]+(?:safi|safy|saafi|صافي|صافى)\W*$")
 
@@ -141,13 +148,28 @@ def hangs(text: str) -> Literal["no", "perhaps", "yes"]:
     return "yes" if last & _ASK_FOR_MORE else "perhaps" if last & _MAY_ASK_FOR_MORE else "no"
 
 
-def patience(chance: float | None, text: str, whole: bool) -> float:
+def mended(text: str, begun: Callable[[str], bool]) -> str:
+    """“Create a folder. Called Work.” The hearing writes a full stop at every pause. After an order that does not say yet
+    what it is about there is none: whoever paused there was still in the middle of the sentence."""
+    first, *rest = re.split(r"(?<=[.!?…؟])\s+", text)
+    whole = [first]
+    for part in rest:
+        if begun(whole[-1]):
+            word = part.split()[0]
+            small = word.casefold() if fold(word) in _GOES_ON else word
+            whole[-1] = f"{whole[-1].rstrip(' .!?…؟')} {small}{part[len(word) :]}"
+        else:
+            whole.append(part)
+    return " ".join(whole)
+
+
+def patience(chance: float | None, text: str, whole: bool, begun: bool = False) -> float:
     """How long the silence has to be before this sentence is taken as finished. `whole` is an order that can be read
-    to its last word."""
+    to its last word, and `begun` one that does not say yet what it is about: “create a folder”."""
     if without_done(text)[1]:
         return AT_ONCE
     open_end = hangs(text)
-    if open_end == "yes":
+    if open_end == "yes" or begun:
         return _HANGS
     if chance is None:
         return _WHOLE if whole else _OPEN if open_end == "perhaps" else _UNKNOWN

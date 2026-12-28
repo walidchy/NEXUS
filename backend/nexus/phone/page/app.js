@@ -306,6 +306,10 @@ function draw() {
   $('power').hidden = !may.includes('power')
   $('no-power').hidden = !$('power').hidden
   $('attach').hidden = !may.includes('files')
+  $('app').toggleAttribute('data-hears', Boolean(orders && picture.hears && canTalk()))
+  $('how').textContent = $('app').hasAttribute('data-hears') ? 'Write or speak' : 'Write'
+  if (talk && !$('app').hasAttribute('data-hears')) leave()
+  offer()
   $('where').textContent = picture.computer
 
   const colour = phase === 'awaiting_approval' ? 'asks' : !orders && (voice === 'error' || phase === 'failed') ? 'wrong' : 'calm'
@@ -342,6 +346,7 @@ function draw() {
   place($('asks'), orders ? asks : [], (ask) => `${ask.plan} ${ask.step} ${ask.seal}`, buildAsk, fillAsk)
   place($('ready'), picture.ready || [], (file) => file.id, buildReady, fillReady)
   drawEnd()
+  drawTalk()
   settle()
 }
 
@@ -469,7 +474,15 @@ function grow() {
   const field = $('text')
   field.style.height = 'auto'
   field.style.height = `${field.scrollHeight + 2}px`
-  $('send').disabled = !field.value.trim()
+  offer()
+}
+
+/** One button at the end of the line: it sends what was written, and where nothing is, it listens. */
+function offer() {
+  const empty = !$('text').value.trim()
+  $('send').disabled = empty
+  $('mic').hidden = !talk && !(empty && $('app').hasAttribute('data-hears'))
+  $('send').hidden = !$('mic').hidden
 }
 
 // -- files ------------------------------------------------------------------------------------------
@@ -662,7 +675,7 @@ function buildAsk() {
     node.dataset.said = yes ? 'yes' : 'no'
     const { plan, step, seal } = node.ask
     const answer = await send('/answer', { plan, step, seal, yes })
-    if (answer === 200 || answer === 410) return
+    if (answer === 200 || answer === 410) return goOn()
     // It did not arrive, or it is not for a phone to say. The question stays, with the reason.
     delete node.dataset.said
     if (answer === 403) node.dataset.here = 'false'
@@ -794,6 +807,7 @@ async function watch() {
 }
 
 function rest() {
+  leave()
   // In a pocket the phone does not stay connected, and the computer shows that nobody is watching.
   if (watching) watching.abort()
 }
@@ -818,6 +832,7 @@ async function forget() {
 
 /** Nothing of the computer stays on the page of a phone that is not paired with it. */
 function alone() {
+  leave()
   picture = {}
   mine = []
   sending = []
@@ -868,6 +883,8 @@ function furnish() {
   $('power').replaceChildren(...power)
   $('ends-no').addEventListener('click', () => give('Cancel the shut down'))
   $('attach').addEventListener('click', () => $('files').click())
+  $('mic').addEventListener('click', touch)
+  $('leave').addEventListener('click', leave)
   $('files').addEventListener('change', pick)
   setInterval(() => picture.ends && drawEnd(), 1000)
   const view = window.visualViewport

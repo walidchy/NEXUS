@@ -23,8 +23,10 @@ from starlette.types import Receive, Scope, Send
 from nexus.phone import messages
 from nexus.phone.pairing import Refused
 from nexus.phone.parcels import PIECE, Declined, Way
+from nexus.phone.speech import LONGEST, RATES
 from nexus.security.limits import RateLimiter
 from nexus.security.policy import AtTheDesk, Mismatch
+from nexus.voice.hearing import VoiceError
 
 if TYPE_CHECKING:
     from nexus.phone.link import PhoneLink
@@ -64,6 +66,8 @@ _FILES = {
     "/": "index.html",
     "/app.js": "app.js",
     "/core.js": "core.js",
+    "/ear.js": "ear.js",
+    "/talk.js": "talk.js",
     "/app.css": "app.css",
     "/manifest.webmanifest": "manifest.webmanifest",
     "/icon.svg": "icon.svg",
@@ -80,7 +84,7 @@ _ALWAYS = [
     (b"content-security-policy", _POLICY.encode()),
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
-    (b"permissions-policy", b"camera=(), geolocation=(), microphone=(), payment=(), usb=()"),
+    (b"permissions-policy", b"camera=(), geolocation=(), microphone=(self), payment=(), usb=()"),
 ]
 
 
@@ -168,6 +172,8 @@ class Door:
         self._calls = RateLimiter(per_second=4, burst=30)
         self._pairings = RateLimiter(per_second=0.5, burst=8)
         self._orders = RateLimiter(per_second=0.5, burst=10)
+        # Reading what was said takes the processor a moment.
+        self._pauses = RateLimiter(per_second=1, burst=6)
         # A large file is many messages. At home they come as fast as the Wi-Fi carries them.
         self._parts = RateLimiter(per_second=20, burst=60)
         self._streams: dict[str, int] = {}
@@ -176,17 +182,21 @@ class Door:
             ("POST", "/pair/wait"): self._wait,
             ("GET", "/state"): self._state,
             ("POST", "/order"): self._order,
+            ("POST", "/listen"): self._listen,
             ("POST", "/answer"): self._say_yes_or_no,
             ("POST", "/stop"): self._stop,
             ("POST", "/file"): self._file,
             ("POST", "/taken"): self._taken,
             ("POST", "/bye"): self._bye,
         }
-        # The few whose path says which file it is about, and which piece of it.
-        self._pieces: dict[str, tuple[re.Pattern[str], Callable[..., Awaitable[dict[str, Any] | bytes]]]] = {
-            "POST": (re.compile(rf"/file/({_KEY})/(0|[1-9]\d{{0,3}})"), self._piece),
-            "GET": (re.compile(r"/ready/(file_[0-9a-f]{12})/(0|[1-9]\d{0,3})"), self._ready),
-        }
+        # The few whose path says which file or which order it is about, and which piece of it.
+        self._pieces: list[tuple[str, re.Pattern[str], Callable[..., Awaitable[dict[str, Any] | bytes]]]] = [
+            ("POST", re.compile(rf"/file/({_KEY})/(0|[1-9]\d{{0,3}})"), self._piece),
+            ("GET", re.compile(r"/ready/(file_[0-9a-f]{12})/(0|[1-9]\d{0,3})"), self._ready),
+            ("POST", re.compile(rf"/pause/({_KEY})/({'|'.join(map(str, RATES))})"), self._pause),
+            ("POST", re.compile(rf"/speak/({_KEY})/({'|'.join(map(str, RATES))})"), self._speak),
+            ("GET", re.compile(rf"/sound/({_KEY})/(0|[1-9]\d{{0,2}})"), self._sound),
+        ]
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -212,7 +222,8 @@ class Door:
             raise _Refusal(403, "origin")
         if headers.get("sec-fetch-site", "same-origin") not in {"same-origin", "none"}:
             raise _Refusal(403, "origin")
-        piece = self._pieces[method][0].fullmatch(path) if method in self._pieces else None
+        found = ((way, asked.fullmatch(path)) for wanted, asked, way in self._pieces if wanted == method)
+        way, piece = next((pair for pair in found if pair[1]), (None, None))
         if not (self._parts if piece else self._calls).allow(address):
             raise _Refusal(429, "slow")
         if scope.get("query_string"):
@@ -224,8 +235,8 @@ class Door:
             await self._stream(scope, receive, send, address)
         elif (method, path) in self._asks:
             await _reply(send, 200, await self._asks[method, path](scope, receive, address))
-        elif piece:
-            said = await self._pieces[method][1](scope, receive, address, piece[1], int(piece[2]))
+        elif way and piece:
+            said = await way(scope, receive, address, piece[1], int(piece[2]))
             if isinstance(said, bytes):
                 await _send(send, 200, b"application/octet-stream", said)
             else:
@@ -307,6 +318,61 @@ class Door:
             log.exception("An order from a phone could not be taken")
             raise _Refusal(500, "failed") from None
         return {"state": "taken"}
+
+    async def _listen(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
+        """Somebody begins to speak on this phone. Until the order is here, the hearing is read from the disk."""
+        self._known(scope, address, await _body(scope, receive), may="order")
+        self._link.speech.expect()
+        return {"state": "ready"}
+
+    async def _pause(self, scope: Scope, receive: Receive, address: str, order: str, rate: int) -> dict[str, Any]:
+        """Whoever speaks into the phone fell silent. They are shown what was heard so far, and the phone is told how long
+        the silence has to be before that was the whole sentence."""
+        self._expected(scope, "order")
+        body = await _body(scope, receive, LONGEST)
+        id = str(self._known(scope, address, body, may="order")["id"])
+        if not self._pauses.allow(id):
+            raise _Refusal(429, "slow")
+        try:
+            said = await self._link.speech.heard(id, order, body, rate)
+        except VoiceError:
+            raise _Refusal(503, "deaf") from None
+        return {"heard": said.text[:MAX_ORDER], "wait": said.wait}
+
+    async def _speak(self, scope: Scope, receive: Receive, address: str, order: str, rate: int) -> dict[str, Any]:
+        """An order that was spoken into the phone. Without a sound, what it said until its last pause was all of it."""
+        self._expected(scope, "order")
+        body = await _body(scope, receive, LONGEST)
+        phone = self._known(scope, address, body, may="order")
+        id, speech = str(phone["id"]), self._link.speech
+        if not self._orders.allow(id):
+            raise _Refusal(429, "slow")
+        try:
+            said = await speech.heard(id, order, body, rate) if body else speech.last(id, order)
+            if said is None or not said.text or said.word == "quiet":
+                return {"state": "nothing"}
+            if said.word in {"sleep", "away"}:
+                # It ends this conversation. The NEXUS at the desk is not sent to sleep with it.
+                return {"state": "bye"}
+            await self._link.orders.give(phone, order, said.text[:MAX_ORDER], aloud=True)
+        except VoiceError:
+            raise _Refusal(503, "deaf") from None
+        except Exception:
+            log.exception("An order that was spoken into a phone could not be taken")
+            raise _Refusal(500, "failed") from None
+        return {"state": "taken", "heard": said.text[:MAX_ORDER]}
+
+    async def _sound(
+        self, scope: Scope, receive: Receive, address: str, order: str, number: int
+    ) -> dict[str, Any] | bytes:
+        """The next words of the answer to an order that was spoken."""
+        phone = self._known(scope, address, may="order")
+        try:
+            said = await self._link.speech.piece(str(phone["id"]), order, number)
+        except VoiceError as error:
+            log.warning("An answer could not be read to a phone: %s", error)
+            return {"state": "over"}
+        return said if isinstance(said, bytes) else {"state": said}
 
     async def _say_yes_or_no(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
         body = await _body(scope, receive)

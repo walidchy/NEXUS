@@ -45,7 +45,7 @@ from nexus.infrastructure.database.repositories import Conversations, Plans
 from nexus.providers import Mind
 from nexus.providers.base import Turn
 from nexus.security.audit import AuditTrail
-from nexus.security.policy import Approval, AtTheDesk, Mismatch
+from nexus.security.policy import Approval, AtTheDesk, Mismatch, NeedsAHand
 from nexus.security.redaction import redact
 from nexus.tools.base import Toolbox, ToolError
 from nexus.voice.commands import command_of
@@ -193,6 +193,11 @@ class Operator:
         reading = Grammar(self.catalogue()).read(text)
         return bool(reading.goals) and not reading.unclear
 
+    def begun(self, text: str) -> bool:
+        """Whether it is an order that lacks what it is about: “create a folder”, “play”. Whoever pauses there goes on."""
+        reading = Grammar(self.catalogue()).read(text)
+        return not reading.goals and {item.reason for item in reading.unclear} in ({"no_target"}, {"no_song"})
+
     def meant(self, text: str) -> Literal["an order", "a question", ""]:
         """What a sentence without its name is to NEXUS: an order that the grammar reads, a question or a request that
         only a model can take, or nothing at all."""
@@ -307,11 +312,13 @@ class Operator:
         device: str = "",
         instead_of: Reply | None = None,
         phone: str = "",
+        aloud: bool = False,
     ) -> Reply:
-        """`phone` is the one it came from, and `device` its name. `instead_of` is what the first half of this sentence
-        led to, when it was taken for all of it: that ends, and its line in the conversation gets the whole sentence."""
+        """`phone` is the one it came from, `device` its name, and `aloud` says that it was spoken there. `instead_of` is
+        what the first half of this sentence led to, when it was taken for all of it: that ends, and its line in the
+        conversation gets the whole sentence."""
         text, away = plain(text).strip(), channel == "phone"
-        origin = Origin(channel=channel, phone=phone)
+        origin = Origin(channel=channel, phone=phone, aloud=aloud or channel == "voice")
         if channel != "voice" and (answered := self._answered(text, conversation, origin, device)):
             return answered
         half = await self._take_back(instead_of) if instead_of else None
@@ -351,7 +358,7 @@ class Operator:
         origin: Origin,
     ) -> Reply:
         """`said` is the line in the conversation that holds the request."""
-        chat, spoken, away = str(said["conversation"]), origin.channel == "voice", origin.channel == "phone"
+        chat, spoken, away = str(said["conversation"]), origin.aloud, origin.channel == "phone"
         offered, self._offered = self._offered, None
         if offered and offered.chat == chat and time.monotonic() < offered.until:
             word = command_of(text)
@@ -410,7 +417,7 @@ class Operator:
         waiting = [plan for plan in self._runner.active if plan.waiting and conversation in {None, plan.conversation}]
         if len(waiting) != 1:
             return None
-        plan, at_desk = waiting[0], False
+        plan, missing = waiting[0], ""
         said = self._say("user", plan.conversation, text, plan.language, origin.channel, _from(device))
         for step in plan.waiting:
             approval = Approval(
@@ -419,15 +426,20 @@ class Operator:
                 channel="phone" if origin.channel == "phone" else "screen",
                 phone=origin.phone,
                 device=device,
+                aloud=origin.aloud,
             )
             try:
                 self._runner.answer(plan.id, step.id, approval)
             except AtTheDesk:
-                at_desk = True
+                missing = "phone.at_desk"
+            except NeedsAHand:
+                missing = "phone.touch"
             except Mismatch:
                 log.info("The step was answered on the screen at the same moment")
-        if at_desk:
-            said = self._say("nexus", plan.conversation, say("phone.at_desk", plan.language), plan.language)
+        if missing:
+            # The question is still open. All there is to tell is why this yes did not count.
+            said = self._say("nexus", plan.conversation, say(missing, plan.language), plan.language)
+            return Reply(conversation=plan.conversation, message=said, phase=self.lifecycle.phase)
         return Reply(conversation=plan.conversation, message=said, plan=public(plan), phase=self.lifecycle.phase)
 
     async def _aside(self, chat: str, goals: list[Goal], text: str, language: Language, origin: Origin) -> Reply:
@@ -604,7 +616,7 @@ class Operator:
         )
         self._latest = plan
         self._context[chat] = replace(self._context.get(chat, Context()), by_model=True)
-        self._start(self._think(plan, origin.channel == "voice"), f"task {plan.id}")
+        self._start(self._think(plan, origin.aloud), f"task {plan.id}")
         await asyncio.sleep(0)  # the task is registered before anyone can ask about it
         return Reply(conversation=chat, message=said, plan=public(plan), phase=self.lifecycle.phase)
 
@@ -661,7 +673,7 @@ class Operator:
         self.enter(Phase.PLANNING)
         plan = await asyncio.to_thread(self._planner.plan, text, chat, language, goals, unclear, origin, approved)
         if not plan.steps:
-            return await self._cannot(chat, text, plan.unclear, language, origin.channel == "voice")
+            return await self._cannot(chat, text, plan.unclear, language, origin.aloud)
         waiting = any(step.decision == "ask" for step in plan.steps)
         missed = [self.explain(item, language) for item in plan.unclear]
         # That it begins needs no words: the plan is there to be seen. A question does.

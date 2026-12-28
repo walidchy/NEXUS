@@ -42,11 +42,11 @@ class Orders:
         last = self._conversations.last(chat)
         return last[0] if last and last[1] > stamp(now() - FRESH) else None
 
-    async def give(self, phone: dict[str, Any], order: str, text: str) -> None:
-        """One order. `order` is the name the phone gave it, by which a second copy is known."""
+    async def give(self, phone: dict[str, Any], order: str, text: str, aloud: bool = False) -> None:
+        """One order. `order` is the name the phone gave it, by which a second copy is known. `aloud`: it was spoken."""
         key = (str(phone["id"]), order)
         if key not in self._given:
-            self._given[key] = asyncio.create_task(self._submit(phone, text), name=f"order of {phone['id']}")
+            self._given[key] = asyncio.create_task(self._submit(phone, text, aloud), name=f"order of {phone['id']}")
             while len(self._given) > _REMEMBERED:
                 self._given.popitem(last=False)
         try:
@@ -57,11 +57,18 @@ class Orders:
             self._given.pop(key, None)
             raise
 
-    async def _submit(self, phone: dict[str, Any], text: str) -> Reply:
+    def reply(self, phone: str, order: str) -> Reply | None:
+        """What an order of this phone led to, once it was taken."""
+        given = self._given.get((phone, order))
+        return given.result() if given and given.done() and not given.cancelled() and not given.exception() else None
+
+    async def _submit(self, phone: dict[str, Any], text: str, aloud: bool) -> Reply:
         id, name = str(phone["id"]), str(phone["name"])
-        self._audit.write("phone.order", {"phone": id, "name": name, "request": str(redact(text))[:200]})
+        said = {"phone": id, "name": name, "request": str(redact(text))[:200]}
+        self._audit.write("phone.order", {**said, "spoken": True} if aloud else said)
         # It goes on where this phone was, or else where the computer was a moment ago: "stop it" is about that.
-        reply = await self._operator.submit(text, self.thread(id) or self._fresh(), "phone", name, phone=id)
+        chat = self.thread(id) or self._fresh()
+        reply = await self._operator.submit(text, chat, "phone", name, phone=id, aloud=aloud)
         self._threads[id] = reply.conversation
         return reply
 

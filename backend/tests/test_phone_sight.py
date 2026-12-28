@@ -140,7 +140,19 @@ async def test_a_phone_that_gives_orders_reads_whole_answers_with_their_lines(ne
     )
     nexus.conversations.add(chat, "nexus", "word " * 1200)
     picture = _sight(nexus).now(PHONE["id"], MAY)
-    assert set(picture) == {"computer", "orders", "voice", "phase", "vitals", "plans", "said", "may", "writing", "ends"}
+    assert set(picture) == {
+        "computer",
+        "orders",
+        "voice",
+        "phase",
+        "vitals",
+        "plans",
+        "said",
+        "may",
+        "writing",
+        "ends",
+        "hears",
+    }
     asked, answer, long = picture["said"]
     assert (asked["by"], asked["text"]) == ("user", "how do I make tea?") and asked["id"].startswith("msg_")
     assert answer["text"].startswith("Tea\n\n1. Boil water.\n2. Wait 4 minutes.\n\nThe token is")

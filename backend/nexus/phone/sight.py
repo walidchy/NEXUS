@@ -67,10 +67,11 @@ class Sight:
         conversations: Conversations,
         thread: Callable[[str], str | None] = lambda _phone: None,
         offers: Callable[[str], list[Offer]] = lambda _phone: [],
+        hears: Callable[[], bool] = lambda: False,
     ) -> None:
         self._monitor, self._runner, self._operator = monitor, runner, operator
         self._assistant, self._conversations, self._thread = assistant, conversations, thread
-        self._offers = offers
+        self._offers, self._hears = offers, hears
         # A line hardly ever changes once it is written, so it is made ready for a phone once.
         self._ready: OrderedDict[tuple[str, bool, int], str] = OrderedDict()
 
@@ -152,6 +153,7 @@ class Sight:
             picture["writing"] = self._writing(chat)
             # Told to switch itself off, it can be told until then that it should not.
             picture["ends"] = self._operator.goes_down
+            picture["hears"] = self._hears()
         if "files" in may:
             # Its name and nothing of where it lies.
             offers = self._offers(phone)

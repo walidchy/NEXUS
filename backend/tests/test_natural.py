@@ -8,6 +8,7 @@ import dataclasses
 
 import pytest
 
+from nexus.bootstrap import Nexus
 from nexus.domain.language import Grammar
 from nexus.domain.language.names import Named
 from nexus.domain.language.things import Catalogue, Context
@@ -185,3 +186,23 @@ ARABIC = [
 @pytest.mark.parametrize(("said", "expected"), ARABIC, ids=range(len(ARABIC)))
 def test_in_arabic_letters(said: str, expected: str) -> None:
     _run([(said, expected)])
+
+
+@pytest.mark.parametrize(
+    ("said", "begun"),
+    [
+        ("Create a folder.", True),
+        ("open", True),
+        ("play", True),
+        ("rappelle-moi", True),
+        ("sayeb dossier", True),
+        ("create a folder called Work", False),
+        ("open Chrome", False),
+        ("tell me a story", False),
+        ("the red one", False),
+        ("stop", False),
+        ("", False),
+    ],
+)
+def test_an_order_that_does_not_say_what_it_is_about_is_only_begun(nexus: Nexus, said: str, begun: bool) -> None:
+    assert nexus.operator.begun(said) is begun

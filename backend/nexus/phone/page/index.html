@@ -78,11 +78,18 @@
       <div id="battery-box"><dt>Battery</dt><dd><span id="battery" class="value">–</span><span class="bar"><i id="battery-bar"></i></span></dd></div>
     </dl>
 
+    <section id="talk" class="talk" aria-label="Talking with NEXUS" hidden>
+      <p id="talk-heard" class="talk-heard"></p>
+      <canvas class="core" data-nodes="190" aria-hidden="true"></canvas>
+      <h2 id="talk-state" role="status"></h2>
+      <p id="talk-words" class="talk-words"></p>
+    </section>
+
     <div id="thread" class="thread" tabindex="0" role="region" aria-label="What was said and what is done">
       <section id="empty" class="empty" hidden>
         <canvas class="core" data-nodes="190" aria-hidden="true"></canvas>
         <h2><span id="where"></span> is ready</h2>
-        <p class="quiet">Write in English, French or Darija. It is done there, and the answer comes here.</p>
+        <p class="quiet"><span id="how">Write</span> in English, French or Darija. It is done there, and the answer comes here.</p>
       </section>
       <section id="said" class="said" role="log" aria-label="The conversation"></section>
       <section id="plans" class="plans" aria-label="What NEXUS is working on"></section>
@@ -99,6 +106,8 @@
       <label for="text" class="unseen">Write to NEXUS</label>
       <textarea id="text" rows="1" maxlength="2000" placeholder="Write to NEXUS" enterkeyhint="send" autocomplete="off"
                 autocorrect="off" autocapitalize="sentences" spellcheck="false"></textarea>
+      <button id="leave" type="button" class="side leave" aria-label="Back to the conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button id="mic" type="button" class="send mic" aria-label="Talk to NEXUS" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a2.75 2.75 0 0 0-2.75 2.75v5a2.75 2.75 0 0 0 5.5 0v-5A2.75 2.75 0 0 0 12 3.5ZM6 11a6 6 0 0 0 12 0M12 17v3.5"/></svg></button>
       <button id="send" type="submit" class="send" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
     </form>
 
@@ -116,6 +125,7 @@
 </main>
 <noscript><p class="problem">This page needs JavaScript to keep a key for this phone.</p></noscript>
 <script src="/core.js" defer></script>
+<script src="/talk.js" defer></script>
 <script src="/app.js" defer></script>
 </body>
 </html>

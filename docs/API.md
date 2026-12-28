@@ -26,7 +26,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | :-- | :-- | :-- |
 | `GET /api/plans` | Plans, the newest first | `limit` integer<br>`before` string or null<br>`state` string or null |
 | `GET /api/plans/{id}` | One plan with its steps and their evidence |  |
-| `POST /api/plans/{id}/steps/{step}/answer` | Allow or refuse a step. The fingerprint must be the one that was shown | `choice` `once`, `task`, `hour`, `always`, `refuse`<br>`fingerprint` string<br>`channel`? `screen`, `voice`, `phone`<br>`phone`? string<br>`device`? string |
+| `POST /api/plans/{id}/steps/{step}/answer` | Allow or refuse a step. The fingerprint must be the one that was shown | `choice` `once`, `task`, `hour`, `always`, `refuse`<br>`fingerprint` string<br>`channel`? `screen`, `voice`, `phone`<br>`phone`? string<br>`device`? string<br>`aloud`? boolean |
 | `POST /api/plans/{id}/cancel` | Stop a plan. What is done stays done |  |
 | `POST /api/plans/{id}/steps/{step}/undo` | Take back a finished step, when its tool can |  |
 
