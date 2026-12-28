@@ -7,6 +7,9 @@ import { LOOKS, type Preset, progress, satellites } from './pose'
 
 const Scene = lazy(() => import('./Scene'))
 
+/** Names of what draws where there is no graphics card, or none that works: the processor, one dot after another. */
+const ON_THE_PROCESSOR = /swiftshader|llvmpipe|softpipe|software|basic render/i
+
 let works: boolean | null = null
 /**
  * A software renderer counts as no 3D: it would keep a laptop busy to draw the same picture. So does a graphics card
@@ -20,7 +23,7 @@ function has3D(): boolean {
     const info = gl?.getExtension('WEBGL_debug_renderer_info')
     const name = info ? String(gl?.getParameter(info.UNMASKED_RENDERER_WEBGL)) : ''
     const glows = Boolean(gl?.getExtension('EXT_color_buffer_float') ?? gl?.getExtension('EXT_color_buffer_half_float'))
-    works = glows && (!/swiftshader|llvmpipe|software/i.test(name) || new URLSearchParams(location.search).has('scene'))
+    works = glows && (!ON_THE_PROCESSOR.test(name) || new URLSearchParams(location.search).has('scene'))
     gl?.getExtension('WEBGL_lose_context')?.loseContext()
   } catch {
     works = false
@@ -54,23 +57,26 @@ interface CoreProps {
   small?: boolean
 }
 
-/** Set when this computer could not keep up with the whole net. The next start tries again. */
-let slow = false
+/** How far this computer had to step down from the whole net. The next start tries again from the top. */
+type Step = 'whole' | 'light' | 'flat'
+let down: Step = 'whole'
 
 export function Core({ phase, plan, onPick, picked, labels = true, kept = 0, small = false }: CoreProps) {
-  // On battery, or where the whole net is too much, the core has fewer nodes and draws fewer pictures a second.
+  // On battery, or where the whole net is too much, the core has fewer nodes and draws fewer pictures a second. Where
+  // that is too much as well, it is drawn without the graphics card.
   const battery = useStore((state) => state.vitals.at(-1)?.charging === false)
-  const [light, setLight] = useState(slow)
-  const preset: Preset = small ? 'small' : battery || light ? 'eco' : 'balanced'
+  const [step, setStep] = useState<Step>(() => (has3D() ? down : 'flat'))
+  const flat = step === 'flat'
+  const preset: Preset = small ? 'small' : battery || step === 'light' ? 'eco' : 'balanced'
   const still = useStill()
-  const [flat, setFlat] = useState(() => !has3D())
   const marks = useRef(new Map<string, HTMLElement>())
   const around = useMemo(() => satellites(plan), [plan])
-  const fall = useCallback(() => setFlat(true), [])
-  const lag = useCallback(() => {
-    slow = true
-    setLight(true)
+  // The graphics card went away. What draws after a crash may be the processor, so the next core looks again.
+  const fall = useCallback(() => {
+    works = null
+    setStep('flat')
   }, [])
+  const lag = useCallback(() => setStep((down = preset === 'balanced' ? 'light' : 'flat')), [preset])
   const shared = { phase, around, done: progress(plan), kept, preset, still, marks }
 
   return (
