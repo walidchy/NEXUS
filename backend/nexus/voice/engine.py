@@ -115,6 +115,17 @@ def detector(still: float) -> Any:
     return sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=40)
 
 
+def voiced(detects: Any, sound: np.ndarray, seconds: float) -> float:
+    """In how much of the last `seconds` of a sound somebody speaks, from 0 to 1."""
+    detects.reset()
+    told = []
+    for at in range(0, len(sound) - _WINDOW + 1, _WINDOW):
+        detects.accept_waveform(sound[at : at + _WINDOW])
+        told.append(bool(detects.is_speech_detected()))
+    last = told[-round(seconds * RATE / _WINDOW) :]
+    return sum(last) / len(last) if last else 0.0
+
+
 class VoiceEngine:
     """Loads each model on first use and keeps it. One lock per model: they are not reentrant."""
 
@@ -126,6 +137,7 @@ class VoiceEngine:
         self._george = George(downloads)
         self._ending = Ending()
         self._heads: list[Head] | None = None
+        self._notices: Any = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
         self.reads: Callable[[str], bool] = lambda text: True
         # Whether it is one that does not say yet what it is about.
@@ -154,6 +166,11 @@ class VoiceEngine:
             if not self._heads:
                 log.warning("The wake phrase detector is not part of this build")
         return self._heads
+
+    def voiced(self, sound: np.ndarray, seconds: float) -> float:
+        """In how much of the last `seconds` of a sound somebody speaks, from 0 to 1."""
+        self._notices = self._notices or detector(_PAUSE)
+        return voiced(self._notices, sound, seconds)
 
     @property
     def hearing(self) -> Hearing:
@@ -423,6 +440,8 @@ def _onset(sound: np.ndarray, at: int) -> int:
     return at - (last - begin) * _STEP
 
 
+# How sure the detector of its name is that NEXUS was called, from 0 to 1: more likely than not, and hardly in doubt.
+HALF_SURE, NEARLY_SURE = 0.5, 0.85
 # "Nexus" is often written as another word that sounds like it. These count only before a clear order.
 _MAYBE = ("next", "next is", "nex", "nexa", "nixes", "texas")
 # What may come before the name in a call, in the three languages and as the hearing writes it.
@@ -432,6 +451,18 @@ _CALLING = frozenset(
         """hey hi hello ok okay oh a ah ay eh he hei hay ey ya yo wake up week weak make walk woke now
         bonjour salut dis reveille reveil toi fi9 fik fiq fick fique feek feq fic
         هاي هي ها آ أ ا اه آه يا أيا فيق فيك فايق سلام اوكي أوكي ويك اب نوض""",
+    )
+)
+
+
+# What stands before the name when it is talked about, and nobody is called.
+_ABOUT = frozenset(
+    re.findall(
+        r"\w+",
+        """know knows knew called name named is was about like likes with for of from saw see watched met love ask
+        connais connait appelle est cest vu voir avec pour de du sur comme aime parle chez
+        kan3ref kat3ref chft smito smitou dyal m3a 3la b7al
+        كنعرف كتعرف كيعرف شفت سميتو ديال مع على بحال""",
     )
 )
 
@@ -506,18 +537,23 @@ def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
     return addressed(text)[:2]
 
 
-def is_call(text: str) -> bool:
-    """Whether the hearing found the name in a sound that the small detector was not sure of.
+def is_call(text: str, sure: float) -> bool:
+    """Whether the hearing found the name in a sound of which the small detector was only so `sure`, from 0 to 1.
 
-    It counts at the beginning of a sentence, or after a word such as “hey” or “wake up”. “Do you know Jarvis?” is
-    somebody talking about it.
+    The sound ends where the detector thought that it was called, and there the name has to be, once or twice: a hearing
+    that expects a name makes a row of them of some noises. What stands before it is a television, or what an accent makes of
+    “hey”, and does not matter, unless it is a word with which people talk about somebody: “Do you know Jarvis?” calls
+    nobody, as long as the detector was not nearly sure. A name with nothing before it may be a noise as well, so the
+    detector has to be half sure of it.
     """
-    for sentence in re.split(r"[.!?…]+", text):
-        words = [fold(word) for word in re.findall(r"[^\W_]+", sentence)]
-        name = _name_at(words)
-        if name and all(word in _CALLING for word in words[: name[0]]):
-            return True
-    return False
+    words = [fold(word) for word in re.findall(r"[^\W_]+", text)]
+    names = [_is_name(word, 80) for word in words]
+    if not names or not names[-1] or sum(names) > 2:
+        return False
+    before = words[: len(words) - (2 if names[-2:] == [True, True] else 1)]
+    if before:
+        return sure >= NEARLY_SURE or before[-1] not in _ABOUT
+    return sure >= HALF_SURE
 
 
 def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:
