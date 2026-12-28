@@ -112,8 +112,10 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `GET /api/settings` | The settings |  |
 | `PATCH /api/settings` | Merge a partial change. One wrong value refuses all of it | object |
 | `GET /api/mind` | Which model is chosen and whether it is ready |  |
-| `PUT /api/mind/key` | Kept by the system's credential store. It is never sent back | `key` string |
-| `DELETE /api/mind/key` | Delete the key |  |
+| `PUT /api/mind` | Save the service, its key and its model in one go, ask it one tiny question, and tell what came back | `provider` `claude`, `openai`, `gemini`, `service`, `ollama`<br>`key`? string<br>`url`? string<br>`name`? string |
+| `POST /api/mind/again` | Ask the chosen service one tiny question now, instead of leaving it alone for longer |  |
+| `GET /api/mind/models` | The models of the chosen service that NEXUS can work with |  |
+| `DELETE /api/mind/key` | Delete the key of the chosen service |  |
 | `GET /api/mind/ollama` | Models an Ollama server has | `url` string |
 | `GET /api/downloads` | Optional parts and where they stand |  |
 | `POST /api/downloads/{pack}` | Get an optional part. Its digest is checked |  |
@@ -192,6 +194,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `automation.progress` | The state of each node of a run. |
 | `automation.finished` | A run ended. |
 | `settings.changed` | The new settings. |
+| `mind.changed` | The chosen model could not answer and rests, or answers again. `GET /mind` says which. |
 | `data.restored` | A backup was restored. Read everything again. |
 | `vision.capture` | The screen is being read, or no longer is. |
 | `desktop.target` | The rectangle of the control NEXUS is about to use. |

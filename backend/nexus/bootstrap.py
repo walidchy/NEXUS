@@ -209,6 +209,7 @@ def build(
     host: Host | None = None,
     hands: Hands | None = None,
     model: LanguageModel | None = None,
+    spare: LanguageModel | None = None,
     camera: Camera | None = None,
     reader: Reader | None = None,
     applications: list[Application] | None = None,
@@ -230,7 +231,7 @@ def build(
     plans, metrics, notifications = Plans(database), Metrics(database), Notifications(database)
     tools.sync((tool["name"], tool["risk"], tool["summary"]) for tool in registry.describe())
     downloads = Downloads(paths.models, bus)
-    mind = Mind(settings, secrets, downloads, model)
+    mind = Mind(settings, secrets, downloads, model, spare)
     supervisor = Supervisor(bus)
     monitor = Monitor(bus, settings, metrics, notifications)
     aliases: dict[str, list[str]] = {}

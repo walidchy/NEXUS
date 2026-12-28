@@ -180,11 +180,46 @@ async def test_settings(client: httpx.AsyncClient, nexus: Nexus) -> None:
     assert nexus.audit.read(kind="settings.vision")
 
 
-async def test_a_key_goes_in_and_never_comes_out(client: httpx.AsyncClient) -> None:
-    assert (await client.put("/api/mind/key", json={"key": "sk-very-secret-value"})).json() == {"kept_by_system": False}
-    assert (await client.get("/api/mind")).json()["key_saved"] is True
-    for path in ("/api/state", "/api/settings", "/api/mind", "/api/audit", "/api/guardian"):
+async def test_a_key_goes_in_and_never_comes_out(client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def nowhere(_: httpx.AsyncHTTPTransport, request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no line")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", nowhere)
+    brain = {"provider": "claude", "key": "sk-ant-very-secret-value"}
+    saved = await client.put("/api/mind", json=brain)
+    assert saved.json() == {
+        "works": False,
+        "why": "offline",
+        "problem": "Claude cannot be reached.",
+        "label": "Claude Haiku 5.5",
+    }
+    state = (await client.get("/api/mind")).json()
+    assert (state["provider"], state["key_saved"], state["keys"]) == ("claude", True, ["claude"])
+    for path in ("/api/state", "/api/settings", "/api/mind", "/api/audit", "/api/guardian", "/api/diagnostics"):
         assert "very-secret" not in (await client.get(path)).text
+    assert (await client.post("/api/mind/again")).json()["why"] == "offline"
+    assert (await client.get("/api/mind/models")).status_code == 503
+    assert (await client.delete("/api/mind/key")).status_code == 204
+    assert (await client.get("/api/mind")).json()["keys"] == []
+
+
+@pytest.mark.parametrize(
+    ("body", "says"),
+    [
+        ({"provider": "claude"}, "The key is missing."),
+        ({"provider": "openai", "key": "sk-ant-of-another"}, "This is a key for Claude"),
+        ({"provider": "service", "key": "k", "name": "m"}, "The address of the service is missing."),
+        ({"provider": "service", "key": "k", "url": "http://api.example.com/v1", "name": "m"}, "Use https."),
+        ({"provider": "service", "key": "k", "url": "https://api.example.com/v1"}, "The name of the model is missing."),
+    ],
+)
+async def test_what_is_missing_on_the_card_is_said_in_words(
+    client: httpx.AsyncClient, body: dict[str, str], says: str
+) -> None:
+    before = (await client.get("/api/settings")).json()["model"]
+    answer = await client.put("/api/mind", json=body)
+    assert answer.status_code == 422 and says in answer.json()["detail"]
+    assert (await client.get("/api/settings")).json()["model"] == before
 
 
 async def test_guardian(client: httpx.AsyncClient, nexus: Nexus, drive) -> None:

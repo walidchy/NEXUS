@@ -9,6 +9,7 @@ from platformdirs import user_data_path
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nexus.domain.plan import Trust
+from nexus.domain.services import service_at
 from nexus.infrastructure.database.repositories import SettingsTable
 
 # On Windows, programs of one user are installed in the same place as their data. This name keeps the two apart:
@@ -40,7 +41,8 @@ class Interface(_Section):
 class ModelChoice(_Section):
     """An optional language model. NEXUS plans and acts without one."""
 
-    provider: Literal["none", "local", "ollama", "openai"] = "none"
+    provider: Literal["none", "local", "ollama", "claude", "openai", "gemini", "service"] = "none"
+    # Of Ollama and of another service. NEXUS knows where the others are.
     url: str = ""
     name: str = ""
     embedder: str = ""
@@ -54,7 +56,7 @@ WakePhrase = Literal["hey_jarvis", "wake_up_jarvis", "hey_nexus"]
 
 _ALL_PHRASES = ("hey_jarvis", "wake_up_jarvis", "hey_nexus")
 # Which generation of defaults this version writes its settings with. See `readable`.
-_WRITTEN = 7
+_WRITTEN = 8
 
 
 class Voice(_Section):
@@ -132,9 +134,15 @@ class SettingsStore:
 def readable(saved: dict[str, Any]) -> Settings:
     """Settings written by any version. What this one does not accept takes its default, and the rest is kept."""
     kept = copy.deepcopy(saved)
-    voice = kept.get("voice")
-    written = kept.get("written")
-    if isinstance(voice, dict) and not (isinstance(written, int) and written >= _WRITTEN):
+    voice, model = kept.get("voice"), kept.get("model")
+    before = written if isinstance(written := kept.get("written"), int) else 0
+    if isinstance(model, dict) and before < 8 and model.get("provider") == "openai":
+        # Until 0.6 there was one choice, "A service", for whatever address stood beside it. None was OpenAI's.
+        url = str(model.get("url") or "")
+        model["provider"] = service_at(url) if url else "openai"
+        if model["provider"] != "service":
+            model["url"] = ""
+    if isinstance(voice, dict) and before < 7:
         if voice.get("phrases") == ["hey_jarvis"]:
             # What 0.4 to 0.6 listened for by themselves. “Wake up Jarvis” is one of the usual two from 0.7 on.
             del voice["phrases"]

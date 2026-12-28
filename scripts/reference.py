@@ -39,6 +39,7 @@ EVENTS = {
     "automation.progress": "The state of each node of a run.",
     "automation.finished": "A run ended.",
     "settings.changed": "The new settings.",
+    "mind.changed": "The chosen model could not answer and rests, or answers again. `GET /mind` says which.",
     "data.restored": "A backup was restored. Read everything again.",
     "vision.capture": "The screen is being read, or no longer is.",
     "desktop.target": "The rectangle of the control NEXUS is about to use.",

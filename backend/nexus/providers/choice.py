@@ -1,5 +1,9 @@
-"""Which built-in model fits this computer, decided from its memory. Nobody has to know what "4B" means."""
+"""Which model fits: on this computer from its memory, at a service from the list it gives.
 
+Nobody has to know what "4B" means, or type the name of a model that will be called something else next month.
+"""
+
+import re
 from typing import NamedTuple
 
 
@@ -33,3 +37,38 @@ def idle_for(memory_gb: float) -> float:
 def context_for(pack: str, memory_gb: float) -> int:
     """How much a chosen model may hold on this computer. A small model on a large computer gains nothing."""
     return 8192 if pack in {"mind-small", "mind-medium"} else suited(memory_gb).context
+
+
+# -- services -------------------------------------------------------------------------------------
+
+
+# The quick and cheap family of each service first: whoever speaks waits, and most requests are small ones.
+_FAMILIES = {
+    "claude": (r"claude-haiku-([\d-]+)", r"claude-sonnet-([\d-]+)", r"claude-\w+-([\d-]+)"),
+    "openai": (r"gpt-([\d.]+)-luna", r"gpt-([\d.]+)-mini", r"gpt-([\d.]+)-terra", r"gpt-([\d.]+)"),
+    "gemini": (r"gemini-([\d.]+)-flash", r"gemini-([\d.]+)-flash-lite", r"gemini-([\d.]+)-pro"),
+}
+# When a list cannot be had, because there is no line at the moment the key is saved.
+USUAL = {"openai": "gpt-6-luna", "gemini": "gemini-3.8-flash"}
+# What a list also holds: models for pictures and sound, for one trade only, and copies from one day.
+_NOT_TO_TALK = re.compile(
+    r"image|audio|realtime|transcri|tts|live|embed|moderation|search|instruct|codex|cyber|health|vision|robotics"
+    r"|computer|veo|imagen|lyria|gemma|sora|dall|whisper|babbage|davinci|latest|preview|exp\b|\d{4}-\d{2}-\d{2}|-\d{8}$"
+)
+
+
+def sensible(provider: str, names: list[str]) -> list[str]:
+    """The models of a service that NEXUS can work with, the one it would take first."""
+    families = _FAMILIES.get(provider)
+    if families is None:
+        return sorted(names)
+    ordered: list[str] = []
+    for family in families:
+        found = [(_version(match[1]), name) for name in names if (match := re.fullmatch(family, name))]
+        ordered += [name for _, name in sorted(found, reverse=True) if name not in ordered]
+    return [name for name in ordered if not _NOT_TO_TALK.search(name)]
+
+
+def _version(written: str) -> tuple[int, ...]:
+    """`5-5` and `5.5` are the same version, and the date behind some names is none."""
+    return tuple(int(part) for part in re.split(r"[.-]", written) if part and len(part) < 5)

@@ -32,7 +32,7 @@ def _no_surprises(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
-    for name in ("NEXUS_HOME", "NEXUS_TOKEN", "NEXUS_MODEL_KEY"):
+    for name in ("NEXUS_HOME", "NEXUS_TOKEN", *(f"NEXUS_{key}_KEY" for key in ("MODEL", "CLAUDE", "OPENAI", "GEMINI"))):
         monkeypatch.delenv(name, raising=False)
 
 

@@ -23,6 +23,7 @@ from nexus.infrastructure.detect import git_state
 from nexus.infrastructure.machine import Machine
 from nexus.phone.link import LinkError, View
 from nexus.providers import ModelError
+from nexus.providers.choice import sensible
 from nexus.providers.ollama import Ollama
 from nexus.security import Approval, Forbidden, Mismatch
 from nexus.tools.base import ToolError
@@ -651,32 +652,62 @@ async def mind(request: Request) -> dict[str, Any]:
 async def warm(request: Request) -> dict[str, bool]:
     """Somebody is about to ask something. A model on this computer loads, and reads its instructions, now."""
     app = nexus(request)
-    private = app.mind.model is not None and app.mind.model.private
+    private = app.mind.thinks is not None and app.mind.thinks.private
     if private:
         app.keep(app.agent.warm(), "warm the model")
     return {"warming": private}
 
 
-class Key(Body):
-    key: str = Field(min_length=8, max_length=400)
+class Brain(Body):
+    """Who thinks from now on. A service NEXUS knows needs only a key; an address and a model are for another one."""
+
+    provider: Literal["claude", "openai", "gemini", "service", "ollama"]
+    key: str = Field(default="", max_length=400)
+    url: str = Field(default="", max_length=300)
+    name: str = Field(default="", max_length=200)
 
 
-@router.put("/mind/key", tags=["settings"])
-async def save_key(request: Request, body: Key) -> dict[str, bool]:
-    """Kept by the system's credential store. It is never sent back."""
+@router.put("/mind", tags=["settings"])
+async def choose_mind(request: Request, body: Brain) -> dict[str, Any]:
+    """Save the service, its key and its model in one go, ask it one tiny question, and tell what came back."""
     app = nexus(request)
-    kept = app.secrets.set("model_key", body.key)
-    await app.mind.reconfigure()
-    app.audit.write("secret.saved", {"name": "model_key"})
-    return {"kept_by_system": kept}
+    try:
+        found = await app.mind.choose(body.provider, body.key, body.url, body.name)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    chosen = app.settings.current.model
+    app.audit.write("mind.chosen", {"provider": chosen.provider, "new_key": bool(body.key), "works": found["works"]})
+    app.bus.publish("settings.changed", app.settings.current)
+    return found
+
+
+@router.post("/mind/again", tags=["settings"])
+async def ask_mind_again(request: Request) -> dict[str, Any]:
+    """Ask the chosen service one tiny question now, instead of leaving it alone for longer."""
+    app = nexus(request)
+    found = await app.mind.again()
+    app.bus.publish("settings.changed", app.settings.current)
+    return found
+
+
+@router.get("/mind/models", tags=["settings"])
+async def mind_models(request: Request) -> list[str]:
+    """The models of the chosen service that NEXUS can work with."""
+    app = nexus(request)
+    try:
+        return sensible(app.settings.current.model.provider, await app.mind.models())
+    except ModelError as error:
+        raise HTTPException(503, str(error)) from error
 
 
 @router.delete("/mind/key", tags=["settings"], status_code=204)
 async def remove_key(request: Request) -> None:
-    """Delete the key."""
+    """Delete the key of the chosen service."""
     app = nexus(request)
-    app.secrets.remove("model_key")
-    await app.mind.reconfigure()
+    before = app.settings.current.model.provider
+    await app.mind.forget_key()
+    app.audit.write("secret.removed", {"provider": before})
+    app.bus.publish("settings.changed", app.settings.current)
 
 
 @router.get("/mind/ollama", tags=["settings"])
@@ -712,8 +743,10 @@ async def download(request: Request, pack: str) -> dict[str, Any]:
 @router.delete("/downloads/{pack}", tags=["settings"], status_code=204)
 async def remove_download(request: Request, pack: str) -> None:
     """Stop or remove an optional part."""
+    app = nexus(request)
     try:
-        await nexus(request).downloads.remove(pack)
+        await app.mind.let_go(pack)
+        await app.downloads.remove(pack)
     except KeyError as error:
         raise HTTPException(404, "This download does not exist for this computer.") from error
 
