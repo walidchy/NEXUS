@@ -48,7 +48,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   $said = try { @(& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line))))) -join "\`n" } catch { "FAILED $_" }
   [Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($said)))
 }`
-const windows = spawn('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(LOOP, 'utf16le').toString('base64')], { stdio: ['pipe', 'pipe', 'inherit'] })
+const encoded = (script: string): string[] => ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]
+const windows = spawn('pwsh', encoded(LOOP), { stdio: ['pipe', 'pipe', 'inherit'] })
 const answers = createInterface(windows.stdout)[Symbol.asyncIterator]()
 async function shell(script: string): Promise<string> {
   windows.stdin.write(`${Buffer.from(script).toString('base64')}\n`)
@@ -57,6 +58,15 @@ async function shell(script: string): Promise<string> {
   if (said.startsWith('FAILED')) throw new Error(`${said.slice(7)}, in: ${script.slice(0, 200)}`)
   return said
 }
+
+/** Another program, with one window that covers the whole screen and does nothing. */
+const OTHER = `
+Add-Type -AssemblyName System.Windows.Forms
+$form = [Windows.Forms.Form]::new()
+$form.Text = 'Another program'
+$form.WindowState = 'Maximized'
+$form.Add_Shown({ $form.Activate() })
+[Windows.Forms.Application]::Run($form)`
 
 // Asked for in the registry: a program that runs with the rights of an administrator, as on GitHub, does not listen to
 // the environment. It is taken back at the end.
@@ -248,15 +258,22 @@ try {
   await shell('[Native.Screen]::SetCursorPos(0, 0) | Out-Null')
   await api('PATCH', '/settings', { interface: { name: 'Somebody' }, trust: 'full', trust_chosen: true })
   await ask('main', 'location.reload()').catch(() => undefined)
-  await pause(60_000)
+  const first: unknown[] = []
+  for (let before = await used(), turn = 0; turn < 12; turn += 1) {
+    await pause(5000)
+    const after = await used()
+    first.push([between(before, after).of_one_core, await ask('main', `document.querySelector('[data-renderer]')?.dataset.renderer ?? 'none'`).catch(() => 'no answer')])
+    before = after
+  }
+  note({ state: 'the first minute on the Center, every five seconds', of_one_core: first })
   await front(String(child.pid))
   await measure('in front, on the Center')
 
-  const other = await shell(`(Start-Process notepad -WindowStyle Maximized -PassThru).Id`)
-  await pause(1500)
-  await front(other, 3)
+  const other = spawn('pwsh', encoded(OTHER), { stdio: 'ignore' })
+  await until('another program', async () => (await shell(`(Get-Process -Id ${other.pid}).MainWindowHandle`)) !== '0')
+  await front(String(other.pid), 3)
   await measure('behind another program that covers it')
-  await shell(`Stop-Process -Id ${other} -Force`)
+  other.kill()
 
   await front(String(child.pid))
   await click('main', 'Minimise')
@@ -291,7 +308,7 @@ try {
 } catch (error) {
   process.exitCode = 1
   say(String(error))
-  say(await shell(`Get-Process NEXUS, msedgewebview2, nexus-service, notepad -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.ProcessName) window $($_.MainWindowHandle) hung $([Native.Screen]::IsHungAppWindow($_.MainWindowHandle)) $($_.CPU) s" }`).catch(String))
+  say(await shell(`Get-Process NEXUS, msedgewebview2, nexus-service, pwsh -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.ProcessName) window $($_.MainWindowHandle) hung $([Native.Screen]::IsHungAppWindow($_.MainWindowHandle)) $($_.CPU) s" }`).catch(String))
 } finally {
   writeFileSync('cost.json', JSON.stringify({ ...about, results }, null, 2))
   child.kill()
