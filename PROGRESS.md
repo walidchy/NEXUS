@@ -192,7 +192,7 @@ Walid handed all five over on 27 December. Each took the default of the plan.
 | 0. See the truth | A flight recorder of the voice, `nexus report` and its card in Diagnostics, a description of the hardware, the eleven tests of what 0.3 gets wrong. No behaviour is changed | **Done in 0.3.1.** Its trial on the laptop was not run: Walid asked for the work to go on, and the trial moved to 0.4 | `test_recorder.py`, `test_assistant.py`, `test_diagnostics.py`, `e2e/journeys.spec.ts`; the eleven tests are marked as known failures |
 | 1. Stop the misbehaviour | See below | **Done in 0.4.0, in the pretend room. Not yet measured on the laptop** | The eleven tests pass. `test_assistant.py`, `test_instance.py`, the Rust tests of the shell |
 | 2. The brain | See below | **Done in 0.5.0, measured with real models on a small Linux machine. Not yet on the laptop** | 47 tasks with a check each: 47 of 47 with Qwen 3.5 4B, 13 of the 13 everyday requests of the audit. `test_agent.py`, `test_general_tools.py`, `test_commands.py`, `test_web.py`, `test_evals.py` |
-| 3. The voice | Its own voice taken out of the microphone, a wake word measured on Walid's recordings, hearing for Darija, answers that start while they are still being made | Planned | An eight-hour day on his laptop |
+| 3. The voice | Its own voice taken out of the microphone, a wake word measured on Walid's recordings, hearing for Darija, answers that start while they are still being made | **Half done, in 0.7.0**: a second look at a call that is not certain, claps, “turn off”, answers said while they are written. Open: its own voice in the microphone, “fi9”, whose voice it is, Darija by ear | `test_assistant.py`, `test_detectors.py`, `test_room.py`. The proof is an eight-hour day on his laptop |
 | 4. Simple | See below | **Done in 0.6.0, in the tests and the journeys. Not yet tried by a person on Windows** | `e2e/journeys.spec.ts` (first run, settings), `test_database.py`, `test_api.py`, `test_memory.py`. The three minutes from installing to the first spoken task were not timed: that needs the laptop |
 | 5. Finish | Documents that tell the truth about the new design, old tests removed or rewritten, a release | **Done for phases 1, 2 and 4: releases 0.4.0, 0.5.0 and 0.6.0, and new pictures in the README.** Phase 3 (the voice) is open and needs recordings from the laptop | CI on Windows and Linux, with the installer put over a used 0.6.0 and over 0.1.0 |
 
@@ -212,12 +212,12 @@ on the look.
 | One phrase | “Hey Jarvis” alone by default. The three phrases that 0.3 saved with every setting count as never chosen | `test_database.py` |
 | One NEXUS | The data folder is held by one service. A second one says so and ends, and the window shows the sentence | `test_instance.py`, `service.rs` |
 | Closed means quiet | Closing the large window stops the voice and ends the conversation | `lib.rs`. **Not run on Windows by a person** |
-| Quit | The service ends when the pipe of its window closes, however the window ended. That was already so, and is still to be looked at in the Task Manager | [the trial](docs/TRIAL.md), step 8 |
+| Quit | The service ends when the pipe of its window closes, however the window ended. That was already so, and is still to be looked at in the Task Manager | [the trial](docs/TRIAL.md), step 9 |
 | The monitor | The computer is measured every second only while a window, a phone or a terminal watches. Otherwise every ten seconds | `test_nobody_watching_means_one_reading_every_ten_seconds` |
 
 Not done in this phase, and why: the two-stage wake word and the echo cancellation belong to phase 3 and need
 recordings of the real room. The service and its children are not in a Windows job object: the pipe already ends
-them, and step 8 of the trial says whether that holds.
+them, and step 9 of the trial says whether that holds.
 
 ### Phase 2, as built
 
@@ -309,7 +309,7 @@ the window pass, and clippy and the 11 tests of the shell pass. The Windows jobs
   two sentences are said. Saying the first sentence early belongs to phase 3, with the rest of the voice.
 - **A follow-up in free words needs the name again.** In the eight seconds after an answer, NEXUS takes what
   carries its name or is an order it knows. “And in Casablanca?” is neither. That is the price of staying
-  silent in a room, and phase 3 is where it can be lowered with real recordings.
+  silent in a room, and phase 3 is where it can be lowered. (Lowered in 0.7.0, see below.)
 - **Other windows are not offered to the model.** Pressing buttons and typing in other programs still works by
   the grammar (“type hello”, “click Save”). The tools for it need a window to be named, and that is the next
   thing to make a model good at.
@@ -335,26 +335,130 @@ in software, the model read its instructions for longer than the 120 seconds NEX
 ended with “the language model did not answer”. A model on this computer is now waited for up to ten minutes
 (`test_a_model_on_this_computer_is_given_time_to_read_its_instructions`). A service keeps its two.
 
-**Not done, and why.** A card that shows “what NEXUS knows about you” in one place was not built: the Memory
+**Not done in phase 4, and why.** A card that shows “what NEXUS knows about you” in one place was not built: the Memory
 screen already lists every line with edit, pin and forget, and now says that nothing is noted unasked. The
 three minutes from installing to the first spoken task were not timed.
 
+### After the first day with 0.6 on the laptop (0.7.0)
+
+**Not released yet.** On 28 December Walid asked for two more things and for all of it in one release: Haiku of Anthropic
+as a brain of its own, with the model on the computer as its spare, and a hearing that knows Darija. The code below is
+on `main`. The version is raised when those two are done.
+
+Walid used 0.6.0 for some hours on 27 December. What he said, and what was behind it:
+
+| He said | Behind it | Now |
+| :-- | :-- | :-- |
+| “Wake up Jarvis” does not wake it | The phrase was known and switched off: one phrase by default since 0.4 | On with hands-free, also after an update. In French and in Arabic accents it was heard 55 to 93 times in a hundred, so a call the detector is not sure of is read by the hearing (`test_assistant.py`) |
+| Two claps do nothing | The switch was off and nothing offered it. The ear for them was also poor with strangers: 24% near, 16% far | On with hands-free. A new detector: 58% near, 54% far, 71% when it is too loud for the microphone; no false call in 5.4 h of speech, 1.1 h of music and 0.5 h of television. The numbers and how to make it again are in [`scripts/wake`](scripts/wake/README.md) |
+| “Turn off” leaves its window there | It only rested | “Turn off”, “close”, “hide”, “éteins-toi”, “tfi” rest it and take both windows away (`test_voice_commands.py`, `service.rs`) |
+| It is slow | On his computer it thinks with Qwen 3.5 2B on the processor. Each start read 2,700 tokens again, the answer was said only when all of it was written, and the model failed one task in four | A model that is faster and better (below), what it has read kept in a file, loading at the call, the first sentence said while the second is written. **Not measured on his laptop** |
+
+**The model.** Two processor cores of a server, no graphics card, 8 GB, Linux; 8,192 tokens of context.
+
+| | Qwen 3.5 2B (0.6) | Gemma 4 E2B (0.7) | Qwen 3.5 4B (0.6) | Gemma 4 E4B (0.7) |
+| :-- | :-- | :-- | :-- | :-- |
+| Reads, tokens a second | 101 | 257 | 39 | 74 |
+| Writes, tokens a second | 8.0 | 14.0 | 4.3 | 8.2 |
+| Memory: all, and the part that cannot be given back | 2.7 and 1.5 GB | 4.0 and 1.5 GB | 5.8 GB | 5.8 and 2.9 GB |
+| Tasks done right | 34 of 47 | **54 of 55** in 10 minutes | 47 of 47 in hours | 50 of 55 in 20 minutes |
+| First word, median and slowest twentieth | not timed | 2.2 and 8 s | not timed | 4.9 and 44 s |
+
+The larger Gemma did no better in twice the time (it was run before the last of the changes below), so the quick one is
+what NEXUS offers on every computer. The larger ones stay in the list for who wants them.
+
+The 55 tasks are the 47 of 0.5 and eight long ones. They were also what the faults were found with, so a second set
+was used: 32 requests in three languages that no check was written for, each read by eye. On the first try the E2B
+did 19 of them. On the last run of all 32 it did 28. Three of the other four were put right after that run and went
+well when they were asked again; the fourth (“is there anything in my downloads that I can delete?”) got a list and no
+advice. What went wrong on the way, all of it seen from a real model:
+
+- It answered “I cannot” to one order in four. One line before the request (“If this is something to do or to look
+  up, call the right tool now…”), and nothing about it in the instructions, brought the right first moves from 21 to
+  27 of 28, and questions it knows are still answered without a tool, 21 of 22.
+- Told “You can do this”, it answered “I understand. I will follow those instructions.” The request is now put
+  afresh instead, as if it had never answered.
+- It said “I have added the line” after only reading the file. A change that is claimed and that no step made sends
+  it back once, and is then said by NEXUS to be nothing.
+- It wrote its call as text: `shell_run{command: "pip install requests"}`. That is read as the call it is.
+- Asked for the photos in Downloads, it moved Downloads into Pictures. Personal folders do not move any more, and
+  one step can take “the images in it”.
+- It renamed a file of the desktop to `final.txt`, and it landed in the user's folder. A new name alone stays where
+  the file is. A file named without a folder is looked for, and a new one goes beside the last or in Documents.
+- It translated the words around a file's text along with it and saved both. A file is now handed over bare.
+- It wrote a letter for Word as plain text into a `.docx`. NEXUS makes a real one now, and a real `.xlsx`, and
+  reads both, and PowerPoint. LibreOffice opened a letter and a table made that way; Word itself was not at hand.
+- It gave a script of twenty lines to the shell, which knows no Python, and it wrote a whole request (“add « buy bread »
+  at the end of notes.txt”) into notes.txt. The one now runs as the script it is, rated as one, and of the other only
+  the words in quotes are written.
+- It knew no command for dark mode, brightness, Wi-Fi, a shutdown at eleven or a screenshot. These are one tool with
+  a closed list of words. **They have never turned a real switch**: the tests use a pretend computer, on purpose,
+  since a test that empties a recycle bin empties the one of whoever runs it.
+- Its scripts begin with `import pandas`, and many computers have no Python at all. NEXUS brings its own, and says at
+  once what to import instead.
+- In Darija it lost the verb. It is given the meaning of each word, from a list of about 1,200 spellings that knows
+  “ma…ch”, “it” at the end of a verb and what was done, and says the request in French first. It then left out half of
+  a long request (“read notes.txt, tell me when the rent is due, and write that in kra.txt” lost its first part). Asked
+  for “the whole request, with every part of it”, after the words and not before them, and with the names it drops put
+  back, it keeps 29 of 32 requests whole (it was 19). On 32 others, written before the words were added and never used
+  to choose them, 26 (it was 20). Both by a check on the words that have to be there.
+- It said that a file does not exist after it had run its script in the wrong folder. When the file is in the user's
+  folders, it is told where, and goes on. The same for a module: `calc.py` of the user was called a library that is not
+  installed.
+- Asked to move `invoice-march.txt` out of Downloads, it asked for the whole of Downloads, was refused, and stopped. That
+  was the one task of the 55 that failed in the last run. The file that the request names is now taken out of the
+  folder, and the task passes.
+
+**Found in my own work of 0.5 and 0.6, and put right.** With a model there, every order for the window in front (“scroll
+down”, “click Save”, “type hello”) went to the model, which has no tool for it. “Write a script … and run it” was
+typed into the window in front, because its second half was a question the grammar asks back. A script was not read
+as strictly as a command line. An address was checked before the connection and not after it. An answer in bold or
+with a list showed the signs for it.
+
+**In a conversation it did not hear half of what was said.** In the eight seconds after an answer only an order of the
+rules or a question counted, and “make it shorter” or “now in French” was taken for the room. With a model there, a
+request counts as well, told by its form (`domain/language/request.py`): “tell me”, “write”, “explique-moi”, and not
+“look at that” or “I told her we would come”. A television asks questions too, so after five such sentences in a row
+its name is needed. “Stop everything” is obeyed whenever it is heard. “Keep listening” is as strict as before, and what
+NEXUS answers to it now says so.
+
+**The simulated room had not been run since 0.6.** Its tests set a setting that 0.6 took away, and without the speech
+models they are skipped, so CI could not tell. They are brought to how NEXUS behaves now, with “Wake up Jarvis” from
+rest and “turn off” added, and run with the real models: seven of seven. On two processor cores NEXUS was awake at the
+end of “Hey Jarvis”, its voice began 0.7 s later, and the answer to “What is consuming my RAM?” 2.9 s after the question.
+
+**The core** was drawn anew in another session of Walid's (“Synapse”) and reviewed here: it asks whether the graphics
+card can hold what it needs, takes a lighter form on a computer that draws fewer than forty pictures a second for three
+seconds, and rests while another window is in front. It was looked at in seven states on a machine without a graphics
+card. **It has not been seen on a real one.**
+
+**Checked on this code**, on Linux with two processor cores, without a graphics card and without a microphone: 2,590
+tests of the service, 98 of the window, 11 of its Windows part, 22 journeys through the window, the simulated room with
+the real speech models (seven of seven), and ruff, mypy, eslint, tsc and clippy without a word. CI runs them on Windows
+too, and puts the installer over 0.6.0 and over 0.1.0 before anything is published.
+
 ### What Walid has to do now
 
-Install the newest version. On the first run, choose **Full access**, then **Get it** for the model on this
-computer (it is the one marked as fitting). Then:
+Install 0.7.0 over the version that is there (Settings, Updates). Then:
 
-1. Type the requests the audit used, one after the other, and look at each result on the computer itself:
-   “what time is it”, “create a new React project called shop and install tailwind”, “write a python script
-   that backs up my documents folder every night”, “search the web for the latest Tauri release and summarize
-   what changed”, “what's the weather in Marrakech”, a question in Arabic letters, and
-   “7ell liya youtube w 9elleb 3la cours dyal docker”.
-2. Say two of them aloud after “Hey Jarvis”.
-3. Open **Settings, Diagnostics, Save a report** and send the two files. The part called BRAIN says how fast
-   the first word came on the laptop, and COMPUTER names the graphics card.
+1. On the first page, press **Get it** for the new model (2.6 GB). NEXUS goes on with the old one until it is there.
+2. Say “Wake up Jarvis”, clap twice, say “turn off”. If a call is missed, open **Settings, Diagnostics, Save a report**:
+   it holds how sure the detector was, and no sound and no words.
+3. Ask for “dark mode”, “set the brightness to 60”, “take a screenshot”: nobody has turned these switches on a real
+   Windows yet. Then “make a Word document with a letter to my teacher”, and open it in Word.
+4. Ask something twice in a row and see how long it thinks. The same report names the graphics card and says how
+   fast the first word came: that is what decides whether the next step is the graphics card.
 
 To measure the model itself on the laptop, from the source: `cd backend`, then
-`python -m evals --builtin mind-large`. It takes the 47 tasks in a folder of its own and touches nothing else.
+`python -m evals --builtin mind-quick`. It takes the 55 tasks in a folder of its own and touches nothing else.
+
+### What comes next
+
+1. “Fi9 a Jarvis”, and “wake up”, “fi9” or its name alone, each with the second look.
+2. Its own voice taken out of the microphone, so that plain speech stops it.
+3. Darija by ear, and whose voice it is.
+4. Orders that repeat (“every night, zip my documents”) made by the model. The rules know them for plain orders only.
+5. The model at work in other programs, one checked step at a time.
 
 [The trial of the voice](docs/TRIAL.md) from 0.4 is still to be run: half an hour of ordinary use and five
 minutes of a script.
@@ -365,12 +469,13 @@ minutes of a script.
   headphones the name was heard on 48 calls of 48. With the loudspeaker coming back a tenth as loud, on 46 of 48.
   Half as loud, as from a laptop with its volume up: on 17 of 48 at the loudness of that voice, 29 of 48 twice as
   loud, 40 of 48 four times as loud. The stop key, Escape and the button stop it always.
-- **Spoken Darija is not understood.** Typed Darija is, in Latin and in Arabic letters, and NEXUS answers in it aloud. The hearing model knows 25 European languages.
+- **Spoken Darija is not understood.** Typed Darija is, in Latin and in Arabic letters. The hearing model knows 25 European languages.
+- **The switches of Windows were never turned for real** by a test: dark mode, wallpaper, brightness, radios, power, recycle bin.
 - **For a third of a second after its last word NEXUS hears nothing,** because the room still holds its voice.
 - **With full access, whoever speaks to NEXUS by its name is obeyed.** It does not know one voice from another. What cannot be undone is still asked.
 - **A command line is read, not caged.** With full access, a line that hides what it does runs as the user. See [Security](docs/SECURITY.md).
 - **The wake phrases were measured with synthetic voices.** French and Arabic accents and noisy rooms are heard less well. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).
 - **Using other applications works on Windows only.** Everything else also runs on Linux. macOS is untested.
-- **The built-in models are small.** The 4B carries out most everyday tasks and fails some; the 2B is for simple ones. What each got right is in the table of phase 2. A service does better and sends what it reads off the computer.
+- **The built-in models are small.** They carry out most everyday tasks and fail some. What each got right is in the table of 0.7. A service does better and sends what it reads off the computer.
 - **A small model answers Darija in French,** because its Darija is not good enough to be read.
 - **The installer is not signed**, so Windows shows a warning the first time.
