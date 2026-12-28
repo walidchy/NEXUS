@@ -1,43 +1,43 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
-## New in 0.7
+## New in 0.8
 
-### Who thinks is yours to choose, with one form
+### It listens the way a person does
 
-- **Claude, OpenAI, Gemini or another service**, in **Settings, Who thinks**: paste the key, press **Save and try it**. NEXUS asks the service one tiny question and says in words what came back. The key goes to the password store of Windows, and to that service only.
-- **When the service cannot answer, this computer does.** No credit, a wrong key, too many requests, no network: the task goes on with the model on your computer, and NEXUS says why, once.
-- **A faster and better model for this computer.** Gemma 4 takes the place of Qwen 3.5. On the machine where both were measured, the small one reads 2.5 times and writes 1.7 times as fast as the “Balanced” one before it, and got 53 to 55 of 55 tasks right in its last five runs (the one before it: 34 of 47). On the Windows machine of GitHub it did 47 of 48, and then all of them. If you have an old model, the first page offers the new one: 2.6 GB, once, and the old file is removed when it is in place.
+- **It waits until you have finished.** A pause in the middle of a sentence ends nothing. A small network that comes with NEXUS hears whether a voice has come to its end, and the whole sentence is read, not the half before the breath.
+- **Its name once.** After a call it listens for as long as you talk with it, also while it thinks and works: go on with the sentence, ask for the next thing, or say “stop”. It rests after 45 seconds of silence. What people say to each other in the room is still not for it.
+- **Short words are noticed.** “Stop”, “yes” or “open Notepad”, said softly or from the other side of the room, often went by without anybody listening. Of such single words, said by real people far from the microphone, 26 in a hundred were lost before and 4 are now.
+- **No “On it.” before everything.** It does the thing and says what came of it.
+- **George, a British voice** for English. **Settings, Voice** offers his part (99 MB, once), and until it is there Atlas goes on speaking. French and Darija stay with the voices there were. He takes longer to begin than they do: on two slow processor cores the first words of an answer came after one and a half to three seconds, where Atlas took less than one. Under **Advanced** you can choose again.
+- **Two claps, before the laptop cleans its sound.** The noise cleaner of a laptop lets voices through and takes claps for noise. NEXUS now listens for them in the sound as it was, where the laptop gives that. Under **Advanced, Try it** it says why a pair was not taken.
+- **The small window or the whole one.** Under **Settings, Voice, When I call it** you choose which of them comes.
 
-### It wakes, it hears Darija, and it goes away
+### It does the whole of what you say
 
-- **“Hey Jarvis”, “Wake up Jarvis”, “Fi9 Jarvis” or two claps** wake it. A call it is not sure of gets a second look: NEXUS reads the last two and a half seconds, on your computer, and wakes only if its name is in them.
-- **Spoken Darija.** In **Settings, Voice**, choose **I speak: Darija** and get its hearing (721 MB). It understands Moroccan Darija with French and English words in the same sentence, on your computer.
-- **A conversation goes on in free words.** For eight seconds after an answer, “make it shorter” or “and in French?” is enough, without its name.
-- **“Turn off”, “close”, “tfi” put it away.** It rests and its windows go.
-- **A reminder is said aloud** when it is due, with the small window over whatever is open. Until now it was a dot on a bell.
+- **“Open this project in VS Code and add a dark mode to it”** opens it and goes on. NEXUS knows the projects your editor had open last, so there is nothing to add first.
+- **“Open YouTube in Chrome, not Edge, and play Blinding Lights”** opens the right video in the right browser. “Play”, “khdem”, “chghel” and “mets” do the same in the other languages.
+- **One yes for a whole task.** Where NEXUS asks before changes, the first question says what else the yes is for: every file of this folder, or every command in it, until the task is done. What cannot be taken back is still asked on its own, except a push to GitHub that you asked for in so many words.
+- **Long tasks are not cut off** after twenty minutes when a service thinks. When one does end early, “go on” continues it.
 
-### It does what you say, and only that
+### Orders from the phone
 
-- **Closing a program is polite.** Its windows are asked to close, so it can ask about unsaved work itself. Ending it by force is a question every time.
-- **The computer's own switches:** dark mode, wallpaper, brightness, Wi-Fi, Bluetooth, lock, screenshot, recycle bin, shut down and restart, also “at 23:00”. What costs something is asked first, and “cancel” takes a shut down back.
-- **“Open Spotify and turn the volume to 30” does both.** Without a model the first half was lost.
-- **What repeats is made by saying it.** “Every weekday at 9, give me my briefing”: NEXUS shows the steps, you say yes. The list is in Settings.
-- **A file is found by what is written in it,** in your own folders, with nothing to add first. Nothing of it is kept.
-- **Sums, days and words are counted and not guessed.** Ask what your bills come to, how many days it is until an exam, or how many words your essay has: NEXUS adds up and counts itself, and a number that does not follow from what it read is worked out again before you get it.
-- **Command lines work on every Windows.** Models write `cd shop && npm install`. The PowerShell that Windows brings along knows no `&&`, and does not let `npm` run on a new computer. Now both work.
-- **Word, Excel and PowerPoint are read,** and a letter for Word or a table for Excel can be made, without those programs. Many files are moved, renamed, copied or zipped in one step. Scripts run on a computer without Python: NEXUS brings its own.
-- **Fewer empty words.** An answer that only explains how, or says that something was done when nothing was, is not passed on.
+- **Write to NEXUS from your phone** and the computer does it, with the steps and the answer on the phone while it works. Turn it on for each phone under **Settings, Phone**.
+- **Say yes or no from the phone** to a step that can be taken back. What deletes, sends or switches off waits for you at the computer.
 
-### A window with five places
+### Lighter, and easier to look at
 
-Center, Conversation, Projects, History, Settings. The machine opens from its readings in the Center. Permissions and the sealed log are in History. Memory and automations are cards in Settings. Nothing was deleted: what you had is still there.
+- **It no longer draws in windows you cannot see,** and a computer without a working graphics driver gets a simple picture of the core instead of a slow one. While it writes, the model on your computer uses at most half of the threads of a larger processor. **Settings, Diagnostics** shows what all of NEXUS takes, and which program keeps your computer busy when it is not NEXUS.
+- **A new icon,** on the desktop, near the clock and on the phone.
+- **The sentences to choose from are gone** from the first page.
+- **Settings, Advanced opens again** on every computer, Diagnostics no longer calls the ordinary noise of Windows an error, and on a network that Windows calls public the page of the phone says what to do and opens the right place.
 
-**Not tried by a person yet.** No real key of Claude or another service was used while this was made, only pretend servers that speak their format. The switches of Windows were tried with a pretend computer, so the first time you use one is their first time too. The hearing for Darija was tried with recordings of 109 sentences by Moroccans and on a real Windows, and nobody has spoken to NEXUS with it yet. The voice was tried in a simulated room with the real speech models. How fast it is on your computer is still to be seen: the times above come from a small Linux machine with two processor cores. [What works, what does not, and what to try](https://github.com/walidchy/NEXUS/blob/main/PROGRESS.md).
+**Not tried by a person yet.** All of it passes its tests, and on a Windows machine of GitHub the installed program was talked to through a sound card that plays into its own microphone. No real microphone, no real iPhone and no laptop with a noise cleaner was at hand. That the video on YouTube begins by itself was not seen either: YouTube asked that machine to sign in. [What works, what does not, and what to try](https://github.com/walidchy/NEXUS/blob/main/PROGRESS.md).
 
 Its own voice is not taken out of the microphone yet, so with a loud loudspeaker its name does not always stop it: `Esc` and `Ctrl+Alt+Backspace` always do.
 
 ## Before that
 
+- **0.7: who thinks is yours to choose.** Claude, OpenAI, Gemini or another service with one key, and the model on your computer when it cannot answer. Spoken Darija, “Fi9 Jarvis”, a call that is looked at twice, the switches of the computer, automations made by saying them, and a window with five places where there were ten.
 - **0.6: three questions, one screen.** A first run of three questions, the settings on one screen, a memory that holds only what you ask for, and conversations that end after 30 days.
 - **0.5: it carries out tasks by itself.** A language model that uses tools one after another: files, a command line, scripts, the web. Every step passes your permissions, is checked and is written down. After it has read text from outside, no change goes ahead without your yes. One switch for how much it asks: full access, ask before changes, or look only.
 - **0.4: silent until it is called.** It acts only on what is said to it, listens for eight seconds after each answer, and then rests. Closing the window makes it quiet.

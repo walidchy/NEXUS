@@ -130,7 +130,8 @@ stateDiagram-v2
 | `security` | Policy, protected places, sealed log, redaction, secrets, limits. | `domain`, database |
 | `tools` | The list of actions, each with a schema, a risk and a check. Some are offered to a model, the rest stay with the grammar. | `security`, `infrastructure` |
 | `providers` | Language models behind one interface: Claude (`claude.py`), every service that speaks the format of OpenAI (`openai.py`), Ollama, and the model on this computer (`local.py`). `mind.py` holds the one that was chosen and the one that stands in for it. | `domain`, `security`, `infrastructure` |
-| `voice` | The detectors of the wake phrases and of claps, two hearings (`hearing.py`), speech, and the conversation itself (`assistant.py`). | everything but `api` |
+| `voice` | The detectors of the wake phrases and of claps, what hears whether a sentence has ended (`ending.py`), two hearings (`hearing.py`), speech (`engine.py`, and `george.py` with `pronounce.py` for English), and the conversation itself (`assistant.py`). | everything but `api` |
+| `phone` | The second door: the network it opens on, the certificate, pairing, signed messages, what a phone sees and the orders it gives. | everything but `api` |
 | `infrastructure` | Database, operating systems, processes, UI Automation, downloads, documents, and the engine of llama.cpp (`llama.py`), which the model and the hearing for Darija both run on, each in a process of its own. | `domain` |
 | `api` | Routes, sockets and the check at the door. | `bootstrap` |
 
@@ -155,6 +156,12 @@ stateDiagram-v2
 **A service has a stand-in.** No credit, a refused key, too many requests or no network: the task goes on with the model on this computer, the user is told once, and the service is left alone for a while (`providers/mind.py`). What a service refuses by name in a request is left out from then on, and not looked up in a table of services (`providers/openai.py`).
 
 **Two hearings, one at a time.** Parakeet reads 25 European languages in a moment and has never seen an Arabic letter. fihrIA-ASR reads Moroccan Darija with French and English words in it, and needs more memory. The user says once what they speak. No sound is read by both, and none is sent anywhere to find out which language it is.
+
+**The end of a sentence is heard, not counted.** A fixed silence is either too short for somebody who thinks or too long for everybody else. A small network (Smart Turn, `voice/ending.py`) says after every pause how much the voice sounded as if it had finished, and NEXUS waits longer the less it did. What comes after the pause belongs to the same sentence, also when NEXUS has begun to think about the first half.
+
+**George's words become sounds here.** The voice of Kokoro reads signs for sounds and not letters. The library that runs the other voices can turn words into them, and leaves out every word that is not in its list: "opened", "backend", "GitHub". So `voice/pronounce.py` does it: the list first, then its endings and compounds, the names of programs, figures and short forms, and the spelling for the rest. No word is ever left out.
+
+**On Windows the microphone is opened twice.** The effects of a laptop's driver take out what is not a voice. That helps the hearing, and makes claps disappear. The hearing gets the cleaned sound and the claps are looked for in a second line without those effects (`infrastructure/sound.py`), which is open only while claps may wake NEXUS.
 
 **What was read is material.** A page, a search result, a downloaded file and the clipboard can say anything. They are marked when they are handed to the model, and after that the service itself, not the model, makes sure no command runs and nothing is sent without a yes (see [Security](SECURITY.md)).
 

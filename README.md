@@ -41,6 +41,7 @@ and works through it step by step:
 | | |
 | :-- | :-- |
 | create a new React project called shop and install tailwind | search the web for the latest Tauri release and summarize what changed |
+| open this project in VS Code and add a dark mode to it | open YouTube in Chrome, not Edge, and play Blinding Lights |
 | make a Word document with a letter to my landlord about the heating | read my notes file and tell me when rent is due |
 | quel temps fait-il à Marrakech ? | nta9el ga3 tsawer mn downloads l pictures |
 | zip my documents folder and put it on my desktop | rename all the photos in my downloads so they start with holiday- |
@@ -49,11 +50,15 @@ and works through it step by step:
 ### Without touching anything
 
 NEXUS waits near the clock for **“Hey Jarvis”**, **“Wake up Jarvis”**, **“Fi9 Jarvis”** or two claps, greets you by name and
-answers aloud. For eight seconds after each answer it listens for what you say next, with no name needed. Then it
-rests and waits for its name again: what people say in the room is not for it, and it does not answer them. A small
-window comes over whatever you are doing, shows what it heard and what it says, and makes room again by itself.
-Say “turn off”, and it rests and takes its windows away. Said to NEXUS itself: stop talking, cancel that, keep
-listening, go to sleep, repeat that, speak louder, speak more slowly, switch to French, what are you doing.
+answers aloud, in English with George, a British voice. It waits until you have finished: a pause in the middle of a
+sentence ends nothing. From then on it listens for as long as you talk with it, without its name, also while it works.
+After 45 seconds of silence it rests and waits for its name again. What people say to each other in the room is not for
+it, and it does not answer them.
+
+A small window comes over whatever you are doing, shows what it heard and what it says, and makes room again by itself. If
+you would rather see the whole window when you call, choose that in Settings. Say “turn off”, and it rests and takes its
+windows away. Said to NEXUS itself: stop talking, cancel that, keep listening, go to sleep, repeat that, speak louder,
+speak more slowly, switch to French, what are you doing.
 
 The microphone opens only after you said yes to it. While NEXUS rests, a small detector on your computer waits
 for the phrase and drops everything else at once. Where it is not sure that it was called, the last two and a half
@@ -64,9 +69,10 @@ It also opens and closes applications, finds a file by its name or by what is wr
 
 ### From your phone
 
-A phone on your home network can watch what NEXUS is doing: the voice, the machine, the plan that runs. You
-open that door yourself under **Settings, Phone**, pair the phone with a code on the screen, and take its key
-back whenever you like. Giving orders from the phone waits until the voice is right. [How it is built](docs/PHONE_LINK.md).
+Write to NEXUS from a phone on your home network, and the computer does it: the steps and the answer come to the phone while
+it works. You can say yes or no there to a step that can be taken back. What deletes, sends or switches off waits for you
+at the computer. You open that door yourself under **Settings, Phone**, pair the phone with a code on the screen, choose
+whether it may give orders or only watch, and take its key back whenever you like. [How it is built](docs/PHONE_LINK.md).
 
 ## How it works
 
@@ -90,7 +96,7 @@ flowchart LR
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/permission.webp" alt="A plan of two steps that waits for permission, with the choices for each step"><br><b>It asks as much as you want.</b> Full access, a question before every change, or looking only: you choose once. What cannot be undone is asked in every case, and what was not said to it is never an order.</td>
+<td width="50%"><img src="docs/images/permission.webp" alt="A plan of two steps that waits for permission, with the choices for each step"><br><b>It asks as much as you want.</b> Full access, a question before changes, or looking only: you choose once. One yes can hold for a whole task, and the question says for what. What cannot be undone is asked on its own; a push to GitHub that you asked for in so many words is the one exception.</td>
 <td width="50%"><img src="docs/images/project.webp" alt="A project read from its files, with what it runs"><br><b>It knows your projects.</b> It reads their files to learn how they start. It runs nothing to find out.</td>
 </tr>
 <tr>
@@ -115,7 +121,7 @@ Windows 10 or newer, 64-bit. No administrator rights.
 
 **Who thinks** is chosen in **Settings** with one form: a model on your computer (Gemma 4, 2.6 GB, once), or Claude, OpenAI, Gemini or another service with your own key. When a service cannot answer, the model on your computer goes on.
 
-**Voice** is a separate download, also inside **Settings**, and it runs on your computer. Spoken English and French are understood by NVIDIA Parakeet. Whoever speaks Darija chooses **I speak: Darija** and gets fihrIA-ASR, which takes French and English words in the same sentence. Typed Darija is understood in Latin and in Arabic letters, and NEXUS can answer in it aloud.
+**Voice** is a separate download, also inside **Settings**, and it runs on your computer. George, the British voice, is a part of his own there (99 MB). Spoken English and French are understood by NVIDIA Parakeet. Whoever speaks Darija chooses **I speak: Darija** and gets fihrIA-ASR, which takes French and English words in the same sentence. Typed Darija is understood in Latin and in Arabic letters, and NEXUS can answer in it aloud.
 
 ## Your computer stays yours
 
@@ -150,7 +156,7 @@ $ nexus report
 | Service: understands, plans, asks, acts, checks | Python, FastAPI, SQLAlchemy, SQLite |
 | Window and core | React, TypeScript, Three.js, Tailwind CSS |
 | Windows shell: tray, shortcut, installer | Tauri, Rust |
-| Hearing and speech | sherpa-onnx, Parakeet, fihrIA-ASR, Supertonic, Silero |
+| Hearing and speech | sherpa-onnx, Parakeet, fihrIA-ASR, Supertonic, Kokoro, Smart Turn, Silero |
 | Language model | llama.cpp with Gemma 4 on the computer, or Claude, OpenAI, Gemini, Ollama and any server in the format of OpenAI |
 | How good it is with a model | 55 tasks with a check each, in [`backend/evals`](backend/evals/README.md) |
 
@@ -160,12 +166,15 @@ Every push runs the tests on Windows and Linux, uses the window as a person woul
 
 ## Where it stands
 
-It is used on a real laptop, and what goes wrong there decides what is built next. That brought 0.7: a service or a faster model that thinks, spoken Darija, “Fi9 Jarvis”, a call that is looked at twice, the switches of the computer, and a window with five places where there were ten.
+It is used on a real laptop, and what goes wrong there decides what is built next. That brought 0.8: a NEXUS that waits until you have finished, needs its name once, does the whole of what you say with one yes, speaks with a British voice, and takes orders from the phone.
 
-Not shown yet: eight hours in a room without a false call, how fast the model is on an ordinary laptop, the switches of Windows turned for real, and a real key of a service. Not built yet: its own voice taken out of the microphone, and orders from the phone. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
+Not shown yet: eight hours in a room without a false call, a real iPhone, and claps on a laptop that cleans its sound. Not built yet: its own voice taken out of the microphone, and power, voice and files from the phone. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
 
 ## License
 
 [MIT](LICENSE), by [Walid Chyboub](https://walidchyboub.com). The models have their own licenses, shown before each download.
-One comes with the program: [Smart Turn](https://github.com/pipecat-ai/smart-turn) by Daily, under BSD-2-Clause, which hears
-whether somebody has finished their sentence.
+Three come with the program:
+[Smart Turn](https://github.com/pipecat-ai/smart-turn) by Daily (BSD-2-Clause) hears whether somebody has finished their
+sentence, [Silero VAD](https://github.com/snakers4/silero-vad) by the Silero Team (MIT) whether somebody speaks at all, and
+the [speech embedding](https://tfhub.dev/google/speech_embedding/1) by Google (Apache-2.0) is what the detectors of the wake
+phrases stand on.
