@@ -6,8 +6,9 @@ import { get } from 'node:https'
 import { networkInterfaces as cards } from 'node:os'
 import { resolve } from 'node:path'
 import { TLSSocket } from 'node:tls'
-import type { PhoneLink } from '../src/lib/types'
+import type { Guardian, PhoneLink, Plan } from '../src/lib/types'
 import { TOKEN } from '../playwright.config'
+import { mismatches } from './contract'
 
 /** The IPv4 addresses of this machine. */
 const networkInterfaces = (): string[] => Object.values(cards()).flatMap((found) => found ?? []).filter((card) => card.family === 'IPv4').map((card) => card.address)
@@ -355,7 +356,52 @@ test('Darija is chosen in the Voice card, and only the hearing it needs is offer
   expect(await saved()).toMatchObject({ voice: { hears: 'european' } })
 })
 
-test('a phone is added at the desk, sees what NEXUS does, and is removed', async ({ page, request, browser }) => {
+test('a copy of the database is made on the Advanced page, listed, and brought back', async ({ page }) => {
+  const again = async (): Promise<void> => {
+    await page.getByRole('navigation', { name: 'Screens' }).getByRole('button', { name: 'Center' }).click()
+    await page.getByRole('navigation', { name: 'Screens' }).getByRole('button', { name: 'Settings' }).click()
+    await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Advanced' }).click()
+  }
+  await open(page)
+  await again()
+  await expect(page.getByText('No copy yet.')).toBeVisible()
+  await page.getByRole('button', { name: 'Make a copy' }).click()
+  const copy = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Restore' }) })
+  await expect(copy).toHaveCount(1)
+  await expect(copy).toContainText(/now.*\d (?:KB|MB)/)
+  // The page is opened again with a copy in the list: that is what stopped it.
+  await again()
+  await expect(copy).toHaveCount(1)
+  await accessible(page)
+  await copy.getByRole('button', { name: 'Restore' }).click()
+  await page.getByRole('button', { name: 'Replace' }).click()
+  await expect(page.getByText('Restored.')).toBeVisible()
+  // What was there before is kept as well.
+  await again()
+  await expect(copy).toHaveCount(2)
+})
+
+test('every answer of the service is what the window reads', async ({ request }) => {
+  const headers = { authorization: `Bearer ${TOKEN}` }
+  const guards = async (): Promise<Guardian> => (await (await request.get('/api/guardian', { headers })).json()) as Guardian
+  const shop = (): Promise<string> => request.get('http://127.0.0.1:47912/').then((reply) => reply.text(), () => 'nothing')
+  await request.post('/api/stop', { headers })
+  await expect.poll(shop).toBe('nothing')
+  // There is something in every list: a reminder, a program that runs, and a permission for an hour.
+  await request.post('/api/orders', { headers, data: { text: 'remind me in 3 hours to drink water' } })
+  const { plan } = (await (await request.post('/api/orders', { headers, data: { text: 'start the backend of shop' } })).json()) as { plan: Plan }
+  const [step] = plan.steps
+  await request.post(`/api/plans/${plan.id}/steps/${step!.id}/answer`, { headers, data: { choice: 'hour', fingerprint: step!.fingerprint } })
+  await expect.poll(shop).toBe('tea')
+  const { permissions } = await guards()
+  expect(permissions).toHaveLength(1)
+  expect(await mismatches(request, TOKEN)).toEqual({ said: '', empty: [] })
+  await request.delete(`/api/guardian/permissions/${permissions[0]!.id}`, { headers })
+  await request.post('/api/stop', { headers })
+  expect((await guards()).permissions).toEqual([])
+})
+
+test('a phone is added at the desk, gives orders, asks before a change, and is removed', async ({ page, request, browser }) => {
   const key = { authorization: `Bearer ${TOKEN}` }
   const link = async (): Promise<PhoneLink> => (await (await request.get('/api/phone', { headers: key })).json()) as PhoneLink
   expect(await link()).toMatchObject({ enabled: false, state: 'off', address: null, phones: [] })
@@ -365,7 +411,7 @@ test('a phone is added at the desk, sees what NEXUS does, and is removed', async
   await open(page)
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Phone' }).click()
-  const door = page.getByRole('switch', { name: 'Let a phone on this network see NEXUS' })
+  const door = page.getByRole('switch', { name: 'Let a phone on this network reach NEXUS' })
   await expect(door).not.toBeChecked()
   await expect(page.getByText('nothing of NEXUS listens on the network')).toBeVisible()
   await accessible(page)
@@ -437,27 +483,77 @@ test('a phone is added at the desk, sees what NEXUS does, and is removed', async
   await expect(question.getByText('Walid’s iPhone')).toBeVisible()
   await expect(question.getByLabel('Six digits to compare')).toHaveText(digits)
   expect((await link()).phones).toEqual([])
+  // What it may do is on the screen before the yes.
+  await expect(question.getByRole('switch', { name: 'It may give orders' })).toBeChecked()
   await accessible(page)
   await question.getByRole('button', { name: 'They are the same: pair it' }).click()
-  await expect(page.getByText('Walid’s iPhone is paired.')).toBeVisible()
+  await expect(page.getByText('Walid’s iPhone is paired. It can see what NEXUS is doing, and give it orders.')).toBeVisible()
   await page.getByRole('button', { name: 'Done' }).click()
 
-  // The phone sees the computer, live, and the desk shows that it is watched.
-  await expect(phone.getByRole('heading', { name: 'The microphone is off' })).toBeVisible()
+  // The phone is connected, live, and the desk shows that it is watched.
   await expect(phone.locator('#link')).toHaveText('Live')
   await expect(phone.locator('#cpu')).toHaveText(/^\d+%$/)
   await expect(page.getByRole('button', { name: 'Walid’s iPhone is watching' })).toBeVisible()
   await expect(page.getByText('Watching now')).toBeVisible()
   await accessible(phone)
-  await page.getByRole('button', { name: 'Center' }).click()
-  await say(page, 'why is my computer slow?')
-  await expect(phone.locator('#said p[data-by="user"]').last()).toHaveText('why is my computer slow?')
-  await expect(phone.locator('#said p[data-by="nexus"]').last()).toContainText(/processor|memory|Nothing/i)
+
+  // An order from the phone is answered on the phone. The desk goes to the same conversation, and says who wrote.
+  const write = async (text: string): Promise<void> => {
+    await phone.getByLabel('Write to NEXUS').fill(text)
+    await phone.getByRole('button', { name: 'Send' }).click()
+  }
+  const last = (by: 'user' | 'nexus') => phone.locator(`#said [data-by="${by}"] p`).last()
+  await write('What is using my memory?')
+  await expect(last('user')).toHaveText('What is using my memory?')
+  await expect(last('nexus')).toContainText(/memory/i)
+  await page.getByRole('button', { name: 'Conversation' }).click()
+  await expect(page.getByText('What is using my memory?').last()).toBeVisible()
+  await expect(page.getByText(/^Walid’s iPhone\s*\d\d:\d\d$/)).toBeVisible()
+
+  // A change is asked about, on the phone too. A no leaves everything as it is, and a yes really starts the program.
+  const shop = async (): Promise<string> => request.get('http://127.0.0.1:47912/').then((reply) => reply.text(), () => 'nothing')
+  const ask = phone.locator('.ask')
+  await write('start the backend of shop')
+  await expect(ask.getByRole('heading')).toHaveText('Start the backend of Shop')
+  await accessible(phone)
+  // A tap in the first moments does not count: the finger may have been meant for something else.
+  await phone.waitForTimeout(700)
+  await ask.getByRole('button', { name: 'No' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(await shop()).toBe('nothing')
+  await write('start the backend of shop')
+  await expect(ask).toHaveCount(1)
+  await phone.waitForTimeout(700)
+  await ask.getByRole('button', { name: 'Yes, do it' }).click()
+  await expect.poll(shop).toBe('tea')
+  await expect(ask).toHaveCount(0)
+
+  // What cannot be taken back is not a phone's to allow. The question is at the computer, and there it is refused.
+  await write('shut down the computer')
+  await expect(ask).toHaveAttribute('data-here', 'false')
+  await expect(ask.getByText('This one needs a yes at the computer.')).toBeVisible()
+  await expect(ask.getByRole('button', { name: 'Yes, do it' })).toBeHidden()
+  await page.getByRole('button', { name: 'Refuse', exact: true }).click()
+  await expect(ask).toHaveCount(0)
+
+  // The right to give orders is taken back with one click. From that moment the phone only watches.
+  await page.getByRole('button', { name: 'Walid’s iPhone is watching' }).click()
+  await page.getByRole('switch', { name: 'Walid’s iPhone may give orders' }).click()
+  await expect(phone.getByLabel('Write to NEXUS')).toBeHidden()
+  await expect(phone.getByText('This phone may only watch.')).toBeVisible()
+  await page.getByRole('switch', { name: 'Walid’s iPhone may give orders' }).click()
+  await expect(phone.getByLabel('Write to NEXUS')).toBeVisible()
+  await write('stop the backend of shop')
+  // What NEXUS started itself can be stopped with a yes from the phone.
+  await expect(ask).toHaveAttribute('data-here', 'true')
+  await phone.waitForTimeout(700)
+  await ask.getByRole('button', { name: 'Yes, do it' }).click()
+  await expect.poll(shop).toBe('nothing')
 
   // The key stays in the phone: after the page is opened again it is still known, without a code.
   await phone.reload()
   await expect(phone.locator('#link')).toHaveText('Live')
-  await expect(phone.locator('#said p[data-by="user"]').last()).toHaveText('why is my computer slow?')
+  await expect(last('user')).toHaveText('stop the backend of shop')
 
   // Removed at the desk: from that moment the phone is a stranger.
   await page.getByRole('button', { name: 'Walid’s iPhone is watching' }).click()
@@ -473,7 +569,8 @@ test('a phone is added at the desk, sees what NEXUS does, and is removed', async
   await expect(new Promise((done, fail) => get({ host: address!, port, path: '/', ca: trusted }, done).on('error', fail))).rejects.toThrow()
   const written = (await (await request.get('/api/audit?kind=phone', { headers: key })).json()) as { kind: string }[]
   expect(written.map((entry) => entry.kind).reverse()).toEqual([
-    'phone.certificate', 'phone.on', 'phone.welcome.opened', 'phone.pairing.opened', 'phone.pairing.asked', 'phone.paired', 'phone.connected', 'phone.removed', 'phone.off',
+    'phone.certificate', 'phone.on', 'phone.welcome.opened', 'phone.pairing.opened', 'phone.pairing.asked', 'phone.paired', 'phone.connected',
+    'phone.order', 'phone.order', 'phone.order', 'phone.order', 'phone.allowed', 'phone.allowed', 'phone.order', 'phone.removed', 'phone.off',
   ])
   await pocket.close()
   await safari?.close()
