@@ -1,6 +1,7 @@
 """The window that one task is at work in: finding it, seeing what is in it, and what a change has done to it."""
 
 import asyncio
+import contextlib
 import time
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -30,6 +31,8 @@ class Work:
     """The window of the program, and what this task has seen of it and done in it."""
 
     home: Window
+    # The other windows that the program had when the task came to it. The user may go on working in them.
+    others: frozenset[int] = frozenset()
     # What is in front of it now: itself, or a dialog. Nothing, once it was closed.
     now: Window | None = None
     seen: list[Control] = field(default_factory=list)
@@ -56,7 +59,9 @@ class Work:
         until = time.monotonic() + _COMES * box.hands.pace
         while True:
             try:
-                work = cls(_find(name, box, until))
+                home = _find(name, box, until)
+                around = {window.id for window in box.hands.windows() if window.app == home.app}
+                work = cls(home, frozenset(around - {home.id}))
                 work._settle(box)
             except HandsError as error:
                 if time.monotonic() >= until:
@@ -78,11 +83,20 @@ class Work:
         """See what is in the window now, or in the dialog that has come up over it."""
         if reason := limits.of_window(self.home):
             raise Forbidden(reason)
-        window = box.hands.active(self.home.id)
+        window = self._place(box)
         if reason := limits.of_window(window):
             raise Forbidden(reason)
         seen = view.in_front(box.hands.look(window.id))
         self.now, self.seen, self.listed = window, seen, view.in_numbers(seen)
+
+    def _place(self, box: Toolbox) -> Window:
+        """Where the task goes on: in what has come up over the window, or where it was, while that is still there."""
+        window = box.hands.active(self.home.id, self.others)
+        if window.id == self.home.id and self.now and self.now.id != self.home.id:
+            # NEXUS itself is in front while it asks for a yes, and not the window that the program had opened beside.
+            with contextlib.suppress(HandsError):
+                return box.hands.active(self.now.id, self.others)
+        return window
 
     def goes_on_from(self, before: "Work") -> None:
         """The same task has looked anew. What it did in this window still counts, and how much it did in all."""
@@ -105,7 +119,7 @@ class Work:
         """
 
         def go() -> None:
-            window = box.hands.active(self.home.id)
+            window = self._place(box)
             act(window, box.hands.look(window.id))
 
         before, was = self.now, self._state()

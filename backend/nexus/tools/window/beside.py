@@ -34,31 +34,13 @@ _BETWEEN = frozenset(
 )
 _WINDOW = frozenset(["window", "fenetre", "fenetra", "l-fenetre", "l-fenetra"])
 _PROGRAM = _WINDOW | {"program", "app", "application", "programme", "logiciel", "appli"}
-_ONLY_OPENS = (
-    _OPENS
-    | _BETWEEN
-    | _PROGRAM
-    | {
-        *("please", "now", "for", "me", "can", "could", "you", "would", "i", "want", "to", "up", "a", "new"),
-        *(
-            "s'il",
-            "te",
-            "plait",
-            "peux",
-            "tu",
-            "moi",
-            "pour",
-            "maintenant",
-            "veux",
-            "je",
-            "un",
-            "une",
-            "nouveau",
-            "nouvelle",
-        ),
-        *("3afak", "daba", "liya", "bghit", "wahed"),
-    }
-)
+# What else is said when a program is only to be opened: “could you open Notepad for me, please?”
+_ONLY_OPENS = _OPENS | _BETWEEN | _PROGRAM
+_ONLY_OPENS |= {
+    *("please", "now", "for", "me", "can", "could", "you", "would", "i", "want", "to", "up", "a", "new"),
+    *("s'il", "te", "plait", "peux", "tu", "moi", "pour", "maintenant", "veux", "je", "un", "une"),
+    *("nouveau", "nouvelle", "3afak", "daba", "liya", "bghit", "wahed"),
+}
 # What these are opened for, a file or a sum, NEXUS makes better without their window.
 _BETTER_WITHOUT = frozenset({"word", "excel", "powerpoint", "acrobat", "calculator", "copilot", "snipping-tool"})
 # Names of programs that are also words of every day: “what is the weather” is not about the program Weather.

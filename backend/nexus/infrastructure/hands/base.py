@@ -7,6 +7,7 @@ it needs no video of the screen and no model to find a button.
 import re
 import threading
 from abc import ABC, abstractmethod
+from collections.abc import Collection
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import ClassVar
@@ -101,8 +102,9 @@ class Hands(ABC):
         """The same with what the fields hold and how the boxes stand, and without the frame that every window has."""
         return self.controls(window)
 
-    def active(self, window: int) -> Window:
-        """The dialog that is open over this window and has to be answered first, or else the window itself."""
+    def active(self, window: int, others: Collection[int] = ()) -> Window:
+        """The dialog that is open over this window, or one that the program has opened beside it, or else the window
+        itself. `others` are windows of the same program that have nothing to do with it."""
         found = next((one for one in self.windows() if one.id == window), None)
         if found is None:
             raise HandsError("This window was closed.")

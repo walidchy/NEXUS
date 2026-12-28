@@ -160,12 +160,12 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "window.save": (
         "Save what is open in {app}",
         "Enregistrer ce qui est ouvert dans {app}",
-        "Nsauvegardi li me7loul f {app}",
+        "N7fed li me7loul f {app}",
     ),
     "window.save_as": (
         "Save it from {app} as {name} in {folder}",
         "L'enregistrer depuis {app} sous {name} dans {folder}",
-        "Nsauvegardih mn {app} b smiyt {name} f {folder}",
+        "N7fed li f {app} b smiyt {name} f {folder}",
     ),
     "window.front": ("the program in front", "l'application au premier plan", "l-programme li l-9ddam"),
     "window.field": ("a field without a name", "un champ sans nom", "khana bla smiya"),

@@ -22,129 +22,36 @@ ACCOUNTS = "NEXUS does not sign in for anybody, and writes on no page that asks 
 # Where what is typed is run, on this computer or another. The Explorer is one of them: its address line starts programs.
 _RUN = frozenset(
     [
-        *(
-            "explorer",
-            "searchhost",
-            "searchapp",
-            "startmenuexperiencehost",
-            "shellexperiencehost",
-            "taskschd",
-            "msconfig",
-        ),
-        *("powershell_ise", "mintty", "git-bash", "wsl", "wslhost", "ubuntu", "debian", "putty", "kitty", "alacritty"),
-        *(
-            "wezterm-gui",
-            "hyper",
-            "tabby",
-            "warp",
-            "python",
-            "pythonw",
-            "py",
-            "node",
-            "rstudio",
-            "rgui",
-            "spyder",
-            "matlab",
-        ),
-        *(
-            "code",
-            "code - insiders",
-            "vscodium",
-            "cursor",
-            "windsurf",
-            "zed",
-            "devenv",
-            "idea64",
-            "pycharm64",
-            "webstorm64",
-        ),
-        *(
-            "phpstorm64",
-            "rider64",
-            "clion64",
-            "goland64",
-            "rubymine64",
-            "datagrip64",
-            "studio64",
-            "eclipse",
-            "netbeans64",
-        ),
-        *("mstsc", "msrdc", "teamviewer", "anydesk", "rustdesk", "vncviewer", "vmware", "vmplayer", "vmconnect"),
-        *("virtualbox", "virtualboxvm", "dbeaver", "ssms", "pgadmin4", "mysqlworkbench"),
+        *("explorer", "searchhost", "searchapp", "startmenuexperiencehost", "shellexperiencehost", "taskschd"),
+        *("msconfig", "powershell_ise", "mintty", "git-bash", "wsl", "wslhost", "ubuntu", "debian", "putty"),
+        *("kitty", "alacritty", "wezterm-gui", "hyper", "tabby", "warp", "python", "pythonw", "py", "node"),
+        *("rstudio", "rgui", "spyder", "matlab", "code", "code - insiders", "vscodium", "cursor", "windsurf"),
+        *("zed", "devenv", "idea64", "pycharm64", "webstorm64", "phpstorm64", "rider64", "clion64", "goland64"),
+        *("rubymine64", "datagrip64", "studio64", "eclipse", "netbeans64", "mstsc", "msrdc", "teamviewer"),
+        *("anydesk", "rustdesk", "vncviewer", "vmware", "vmplayer", "vmconnect", "virtualbox", "virtualboxvm"),
+        *("dbeaver", "ssms", "pgadmin4", "mysqlworkbench"),
     ]
 )
 _TALK = frozenset(
     [
-        *(
-            "whatsapp",
-            "whatsapp.root",
-            "telegram",
-            "signal",
-            "discord",
-            "slack",
-            "ms-teams",
-            "teams",
-            "msteams",
-            "skype",
-        ),
-        *(
-            "viber",
-            "messenger",
-            "zoom",
-            "outlook",
-            "olk",
-            "hxoutlook",
-            "hxtsr",
-            "thunderbird",
-            "mailspring",
-            "mailclient",
-        ),
-        *(
-            "betterbird",
-            "wechat",
-            "weixin",
-            "line",
-            "element",
-            "beeper",
-            "phoneexperiencehost",
-            "yourphone",
-            "instagram",
-        ),
+        *("whatsapp", "whatsapp.root", "telegram", "signal", "discord", "slack", "ms-teams", "teams"),
+        *("msteams", "skype", "viber", "messenger", "zoom", "outlook", "olk", "hxoutlook", "hxtsr"),
+        *("thunderbird", "mailspring", "mailclient", "betterbird", "wechat", "weixin", "line", "element"),
+        *("beeper", "phoneexperiencehost", "yourphone", "instagram"),
     ]
 )
 _PROTECT = frozenset(
     [
-        *(
-            "sechealthui",
-            "securityhealthsystray",
-            "useraccountcontrolsettings",
-            "wf",
-            "secpol",
-            "gpedit",
-            "certmgr",
-            "mrt",
-        ),
-        *("avastui", "avgui", "avgnt", "mbam", "avp", "avpui", "seccenter", "bdagent", "nortonui", "norton", "mcuicnt"),
-        *("egui", "netlimiter", "glasswire", "veracrypt"),
+        *("sechealthui", "securityhealthsystray", "useraccountcontrolsettings", "wf", "secpol", "gpedit"),
+        *("certmgr", "mrt", "avastui", "avgui", "avgnt", "mbam", "avp", "avpui", "seccenter", "bdagent"),
+        *("nortonui", "norton", "mcuicnt", "egui", "netlimiter", "glasswire", "veracrypt"),
     ]
 )
 # Their windows say in the title whose page or program is shown. Of other programs the title is mostly the name of a file.
 _SHOW_OTHERS = frozenset(
     [
-        *(
-            "chrome",
-            "msedge",
-            "firefox",
-            "brave",
-            "opera",
-            "opera_gx",
-            "vivaldi",
-            "arc",
-            "iexplore",
-            "librewolf",
-            "zen",
-        ),
-        *("chromium", "applicationframehost", "msedgewebview2", "electron"),
+        *("chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "iexplore"),
+        *("librewolf", "zen", "chromium", "applicationframehost", "msedgewebview2", "electron"),
     ]
 )
 _TALK_TITLE = re.compile(

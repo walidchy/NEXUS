@@ -18,6 +18,7 @@ from evals.run import one
 from evals.task import Task
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import PlanState, Risk, StepState
+from nexus.infrastructure.hands import current_hands
 from nexus.providers.base import Turn
 from tests.fakes import FakeHost, ScriptedModel, Use
 
@@ -66,10 +67,32 @@ public class SignIn : Form {
     Controls.AddRange(new Control[] { card, word, go });
   }
 }
+public class Notes : Form {
+  public Notes(string folder, string name) {
+    Text = name + " - Notes"; Width = 420; Height = 240;
+    var page = new TextBox { AccessibleName = "Page", Multiline = true, Left = 10, Top = 10, Width = 380, Height = 120 };
+    page.TextChanged += (s, e) => File.WriteAllText(Path.Combine(folder, name + ".txt"), page.Text);
+    var more = new Button { Text = "Details", Left = 10, Top = 150, Width = 100 };
+    more.Click += (s, e) => new Details(folder).Show();  // nobody owns this window, so it is no dialog
+    Controls.AddRange(new Control[] { page, more });
+  }
+}
+public class Details : Form {
+  public Details(string folder) {
+    Text = "Details"; Width = 380; Height = 180;
+    var title = new TextBox { AccessibleName = "Title", Left = 10, Top = 10, Width = 300 };
+    var keep = new Button { Text = "Keep", Left = 10, Top = 60, Width = 100 };
+    keep.Click += (s, e) => { File.WriteAllText(Path.Combine(folder, "details.txt"), title.Text); Close(); };
+    Controls.AddRange(new Control[] { title, keep });
+  }
+}
 public class Program {
   [STAThread] static void Main(string[] given) {
-    Form form = given[1] == "registration" ? new Registration(given[0]) : given[1] == "preferences" ? (Form) new Preferences(given[0]) : new SignIn(given[0]);
-    Application.Run(form);
+    if (given[1] == "notes") new Notes(given[0], "second").Show();
+    Application.Run(
+      given[1] == "registration" ? new Registration(given[0]) :
+      given[1] == "preferences" ? new Preferences(given[0]) :
+      given[1] == "notes" ? new Notes(given[0], "first") : (Form) new SignIn(given[0]));
   }
 }
 """
@@ -211,6 +234,51 @@ async def test_an_option_on_the_second_page_of_a_real_window(program: Path, tmp_
     assert "box “Open the last document at the start” (on)" in first and "tab “General” (chosen)" in first
     assert "box “Check spelling while typing” (off)" in second and "choice “Language”: English (or French)" in second
     assert "box “Check spelling while typing” (on)" in third
+
+
+def once_in_front(title: str, *uses: Use) -> Callable[[list[Turn]], list[Use]]:
+    """A turn of the model, before which the user has brought this window to the front."""
+
+    def act(turns: list[Turn]) -> list[Use]:
+        hands = current_hands()
+        hands.show(next(window.id for window in hands.windows() if window.title == title), "focus")
+        return list(uses)
+
+    return act
+
+
+async def test_it_stays_in_its_window_when_another_one_of_the_program_comes_in_front(
+    program: Path, tmp_path: Path
+) -> None:
+    write: Use = ("window.write", {"field": "Page", "lines": ["one", "two"]})
+    model = ScriptedModel([("window.read", {"app": "first"})], once_in_front("second - Notes", write), "Written.")
+    with showing(program, tmp_path, "notes"):
+        result = await one(at_work_in("Notes"), model, tmp_path / "eval")
+        time.sleep(0.5)
+    assert result.steps == ["window.read:done", "window.write:done"], result.detail
+    assert (tmp_path / "first.txt").read_text().splitlines() == ["one", "two"]
+    assert not (tmp_path / "second.txt").exists()
+
+
+async def test_a_window_that_the_program_opens_beside_is_worked_in_until_it_is_closed(
+    program: Path, tmp_path: Path
+) -> None:
+    """NEXUS comes in front when it asks for a yes. Here it is another program that does."""
+    write: Use = ("window.write", {"field": "Title", "lines": ["Plan"]})
+    model = ScriptedModel(
+        [("window.read", {"app": "first"})],
+        pressing("Details"),
+        once_in_front("Registration", write),
+        pressing("Keep"),
+        "Kept.",
+    )
+    with showing(program, tmp_path, "registration"), showing(program, tmp_path, "notes"):
+        result = await one(at_work_in("Notes"), model, tmp_path / "eval")
+        time.sleep(0.5)
+    assert [step.split(":")[1] for step in result.steps] == ["done"] * 4, result.detail
+    assert (tmp_path / "details.txt").read_text() == "Plan"
+    _, opened, _, kept = model.results()
+    assert "“Details” has come up" in opened and "“Details” is closed" in kept
 
 
 @pytest.mark.skipif(

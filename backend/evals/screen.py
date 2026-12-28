@@ -6,7 +6,7 @@ of Windows 11, their menus and their dialog for saving. That the tools also work
 `tests/test_windows_desktop.py`.
 """
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -116,7 +116,7 @@ class Screen(FakeHands):
     def windows(self) -> list[Window]:
         return [Window(program.main.id, program.main.title, program.app) for program in self.programs]
 
-    def active(self, window: int) -> Window:
+    def active(self, window: int, others: Collection[int] = ()) -> Window:
         program, _ = self._of(window)
         return Window(program.front.id, program.front.title, program.app)
 

@@ -8,7 +8,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import Future
 from ctypes import wintypes
 from pathlib import PureWindowsPath
@@ -49,6 +49,7 @@ _CHOSEN_IN = 10001
 # The bar of the title, scroll bars and their handles, and the head of a table: they are around everything, and say nothing.
 _FRAME = frozenset({50014, 50027, 50034, 50037})
 _COMBOBOX, _EDIT, _DOCUMENT, _LIST = 50003, 50004, 50030, 50008
+_OWNER = 3  # asked with this, Windows names the window that a dialog belongs to, over all steps
 # The Start menu, and the search that opens with it.
 _OVER_ALL = frozenset({"startmenuexperiencehost", "searchhost", "searchapp"})
 # A field of Windows itself, of its kind for longer texts, and either of them in a program made with Windows Forms.
@@ -267,15 +268,21 @@ class WindowsHands(Hands):
         user32.EnumWindows(visit, 0)
         return found
 
-    def active(self, window: int) -> Window:
+    def active(self, window: int, others: Collection[int] = ()) -> Window:
         self._exists(window)
-        front, process = user32.GetForegroundWindow(), _process(window)
-        # What a program shows after a button was pressed may also be a window beside this one. It is in front then.
-        start = front if front and _process(front) == process and _title(front) else window
-        owner = user32.GetAncestor(start, 3)
-        found = user32.GetLastActivePopup(owner)
-        found = found if found and user32.IsWindowVisible(found) and _title(found) else owner
-        return Window(found, _title(found), _program(process))
+        front, process, main = user32.GetForegroundWindow(), _process(window), user32.GetAncestor(window, _OWNER)
+        if front and _process(front) == process and _title(front):
+            # What a program shows after a button was pressed may also be a window beside this one.
+            beside = user32.GetAncestor(front, _OWNER)
+            window, main = (window, main) if beside in {main, *others} else (front, beside)
+        over = user32.GetLastActivePopup(main)
+        # A dialog that has to be answered first shuts off the window below it. Another one, like that for a search, is
+        # only meant while the task is in it or it is in front.
+        meant = over != main and (over in {front, window} or not user32.IsWindowEnabled(main))
+        for found in (over, window, main) if meant else (window, main):
+            if user32.IsWindowVisible(found) and _title(found):
+                return Window(found, _title(found), _program(process))
+        raise HandsError("This window was closed.")
 
     def show(self, window: int, state: str) -> None:
         self._exists(window)
