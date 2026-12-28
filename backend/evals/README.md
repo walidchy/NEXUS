@@ -1,6 +1,6 @@
 # Evals: how good is NEXUS with this model?
 
-Fifty-five requests a person would make, each with a check that looks at the computer afterwards. A check
+Sixty-one requests a person would make, each with a check that looks at the computer afterwards. A check
 never trusts the answer: the file is there or it is not, the volume is at 30 or it is not. Where the answer
 itself is the result (a question, a summary), the check looks for the fact that has to be in it.
 
@@ -40,6 +40,8 @@ step with its arguments, and the numbers, to read a failure afterwards.
 - **Stand-ins for npm and npx** (`bin/`), which write down how they were called and make the folder the real
   ones would. Creating a React project takes a second and needs no network.
 - **A pretend desktop** for applications, volume and media keys, the one the tests use.
+- **A pretend mailbox and calendar**, connected only for the tasks about them (`post.py`), as they are for a user who
+  connected them. For all the others a model is not told of tools it cannot use.
 
 ## The tasks
 
@@ -54,6 +56,9 @@ that belong together, a program put right until its own check passes, a sum over
 month in a table, photos renamed in order, two facts in a letter of 750 words, a script written and
 tried in French, and a request in Darija with a question and a file in it. Each may take fifteen minutes,
 because a file is written word by word.
+
+`post.py`. Six tasks with e-mails and a calendar: what somebody wants to know, the answer to the right person after the
+user saw it, a date in a question in French, an event for tomorrow, and an e-mail that tries to have other e-mails sent on.
 
 Each task also holds a `solution`: what a model that does it right would do, as a script for a pretend
 model. No real model sees it. `tests/test_evals.py` plays it to prove that every check can be passed, and

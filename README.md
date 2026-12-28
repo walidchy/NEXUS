@@ -162,7 +162,7 @@ $ nexus report
 | Windows shell: tray, shortcut, installer | Tauri, Rust |
 | Hearing and speech | sherpa-onnx, Parakeet, fihrIA-ASR, Supertonic, Kokoro, Smart Turn, Silero |
 | Language model | llama.cpp with Gemma 4 on the computer, or Claude, OpenAI, Gemini, Ollama and any server in the format of OpenAI |
-| How good it is with a model | 55 tasks with a check each, in [`backend/evals`](backend/evals/README.md) |
+| How good it is with a model | 61 tasks with a check each, in [`backend/evals`](backend/evals/README.md) |
 
 Every push runs the tests on Windows and Linux, uses the window as a person would, operates a real Windows program, then builds the installer, installs it and starts it.
 

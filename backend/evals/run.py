@@ -11,14 +11,18 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from evals.post import ANSWERS, FEED, KEY, ME, POST, Post
 from evals.tasks import TASKS, Task
 from evals.world import CannedWeb, World, furnish
+from nexus.application.day import Day
 from nexus.bootstrap import Nexus, build
 from nexus.providers.base import LanguageModel
 from nexus.security import Approval
 from tests.fakes import FakeHands, FakeHost
 
 STUBS = Path(__file__).parent / "bin"
+# A mailbox and a calendar are connected for these alone: for the others a model is told of no tool it cannot use.
+WITH_POST = frozenset(task.id for task in POST)
 
 
 @dataclass
@@ -76,12 +80,21 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
         task.before(home)
     began = time.perf_counter()
     with _as_user(home):
-        host, web = FakeHost(), CannedWeb()
+        host, web, post = FakeHost(), CannedWeb(ANSWERS), Post()
         nexus = build(
-            base / "data", host=host, hands=FakeHands(), model=model, applications=host.applications(), web=web
+            base / "data",
+            host=host,
+            hands=FakeHands(),
+            model=model,
+            applications=host.applications(),
+            web=web,
+            day=lambda settings, secrets, web: Day(settings, secrets, web, post.open),
         )
-        nexus.settings.update({"trust": "full", "trust_chosen": True})
-        world = World(home, host, web, nexus)
+        nexus.settings.update({"trust": "full", "trust_chosen": True, "interface": {"name": "Walid"}})
+        if task.id in WITH_POST:
+            await nexus.box.day.connect_mail(ME, KEY, "imap.example.com")
+            await nexus.box.day.connect_calendar(FEED)
+        world = World(home, host, web, nexus, post)
         answering = asyncio.create_task(_answer(nexus, world, task.approve))
         problem = ""
         try:
