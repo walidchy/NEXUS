@@ -60,7 +60,7 @@ class Orders:
         id, name = str(phone["id"]), str(phone["name"])
         self._audit.write("phone.order", {"phone": id, "name": name, "request": str(redact(text))[:200]})
         # It goes on where this phone was, or else where the computer was a moment ago: "stop it" is about that.
-        reply = await self._operator.submit(text, self.thread(id) or self._fresh(), "phone", name)
+        reply = await self._operator.submit(text, self.thread(id) or self._fresh(), "phone", name, phone=id)
         self._threads[id] = reply.conversation
         return reply
 
@@ -72,7 +72,13 @@ class Orders:
         asked = next((one for one in found.steps if one.id == step), None) if found else None
         # The phone said what else a yes is for, in the same question.
         yes_to: Choice = "task" if asked and asked.within else "once"
-        answer = Approval(choice=yes_to if yes else "refuse", fingerprint=seal, channel="phone", device=phone["name"])
+        answer = Approval(
+            choice=yes_to if yes else "refuse",
+            fingerprint=seal,
+            channel="phone",
+            phone=str(phone["id"]),
+            device=str(phone["name"]),
+        )
         self._runner.answer(plan, step, answer)
 
     async def stop(self, phone: dict[str, Any], plan: str) -> bool:

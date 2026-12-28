@@ -49,7 +49,8 @@ class Approval(BaseModel):
     choice: Choice
     fingerprint: str
     channel: Literal["screen", "voice", "phone"] = "screen"
-    # The name of the phone it came from.
+    # The phone it came from, and its name.
+    phone: str = ""
     device: str = ""
 
 

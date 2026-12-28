@@ -304,7 +304,9 @@ export interface Update {
 }
 
 /** A phone that was paired at the desk. `orders` is whether it may give any, and not only watch. */
-export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean; orders: boolean }
+/** What a phone may do besides watching. Without `order` there is nothing else. */
+export type PhoneMay = 'order' | 'power'
+export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean; may: PhoneMay[] }
 
 /** Phone Link: whether a phone can reach NEXUS, where, and who is paired. */
 export interface PhoneLink {

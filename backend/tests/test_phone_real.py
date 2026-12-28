@@ -149,13 +149,13 @@ async def test_an_order_of_two_thousand_letters_arrives_whole_and_the_answer_com
     phone = FakePhone()
     async with await home.phone() as client:
         await home.pair(client, phone)
-        assert home.link.allow(phone.id, True)
+        assert home.link.allow(phone.id, ["order"])
         body = json.dumps({"order": "k3J9x_-0Qw8eRt5y", "text": "ش" * 2000}, ensure_ascii=False).encode()
         taken = await client.post("/order", content=body, headers=phone.header("POST", "/order", body))
         assert (taken.status_code, taken.json()) == (200, {"state": "taken"})
         assert home.desk.orders.given == [("Walid's iPhone", "k3J9x_-0Qw8eRt5y", "ش" * 2000)]
         # The desk takes the right back, and the next order is refused.
-        assert home.link.allow(phone.id, False)
+        assert home.link.allow(phone.id, [])
         refused = await client.post("/order", content=body, headers=phone.header("POST", "/order", body))
         assert (refused.status_code, refused.json()) == (403, {"error": "permission"})
 

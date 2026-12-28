@@ -153,6 +153,10 @@ class Tool[P: Params](ABC):
         """The risk of this use. A tool may raise it above its usual one, never below."""
         return self.risk
 
+    def from_a_phone(self, params: P) -> str:
+        """What a phone must have been allowed at the desk to say yes to this. Empty where the usual rule holds."""
+        return ""
+
     async def satisfied(self, params: P, box: Toolbox) -> Outcome | None:
         """If the wanted state is already there, say so instead of acting."""
         return None

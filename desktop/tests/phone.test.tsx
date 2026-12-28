@@ -47,7 +47,7 @@ describe('the code a phone reads from the screen', () => {
 })
 
 /** A phone in the list of the service. */
-const paired = (more: Partial<PhoneRow> = {}): PhoneRow => ({ id: 'phone_1', name: 'Walid’s iPhone', paired_at: '2026-12-26T12:00:00Z', seen_at: null, connected: false, orders: false, ...more })
+const paired = (more: Partial<PhoneRow> = {}): PhoneRow => ({ id: 'phone_1', name: 'Walid’s iPhone', paired_at: '2026-12-26T12:00:00Z', seen_at: null, connected: false, may: [], ...more })
 
 let revision = 0
 /** Each state is later than the one before, as the service numbers them. */
@@ -148,13 +148,13 @@ describe('the page of Phone Link in Settings', () => {
   })
 
   it('lists the paired phones with what each may do, and removes one only after a second click', async () => {
-    await show(link({ phones: [paired({ connected: true, orders: true }), paired({ id: 'phone_2', name: 'An old iPad' })] }))
+    await show(link({ phones: [paired({ connected: true, may: ['order'] }), paired({ id: 'phone_2', name: 'An old iPad' })] }))
     const rows = screen.getAllByRole('listitem')
     expect(rows.map((row) => row.textContent)).toEqual([expect.stringContaining('Walid’s iPhone'), expect.stringContaining('An old iPad')])
     expect(rows[0]?.textContent).toContain('Watching now')
     expect(rows[0]?.textContent).toContain('It sees what NEXUS is doing, and may give orders.')
     expect(rows[1]?.textContent).toContain('Not seen yet')
-    expect(rows[1]?.textContent).toContain('It may see, and nothing more.')
+    expect(rows[1]?.textContent).toContain('It sees what NEXUS is doing, and nothing more.')
     await userEvent.click(within(rows[1]!).getByRole('button', { name: 'Remove' }))
     expect(calls()).toEqual([])
     await userEvent.click(within(rows[1]!).getByRole('button', { name: 'Remove' }))
@@ -166,13 +166,27 @@ describe('the page of Phone Link in Settings', () => {
     const orders = screen.getByRole('switch', { name: 'Walid’s iPhone may give orders' })
     expect(orders.getAttribute('aria-checked')).toBe('false')
     expect(screen.getByText(/Anything else still needs a yes at this computer/)).toBeDefined()
-    next = link({ phones: [paired({ orders: true })] })
+    next = link({ phones: [paired({ may: ['order'] })] })
     await userEvent.click(orders)
     await waitFor(() => expect(orders.getAttribute('aria-checked')).toBe('true'))
     next = link({ phones: [paired()] })
     await userEvent.click(orders)
     await waitFor(() => expect(orders.getAttribute('aria-checked')).toBe('false'))
-    expect(calls()).toEqual(['PATCH /phone/phones/phone_1 {"orders":true}', 'PATCH /phone/phones/phone_1 {"orders":false}'])
+    expect(calls()).toEqual(['PATCH /phone/phones/phone_1 {"may":["order"]}', 'PATCH /phone/phones/phone_1 {"may":[]}'])
+  })
+
+  it('offers the switch for power only to a phone that gives orders, and says what it costs', async () => {
+    await show(link({ phones: [paired(), paired({ id: 'phone_2', name: 'An old iPad', may: ['order'] })] }))
+    expect(screen.queryByRole('switch', { name: 'Walid’s iPhone may switch this computer off' })).toBeNull()
+    const power = screen.getByRole('switch', { name: 'An old iPad may switch this computer off' })
+    expect(power.getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByText(/What is not saved in a program is lost then/)).toBeDefined()
+    next = link({ phones: [paired({ id: 'phone_2', name: 'An old iPad', may: ['order', 'power'] })] })
+    await userEvent.click(power)
+    expect(await screen.findByText(/may give orders and switch this computer off\./)).toBeDefined()
+    // Without orders there is no power either: one switch takes both back.
+    await userEvent.click(screen.getByRole('switch', { name: 'An old iPad may give orders' }))
+    expect(calls()).toEqual(['PATCH /phone/phones/phone_2 {"may":["order","power"]}', 'PATCH /phone/phones/phone_2 {"may":[]}'])
   })
 
   it('adds a phone in two steps: the certificate with its fingerprint, then the code', async () => {
@@ -190,8 +204,8 @@ describe('the page of Phone Link in Settings', () => {
   })
 
   it.each([
-    [true, /Walid’s iPhone is paired\. It can see what NEXUS is doing, and give it orders\./],
-    [false, /Walid’s iPhone is paired\. It can see what NEXUS is doing, and nothing more\./],
+    [true, /Walid’s iPhone is paired\. It sees what NEXUS is doing, and may give orders\./],
+    [false, /Walid’s iPhone is paired\. It sees what NEXUS is doing, and nothing more\./],
   ])('shows the six digits of a phone that asks, and pairs it only on the yes (orders: %s)', async (orders, told) => {
     const asked = { state: 'asked', page: 'https://192.168.1.20:8722/#0AB1-C2DE', code: '0AB1-C2DE', seconds: 120, tries: 5, request: { name: 'Walid’s iPhone', address: '192.168.1.50', digits: '493201' } } as const
     await show(link())
@@ -207,10 +221,10 @@ describe('the page of Phone Link in Settings', () => {
     const may = within(question).getByRole('switch', { name: 'It may give orders' })
     expect(may.getAttribute('aria-checked')).toBe('true')
     if (!orders) await userEvent.click(may)
-    next = link({ pairing: { ...asked, state: 'paired' }, phones: [paired({ orders })] })
+    next = link({ pairing: { ...asked, state: 'paired' }, phones: [paired({ may: orders ? ['order'] : [] })] })
     await userEvent.click(within(question).getByRole('button', { name: 'They are the same: pair it' }))
     expect(await screen.findByText(told)).toBeDefined()
-    expect(calls().at(-1)).toBe(`POST /phone/pairing/answer {"yes":true,"orders":${orders}}`)
+    expect(calls().at(-1)).toBe(`POST /phone/pairing/answer {"yes":true,"may":${orders ? '["order"]' : '[]'}}`)
   })
 
   it('makes a new certificate only after it has said what that costs', async () => {

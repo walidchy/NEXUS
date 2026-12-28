@@ -54,6 +54,8 @@ class Runner:
         self.on_change: Callable[[Plan], None] = lambda _plan: None
         # Called when a step that a phone asked for begins to wait for the yes that only the computer can give.
         self.on_desk: Callable[[], None] = lambda: None
+        # Whether a phone, by its id, was allowed this besides giving orders.
+        self.phone_may: Callable[[str, str], bool] = lambda _phone, _what: False
 
     @property
     def active(self) -> list[Plan]:
@@ -277,7 +279,7 @@ class Runner:
         answer: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._answers[(plan.id, step.id)] = answer
         self._move(plan, step, StepState.WAITING)
-        if plan.origin.channel == "phone" and not self.from_afar(step):
+        if plan.origin.channel == "phone" and not self.from_afar(step, plan.origin.phone):
             self.on_desk()
         try:
             async with asyncio.timeout(self._patience):
@@ -312,7 +314,7 @@ class Runner:
             raise Mismatch("This step is not waiting for an answer.")
         if early and (step.risk is Risk.DESTRUCTIVE or approval.choice == "refuse"):
             raise Mismatch("This step is confirmed when its turn comes.")
-        if approval.channel == "phone" and approval.choice != "refuse" and not self.from_afar(step):
+        if approval.channel == "phone" and approval.choice != "refuse" and not self.from_afar(step, approval.phone):
             raise AtTheDesk("This step needs a yes at the computer.")
         scope = Scope(key=step.scope, label=step.scope_label, within=step.within)
         allowed = self._policy.accept(
@@ -341,13 +343,16 @@ class Runner:
             step.allowed = allowed
             self._publish(plan)
 
-    def from_afar(self, step: Step) -> bool:
+    def from_afar(self, step: Step, phone: str = "") -> bool:
         """Whether a phone may say yes to this step: it can be taken back, and stays in the user's own folders.
 
         A phone can be left on a table. What it allows by mistake has to be something that "undo that" repairs. What
-        has left this computer never can: with strangers' words and private data in hand, that needs the desk.
+        has left this computer never can: with strangers' words and private data in hand, that needs the desk. The
+        exception is what this phone was allowed by name, at the desk: to switch the computer off.
         """
         tool = self._registry.get(step.tool)
+        if needed := tool.from_a_phone(self._registry.validate(step.tool, step.params)):
+            return self.phone_may(phone, needed)
         if step.risk is Risk.DESTRUCTIVE or (step.risk is Risk.SENSITIVE and type(tool).undo is Tool.undo):
             return False
         if step.careful and tool.sends:

@@ -36,6 +36,10 @@ const WORDS = {
   },
   // For a phone that gives orders, the microphone of the computer is beside the point.
   orders: { ready: 'Ready', yours: 'Waiting for your yes', theirs: 'Needs you at the computer', listening: 'Listening at the computer', hearing: 'Listening at the computer', speaking: 'Speaking at the computer' },
+  // What the buttons for the computer itself write. It is an order like any other, and it asks before it happens.
+  power: { Lock: 'Lock the computer', Sleep: 'Put the computer to sleep', Restart: 'Restart the computer', 'Shut down': 'Shut down the computer' },
+  lost: 'The computer does not answer. Is it on and awake, on this Wi-Fi, with Phone Link turned on?',
+  down: 'The computer went down, as it was told. After a restart it is here again once you have signed in there.',
   notTaken: {
     400: 'NEXUS could not read this.',
     401: 'This phone is no longer paired.',
@@ -282,10 +286,12 @@ function take(news, whole) {
 }
 
 function draw() {
-  const { orders, phase, voice, vitals, plans, said } = picture
+  const { orders, phase, voice, vitals, plans, said, may = [] } = picture
   const asks = plans.flatMap((plan) => (plan.asks || []).map((ask) => ({ ...ask, plan: plan.id })))
   $('app').toggleAttribute('data-orders', orders)
   $('order').hidden = $('more').hidden = !orders
+  $('power').hidden = !may.includes('power')
+  $('no-power').hidden = !$('power').hidden
   $('where').textContent = picture.computer
 
   const colour = phase === 'awaiting_approval' ? 'asks' : !orders && (voice === 'error' || phase === 'failed') ? 'wrong' : 'calm'
@@ -320,7 +326,20 @@ function draw() {
   const shown = plans.filter((plan) => !orders || plan.steps.length > 1 || !plan.asks.length)
   place($('plans'), shown, (plan) => plan.id || plan.request, buildPlan, fillPlan)
   place($('asks'), orders ? asks : [], (ask) => `${ask.plan} ${ask.step} ${ask.seal}`, buildAsk, fillAsk)
+  drawEnd()
   settle()
+}
+
+/** Seconds until the computer goes down, by its own clock. Nothing when it was not told to. */
+const left = () => (picture.ends ? Math.round((Date.parse(picture.ends) - Date.now() - skew) / 1000) : NaN)
+
+/** It was told to shut down or restart. Until then one touch keeps it on. */
+function drawEnd() {
+  const seconds = left()
+  $('ends').hidden = !(seconds >= 0)
+  if (!(seconds >= 0)) return
+  const at = new Date(Date.now() + seconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  $('ends-when').textContent = seconds < 100 ? `The computer goes down in ${seconds} s` : `The computer goes down at ${at}`
 }
 
 // -- the conversation -------------------------------------------------------------------------------
@@ -490,6 +509,8 @@ function fillAsk(node, ask) {
   title.textContent = ask.title
   touches.textContent = ask.touches
   touches.hidden = !ask.touches || ask.touches === ask.title
+  // A path or a command is shown in the letters of a machine, a warning in words like the rest.
+  touches.toggleAttribute('data-words', /^[A-Z][^/\\]*[,.] /.test(ask.touches))
   why.textContent = ask.why
   covers.textContent = `A yes is for the other files in ${ask.covers}, too, until this task is done.`
   covers.hidden = !ask.covers || !ask.here
@@ -587,6 +608,7 @@ async function watch() {
       watching = null
       if (!me || document.hidden) return
       link('lost', 'Not reachable')
+      $('lost').textContent = left() < 5 ? WORDS.down : WORDS.lost
       $('lost').hidden = false
       await pause(wait)
     }
@@ -662,6 +684,13 @@ function furnish() {
     settle()
   })
   for (const one of document.querySelectorAll('[data-forget]')) one.addEventListener('click', forget)
+  const power = Object.entries(WORDS.power).map(([name, order]) => button('plain', name, () => {
+    $('more').click()
+    give(order)
+  }))
+  $('power').replaceChildren(...power)
+  $('ends-no').addEventListener('click', () => give('Cancel the shut down'))
+  setInterval(() => picture.ends && drawEnd(), 1000)
   const view = window.visualViewport
   for (const event of ['resize', 'scroll']) (view || window).addEventListener(event, fit)
   $('text').value = sessionStorage.getItem('draft') || ''

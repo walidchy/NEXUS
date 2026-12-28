@@ -489,7 +489,7 @@ test('a phone is added at the desk, gives orders, asks before a change, and is r
   await expect(question.getByRole('switch', { name: 'It may give orders' })).toBeChecked()
   await accessible(page)
   await question.getByRole('button', { name: 'They are the same: pair it' }).click()
-  await expect(page.getByText('Walid’s iPhone is paired. It can see what NEXUS is doing, and give it orders.')).toBeVisible()
+  await expect(page.getByText('Walid’s iPhone is paired. It sees what NEXUS is doing, and may give orders.')).toBeVisible()
   await page.getByRole('button', { name: 'Done' }).click()
 
   // The phone is connected, live, and the desk shows that it is watched.
@@ -552,10 +552,24 @@ test('a phone is added at the desk, gives orders, asks before a change, and is r
   await ask.getByRole('button', { name: 'Yes, do it' }).click()
   await expect.poll(shop).toBe('nothing')
 
+  // Switching the computer off is a right of its own. With it the buttons are on the phone, and it asks once more there.
+  await phone.getByRole('button', { name: 'More' }).click()
+  await expect(phone.getByText('This phone may not switch the computer off.')).toBeVisible()
+  await page.getByRole('switch', { name: 'Walid’s iPhone may switch this computer off' }).click()
+  await expect(phone.getByRole('group', { name: 'The computer' }).getByRole('button')).toHaveText(['Lock', 'Sleep', 'Restart', 'Shut down'])
+  await accessible(phone)
+  await phone.getByRole('button', { name: 'Shut down' }).click()
+  await expect(ask.getByRole('heading')).toHaveText('Shut down the computer in 30 seconds')
+  await expect(ask).toContainText('what is not saved is lost')
+  await expect(ask.getByRole('button', { name: 'Yes, do it' })).toBeVisible()
+  await phone.waitForTimeout(700)
+  await ask.getByRole('button', { name: 'No' }).click()
+  await expect(ask).toHaveCount(0)
+
   // The key stays in the phone: after the page is opened again it is still known, without a code.
   await phone.reload()
   await expect(phone.locator('#link')).toHaveText('Live')
-  await expect(last('user')).toHaveText('stop the backend of shop')
+  await expect(last('user')).toHaveText('Shut down the computer')
 
   // Removed at the desk: from that moment the phone is a stranger.
   await page.getByRole('button', { name: 'Walid’s iPhone is watching' }).click()
@@ -572,7 +586,8 @@ test('a phone is added at the desk, gives orders, asks before a change, and is r
   const written = (await (await request.get('/api/audit?kind=phone', { headers: key })).json()) as { kind: string }[]
   expect(written.map((entry) => entry.kind).reverse()).toEqual([
     'phone.certificate', 'phone.on', 'phone.welcome.opened', 'phone.pairing.opened', 'phone.pairing.asked', 'phone.paired', 'phone.connected',
-    'phone.order', 'phone.order', 'phone.order', 'phone.order', 'phone.allowed', 'phone.allowed', 'phone.order', 'phone.removed', 'phone.off',
+    'phone.order', 'phone.order', 'phone.order', 'phone.order', 'phone.allowed', 'phone.allowed', 'phone.order', 'phone.allowed', 'phone.order',
+    'phone.removed', 'phone.off',
   ])
   await pocket.close()
   await safari?.close()

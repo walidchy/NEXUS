@@ -161,7 +161,7 @@ async def test_a_phone_says_it_once_as_well_and_only_for_what_can_be_undone(desk
     phone = {"id": "phone_1", "name": "My iPhone"}
     plan = await desk.begin(f"read {GUIDE} and add two pages to my shop")
     step = await asked(desk, plan)
-    shown = desk.nexus.phone.sight("", True)["plans"][0]["asks"][0]
+    shown = desk.nexus.phone.sight("", frozenset({"see", "order"}))["plans"][0]["asks"][0]
     assert (shown["covers"], shown["here"]) == ("shop", True)
     desk.nexus.phone.orders.answer(phone, plan, step.id, step.fingerprint, True)
     await asyncio.sleep(0.05)

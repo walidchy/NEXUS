@@ -10,9 +10,9 @@ import hashlib
 import logging
 import socket
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Collection, Iterator
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, get_args
 
 import uvicorn
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,6 +41,8 @@ _EVERY = 5.0
 # How long an answer of the system about a network is believed: asking starts a program each time.
 _BELIEVED = {True: 300.0, False: 10.0, None: 300.0}
 State = Literal["off", "on", "no_network", "public", "elsewhere", "port", "identity"]
+# What a phone may be allowed besides watching. Without the first there is none of the others.
+May = Literal["order", "power"]
 _WORDS: dict[State, str] = {
     "off": "",
     "on": "",
@@ -79,8 +81,8 @@ class PhoneRow(BaseModel):
     paired_at: str
     seen_at: str | None
     connected: bool
-    # Whether it may give orders. Without that it may only watch.
-    orders: bool
+    # What it may do besides watching.
+    may: list[May]
 
 
 class Asking(BaseModel):
@@ -209,9 +211,9 @@ async def listen(application: Callable[[Gate], ASGIApp], card: Card, port: int, 
     return listening
 
 
-def _may(orders: bool) -> list[str]:
-    """What a phone may do, as it is kept beside its key."""
-    return ["see", "order"] if orders else ["see"]
+def _allowed(may: Collection[str]) -> list[May]:
+    """What of this counts: who may not give orders may only watch."""
+    return [one for one in get_args(May) if one in may] if "order" in may else []
 
 
 class PhoneLink:
@@ -223,7 +225,7 @@ class PhoneLink:
         bus: Bus,
         audit: AuditTrail,
         notifications: Notifications,
-        sight: Callable[[str, bool], dict[str, Any]],
+        sight: Callable[[str, frozenset[str]], dict[str, Any]],
         orders: Orders,
         network: Network | None = None,
         computer: str | None = None,
@@ -232,7 +234,7 @@ class PhoneLink:
     ) -> None:
         self._table, self.phones, self._secrets, self.bus = table, phones, secrets, bus
         self._audit, self._notifications = audit, notifications
-        # What a phone is shown, by its id and whether it may give orders. And what it may do then.
+        # What a phone is shown, by its id and what it may do. And how it gives an order.
         self.sight, self.orders = sight, orders
         self._network, self._listen, self._tray = network or Network(), listen, tray
         self.computer = computer or socket.gethostname()
@@ -297,7 +299,7 @@ class PhoneLink:
                     paired_at=row["paired_at"],
                     seen_at=row["seen_at"],
                     connected=bool(self._joined.get(row["id"])),
-                    orders="order" in row["permissions"],
+                    may=_allowed(row["permissions"]),
                 )
                 for row in self.phones.all()
             ],
@@ -544,8 +546,8 @@ class PhoneLink:
             self._audit.write("phone.pairing.wrong_code", {"address": address})
         self.changed()
 
-    def answer(self, yes: bool, orders: bool = False) -> View:
-        """The click at the desk. Only this pairs a phone, and says whether it may do more than watch."""
+    def answer(self, yes: bool, may: Collection[May] = ()) -> View:
+        """The click at the desk. Only this pairs a phone, and says what it may do besides watching."""
         window = self.pairing
         if window is None or window.request is None or window.state != "asked":
             raise LinkError("No phone is waiting for an answer any more.")
@@ -557,7 +559,7 @@ class PhoneLink:
             return self.view
         if self.phones.count() >= PHONES:
             raise LinkError(f"{PHONES} phones are paired already. Remove one first.")
-        phone = self.phones.add(request.name, encode(request.key), _may(orders))
+        phone = self.phones.add(request.name, encode(request.key), ["see", *_allowed(may)])
         if window.answer(True, phone["id"]) is None:
             # The two minutes ended between the click and here.
             self.phones.remove(phone["id"])
@@ -582,14 +584,19 @@ class PhoneLink:
 
     # -- phones that are known --------------------------------------------------------------------
 
-    def allow(self, id: str, orders: bool) -> bool:
-        """Let a phone give orders, or only watch from now on. It counts from its next message."""
-        row = self.phones.get(id)
-        if row is None or not self.phones.allow(id, _may(orders)):
+    def allow(self, id: str, may: Collection[May]) -> bool:
+        """Say anew what a phone may do besides watching. It counts from its next message."""
+        row, permissions = self.phones.get(id), ["see", *_allowed(may)]
+        if row is None or not self.phones.allow(id, permissions):
             return False
-        self._audit.write("phone.allowed", {"phone": id, "name": row["name"], "may": _may(orders)})
+        self._audit.write("phone.allowed", {"phone": id, "name": row["name"], "may": permissions})
         self.changed()
         return True
+
+    def may(self, id: str, what: str) -> bool:
+        """Whether this phone was allowed this at the desk, as it is now."""
+        row = self.phones.get(id)
+        return row is not None and what in _allowed(row["permissions"])
 
     def remove(self, id: str, by: Literal["desk", "phone"] = "desk") -> bool:
         """From this moment the key of that phone is worth nothing, and what it had open is closed."""

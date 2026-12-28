@@ -58,10 +58,12 @@
 
   <section id="watch" class="view" hidden>
     <div id="drawer" class="drawer" hidden>
+      <div id="power" class="power" role="group" aria-label="The computer"></div>
+      <p id="no-power">This phone may not switch the computer off. It can be allowed there: Settings, Phone.</p>
       <p>This phone keeps a key that only this computer knows. Forgetting the computer throws the key away.</p>
       <button type="button" class="plain" data-forget>Forget this computer</button>
     </div>
-    <p id="lost" class="banner" hidden>The computer does not answer. Is it on and awake, on this Wi-Fi, with Phone Link turned on?</p>
+    <p id="lost" class="banner" hidden></p>
 
     <div class="glance">
       <canvas class="core" data-nodes="190" aria-hidden="true"></canvas>
@@ -86,6 +88,9 @@
       <section id="plans" class="plans" aria-label="What NEXUS is working on"></section>
     </div>
 
+    <div id="ends" class="ends" role="status" hidden>
+      <span id="ends-when"></span><button id="ends-no" type="button" class="chip">Keep it on</button>
+    </div>
     <section id="asks" class="asks" aria-label="What NEXUS asks" aria-live="polite"></section>
     <form id="order" class="order" novalidate hidden>
       <label for="text" class="unseen">Write to NEXUS</label>

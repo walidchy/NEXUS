@@ -303,6 +303,7 @@ def build(
         network,
         tray=shell.phone,
     )
+    runner.phone_may = phone.may
     return Nexus(
         paths,
         database,

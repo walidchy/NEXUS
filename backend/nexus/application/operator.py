@@ -286,11 +286,13 @@ class Operator:
         channel: Channel = "typed",
         device: str = "",
         instead_of: Reply | None = None,
+        phone: str = "",
     ) -> Reply:
-        """`device` is the name of the phone it came from. `instead_of` is what the first half of this sentence led to,
-        when it was taken for all of it: that ends, and its line in the conversation gets the whole sentence."""
+        """`phone` is the one it came from, and `device` its name. `instead_of` is what the first half of this sentence
+        led to, when it was taken for all of it: that ends, and its line in the conversation gets the whole sentence."""
         text, away = plain(text).strip(), channel == "phone"
-        if channel != "voice" and (answered := self._answered(text, conversation, channel, device)):
+        origin = Origin(channel=channel, phone=phone)
+        if channel != "voice" and (answered := self._answered(text, conversation, origin, device)):
             return answered
         half = await self._take_back(instead_of) if instead_of else None
         chat = self._conversations.open(conversation, title=text)
@@ -315,7 +317,7 @@ class Operator:
             self._bus.publish("message.added", said)
         else:
             said = self._say("user", chat, line, language, channel, _from(device))
-        reply = await self._answer_to(said, text, grammar, reading, language, channel)
+        reply = await self._answer_to(said, text, grammar, reading, language, origin)
         reply._line = said["id"]
         return reply
 
@@ -326,10 +328,10 @@ class Operator:
         grammar: Grammar,
         reading: Understanding,
         language: Language,
-        channel: Channel,
+        origin: Origin,
     ) -> Reply:
         """`said` is the line in the conversation that holds the request."""
-        chat, spoken, away = str(said["conversation"]), channel == "voice", channel == "phone"
+        chat, spoken, away = str(said["conversation"]), origin.channel == "voice", origin.channel == "phone"
         offered, self._offered = self._offered, None
         if offered and offered.chat == chat and time.monotonic() < offered.until:
             word = command_of(text)
@@ -340,7 +342,6 @@ class Operator:
                 return self._keep_automation(offered, language)
             if word == "no":
                 return self._answer(chat, say("automation.no", language), language)
-        origin = Origin(channel=channel)
         goals, unclear = list(reading.goals), list(reading.unclear)
 
         if reading.trigger and _ends_one(reading):
@@ -366,7 +367,7 @@ class Operator:
                 return self._answer(chat, say("phone.screen", language), language, well=False)
             return self._offer_the_screen(chat, text, language)
         if self._mind.model is not None and not self._for_grammar(chat, grammar, reading, goals, unclear):
-            return await self._work(chat, text, language, channel, said)
+            return await self._work(chat, text, language, origin, said)
         aside = [goal for goal in goals if goal.verb in _ASIDE]
         if aside and len(goals) == len(aside) and not unclear:
             return await self._aside(chat, aside, text, language, origin)
@@ -381,7 +382,7 @@ class Operator:
             origin,
         )
 
-    def _answered(self, text: str, conversation: str | None, channel: Channel, device: str) -> Reply | None:
+    def _answered(self, text: str, conversation: str | None, origin: Origin, device: str) -> Reply | None:
         """A yes or a no that was typed while a step of this conversation waits for one."""
         word = command_of(text)
         if word not in {"yes", "no"}:
@@ -390,12 +391,13 @@ class Operator:
         if len(waiting) != 1:
             return None
         plan, at_desk = waiting[0], False
-        said = self._say("user", plan.conversation, text, plan.language, channel, _from(device))
+        said = self._say("user", plan.conversation, text, plan.language, origin.channel, _from(device))
         for step in plan.waiting:
             approval = Approval(
                 choice="once" if word == "yes" else "refuse",
                 fingerprint=step.fingerprint,
-                channel="phone" if channel == "phone" else "screen",
+                channel="phone" if origin.channel == "phone" else "screen",
+                phone=origin.phone,
                 device=device,
             )
             try:
@@ -506,15 +508,16 @@ class Operator:
         return asked[1] if asked and asked[0] == chat and time.monotonic() < asked[2] else None
 
     @property
-    def goes_down(self) -> bool:
-        """Whether the computer was told to shut down or restart, and that moment has not come yet."""
+    def goes_down(self) -> str:
+        """The moment at which the computer shuts down or restarts, if it was told to and that has not come yet."""
         told = (
             step.data["goes_down_at"]
             for plan in self._plans.recent(10)
             for step in reversed(plan.steps)
             if step.state in SATISFIED and "goes_down_at" in step.data
         )
-        return next(told, "") > stamp()
+        moment: str = next(told, "")
+        return moment if moment > stamp() else ""
 
     # -- who takes a sentence -----------------------------------------------------------------
 
@@ -562,7 +565,7 @@ class Operator:
         self._telling.pop(plan.id, None)
         return True
 
-    async def _work(self, chat: str, text: str, language: Language, channel: Channel, said: dict[str, Any]) -> Reply:
+    async def _work(self, chat: str, text: str, language: Language, origin: Origin, said: dict[str, Any]) -> Reply:
         """Hand the request to the agent. It goes on in the background, and its answer comes when it is done."""
         self.enter(Phase.PLANNING)
         plan = Plan(
@@ -570,14 +573,14 @@ class Operator:
             conversation=chat,
             request=text,
             language=language,
-            origin=Origin(channel=channel, by="model"),
+            origin=origin.model_copy(update={"by": "model"}),
             created_at=stamp(),
         )
         self._audit.write(
-            "plan.created", {"request": text, "steps": [], "read_by": "model", "channel": channel}, plan.id
+            "plan.created", {"request": text, "steps": [], "read_by": "model", "channel": origin.channel}, plan.id
         )
         self._latest = plan
-        self._start(self._think(plan, channel == "voice"), f"task {plan.id}")
+        self._start(self._think(plan, origin.channel == "voice"), f"task {plan.id}")
         await asyncio.sleep(0)  # the task is registered before anyone can ask about it
         return Reply(conversation=chat, message=said, plan=public(plan), phase=self.lifecycle.phase)
 

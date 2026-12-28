@@ -42,6 +42,12 @@ Action = Literal[
 _COSTS = frozenset({"sleep", "shut down", "restart", "empty recycle bin"})
 _HARMLESS = frozenset({"lock", "cancel shut down"})
 _POWER_OFF = frozenset({"shut down", "restart"})
+# What becomes of the programs, and of a computer that nobody sits at. Whoever says yes, also on a phone, reads this.
+_AFTER: dict[str, str] = {
+    "shut down": "Every program is closed, and what is not saved is lost. Only its button switches it on again",
+    "restart": "Every program is closed, and what is not saved is lost. NEXUS is back once you have signed in",
+    "sleep": "Programs stay as they are. It wakes by a key or its button",
+}
 _PICTURES = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
 # Time enough to say "cancel".
 _SOON = 30
@@ -97,6 +103,9 @@ class ComputerDo(Tool[ComputerParams]):
             return Risk.DESTRUCTIVE
         return Risk.LOW if params.action in _HARMLESS else Risk.SENSITIVE
 
+    def from_a_phone(self, params: ComputerParams) -> str:
+        return "power" if params.action in _AFTER else ""
+
     def title(self, params: ComputerParams, box: Toolbox, language: Language) -> str:
         key, value = f"computer.{params.action.replace(' ', '_')}", params.value.strip()
         if params.action in _POWER_OFF:
@@ -106,7 +115,7 @@ class ComputerDo(Tool[ComputerParams]):
         return say(key, language, value=value or "–")
 
     def scope(self, params: ComputerParams, box: Toolbox) -> Scope:
-        label = f"{params.action} {params.value}".strip()
+        label = _AFTER.get(params.action) or f"{params.action} {params.value}".strip()
         return Scope(key=f"computer:{params.action}", label=label[:120])
 
     async def run(self, params: ComputerParams, box: Toolbox) -> Outcome:

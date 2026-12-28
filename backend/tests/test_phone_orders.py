@@ -21,6 +21,12 @@ PHONE = {"id": "phone_0123456789ab", "name": "Walid's iPhone"}
 OTHER = {"id": "phone_ba9876543210", "name": "Another phone"}
 
 
+def paired(nexus: Nexus, *may: str) -> dict[str, Any]:
+    """A phone that is on the list, with what it was allowed at the desk."""
+    key = f"{nexus.phone.phones.count():a>87}"
+    return nexus.phone.phones.add("Walid's iPhone", key, ["see", "order", *may])
+
+
 async def give(nexus: Nexus, text: str, phone: dict[str, Any] = PHONE, order: str = "") -> str:
     """An order from this phone. Returns the conversation it went into."""
     await nexus.phone.orders.give(phone, order or f"order-{text}", text)
@@ -102,7 +108,7 @@ async def test_an_order_that_could_not_be_taken_may_be_tried_again(
 ) -> None:
     submit = nexus.operator.submit
 
-    async def fails(*_: Any) -> None:
+    async def fails(*_: Any, **__: Any) -> None:
         raise RuntimeError("The disk is full")
 
     monkeypatch.setattr(nexus.operator, "submit", fails)
@@ -235,14 +241,90 @@ async def test_a_file_of_the_user_may_be_written_with_a_yes_from_the_phone(desk:
 
 
 @pytest.mark.parametrize("said", ["shut down the computer", "restart my pc", "put the computer to sleep"])
-async def test_the_power_of_the_computer_is_not_a_phones_to_allow(nexus: Nexus, host: FakeHost, said: str) -> None:
-    await give(nexus, said)
+async def test_the_power_of_the_computer_is_not_for_every_phone_to_allow(
+    nexus: Nexus, host: FakeHost, said: str
+) -> None:
+    phone = paired(nexus)
+    await give(nexus, said, phone)
     plan, step = await waits(nexus)
     with pytest.raises(AtTheDesk):
-        nexus.phone.orders.answer(PHONE, plan.id, step.id, step.fingerprint, True)
-    nexus.phone.orders.answer(PHONE, plan.id, step.id, step.fingerprint, False)
+        nexus.phone.orders.answer(phone, plan.id, step.id, step.fingerprint, True)
+    nexus.phone.orders.answer(phone, plan.id, step.id, step.fingerprint, False)
     await nexus.operator.wait()
     assert host.controlled == []
+
+
+@pytest.mark.parametrize(
+    ("said", "done", "warned"),
+    [
+        ("Shut down the computer", ("shut down", "30"), "what is not saved is lost"),
+        ("Restart the computer", ("restart", "30"), "NEXUS is back once you have signed in"),
+        ("Put the computer to sleep", ("sleep", ""), "It wakes by a key or its button"),
+    ],
+)
+async def test_a_phone_that_was_allowed_so_switches_the_computer_off_after_a_second_touch(
+    nexus: Nexus, host: FakeHost, said: str, done: tuple[str, str], warned: str
+) -> None:
+    """These are the words that the buttons on the phone write."""
+    out = io.StringIO()
+    nexus.shell.attach(out)
+    phone = paired(nexus, "power")
+    await give(nexus, said, phone)
+    plan, step = await waits(nexus)
+    assert host.controlled == [] and warned in step.scope_label
+    # Nobody is sent to the computer for it, and another phone is not let in by this one.
+    assert out.getvalue() == ""
+    with pytest.raises(AtTheDesk):
+        nexus.phone.orders.answer(paired(nexus), plan.id, step.id, step.fingerprint, True)
+    nexus.phone.orders.answer(phone, plan.id, step.id, step.fingerprint, True)
+    await nexus.operator.wait()
+    assert host.controlled == [done]
+    allowed = next(entry.body for entry in nexus.audit.read(50) if entry.kind == "permission.granted")
+    assert (allowed["channel"], allowed["device"], allowed["choice"]) == ("phone", "Walid's iPhone", "once")
+
+
+async def test_locking_is_harmless_and_done_at_once(nexus: Nexus, host: FakeHost) -> None:
+    await give(nexus, "Lock the computer", paired(nexus))
+    await nexus.operator.wait()
+    assert host.controlled == [("lock", "")]
+
+
+async def test_the_right_to_switch_off_is_the_one_of_this_moment(nexus: Nexus, host: FakeHost) -> None:
+    """Taken back at the desk while the question is on the phone, the yes counts no more."""
+    phone = paired(nexus, "power")
+    await give(nexus, "Shut down the computer", phone)
+    plan, step = await waits(nexus)
+    assert nexus.phone.allow(phone["id"], ["order"])
+    with pytest.raises(AtTheDesk):
+        nexus.phone.orders.answer(phone, plan.id, step.id, step.fingerprint, True)
+    await nexus.phone.orders.stop(phone, plan.id)
+    await nexus.operator.wait()
+    assert host.controlled == []
+
+
+async def test_a_phone_sees_when_the_computer_goes_down_and_keeps_it_on(nexus: Nexus, host: FakeHost) -> None:
+    phone, may = paired(nexus, "power"), frozenset({"see", "order", "power"})
+    assert nexus.phone.sight(phone["id"], may)["ends"] == ""
+    await give(nexus, "Shut down the computer", phone)
+    plan, step = await waits(nexus)
+    (asked,) = nexus.phone.sight(phone["id"], may)["plans"][0]["asks"]
+    assert asked["here"] is True and "Only its button switches it on again" in asked["touches"]
+    nexus.phone.orders.answer(phone, plan.id, step.id, step.fingerprint, True)
+    await nexus.operator.wait()
+    shown = nexus.phone.sight(phone["id"], may)
+    assert stamp() < shown["ends"] <= stamp(now() + timedelta(seconds=31)) and shown["may"] == ["power"]
+    await give(nexus, "Cancel the shut down", phone)
+    await nexus.operator.wait()
+    assert host.controlled[-1] == ("cancel shut down", "") and nexus.phone.sight(phone["id"], may)["ends"] == ""
+
+
+async def test_a_written_yes_is_enough_for_a_phone_that_may(nexus: Nexus, host: FakeHost) -> None:
+    phone = paired(nexus, "power")
+    await give(nexus, "restart the computer", phone)
+    await waits(nexus)
+    await give(nexus, "yes", phone, "order-yes")
+    await nexus.operator.wait()
+    assert host.controlled == [("restart", "30")]
 
 
 async def test_full_access_does_not_let_a_phone_allow_more(nexus: Nexus, host: FakeHost) -> None:

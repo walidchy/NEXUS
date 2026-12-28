@@ -112,7 +112,7 @@ button.chip { width: auto; height: 2.6rem; margin: 0; padding: 0 1.05rem; border
 .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* A phone that gives orders. The conversation fills the screen, and the line to write on stands above the keyboard. */
-main:not([data-orders]) :is(.thread > .empty, .asks, .order, .drawer) { display: none; }
+main:not([data-orders]) :is(.thread > .empty, .asks, .order, .drawer, .ends) { display: none; }
 main:not([data-orders]) .thread { display: flex; flex-direction: column-reverse; }
 main[data-orders] {
   position: fixed; inset: 0 0 auto; height: var(--free, 100dvh); transform: translateY(var(--up, 0));
@@ -130,6 +130,10 @@ main[data-orders] .computer { max-width: 100%; color: var(--soft); }
 .more i { width: .27rem; height: .27rem; border-radius: 50%; background: var(--soft); }
 .drawer { margin-bottom: .7rem; padding: .85rem .95rem .95rem; border: 1px solid var(--line-strong); border-radius: .8rem; background: var(--graphite); font-size: .92rem; }
 .drawer p { margin-bottom: .8rem; }
+.power { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; margin-bottom: .95rem; padding-bottom: .95rem; border-bottom: 1px solid var(--line); }
+.power button.plain { color: var(--ink); border-color: var(--line-strong); }
+.ends { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-bottom: .6rem; padding: .55rem .6rem .55rem .95rem; border: 1px solid var(--amber); border-radius: .9rem; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.ends button { flex: none; white-space: nowrap; }
 
 /* The readings become one line of instruments. While the keyboard is up they make room for the words. */
 main[data-orders] .vitals { grid-template-columns: repeat(4, 1fr); gap: .9rem; margin: 0; padding-bottom: .7rem; border-bottom: 1px solid var(--line); }
@@ -159,6 +163,7 @@ main[data-keyboard] .empty .core { display: none; }
 .ask h2 { margin: 0; font-size: 1.05rem; line-height: 1.35; overflow-wrap: anywhere; }
 .ask p { margin: .3rem 0 0; font-size: .9rem; overflow-wrap: anywhere; }
 .ask .touches { color: var(--soft); font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .82rem; }
+.ask .touches[data-words] { font-family: inherit; font-size: .95rem; }
 .ask .why { color: var(--faint); }
 .ask .desk { color: var(--amber); }
 .ask .problem { color: var(--red); }

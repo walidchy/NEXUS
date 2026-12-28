@@ -255,7 +255,7 @@ class Door:
     def _picture(self, id: str) -> dict[str, Any]:
         """What this phone may see at this moment. The desk can change that while it watches."""
         phone = self._link.phones.get(id)
-        return {"page": self._mark, **self._link.sight(id, phone is not None and "order" in phone["permissions"])}
+        return {"page": self._mark, **self._link.sight(id, frozenset(phone["permissions"] if phone else ()))}
 
     async def _state(self, scope: Scope, receive: Receive, address: str) -> dict[str, Any]:
         return self._picture(str(self._known(scope, address)["id"]))

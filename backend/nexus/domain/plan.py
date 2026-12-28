@@ -79,6 +79,8 @@ class Origin(BaseModel):
     channel: Literal["typed", "voice", "automation", "phone"] = "typed"
     by: Literal["grammar", "model"] = "grammar"
     automation: str | None = None
+    # The phone it was written on. What it may say yes to is chosen for each of them.
+    phone: str = ""
 
 
 class Step(BaseModel):

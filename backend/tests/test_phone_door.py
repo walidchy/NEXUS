@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from nexus.phone import door as door_module
+from nexus.phone.link import May
 from nexus.phone.pairing import digits
 from nexus.security.policy import AtTheDesk, Mismatch
 from tests.fakes import FakePhone
@@ -29,7 +30,7 @@ class Visit:
             transport=httpx.ASGITransport(app=self.app, client=("127.0.0.1", 40001)), base_url=f"https://{HOST}"
         )
 
-    async def pair(self, phone: FakePhone, yes: bool = True, orders: bool = False) -> httpx.Response:
+    async def pair(self, phone: FakePhone, yes: bool = True, may: tuple[May, ...] = ()) -> httpx.Response:
         """What the page does, step by step, with the click at the desk in the middle."""
         link = self.desk.link
         link.open_pairing()
@@ -39,7 +40,7 @@ class Visit:
         phone.door = asked.json()["door"]
         waiting = {"waiting": asked.json()["waiting"]}
         assert (await self.client.post("/pair/wait", json=waiting)).json() == {"state": "waiting"}
-        link.answer(yes, orders)
+        link.answer(yes, may)
         answer = await self.client.post("/pair/wait", json=waiting)
         if yes:
             phone.id = answer.json()["phone"]
@@ -74,7 +75,7 @@ async def phone(visit: Visit) -> FakePhone:
 async def giving(visit: Visit) -> FakePhone:
     """A phone that may give orders."""
     found = FakePhone()
-    assert (await visit.pair(found, orders=True)).json()["state"] == "paired"
+    assert (await visit.pair(found, may=("order",))).json()["state"] == "paired"
     return found
 
 
@@ -739,10 +740,10 @@ async def test_what_cannot_be_answered_is_said_in_one_word(visit: Visit, giving:
 async def test_the_desk_says_what_a_phone_may_do_while_it_watches(visit: Visit, phone: FakePhone) -> None:
     watching = Watching(visit, phone)
     assert json.loads(await watching.line())["orders"] is False
-    assert visit.desk.link.allow(phone.id, True)
+    assert visit.desk.link.allow(phone.id, ["order"])
     assert json.loads(await watching.line()) == {"orders": True}
     assert (await visit.send(phone, "/order", ORDER)).status_code == 200
-    assert visit.desk.link.allow(phone.id, False)
+    assert visit.desk.link.allow(phone.id, [])
     assert json.loads(await watching.line()) == {"orders": False}
     assert (await visit.send(phone, "/order", ORDER)).status_code == 403
     await watching.leave()
