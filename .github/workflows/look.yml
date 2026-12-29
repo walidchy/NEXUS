@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -31,7 +31,6 @@ jobs:
             Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
             Start-Sleep 5
           }
-      - run: pytest tests/test_windows_desktop.py -v -k browser
+      - run: python ../look/brief.py
         env:
-          NEXUS_DESKTOP_TESTS: '1'
           PYTHONUTF8: '1'
