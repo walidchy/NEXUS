@@ -91,8 +91,8 @@ class Room:
         """The person's sentences, in a voice that is not the one NEXUS speaks with.
 
         The voice that plays the person swallows a word now and then: one time in ten “Switch to French” comes
-        out as “Switch”, and three times in twenty “my RAM” as “my wrath”. A sentence is made again until the
-        hearing writes it as it was meant, by itself and as it sounds in this room, so that what is tried here is
+        out as “Switch”, and four times in twenty “my RAM” is “my wrap” or “my rant” in this room. A sentence is made again
+        until the hearing writes it as it was meant, by itself and twice as NEXUS will read it, so that what is tried here is
         NEXUS, and not the diction of the one who speaks to it.
         """
         voice = self.nexus.voice
@@ -109,7 +109,8 @@ class Room:
                 self.lines[line] = quiet / loudness(quiet) * PERSON
                 still = np.zeros(RATE // 2, np.float32)
                 alone = np.concatenate([still, self.lines[line], still])
-                heard = [(await voice.transcribe(sound)).text for sound in (alone, self.air.heard(alone))]
+                there = [pieces(self.nexus, self.air.heard(alone[later:])) for later in (0, BLOCK // 2)]
+                heard = [(await voice.transcribe(sound)).text for sound in (alone, *there)]
                 if all(words(text) == words(line) for text in heard):
                     break
             else:
