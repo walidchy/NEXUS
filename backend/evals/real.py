@@ -126,6 +126,8 @@ REAL: tuple[Task, ...] = (
         solution=(
             [("app.open", {"app": "Notepad"})],
             [("window.read", {"app": "Notepad"})],
+            # On Windows 11 the list of the task before is still in it.
+            [("window.press", {"what": "ctrl+n"})],
             [("window.write", {"field": 1, "lines": ["Shopping list", "- milk", "- eggs", "- rice"]})],
             [("window.save", {"file": "Desktop/shopping list.txt"})],
             "It is on your desktop, as shopping list (2).txt.",
