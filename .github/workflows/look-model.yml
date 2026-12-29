@@ -1,7 +1,7 @@
 name: The model in the real Notepad
 on:
   push:
-    branches: ['look/notepad*']
+    branches: ['look/never']
 permissions:
   contents: read
 jobs:

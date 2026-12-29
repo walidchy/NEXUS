@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from evals.real import REAL
+from evals.real import REAL, signed_in
 from evals.run import one
 from evals.task import Task
 from nexus.bootstrap import Nexus, build
@@ -30,14 +30,19 @@ pytestmark = pytest.mark.skipif(
 
 def test_windows_knows_where_the_desktop_is(tmp_path: Path) -> None:
     """With OneDrive it is not the folder of that name. The machines of GitHub have none, so only the question is tried."""
-    asked = "[Environment]::GetFolderPath('Desktop'); [Environment]::GetFolderPath('MyDocuments')"
-    said = subprocess.run(["powershell", "-NoProfile", "-Command", asked], capture_output=True, text=True, check=True)
-    desktop, documents = said.stdout.split("\n")[:2]
-    home, hands = Path(os.path.realpath(Path.home())), current_hands()
-    assert hands.folder("Desktop", home) == Path(desktop.strip())
-    assert hands.folder("Documents", home) == Path(documents.strip())
+    asked, hands = (
+        "[Environment]::GetFolderPath('Desktop'); [Environment]::GetFolderPath('MyDocuments')",
+        current_hands(),
+    )
+    with signed_in():
+        said = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", asked], capture_output=True, text=True, check=True
+        )
+        desktop, documents = (Path(line.strip()) for line in said.stdout.splitlines()[:2])
+        home = Path(os.path.realpath(Path.home()))
+        assert (hands.folder("Desktop", home), hands.folder("Documents", home)) == (desktop, documents)
+        assert hands.folder("Music", home) is None
     assert hands.folder("Desktop", tmp_path) is None, "a pretend user has pretend folders"
-    assert hands.folder("Music", home) is None
 
 
 FORMS = r"""
