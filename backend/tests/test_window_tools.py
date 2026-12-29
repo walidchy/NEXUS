@@ -491,12 +491,12 @@ async def test_what_has_a_name_is_saved_under_it(at: Desks, home: Path, said: st
     assert plan.steps[2].evidence[0].label == "The window shows it as saved, under the name that it has"
 
 
-async def test_the_desktop_is_the_one_on_the_screen(at: Desks, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_desktop_is_the_one_on_the_screen(at: Desks, home: Path) -> None:
     """Where OneDrive keeps the desktop, what goes into the folder Desktop of the user is seen nowhere."""
     kept = home / "OneDrive" / "Bureau"
     kept.mkdir(parents=True)
     desk = at(Notepad(home))
-    monkeypatch.setattr(desk.nexus.box.hands, "folder", lambda name, home: kept if name == "Desktop" else None)
+    desk.nexus.box.places.folders["desktop"] = kept
     plan, _ = await through(desk, "write milk in Notepad", read(), write(1, "milk"), save("Desktop/list.txt"))
     assert (kept / "list.txt").read_text() == "milk" and list((home / "Desktop").iterdir()) == []
     assert plan.steps[-1].evidence[0].label == f"{kept / 'list.txt'} is there, 4 bytes"
