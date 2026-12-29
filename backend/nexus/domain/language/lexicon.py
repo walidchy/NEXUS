@@ -103,6 +103,7 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
                 "donne-moi",
                 "mets",
                 "mets-moi",
+                "mettre",
                 "utilise",
                 "utiliser",
                 "voir",
@@ -142,10 +143,27 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
     Verb.SEARCH: {
         EN: (*("search for", "search", "search me", "do a search for", "make a search for", "look up", "google"),),
         FR: ("cherche", "chercher", "cherche-moi", "recherche", "rechercher", "fais une recherche sur", "googlise"),
-        ARY: ("9elleb 3la", "9eleb 3la", "9leb 3la", "qelleb 3la", "9elleb liya 3la", "9elleb", "9elleb liya"),
+        ARY: (
+            *("9elleb 3la", "9eleb 3la", "9leb 3la", "qelleb 3la", "9elleb liya 3la", "9elleb", "9elleb liya"),
+            *(
+                f"{verb}{how}"
+                for verb in ("serchi", "searchi", "sercher", "b7et")
+                for how in (" liya 3la", " 3la", " liya", "")
+            ),
+        ),
     },
     Verb.PLAY: {
-        EN: ("play", "play me", "play us", "listen to", "let me hear", "watch", "stream"),
+        EN: (
+            "play",
+            "play me",
+            "play us",
+            "listen to",
+            "let me hear",
+            "let's hear",
+            "let's listen to",
+            "watch",
+            "stream",
+        ),
         FR: ("joue", "jouer", "joue-moi", "fais-moi écouter", "écouter", "mets la chanson", "mets la musique"),
         ARY: ("tle9 liya", "tle9", "tla9", "sme3ni", "sme33ni", "sem3ni", "khdem liya musique", "ntsennet", "nsme3"),
     },
@@ -508,12 +526,32 @@ MUSIC_WORDS = frozenset(
         "chansons",
         "morceau",
         "titre",
-        "mousi9a",
-        "musi9a",
-        "mousiqa",
         "ghniya",
         "oghniya",
         "aghani",
+        *("lmusique", "l-musique", "lmusic", "zik", "zi9", "moussi9a", "musi9a", "lmusi9a", "mosi9a", "lmosi9a"),
+        *("l-mosi9a", "mousi9a", "lmousi9a", "mousiqa", "lghniya", "laghniya"),
+    ]
+)
+# With one of these, whoever wants to hear music leaves it to NEXUS which.
+SOME = frozenset(
+    [
+        *("some", "something", "any", "anything", "bit", "few", "whatever", "random", "nice", "good", "cool"),
+        *(
+            "chi",
+            "7aja",
+            "haja",
+            "zwin",
+            "zwina",
+            "peu",
+            "quelque",
+            "chose",
+            "n'importe",
+            "quelle",
+            "quel",
+            "quoi",
+            "bonne",
+        ),
     ]
 )
 

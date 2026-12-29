@@ -151,6 +151,8 @@ class Things:
         """Every word of every name of one thing: `vs` and `visual` mean nothing alone, and are part of an editor's."""
         if target is None:
             return frozenset()
+        if target.kind is Kind.PROCESS and target.id in known.ROLES:
+            return frozenset(key for name in known.ROLES[target.id] for key in keys(name))
         if target.kind is Kind.PROCESS:
             running = self._apps.matches(keys(target.id))
             entry = running[0].named if running else None
@@ -161,7 +163,9 @@ class Things:
 
     def is_unknown(self, target: Target | None) -> bool:
         """A program that nobody has heard of: “close the door” reads like “close Chrome”."""
-        return target is not None and target.kind is Kind.PROCESS and not self.spelled(target)
+        if target is None or target.kind is not Kind.PROCESS or target.id in known.ROLES:
+            return False
+        return not self.spelled(target)
 
     def named(self, said: Sequence[str], kinds: frozenset[Kind] = OPENABLE) -> Found:
         """The one thing these words name, or everything that fits as well."""

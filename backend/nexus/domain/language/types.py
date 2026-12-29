@@ -155,6 +155,8 @@ class Understanding(Model):
     goals: tuple[Goal, ...] = ()
     unclear: tuple[Unclear, ...] = ()
     trigger: Trigger | None = None
+    # So many orders were made one: “open Chrome and go to YouTube” is one page in that browser.
+    merged: int = 0
     # Words with a meaning that no rule used. With any of them, the reading may miss the point.
     doubt: tuple[str, ...] = ()
     # "Don't open it": what must not be done.

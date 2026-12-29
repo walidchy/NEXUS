@@ -160,6 +160,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "desktop.minimise": ("Minimise {app}", "Réduire {app}", "Nsgher {app}"),
     "desktop.maximise": ("Maximise {app}", "Agrandir {app}", "Nkebber {app}"),
     "desktop.close": ("Close the window of {app}", "Fermer la fenêtre de {app}", "Nsedd l-fenetre dyal {app}"),
+    "desktop.close_tab": ("Close the tab in {app}", "Fermer l’onglet dans {app}", "Nsedd l-onglet f {app}"),
     "desktop.read": ("Read the window of {app}", "Lire la fenêtre de {app}", "N9ra l-fenetre dyal {app}"),
     "window.read": ("Read the window of {app}", "Lire la fenêtre de {app}", "N9ra l-fenetre dyal {app}"),
     "window.press": ("Press “{name}” in {app}", "Appuyer sur « {name} » dans {app}", "Nbrek 3la “{name}” f {app}"),

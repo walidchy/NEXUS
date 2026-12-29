@@ -34,6 +34,7 @@ _QUIETER = _set(
 _FULL = _set("max maximum full fond kaml kamel")
 _SILENT = _set("mute muted silence silent silently off coupe couper coupez sekket skett tfi teffi 7eyyed 7bes sedd")
 _SOUNDING = _set("unmute unmuted on remets remettre reactive reactiver retablis ch3el rejje3 rje3")
+_UNMUTED = _set("unmute unmuted")
 # These speak of the sound without naming it.
 _ALONE = {
     "louder": 10.0,
@@ -96,6 +97,8 @@ def volume(said: Sequence[str]) -> Volume | None:
 def _sounds_again(said: Sequence[str]) -> bool:
     """“Turn the music on” and “turn on the sound”. In “play some music on Spotify”, “on” says where."""
     words = [key for key in said if key not in {",", ".", "!"}]
+    if set(words) & _MUSIC and not set(words) & (_SOUND - _MUSIC) and not set(words) & _UNMUTED:
+        return False  # “Put on some music”, “turn the music on”: something is to be played.
     if set(words) & (_SOUNDING - {"on"}):
         return True
     at = words.index("on") if "on" in words else -1
@@ -109,12 +112,50 @@ _SWITCHED = _set("turn switch put")
 _PLAYING = lex.MUSIC_WORDS | _set("video clip playback lecture film movie podcast it la l lvideo") | _MUSIC
 # “Turn off the music”, `tfi l-musique`: what plays is stopped, and the sound of the computer stays as it is.
 _OFF = _set("off tfi teffi sedd sed eteins eteindre ferme cut close")
-_PAUSE = _set("pause stop halt 7bes wqef w9ef we99ef hbes arrete arreter stoppe coupe")
+_TURNED_OFF = _OFF - _set("sedd sed ferme close")
+_PAUSE = _set(
+    "pause stop halt 7bes wqef w9ef we9ef wa9ef we99ef wa99ef weqqef weqef waqef hbes arrete arreter stoppe coupe"
+)
 _RESUME = _set("resume continue unpause reprends reprendre kemmel zid")
-_NEXT = _set("next skip suivant suivante suivez passe tali jay")
+_NEXT = _set("next skip suivant suivante suivez passe tali jay douz dewwez dawez dewez fewwet")
+# `l video li mn b3d`: the one that comes after.
+_AFTER_IT = (
+    ("li", "mn", "b3d"),
+    ("li", "men", "b3d"),
+    ("li", "mn", "be3d"),
+    ("li", "mora"),
+    ("li", "morah"),
+    ("li", "jaya"),
+)
 _PREVIOUS = _set("previous precedent precedente before li9bel")
 
 Media = Literal["pause", "resume", "next", "previous"]
+
+
+def next_one(said: Sequence[str]) -> bool:
+    """“Next”, `li mn b3d` and nothing else, which means what plays when something was just played."""
+    words = [key for key in said if key not in {",", ".", "!", "?"} and key not in lex.FILLER - {"li"}]
+    named = {
+        key for key in words if key not in {"one", "it", "li", "mn", "men", "b3d", "be3d", "mora", "morah", "jaya"}
+    }
+    after = any(find_phrase(said, phrase) >= 0 for phrase in _AFTER_IT)
+    return bool(words) and ((bool(named) and named <= _NEXT) or (not named and after))
+
+
+_AGAIN = _set("back again remets remettre remettez remet rejje3 reje3 rje3 rj3 3awed")
+_TURNED_ON = _AGAIN | _set("on turn switch put ch3el cha3el allume allumer")
+
+
+def music_on(said: Sequence[str]) -> Literal["on", "again"] | None:
+    """“Turn the music on”, « remets la musique », and nothing besides: whoever says that wants to hear some."""
+    words = {key for key in said if key not in {",", ".", "!", "?"}}
+    if not words & _MUSIC or not words & _TURNED_ON or words & (_LOUDER | _QUIETER | _FULL):
+        return None
+    if words - _MUSIC - _TURNED_ON - lex.FILLER - lex.SOME:
+        return None
+    if words & _AGAIN:
+        return "again"
+    return "on" if "on" not in words or words & _SWITCHED else None
 
 
 def media(said: Sequence[str]) -> Media | None:
@@ -123,7 +164,7 @@ def media(said: Sequence[str]) -> Media | None:
     plays = words & (_PLAYING - {"it", "la", "l"})
     if len(words) > 6:
         return None
-    if words & _NEXT and plays:
+    if plays and (words & _NEXT or any(find_phrase(said, phrase) >= 0 for phrase in _AFTER_IT)):
         return "next"
     if words & _PREVIOUS and plays:
         return "previous"
@@ -132,7 +173,8 @@ def media(said: Sequence[str]) -> Media | None:
     if words & _PAUSE and (plays or (words & {"pause"} and len(words) <= 3)):
         return "pause"
     # “Close the video” may be about a window.
-    return "pause" if words & _OFF and words & _MUSIC and len(words) <= 5 else None
+    ends = (words & _OFF and words & _MUSIC) or (words & _TURNED_OFF and words & {"video", "lvideo"})
+    return "pause" if ends and len(words) <= 5 else None
 
 
 # -- the machine ------------------------------------------------------------------------------

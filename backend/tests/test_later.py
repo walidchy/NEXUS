@@ -372,7 +372,8 @@ def test_the_computer_goes_off_when_it_was_said(grammar: Grammar, said: str, min
 
 def test_twenty_minutes_are_no_loudness(grammar: Grammar) -> None:
     found = grammar.read("play some music tomorrow at 9")
-    assert not found.goals and [item.reason for item in found.unclear] == ["no_song"]
+    assert [(goal.verb, goal.text) for goal in found.goals] == [(Verb.PLAY, "music mix")] and not found.unclear
+    assert found.trigger == Schedule(on="2026-12-30", at=("09:00",))
 
 
 async def test_it_is_taken_on_at_once_and_done_once(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:

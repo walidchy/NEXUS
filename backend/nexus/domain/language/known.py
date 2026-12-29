@@ -352,6 +352,8 @@ OF_A_PROGRAM = tuple(program.search.partition(":")[0] + ":" for program in PROGR
 
 # Where something is played by its name.
 PLAYERS = frozenset({"youtube", "youtube-music", "spotify", "deezer", "soundcloud", "netflix", "twitch"})
+# And where what was found begins to play by itself.
+STARTS = frozenset({"youtube", "youtube-music"})
 
 # "my browser", "l'éditeur": the one that is installed, by what it is for.
 ROLES: dict[str, tuple[str, ...]] = {
