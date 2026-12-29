@@ -13,6 +13,7 @@ from typing import Any, ClassVar, Protocol
 import httpx
 import numpy as np
 
+from nexus.infrastructure import hardware
 from nexus.infrastructure.downloads import Downloads
 from nexus.infrastructure.leash import Leash
 from nexus.infrastructure.llama import Engine, EngineError, launch
@@ -69,7 +70,7 @@ class Parakeet:
             decoder=str(folder / "decoder.int8.onnx"),
             joiner=str(folder / "joiner.int8.onnx"),
             tokens=str(folder / "tokens.txt"),
-            num_threads=2,
+            num_threads=hardware.hands(),
             model_type="nemo_transducer",
             # It keeps four readings of a sentence until its end. Only so can it be told what to expect.
             decoding_method="modified_beam_search",

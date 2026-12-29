@@ -6,10 +6,12 @@ Sound is handled in memory and dropped. Nothing is written to disk and nothing l
 """
 
 import asyncio
+import contextlib
 import gc
 import logging
 import re
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
@@ -23,7 +25,8 @@ from nexus.domain.language.grammar import language_of
 from nexus.domain.language.lexicon import WAKE_WORDS
 from nexus.domain.language.text import fold
 from nexus.domain.language.types import Language
-from nexus.infrastructure.downloads import Downloads
+from nexus.infrastructure import hardware
+from nexus.infrastructure.downloads import PACKS, Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice import george
 from nexus.voice.darija import without_quotes
@@ -58,6 +61,7 @@ _WORDS, _SOFTER = 2.0, 1 / 16
 Mode = Literal["talk", "push", "wake"]
 # Short sentences are said again and again: “Yes?”, “One moment.”, “Done.” Once made, they are kept as sound.
 _SHORT, _SOUNDS = 64, 24
+_AT_ONCE = 8 << 20
 # The voice puts about half a second of silence before and after everything it says. What is kept of it, in
 # seconds: a moment before the first sound, the pause after a sentence, and the shorter one after a comma.
 _LEAD, _PAUSE_AFTER, _BREATH = 0.03, 0.25, 0.1
@@ -148,6 +152,8 @@ class VoiceEngine:
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
         self._sounds: OrderedDict[tuple[str, str, str, float], tuple[np.ndarray, int]] = OrderedDict()
         self._kept = threading.Lock()
+        # How long it takes here to make a second of sound, in seconds, by the sentences that were said so far.
+        self.pace: float | None = None
 
     def status(self) -> dict[str, Any]:
         try:
@@ -189,6 +195,18 @@ class VoiceEngine:
                 self._george.load()
             elif self._downloads.ready("voice"):
                 self._load_voice()
+
+    def fetch(self) -> None:
+        """Reads the files of the large models once, and keeps nothing of them. The system does, as long as it has room,
+        and the first call of the day does not wait for the disk."""
+        packs = [pack for pack in (self.hearing.pack, "voice", George.pack) if self._downloads.ready(pack)]
+        for part in {part for pack in packs for part in PACKS[pack].parts}:
+            where = self._downloads.path(part)
+            for file in sorted(where.rglob("*")) if where.is_dir() else [where]:
+                if file.is_file():
+                    with contextlib.suppress(OSError), file.open("rb") as read:
+                        while read.read(_AT_ONCE):
+                            pass
 
     def release(self) -> None:
         """Gives the memory of the large models back. They are read again when they are needed.
@@ -278,7 +296,7 @@ class VoiceEngine:
                             unicode_indexer=str(folder / "unicode_indexer.bin"),
                             voice_style=str(folder / "voice.bin"),
                         ),
-                        num_threads=2,
+                        num_threads=hardware.hands(),
                     )
                 )
             )
@@ -292,13 +310,21 @@ class VoiceEngine:
                 self._sounds.move_to_end(key)
                 return self._sounds[key]
         with self._speaking:
+            began = time.monotonic()
             if speaker == "george":
+                self._george.load()  # how long that takes says nothing about the voice
+                began = time.monotonic()
                 said, rate = self._george.say(spoken(text, language), speed), george.RATE
             else:
+                self._load_voice()
+                began = time.monotonic()
                 said, rate = self._by_supertonic(spoken(text, language), language, speaker, speed)
+            took = time.monotonic() - began
         if not len(said):
             raise VoiceError("There is nothing to say.")
         made = trimmed(said, rate, text), rate
+        pace = took * rate / max(1, len(made[0]))
+        self.pace = pace if self.pace is None else 0.6 * self.pace + 0.4 * pace
         if len(text) <= _SHORT:
             made[0].setflags(write=False)  # it is played more than once
             with self._kept:

@@ -23,6 +23,7 @@ from nexus.application.reminders import Reminders
 from nexus.application.runner import Runner
 from nexus.application.updates import Updates
 from nexus.domain.clock import now, stamp
+from nexus.infrastructure import hardware
 from nexus.infrastructure.database import Database
 from nexus.infrastructure.database.repositories import (
     Conversations,
@@ -38,6 +39,7 @@ from nexus.infrastructure.detect import find_projects, read_project
 from nexus.infrastructure.downloads import Downloads
 from nexus.infrastructure.hands import Hands, current_hands
 from nexus.infrastructure.hosts import Application, Host, current_host
+from nexus.infrastructure.pace import hurry
 from nexus.infrastructure.shell import Shell
 from nexus.infrastructure.sound import Loudspeaker, Microphone, SystemLoudspeaker, SystemMicrophone
 from nexus.infrastructure.supervisor import Supervisor
@@ -245,6 +247,7 @@ def build(
     tools.sync((tool["name"], tool["risk"], tool["summary"]) for tool in registry.describe())
     downloads = Downloads(paths.models, bus)
     mind = Mind(settings, secrets, downloads, model, spare)
+    mind.is_back = lambda: bus.publish("mind.changed", {})
     supervisor = Supervisor(bus)
     monitor = Monitor(bus, settings, metrics, notifications)
     aliases: dict[str, list[str]] = {}
@@ -295,6 +298,8 @@ def build(
         microphone or SystemMicrophone(),
         loudspeaker or SystemLoudspeaker(),
         recorder=recorder,
+        pace=hurry,
+        room=hardware.plenty,
     )
     orders, parcels = Orders(operator, runner, conversations, audit), Parcels(box.places.folders["downloads"])
     speech = Speech(voice, settings, operator, runner, orders, assistant)

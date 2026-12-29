@@ -101,7 +101,11 @@ _SHALL_I, _A_LETTER = 1.5, 0.07
 _SILENT = 4.0  # seconds without a block of sound, after which an open microphone is taken for lost
 _LOUDER, _FASTER = 0.15, 0.15  # one step of “speak louder” and of “speak faster”
 _WITHOUT_A_WORD = 7.0  # seconds after which a task that is still at work is said to be
-_REST = 180.0  # seconds without a word, after which the large models leave the memory
+# Seconds without a word, after which the large models leave the memory: soon where it is short, and otherwise only when
+# nobody is likely to come back. To read them again takes longer than an answer. How often the memory is looked at.
+_REST, _KEPT_FOR, _LOOK_AT_IT = 180.0, 1800.0, 30.0
+_HURRIES = 20.0  # seconds after the last word for which Windows is still asked for the fast cores
+_SETTLED = 25.0  # seconds after NEXUS has started, when the computer is done with what starts beside it
 _AGAIN = 5.0  # seconds before a lost microphone is tried again
 _LONG_AGO = 3 * 3600.0
 _OPENINGS = ("wake.yes", "wake.here", "wake.listening")
@@ -239,12 +243,16 @@ class Assistant:
         clock: Callable[[], float] = time.monotonic,
         recorder: Recorder | None = None,
         echo: Echo | None = None,
+        pace: Callable[[bool], object] = lambda fast: None,
+        room: Callable[[], bool] = lambda: False,
     ) -> None:
         self._bus, self._settings, self._engine, self._operator, self._runner = bus, settings, engine, operator, runner
         # It is told what the voice hears, decides and does. It changes nothing of it.
         self._recorder = recorder or Recorder(None)
         self._shell, self._microphone, self._loudspeaker = shell, microphone, loudspeaker
         self._detectors, self._clock = detectors or self._real_detectors, clock
+        # `pace` asks for the fast cores while somebody waits, and `room` says whether the models may stay in memory.
+        self._pace, self._room, self._fast, self._room_until = pace, room, False, 0.0
         # `echo` takes its own voice out of what the microphone hears. Everything after it hears the room without it.
         self._ears, self._echo = Ears(), echo or Echo()
         self.view = View()
@@ -341,6 +349,7 @@ class Assistant:
 
     async def run(self) -> None:
         self._loop = asyncio.get_running_loop()
+        settling = asyncio.create_task(self._settle(), name="the files of the voice")
         try:
             async with self._bus.subscribe() as events:
                 follow = asyncio.create_task(self._follow(events), name="voice settings")
@@ -352,6 +361,7 @@ class Assistant:
                 finally:
                     follow.cancel()
         finally:
+            settling.cancel()
             self._quit_turn()
             self._stop_reading()
             self._drop()
@@ -360,6 +370,16 @@ class Assistant:
             self._microphone.close()
             with contextlib.suppress(SoundError):
                 self._loudspeaker.stop()
+
+    async def _settle(self) -> None:
+        """When the computer is done starting, the files of the large models are read through once, if there is room for
+        the system to keep them near. The first call of a day waited for the disk."""
+        await asyncio.sleep(_SETTLED)
+        if self._hears and self._room():
+            try:
+                await asyncio.to_thread(self._engine.fetch)
+            except Exception:
+                log.exception("The files of the voice could not be read ahead")
 
     async def _follow(self, events: "asyncio.Queue[Any]") -> None:
         while True:
@@ -405,10 +425,20 @@ class Assistant:
         await self._rest_models(now)
 
     async def _rest_models(self, now: float) -> None:
-        resting = {Mode.SLEEPING, Mode.OFF, Mode.ERROR, Mode.LISTENING}
-        if self.view.mode in resting and now - self._last_word > _REST:
-            self._last_word = float("inf")
-            await asyncio.to_thread(self._engine.release)
+        silent, resting = now - self._last_word, {Mode.SLEEPING, Mode.OFF, Mode.ERROR, Mode.LISTENING}
+        self._hurry(self._awake or 0 <= silent < _HURRIES)
+        if self.view.mode not in resting or silent <= _REST or (silent <= _KEPT_FOR and now < self._room_until):
+            return
+        if silent <= _KEPT_FOR and self._room():
+            self._room_until = now + _LOOK_AT_IT
+            return
+        self._last_word = float("inf")
+        await asyncio.to_thread(self._engine.release)
+
+    def _hurry(self, fast: bool) -> None:
+        if fast is not self._fast:
+            self._fast = fast
+            self._pace(fast)
 
     def expect(self) -> None:
         """Somebody is about to speak to NEXUS somewhere else, on a phone. What that needs is read meanwhile."""
@@ -1085,6 +1115,7 @@ class Assistant:
             self._session.mark()
 
     def _warm_soon(self) -> None:
+        self._hurry(True)
         asyncio.get_running_loop().run_in_executor(None, self._warm)
 
     def _warm(self) -> None:
@@ -1114,7 +1145,9 @@ class Assistant:
         if not self._awake and self._clock() - self._last_word > _REST:
             self._last_word = self._clock()
         try:
-            for text in (*(self._greeting(language, opening) for opening in _OPENINGS), self._greeting(language, part)):
+            openings = [self._greeting(language, opening) for opening in _OPENINGS]
+            # What is said first after an order, so that nothing has to be made before it is heard.
+            for text in (*openings, self._greeting(language, part), say("done_plain", language)):
                 if self._awake:
                     self._made = ()  # a conversation began: its own words come first, and the rest is made later
                     return
@@ -1599,6 +1632,19 @@ class Assistant:
         """At work, and nothing to say yet. Whoever is speaking meanwhile is seen to be heard."""
         self._change(self.view.mode if self.view.mode is Mode.HEARING else Mode.THINKING, **changes)
 
+    def _in_pieces(self, text: str, language: str, first: bool) -> list[tuple[str, int]]:
+        """What is made at a time. Nobody hears anything before the first piece is there, so where the voice is slow that is a
+        short one. When a sentence such as “Done.” is there as sound already, it is heard while the rest is made."""
+        pace = self._engine.pace
+        room = _FIRST if pace is None or pace < 0.3 else _FIRST * 2 // 3 if pace < 0.6 else _FIRST // 2
+        if not first:
+            return pieces(text, 2 * room)
+        begins = _STOP.split(text.strip(), maxsplit=1)[0]
+        if begins == text.strip() or not self._engine.ready(begins, language):
+            return pieces(text, room)
+        at = text.index(begins) + len(begins)
+        return [(begins, at), *((piece, at + end) for piece, end in pieces(text[at:], room))]
+
     async def _say(self, words: AsyncIterator[str], language: Language, keep: bool = False, about: str = "") -> None:
         """Say it as it comes, and show each piece when it is heard: the words do not run ahead of the voice. `about` is
         the plan whose end this tells: it counts as told from the first sound."""
@@ -1625,7 +1671,7 @@ class Assistant:
                     before, text = text, f"{text} {part}".strip()
                     self._remember(text, language, keep)
                     # Of an answer that is still being written, only the first sentence is waited for.
-                    for piece, end in pieces(part, 2 * _FIRST if before else _FIRST):
+                    for piece, end in self._in_pieces(part, language.value, first=not before):
                         shown = f"{before} {part[:end]}".strip()
                         await ready.put((shown, *await self._engine.sound(piece, language.value)))
             except (VoiceError, SoundError) as error:

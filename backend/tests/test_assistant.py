@@ -145,7 +145,9 @@ class FakeEngine:
         self.ears = self.voice = True
         self.spoken: list[str] = []
         self.prepared: list[str] = []
-        self.released = self.warmed = 0
+        self.released = self.warmed = self.fetched = 0
+        # How long a second of sound takes to make, as it was measured so far.
+        self.pace: float | None = None
         # By how much each open ear was helped.
         self.louder: list[float] = []
         # What each reading was told of the name that had just been called.
@@ -181,6 +183,9 @@ class FakeEngine:
 
     def release(self) -> None:
         self.released += 1
+
+    def fetch(self) -> None:
+        self.fetched += 1
 
     async def transcribe(self, samples: np.ndarray, name: str = "") -> Understood:
         self.named.append(name)
@@ -223,6 +228,9 @@ class Lines:
 class Room:
     def __init__(self, nexus: Nexus) -> None:
         self.nexus, self.clock = nexus, Clock()
+        # What Windows was asked for: the fast cores, or to decide by itself. And whether there is a lot of memory.
+        self.paces: list[bool] = []
+        self.plenty = False
         self.microphone, self.loudspeaker, self.engine, self.shell = (
             FakeMicrophone(),
             FakeLoudspeaker(),
@@ -243,6 +251,8 @@ class Room:
             lambda voice, phrases, claps: (self.listener if phrases else None, self.claps if claps else None),
             self.clock,
             echo=FakeEcho(self.loudspeaker, OWN),  # type: ignore[arg-type]
+            pace=self.paces.append,
+            room=lambda: self.plenty,
         )
         # This microphone gives sound only when a test says so. A real one that went silent would be lost.
         self.assistant._silent = float("inf")
@@ -1216,6 +1226,76 @@ async def test_the_large_models_leave_the_memory_after_a_while(room: Room) -> No
     assert room.engine.released == 1, "once is enough"
 
 
+async def test_where_there_is_a_lot_of_memory_they_stay_for_the_next_call(room: Room) -> None:
+    """To read them again takes longer than an answer, and most calls come more than three minutes after the last one."""
+    room.plenty = True
+    await awake(room)
+    await room.assistant.sleep()
+    room.clock.now += 900
+    await room.quiet(0.2)
+    assert room.engine.released == 0
+    # Another program needs it now. That is noticed within half a minute.
+    room.plenty = False
+    await room.quiet(0.2)
+    assert room.engine.released == 0
+    room.clock.now += 31
+    await room.quiet(0.2)
+    assert room.engine.released == 1
+
+
+async def test_they_do_not_stay_for_ever(room: Room) -> None:
+    room.plenty = True
+    await awake(room)
+    await room.assistant.sleep()
+    room.clock.now += 1801
+    await room.quiet(0.2)
+    assert room.engine.released == 1
+
+
+async def test_while_somebody_waits_it_asks_for_the_fast_cores(room: Room) -> None:
+    """Windows keeps a program without a window on the slow ones, and a sentence took three times as long to say."""
+    await awake(room)
+    assert room.paces == [True]
+    await room.assistant.sleep()
+    await room.quiet(0.2)
+    assert room.paces == [True], "the answer may still be on its way"
+    room.clock.now += 21
+    await room.quiet(0.2)
+    assert room.paces == [True, False]
+
+
+async def test_a_first_sentence_that_is_there_as_sound_is_heard_at_once(room: Room) -> None:
+    await awake(room)
+    room.engine.prepared.append("Done.")
+    room.engine.spoken.clear()
+    await room.assistant._speak("Done. YouTube is open in your browser.", Language.ENGLISH)
+    assert room.engine.spoken == ["Done.", "YouTube is open in your browser."]
+    room.engine.prepared.clear()
+    room.engine.spoken.clear()
+    await room.assistant._speak("Done. YouTube is open.", Language.ENGLISH)
+    assert room.engine.spoken == ["Done. YouTube is open."], "nothing is won by two sounds that have to be made"
+
+
+@pytest.mark.parametrize(("pace", "first"), [(None, "Good evening, sir. It is dry."), (0.7, "Good evening, sir.")])
+async def test_a_slow_voice_begins_with_less(room: Room, pace: float | None, first: str) -> None:
+    await awake(room)
+    room.engine.pace = pace
+    room.engine.spoken.clear()
+    await room.assistant._speak("Good evening, sir. It is dry. The rain comes back on Thursday.", Language.ENGLISH)
+    assert room.engine.spoken[0] == first
+
+
+async def test_the_files_are_read_through_once_when_the_computer_has_started(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("nexus.voice.assistant._SETTLED", 0.0)
+    await room.assistant._settle()
+    assert room.engine.fetched == 0, "there is no room to keep them near"
+    room.plenty = True
+    await room.assistant._settle()
+    assert room.engine.fetched == 1
+
+
 # -- what Walid found with 0.2.0: it listened on, and a second call was met with silence --------------------------
 
 
@@ -1859,15 +1939,16 @@ async def test_the_answers_to_a_call_are_made_before_anybody_calls(room: Room) -
     await room.set(microphone=True, wake_word=True)
     await room.settle()
     assert room.engine.prepared[:3] == ["Yes, Walid?", "I'm here, Walid.", "I'm listening, Walid."]
-    assert len(room.engine.prepared) == 4
+    assert len(room.engine.prepared) == 5
     assert "What do you need?" in room.engine.prepared[3]
+    assert room.engine.prepared[4] == "Done.", "after an order that is heard first"
     assert not room.engine.spoken, "made, not said"
     # Another name is another set of sentences. The same settings are not made twice.
     await room.set(volume=0.5)
-    assert len(room.engine.prepared) == 4
+    assert len(room.engine.prepared) == 5
     room.nexus.settings.update({"interface": {"name": "Sara"}})
     await room.set(volume=0.6)
-    assert room.engine.prepared[4] == "Yes, Sara?"
+    assert room.engine.prepared[5] == "Yes, Sara?"
 
 
 async def test_nothing_is_made_ahead_for_a_nexus_that_does_not_greet_or_does_not_speak(room: Room) -> None:
@@ -2413,7 +2494,7 @@ async def test_it_hears_the_next_order_while_it_works_and_tells_both(room: Room,
     assert room.nexus.box.host.opened == ["google chrome"]
     assert asked(room) == ["tell me about the history of Rabat", "open Chrome"], "no name was needed for it"
     assert room.engine.spoken[-1] == "Rabat was founded in the twelfth century.", "and the work went on"
-    assert "Chrome" in room.engine.spoken[0]
+    assert room.engine.spoken[0] == "Done." and "Chrome" in room.engine.spoken[1]
 
 
 async def test_stop_ends_what_it_is_doing_without_its_name(room: Room, slow: Any) -> None:
