@@ -16,7 +16,7 @@ from nexus.application.say import say
 from nexus.domain.clock import now, stamp
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
-from nexus.infrastructure.hosts import HostError
+from nexus.infrastructure.hosts import HostError, Turned
 from nexus.infrastructure.vision import picture_of_the_screen
 from nexus.security.policy import Scope
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
@@ -40,13 +40,26 @@ Action = Literal[
 ]
 # What may lose somebody's work or cannot come back. It is asked in every access level.
 _COSTS = frozenset({"sleep", "shut down", "restart", "empty recycle bin"})
-_HARMLESS = frozenset({"lock", "cancel shut down"})
+_HARMLESS = frozenset({"lock", "cancel shut down", "dark mode", "light mode", "brightness"})
 _POWER_OFF = frozenset({"shut down", "restart"})
 # What becomes of the programs, and of a computer that nobody sits at. Whoever says yes, also on a phone, reads this.
 _AFTER: dict[str, str] = {
     "shut down": "Every program is closed, and what is not saved is lost. Only its button switches it on again",
     "restart": "Every program is closed, and what is not saved is lost. NEXUS is back once you have signed in",
     "sleep": "Programs stay as they are. It wakes by a key or its button",
+    "wifi off": "What loads stops, and a phone no longer reaches this computer until Wi-Fi is on again",
+}
+# What is said once it is done.
+_NOW: dict[str, str] = {
+    "dark mode": "fact.dark_mode",
+    "light mode": "fact.light_mode",
+    "wifi on": "fact.wifi_on",
+    "wifi off": "fact.wifi_off",
+    "bluetooth on": "fact.bluetooth_on",
+    "bluetooth off": "fact.bluetooth_off",
+    "empty recycle bin": "fact.bin_empty",
+    "cancel shut down": "fact.stays_on",
+    "lock": "fact.locked",
 }
 _PICTURES = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".webp"})
 # Time enough to say "cancel".
@@ -89,7 +102,8 @@ class ComputerDo(Tool[ComputerParams]):
     risk = Risk.SENSITIVE
     summary = (
         "Change something of the computer itself: colours, wallpaper, brightness, Wi-Fi, Bluetooth, lock, power, "
-        "recycle bin, screenshot. `value` is, for brightness, 0 to 100; for wallpaper, the path of a picture; for "
+        "recycle bin, screenshot. `value` is, for brightness, 0 to 100, or +20 and -20 for more and less; for wallpaper, "
+        "the path of a picture; for "
         "shut down and restart, the minutes to wait or a time like 23:00; for screenshot, the folder it goes to."
     )
     params = ComputerParams
@@ -125,31 +139,37 @@ class ComputerDo(Tool[ComputerParams]):
         if action == "wallpaper":
             value = str(self._picture(value, box))
         elif action == "brightness":
-            level = re.search(r"\d{1,3}", value)
+            level = re.search(r"([+-]?) ?(\d{1,3})", value)
             if level is None:
-                raise ToolError("Say how bright it should be with `value`, from 0 to 100.")
-            value = str(min(100, int(level[0])))
+                raise ToolError("Say how bright it should be with `value`, from 0 to 100, or +20 for more.")
+            value = f"{level[1]}{min(100, int(level[2]))}"
         elif action in _POWER_OFF:
             value = str(seconds_until(value, now().astimezone()))
         try:
-            said, seen = await box.host.control(action, value)
+            turned = await box.host.control(action, value)
         except HostError as error:
             raise ToolError(str(error)) from error
-        data: dict[str, Any] = {"seen": seen}
+        data: dict[str, Any] = {"seen": turned.seen}
         if action in _POWER_OFF:
             # Until then it can be taken back, and “cancel” means this.
             data["goes_down_at"] = stamp(now() + timedelta(seconds=int(value)))
         elif action == "cancel shut down":
             data["goes_down_at"] = ""
-        return Outcome(summary=said, data=data, facts=self._facts(action, value))
+        undo = {"action": turned.before[0], "value": turned.before[1]} if turned.before else None
+        return Outcome(summary=turned.said, data=data, facts=self._facts(action, value, turned), undo=undo)
 
     @staticmethod
-    def _facts(action: Action, value: str) -> list[Fact]:
+    def _facts(action: str, value: str, turned: Turned) -> list[Fact]:
+        if turned.seen is False:
+            return []  # what was asked for is not what is there now
         if action in _POWER_OFF:
             key = "fact.shut_down" if action == "shut down" else "fact.restart"
             return [Fact(key=key, values={"when": _when(int(value))})]
-        said = {"cancel shut down": "fact.stays_on", "lock": "fact.locked"}.get(action)
-        return [Fact(key=said)] if said else []
+        if action == "brightness" and turned.level is not None:
+            return [Fact(key="fact.brightness", values={"value": turned.level})]
+        if action == "wallpaper" and value:
+            return [Fact(key="fact.wallpaper", values={"name": Path(value).name})]
+        return [Fact(key=_NOW[action])] if action in _NOW else []
 
     async def verify(self, params: ComputerParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
         seen = outcome.data.get("seen")
@@ -181,10 +201,17 @@ class ComputerDo(Tool[ComputerParams]):
             summary=f"Saved {path.name}",
             data={"path": str(path), "seen": path.is_file()},
             told=f"The screenshot is {path}.",
+            facts=[Fact(key="fact.screenshot", values={"name": path.name, "folder": path.parent.name})],
             undo={"path": str(path)},
         )
 
     async def undo(self, saved: dict[str, str], box: Toolbox) -> Outcome:
+        if action := saved.get("action"):
+            try:
+                turned = await box.host.control(action, saved.get("value", ""))
+            except HostError as error:
+                raise ToolError(str(error)) from error
+            return Outcome(summary=turned.said, facts=self._facts(action, saved.get("value", ""), turned))
         path = box.places.locate(saved["path"], change=True)
         path.unlink(missing_ok=True)
         return Outcome(summary=f"Removed {path.name}")

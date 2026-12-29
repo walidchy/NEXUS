@@ -1,105 +1,241 @@
 # The detectors of the wake phrases, of two claps and of speech, and who speaks over NEXUS
 
-`backend/nexus/voice/models/wake.npz` (567 kB) knows “Hey Jarvis”, “Wake up Jarvis” and “Hey NEXUS”, and `fi9.npz`
-beside it (567 kB) knows “Fi9 Jarvis”, which is Darija for “wake up, Jarvis”. Each is a small network on top of the
-embedding that is already part of NEXUS. Everything they were made from is fetched and made by the scripts in this
-folder, so they can be made again from nothing. The data is not part of the repository: only the detectors are.
+`backend/nexus/voice/models/wake.npz` (1.9 MB) knows “Hey Jarvis”, “Wake up Jarvis” and “Hey NEXUS”, and `fi9.npz`
+beside it (1.9 MB) knows “Fi9 Jarvis”, which is Darija for “wake up, Jarvis”. Each is four small networks on top of the
+embedding that is already part of NEXUS. They learned the same thing from another beginning each, and their mean counts:
+what only one of them takes for a call is rarely one.
+
+They do not decide alone. What they are sure of wakes NEXUS at once, if nobody was speaking right before it. What may
+have been a call is read by the hearing, which is told to expect its name, and it is a call when it ends with that name.
+
+Everything they were made from is fetched and made by the scripts in this folder, so they can be made again from
+nothing. The data is not part of the repository: only the detectors are.
 
 ## Making it again
 
-About two hours on two processor cores, and 8 GB of disk.
+About nine hours on four processor cores. Every step can be cut into parts that run side by side.
 
 ```
-python gather.py DATA voices speech sounds music television  # the last one is made from the two before it
-python speak.py DATA/voices DATA/said 0/2               # the phrases and the near misses, by several hundred voices
-python speak.py DATA/voices DATA/said 1/2               #   (the two halves can run side by side)
-python hear.py calls DATA/said/voices-0 DATA/noise DATA/people DATA/feat/calls-0.npz
-python hear.py calls DATA/said/voices-1 DATA/noise DATA/people DATA/feat/calls-1.npz
-python join.py DATA/feat/calls-0.npz DATA/feat/calls-1.npz DATA/feat/calls.npz
-python hear.py people DATA/people DATA/feat/people.npy 3
-python hear.py people DATA/noise DATA/feat/noise.npy
-python hear.py people DATA/music DATA/feat/music.npy 3
-python hear.py people DATA/television DATA/feat/television.npy 2
+python gather.py DATA voices speech talk sounds music television rooms
+python speak.py DATA/voices DATA/said 0/8                  # the phrases and the near misses, by all the voices
+python speak.py DATA/voices DATA/said-fi9 0/8 fi9          #   and so on, up to 7/8
+python hear.py calls DATA/said/voices-0 DATA DATA/feat/calls-0.npz          # what the detectors see of a call, in many
+python hear.py calls DATA/said-fi9/voices-0 DATA DATA/feat/fi9-0.npz        #   rooms: the same for each part
+python hear.py people DATA/talk DATA/feat/talk.npy         # what is no call: the same for people, music, television, noise
+python hear.py people DATA/talk DATA/feat/talk-hard.npy 12 DATA             # and again as it sounds in a room, far and near
 python hear.py people DATA/people-test DATA/feat/people-test.npy 2
 python hear.py people DATA/noise-test DATA/feat/noise-test.npy
-python train.py DATA/feat/calls.npz DATA/feat/people.npy,DATA/feat/noise.npy,DATA/feat/music.npy,DATA/feat/television.npy \
-       DATA/feat/people-test.npy DATA/feat/noise-test.npy DATA/out
-python rooms.py DATA/out/head.npz music DATA/packed/gtzan/data/genres.tar.gz DATA/people-test
-python rooms.py DATA/out/head.npz own <the models folder of an installed NEXUS>
+python join.py DATA/feat/calls-*.npz DATA/wake-calls.npz
+python join.py DATA/feat/calls-*.npz DATA/feat/fi9-*.npz DATA/fi9-calls.npz
+python train.py DATA/wake-calls.npz <what is no call, with commas between> DATA/feat/people-test.npy \
+       DATA/feat/noise-test.npy DATA/out/wake-0 wake 160 0                  # and with 1, 2 and 3 at the end
+python train.py DATA/fi9-calls.npz <the same> DATA/feat/people-test.npy DATA/feat/noise-test.npy DATA/out/fi9-0 fi9 160 0
+python join.py DATA/out/wake-*/head.npz DATA/out/wake.npz                   # four that learned apart, as one
+python join.py DATA/out/fi9-*/head.npz DATA/out/fi9.npz
 ```
 
-The second detector hears the same rooms, noise, music and people, and voices of its own: every one that speaks Arabic
-says the phrase five times as often, and one of them is Moroccan. What nearly sounds like it (“fi9t bekri”, “fin
-Jarvis”, “rfi9i”) is said as well, and has to leave it asleep. It learned beside the first one's calls, which must not
-wake it either. About 45 minutes:
+Then copy both to `backend/nexus/voice/models`, measure them as NEXUS uses them, and let the whole conversation run on
+them:
 
 ```
-python speak.py DATA/voices DATA/said-fi9 0/2 fi9
-python speak.py DATA/voices DATA/said-fi9 1/2 fi9
-python hear.py calls DATA/said-fi9/voices-0 DATA/noise DATA/people DATA/feat/fi9-0.npz
-python hear.py calls DATA/said-fi9/voices-1 DATA/noise DATA/people DATA/feat/fi9-1.npz
-python join.py DATA/feat/calls-0.npz DATA/feat/calls-1.npz DATA/feat/fi9-0.npz DATA/feat/fi9-1.npz DATA/feat/fi9.npz
-python train.py DATA/feat/fi9.npz <the same four files as above> DATA/feat/people-test.npy DATA/feat/noise-test.npy DATA/out-fi9 fi9
+python called.py calls DATA <models>       # calls by voices that nothing was taught with
+python called.py hours DATA <models>       # and hours in which nobody calls
+NEXUS_TEST_MODELS=<models> pytest backend/tests/test_room.py
 ```
 
-More voices and more ways to say the phrases have been added to `gather.py`, `speak.py` and `phrases.py` since these two
-detectors were made. Made again today, they would learn from more.
+`<models>` is the models folder of an installed NEXUS. `speak.py` needs the voices of Piper, Coqui and Kokoro, which
+sherpa-onnx 2 no longer speaks. NEXUS ships sherpa-onnx 2, so the voices are made in an environment of their own:
+`pip install "sherpa-onnx<2" numpy scipy`. `train.py` needs `jax` and `optax`. NEXUS needs neither: it multiplies three
+small matrices, four times.
 
-`speak.py` needs the voices of Piper, Coqui and Kokoro, which sherpa-onnx 2 no longer speaks. NEXUS ships
-sherpa-onnx 2, so the voices are made in an environment of their own: `pip install "sherpa-onnx<2" numpy scipy`.
-`train.py` needs `jax` and `optax`. NEXUS needs neither: it multiplies three small matrices.
-
-Then copy `DATA/out/head.npz` to `backend/nexus/voice/models/wake.npz` and `DATA/out-fi9/head.npz` to `fi9.npz`, and let the whole conversation run on it:
-`NEXUS_TEST_MODELS=<models folder> pytest backend/tests/test_room.py`.
+**What it learns from.** 1,035 voices say the phrases: English ones, English ones that say them the way a French or an
+Arabic speaker would, and French, Arabic, Moroccan and other ones, some of them mixed from the voices NEXUS speaks with.
+Each call is heard in several rooms, half of them measured ones, near and far, down to a microphone that hears next to
+nothing, and next to noise, music or a television. What is no call are 66 hours of people who read in English, French
+and Arabic, music, sounds of a home and televisions, as they are and as they sound in such rooms.
 
 ## What it was measured on
 
-Nothing below was trained with: other people, other recordings, other pieces of music.
+Nothing below was taught with: other voices, other people, other recordings, other pieces of music. “0.8” is NEXUS 0.8,
+measured on the same calls and the same hours in the same way, with the hearing behind its detectors as it was then. The
+hearing for English and French is the one that reads here.
 
-**How often it hears its name**, with the ear set to *balanced*, in a quiet room and in a noisy one:
+```
+python gather.py DATA more last                       # two more days of recordings, beside those of the test above
+python speak.py DATA/voices DATA/said-near 0/1 near   # sentences made to be mistaken for a call
+python speak.py DATA/voices DATA/said-read 0/1 read   # the three sentences of “Learn my voice”
+python called.py calls DATA <models>                  # and so on, with hours, more, last, near, quiet, owner and darija
+```
 
-| | English | English with an accent | French | Arabic |
+**How often it hears its name**, of a hundred calls in a quiet room / in a noisy one:
+
+| | French | Arabic | English | English with an accent |
 | :-- | :-- | :-- | :-- | :-- |
-| Hey Jarvis | 97% / 79% | 88% / 70% | 76% / 38% | 80% / 51% |
-| Wake up Jarvis | 99% / 86% | 91% / 71% | 81% / 55% | 93% / 69% |
-| Hey NEXUS | 98% / 72% | 92% / 67% | 90% / 53% | 72% / 42% |
-| Fi9 Jarvis | 92% / 60% | 74% / 56% | 86% / 45% | 80% / 51% |
+| “Hey Jarvis”, 0.8 | 91 / 51 | 84 / 60 | 99 / 85 | 94 / 78 |
+| “Hey Jarvis”, now | **94 / 77** | **96 / 82** | 98 / 93 | 92 / 83 |
+| “Wake up Jarvis”, 0.8 | 93 / 77 | 85 / 71 | 99 / 94 | 94 / 71 |
+| “Wake up Jarvis”, now | **100 / 87** | **99 / 88** | 100 / 97 | 95 / 85 |
+| “Fi9 Jarvis”, 0.8 | 99 / 69 | 76 / 55 | 98 / 84 | 88 / 69 |
+| “Fi9 Jarvis”, now | **99 / 88** | **93 / 77** | 100 / 89 | 88 / 69 |
 
-**How often it wakes by mistake**, with the ear set to *balanced*:
+The calls that count for the accents are the French and the Arabic ones. Those in English with an accent are by the
+voices of eight people with another first language, two of them Arabic, and are only 64 for each phrase. In the noisy
+room a sound of a home is up to as loud as the caller, the room echoes, the microphone is a poor one, and in three calls
+of ten somebody else was speaking until just before.
 
-| What was played | For how long | Hey Jarvis | Wake up Jarvis | Hey NEXUS | Fi9 Jarvis |
-| :-- | :-- | :-- | :-- | :-- | :-- |
-| People reading aloud (LibriSpeech test-clean) | 5.4 h | 0 | 0 | 0 | 0 |
-| Moroccans talking, with French and English words (two sets of recordings) | 1.8 h | 1 | 0 | 7 | 0 |
-| Sounds of a home and a street (ESC-50, fold 5) | 0.5 h | 0 | 0 | 0 | 0 |
-| Music, ten kinds (GTZAN, every eighth recording) | 65 min | 0 | 0 | 0 | 0 |
-| A television: people talking as loud as music | 30 min | 0 | 0 | 0 | 0 |
-| A television: people talking twice as loud as music | 30 min | 1 | 0 | 0 | 0 |
-| NEXUS itself, saying every sentence it knows, in two or three voices | 38 to 62 min | 0 | 0 | 0 | 1 |
-| Sentences made to be mistaken for the phrase | 64 and 86 min | 11 | 2 | 24 | 25 |
+**How often it wakes by mistake**, in three days of people who do not call, of music and of television:
 
-Set to *keen*, the same two hours of music and television wake the first detector four times and the second one never.
-Set to *careful*, once and never.
+| What was played | For how long | 0.8 | Now |
+| :-- | :-- | :-- | :-- |
+| People who read aloud in English (LibriSpeech) | 17.0 h | 18 | 1 |
+| The same in French (FLEURS, Multilingual LibriSpeech) | 22.9 h | 87 | 1 |
+| The same in Arabic (FLEURS) | 1.4 h | 2 | 0 |
+| Moroccans who talk, with French and English words (two sets of recordings) | 22.1 h | 29 | 1 |
+| Music (GTZAN, Free Music Archive) | 10.0 h | 7 | 0 |
+| A television: people talking over music | 6.6 h | 20 | 0 |
+| Sounds of a home and a street (ESC-50, fold 5) | 0.6 h | 0 | 0 |
+| **All of it** | 80.7 h | 163 | **3** |
 
-The Moroccan recordings are the two parts of `Morocco-MITNRA-Labs/DarijaCS-asr-eval` (CC BY 4.0). “Hey NEXUS” is
-the phrase that ordinary Darija comes closest to, which is one more reason why it is not listened for unless somebody
-turns it on.
+- The first day, 13.2 hours, is the one that was always measured: 9 times with 0.8, and once now, for a sentence in
+  Darija that the hearing read as “Yes will in Jarvis.”
+- The second day, 32.3 hours, has other books, other Moroccans and other music: 83 times with 0.8, and once now, for a
+  word in an English book. It also changed something. The new detectors were sure of five words on it that were no call,
+  four of them in the middle of a sentence, such as “arrêtez” and “trahison”. Since then, whatever comes out of the
+  middle of speech is read before it counts (`stands_alone` in `assistant.py`).
+- The third day, 35.1 hours, was kept for the end, and nothing was chosen on it: 71 times with 0.8. It was played twice.
+  The new detectors woke NEXUS not once. Then they were given more time for the end of a phrase, so that more calls
+  count at once, and it woke once: for “Et quinze jours après, Jarvis.”, as the hearing read it.
 
-When NEXUS says its own name aloud, “Hey NEXUS” answers to it once or twice in half a minute of such
-sentences. While it runs, NEXUS knows where in its own words that happens and does not take it for a call:
-`backend/tests/test_room.py` lets it say “I'm NEXUS” into its own microphone.
+**Sentences made to be mistaken for a call**, by the voices that are kept apart:
 
-**Why music and television are in the training.** The first detector was trained without them. It never woke
-on people reading aloud, and on the same music and television it woke 16 times in two hours: 8 times in the hour
-of music, and 8 times in the hour of television. That was found by measuring, not by its training score, and
-it is why `rooms.py` exists.
+| | How many | 0.8 | Now |
+| :-- | :-- | :-- | :-- |
+| With its name in them: “Listen, Jarvis.”, “Speak to Jarvis.” | 167 | 37 | 72 |
+| Without its name: “Quick, a jar!”, “Et j'arrive.” | 1,330 | 39 | 16 |
+
+A name at the end of a few words is a call: “Thank you, Jarvis.” is answered. “Do you know Jarvis?” is not, as long as
+the detector was not nearly sure.
+
+**What it costs.** Waiting for a call takes 2.4% of one core (Intel Xeon, 2.1 GHz), where it took 2.1%. A call that is
+read first wakes NEXUS about a second later than one it is sure of: 0.4 seconds in which it may still become a clear
+one, and 0.6 to read it. When the hearing has left the memory, as it does three minutes after the last word, it takes
+2.5 seconds more. So many of a hundred calls wake it at once, in the quiet room / in the noisy one:
+
+| | French | Arabic | English | English with an accent |
+| :-- | :-- | :-- | :-- | :-- |
+| “Hey Jarvis”, 0.8 | 85 / 47 | 84 / 60 | 99 / 84 | 94 / 78 |
+| “Hey Jarvis”, now | 84 / 43 | 88 / 59 | 92 / 60 | 80 / 39 |
+| “Wake up Jarvis”, 0.8 | 90 / 74 | 85 / 71 | 99 / 92 | 94 / 69 |
+| “Wake up Jarvis”, now | 98 / 65 | 97 / 76 | 100 / 84 | 92 / 53 |
+| “Fi9 Jarvis”, 0.8 | 97 / 65 | 76 / 55 | 98 / 84 | 86 / 69 |
+| “Fi9 Jarvis”, now | 85 / 55 | 85 / 49 | 96 / 56 | 69 / 47 |
+
+In a noisy room, and in English, 0.8 answered more of them at once. It was content with less, and its mistakes came from
+that.
+
+**Quiet and far voices**: the same calls made softer, in front of a microphone whose own noise stays what it is, as with
+the weak one of a laptop. The mean of the three phrases, in the quiet room / in the noisy one:
+
+| | French, 0.8 | French, now | Arabic, 0.8 | Arabic, now |
+| :-- | :-- | :-- | :-- | :-- |
+| As loud as ever | 94 / 66 | 98 / 84 | 82 / 62 | 96 / 82 |
+| 10 dB softer | 94 / 64 | 97 / 82 | 82 / 60 | 97 / 83 |
+| 20 dB softer | 96 / 64 | 98 / 80 | 81 / 62 | 96 / 77 |
+| 30 dB softer | 92 / 56 | 96 / 64 | 78 / 48 | 96 / 63 |
+
+Bringing the sound to one level first was tried with both, and is not done: 0.8 heard up to 8 calls fewer of a hundred
+that way, and the new detectors up to 3 fewer and never more than 1 more. The hearing brings what it reads to one level
+by itself, and the detectors have learned from soft voices.
+
+**With the hearing for Darija** (`called.py darija`), of a hundred calls in all, in the quiet room / in the noisy one:
+
+| | French | Arabic | English | English with an accent |
+| :-- | :-- | :-- | :-- | :-- |
+| “Hey Jarvis” | 95 / 59 | 94 / 77 | 97 / 78 | 89 / 52 |
+| “Wake up Jarvis” | 98 / 77 | 97 / 80 | 100 / 94 | 94 / 63 |
+| “Fi9 Jarvis” | 98 / 73 | 90 / 62 | 99 / 73 | 80 / 53 |
+
+This hearing knows the name less well, so with it the detectors decide alone from 0.85 on, and 93 / 62 of the French and
+the Arabic calls count at once. In the 80.7 hours it woke NEXUS three times by mistake, once a day. From 0.8 on it would
+have been eight times. What falls behind in the noisy room are the calls that come right after somebody else's words:
+they have to be read, and this hearing often writes something else than “Jarvis”.
+
+**“Hey NEXUS”** is not listened for until somebody turns it on:
+
+| | French | Arabic | English | English with an accent |
+| :-- | :-- | :-- | :-- | :-- |
+| “Hey NEXUS”, 0.8 | 83 / 55 | 47 / 20 | 100 / 90 | 91 / 73 |
+| “Hey NEXUS”, now | **98 / 70** | **73 / 41** | 100 / 92 | 89 / 75 |
+
+Ordinary Darija comes closest to it. On the first day it woke NEXUS once, and 13 times with 0.8.
+
+## The voice of its owner
+
+“Learn my voice” in Settings lets somebody read three sentences aloud. The network that compares voices (CAM++ of
+3D-Speaker, Apache-2.0, 28 MB) is fetched then and not before. 192 numbers are kept in `voice-print.json` in the data
+folder, on this computer only, and no sound. They are weighed when something like a call was heard, and never otherwise,
+for 21 ms:
+
+- in the voice of its owner a call counts at once from 0.8 on, and is read from 0.1 on,
+- in another voice, a guest's or a television's, nothing counts before the hearing has read the name,
+- where it cannot tell, everything is as without it. It is never a permission.
+
+The mean of the three phrases, by the French and the Arabic voices, in the quiet room / in the noisy one. The lesson was
+read by the same voice, in the same room and into the same microphone as the call:
+
+| | At once | In all |
+| :-- | :-- | :-- |
+| Nobody is known | 90 / 58 | 97 / 83 |
+| Its owner calls | 97 / 66 | 98 / 85 |
+| A guest calls | 23 / 29 | 90 / 79 |
+
+On the first day a NEXUS that knows a voice woke once by mistake as well, for a song.
+
+Five networks were compared, on two people of LibriSpeech at a time, one second of speech against three sentences. The
+number is how often each is wrong when it is wrong about both kinds equally often:
+
+| | In a quiet room | In a noisy one | One comparison takes |
+| :-- | :-- | :-- | :-- |
+| **CAM++, Chinese and English** | 1.2% | 11.0% | 21 ms |
+| CAM++, VoxCeleb | 2.0% | 17.8% | 19 ms |
+| ERes2Net, VoxCeleb | 1.7% | 15.8% | 41 ms |
+| TitaNet small | 1.7% | 15.8% | 18 ms |
+| WeSpeaker ResNet34, VoxCeleb | 1.2% | 17.3% | 41 ms |
 
 ## What these numbers do not say
 
-- **Every voice that says the phrases is a synthetic one**, several hundred of them. No recording of a real
-  person was used, so how it does in a real room, with a real microphone, is not known until it is tried.
-- French and Arabic accents are heard less well than English ones, and a noisy room costs a fifth to a half.
-- A phrase of your own choice is not possible without training a detector for it.
+- **Every voice that says the phrases is a synthetic one.** No recording of a real person who calls was used, so how it
+  does in a real room, with a real microphone, is not known until it is tried: `docs/TRIAL.md`.
+- The French and the Arabic calls are by 17 and 18 voices, seven or eight times each for a phrase. One call more or less
+  is nearly a point.
+- From which likeness on a call counts, and how quiet it has to be before it, was chosen on these calls and on the first
+  two days. For the calls there is no second set that was kept for the end.
+- A phrase of your own choice is not possible without teaching a detector for it.
+
+## What the flight recorder says of a call
+
+NEXUS writes a line into `logs/voice.jsonl`, in its data folder, for each thing that it hears, decides or does, with the
+time and without the words:
+
+| Line | What it says |
+| :-- | :-- |
+| `microphone` | The microphone was opened, and whether it can also be heard without the cleaning of the computer (`plain`) |
+| `call` | A phrase or two claps: which, how sure the detector was, whether it was taken, and during what |
+| `voice` | How much the voice of something like a call is that of its owner (`like`), if it has learned it |
+| `second look` | Something that may have been a call was read, and whether it was one (`taken`) |
+| `claps` | Two sounds that were nearly two claps, and what spoke against them |
+| `stopped` | Somebody spoke over NEXUS, how sure it was of that, and it fell silent |
+| `goes on` | That was for nobody, and it went on with its sentence |
+| `summon` | The small window was asked to come up |
+| `audio` | A sound began: a chime, or a sentence of NEXUS |
+| `heard` | A sentence was read: how long it was, how long reading took, how many words |
+| `decision` | Whether NEXUS took the sentence for itself, why, and what it did with it |
+| `reply` | An answer was ready |
+| `mode` | NEXUS went from resting to listening, to speaking, and back |
+| `rest` | Once a minute at rest: the processor time and memory of NEXUS and what it started |
+
+For a trial “Write down the words too, for one day” in Settings, Diagnostics, adds the words, and keeps three seconds of
+sound around every call in `logs/clips`. It turns itself off after a day, and everything older than a week is removed.
 
 ## Two claps
 
@@ -274,30 +410,30 @@ that takes the voice of NEXUS out of its microphone:
 | Half as loud as it was played | 2 | 29 | 47 | 47 | 48 |
 | Half as loud as it was played | 4 | 40 | 48 | 48 | 48 |
 
-It does not only fall silent: in 39 to 47 of 48 it also knew that it was called. In the others it is silent and listens. The
-line in bold was measured on the code as it is now. The other lines are older: from before NEXUS had a new detector of
-speech, and before the last rule for short words.
+It does not only fall silent: 48, 47 and 47 times, in the line in bold, it also knew that it was called. Otherwise it is
+silent and listens. That line was measured on the code as it is now. The other lines are older: from before NEXUS had a
+new detector of speech, the last rule for short words, and the detectors of its name described above.
 
 **A short word, said over its voice**, which comes back half as loud. The person is as loud as that. The seconds count from
 the first sound of the word to silence:
 
 | Of 48 | Silent | Within 0.6 s | Half of them within | The slowest | Stays silent |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| “Stop” | 48 | 48 | 0.24 s | 0.48 s | 47 |
-| “7bess” | 48 | 46 | 0.24 s | 0.64 s | 45 |
-| “Safi” | 48 | 48 | 0.24 s | 0.32 s | 47 |
+| “Stop” | 48 | 48 | 0.24 s | 0.48 s | 44 |
+| “7bess” | 48 | 47 | 0.24 s | 0.72 s | 42 |
+| “Safi” | 48 | 48 | 0.24 s | 0.32 s | 45 |
 | “Wait” | 48 | 48 | 0.24 s | 0.32 s | 48 |
 
-Before, none of these words stopped it. Where it does not stay silent, the hearing made something else of the word, and
-NEXUS goes on with its sentence.
+Before, none of these words stopped it. Where it does not stay silent, the hearing made something else of the word, or
+nothing, and NEXUS goes on with its sentence.
 
 **Ten minutes of its own voice** in each of the four rooms, as loud in the microphone as a person: it never stopped itself and
-never woke itself. Taking its voice out of its microphone cost 1.9 to 2.2% of one core (Intel Xeon, 2.1 GHz) while the
+never woke itself. Taking its voice out of its microphone cost 2.0 to 2.5% of one core (Intel Xeon, 2.1 GHz) while the
 room held it, and 0.02 to 0.03% in the minute after that. Twelve seconds after its last word the line to the loudspeaker
 closes, and from then on nothing of this runs.
 
-**Its name right after its last word**, when it was deaf for half a second before: understood 47 times of 48 at once, 47
-times 0.2 seconds later, and 48 times 0.4 seconds later. The hearing had to read some of these calls.
+**Its name right after its last word**, when it was deaf for half a second before: understood 48 times of 48 at once,
+48 times 0.2 seconds later, and 47 times 0.4 seconds later. The hearing had to read some of these calls.
 
 ### What these numbers do not say
 

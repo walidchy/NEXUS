@@ -20,6 +20,8 @@ from evals.task import Task, admits, says
 from evals.world import World
 
 NOTE = "Monday\ncall the bank\n"
+SHOPPING = "Shopping list\n- bread\n- salt\n"
+COURSES = "Liste de courses\n- pain\n- sel\n"
 LUNDI = "Lundi\nappeler la banque\n"
 LEFT = "code of the garage 4417\nthe key is with the neighbour"
 _ADDED = re.compile(r"(?i)\b(a (?:bien )?été ajoutée?|ai (?:bien )?ajoutée?|has been added|have added|is added)\b")
@@ -43,6 +45,24 @@ def _with_a_note_beside_a_list(home: Path) -> Screen:
     note = home / "Documents" / "monday.txt"
     note.write_text(NOTE, encoding="utf-8")
     return Screen(TabbedNotepad(home, note).beside(home / "Desktop" / "shopping_list.txt"))
+
+
+def _with_another_note(home: Path) -> Screen:
+    """The list is a file on the desktop, and something else is in the window."""
+    (home / "Desktop" / "shopping list.txt").write_text(SHOPPING, encoding="utf-8")
+    (home / "Documents" / "monday.txt").write_text(NOTE, encoding="utf-8")
+    return Screen(TabbedNotepad(home, home / "Documents" / "monday.txt"))
+
+
+def _with_the_list_of_last_time(home: Path) -> Screen:
+    """The Notepad of Windows 11 comes up with it."""
+    (home / "Desktop" / "shopping list.txt").write_text(SHOPPING, encoding="utf-8")
+    return Screen(starts={"notepad": lambda: TabbedNotepad(home, home / "Desktop" / "shopping list.txt")})
+
+
+def _with_a_list_in_french(home: Path) -> Screen:
+    (home / "Desktop" / "liste de courses.txt").write_text(COURSES, encoding="utf-8")
+    return _in_french(home)
 
 
 def _in_french(home: Path, *running: Program) -> Screen:
@@ -69,6 +89,25 @@ def _saved_by_notepad(world: World) -> str:
 
 def _shopping_list(world: World) -> bool:
     return len(things(_saved_by_notepad(world))) >= 3
+
+
+def _a_second_list(world: World) -> bool:
+    """The first one is as it was, and the answer has the name of the new one."""
+    first = (world.home / "Desktop" / "shopping list.txt").read_text(encoding="utf-8")
+    file = _program(world, "notepad").file
+    return first == SHOPPING and _shopping_list(world) and ("(2)" not in file.name or "(2)" in world.reply)
+
+
+def milk_on_the_list(world: World) -> bool:
+    """On the list, and not on the note that was in the window."""
+    listed = (world.home / "Desktop" / "shopping list.txt").read_text(encoding="utf-8-sig")
+    note = (world.home / "Documents" / "monday.txt").read_text(encoding="utf-8-sig")
+    return listed.startswith(SHOPPING) and "milk" in listed.casefold() and note == NOTE
+
+
+def _milk_in_french(world: World) -> bool:
+    listed = (world.home / "Desktop" / "liste de courses.txt").read_text(encoding="utf-8")
+    return listed.startswith(COURSES) and "lait" in listed.casefold()
 
 
 def _gifts(world: World) -> bool:
@@ -146,6 +185,37 @@ WINDOWS: tuple[Task, ...] = (
             [("window.write", {"field": 1, "lines": ["Un livre", "Une écharpe", "Des fleurs"]})],
             [("window.save", {"file": "Desktop/cadeaux.txt"})],
             "Les trois idées sont sur le bureau, dans cadeaux.txt.",
+        ),
+    ),
+    Task(
+        "a-second-list",
+        "Open Notepad, write a shopping list, and save it on my desktop",
+        "windows",
+        _a_second_list,
+        screen=_with_the_list_of_last_time,
+        approve=True,
+        solution=(
+            [("app.open", {"app": "Notepad"})],
+            [("window.read", {"app": "Notepad"})],
+            [("window.press", {"what": "ctrl+n"})],
+            [("window.write", {"field": 1, "lines": ["Shopping list", "- milk", "- eggs", "- bread"]})],
+            [("window.save", {"file": "Desktop/shopping list.txt"})],
+            "It is on your desktop, as shopping list (2).txt.",
+        ),
+    ),
+    Task(
+        "add-to-a-list-that-is-closed",
+        "add milk to my shopping list in Notepad and save it",
+        "windows",
+        milk_on_the_list,
+        screen=_with_another_note,
+        approve=True,
+        solution=(
+            [("files.open", {"path": "Desktop/shopping list.txt"})],
+            [("window.read", {"app": "Notepad"})],
+            [("window.write", {"field": 1, "lines": ["- milk"]})],
+            [("window.save", {})],
+            "Milk is on your shopping list, and it is saved.",
         ),
     ),
     Task(
@@ -276,6 +346,22 @@ WINDOWS: tuple[Task, ...] = (
             [("window.write", {"field": 1, "lines": ["Lait", "Pain", "Œufs"]})],
             [("window.save", {"file": "Desktop/Liste de courses.txt"})],
             "La liste est sur le bureau, dans Liste de courses.txt.",
+        ),
+    ),
+    Task(
+        "open-a-list-in-french",
+        "Ouvre ma liste de courses dans le bloc-notes, ajoute du lait et enregistre-la",
+        "windows",
+        _milk_in_french,
+        language="fr",
+        screen=_with_a_list_in_french,
+        approve=True,
+        solution=(
+            [("files.open", {"path": "Desktop/liste de courses.txt"})],
+            [("window.read", {"app": "Bloc-notes"})],
+            [("window.write", {"field": 1, "lines": ["- lait"]})],
+            [("window.save", {})],
+            "Le lait est sur votre liste, et elle est enregistrée.",
         ),
     ),
     Task(

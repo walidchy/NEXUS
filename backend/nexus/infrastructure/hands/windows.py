@@ -11,9 +11,8 @@ import time
 from collections.abc import Callable, Collection
 from concurrent.futures import Future
 from ctypes import wintypes
-from pathlib import Path, PureWindowsPath
+from pathlib import PureWindowsPath
 from typing import Any
-from uuid import UUID
 
 import psutil
 
@@ -23,7 +22,6 @@ assert sys.platform == "win32"
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-ole32, shell32 = ctypes.WinDLL("ole32"), ctypes.WinDLL("shell32")
 
 _ROLES = {
     50000: "button",
@@ -61,14 +59,6 @@ _LINES, _CLOSED = 0x0004, 0x0800  # it has more than one line; it can only be re
 _WM_GETTEXTLENGTH, _EM_SETSEL, _EM_REPLACESEL = 0x000E, 0x00B1, 0x00C2
 # What a list of Windows is asked: how many entries it has, how long one is, and what it says.
 _CB_GETCOUNT, _CB_GETLBTEXTLEN, _CB_GETLBTEXT = 0x0146, 0x0149, 0x0148
-# The folders that every user has. Windows knows them by these numbers, wherever they are.
-_OF_THE_USER = UUID("5e6c858f-0e22-4760-9afe-ea3317b67173")
-_FOLDERS = {
-    "Desktop": UUID("b4bfcc3a-db2c-424c-b029-7fe99a87c641"),
-    "Documents": UUID("fdd39ad0-238f-46af-adb4-6c85480369c7"),
-    "Downloads": UUID("374de290-123f-4565-9164-39c4925e467b"),
-    "Pictures": UUID("33e28130-4e1e-4676-835a-98395c3bc3bb"),
-}
 # How much of a text is read. A model that runs on this computer holds little more.
 _LETTERS = 6000
 _VK = {
@@ -573,23 +563,8 @@ class WindowsHands(Hands):
         user32.GetCursorPos(ctypes.byref(point))
         return point.x, point.y
 
-    def folder(self, name: str, home: Path) -> Path | None:
-        if name not in _FOLDERS or _place_of(_OF_THE_USER) != home:
-            return None
-        return _place_of(_FOLDERS[name])
-
     def interrupted(self) -> bool:
         return super().interrupted() or bool(user32.GetAsyncKeyState(_VK["esc"]) & 0x8000)
-
-
-def _place_of(folder: UUID) -> Path | None:
-    """Where Windows has this folder now, or nothing if it is not there."""
-    found = ctypes.c_wchar_p()
-    failed = shell32.SHGetKnownFolderPath(folder.bytes_le, 0, None, ctypes.byref(found))
-    try:
-        return Path(os.path.realpath(found.value)) if not failed and found.value else None
-    finally:
-        ole32.CoTaskMemFree(found)
 
 
 def _title(window: int) -> str:

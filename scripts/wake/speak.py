@@ -1,6 +1,6 @@
 """Lets several hundred synthetic voices say the wake phrases and the sentences that must not wake NEXUS.
 
-    python speak.py <folder with the voices> <folder for the sounds> [part/parts] [wake, fi9 or over]
+    python speak.py <folder with the voices> <folder for the sounds> [part/parts] [wake, fi9, over, read or near]
 
 Voices come from https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models. Some are kept apart: the
 detector never learns from them, so they show how it does with people it has not met.
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import sherpa_onnx
-from phrases import ACCENTS, CALLS, DETECTORS, NEAR, OTHERS, OVER, SHORT
+from phrases import ACCENTS, CALLS, DETECTORS, NEAR, OTHERS, OVER, READ, SHORT
 from scipy.signal import resample_poly
 
 RATE = 16000
@@ -91,7 +91,7 @@ def speakers(folder: Path) -> Iterator[Speaker]:
     for id in range(20):  # the American and British voices of Kokoro
         yield Speaker("kokoro-int8-multi-lang-v1_0", "en", id, id % 5 == 0, 3, 0.05)
     for id in (28, 29, 30, 31, 32):  # one French, two Hindi and two Italian ones, reading English
-        yield Speaker("kokoro-int8-multi-lang-v1_0", "en", id, False, 3, 0.05)
+        yield Speaker("kokoro-int8-multi-lang-v1_0", "en", id, id % 5 == 0, 3, 0.05)
     # All of them, with the sounds of French and of Arabic: people from everywhere who learned the one or the other.
     for id in range(54):
         for language in ("fr", "ar"):
@@ -126,6 +126,20 @@ def over_nexus(folder: Path) -> Iterator[Speaker]:
             yield replace(speaker, takes=1, others=0)
         elif speaker.language in {"fr", "ar"} and not speaker.accent:
             yield replace(speaker, takes=1 if speaker.voice == MIXED else 5, others=0)
+
+
+def readers(folder: Path) -> Iterator[Speaker]:
+    """Who reads the three sentences of a lesson: the voices that are kept apart, each once."""
+    for speaker in speakers(folder):
+        if speaker.test and speaker.language in OTHERS:
+            yield replace(speaker, takes=1, others=0)
+
+
+def mistaken(folder: Path) -> Iterator[Speaker]:
+    """Who says what nearly sounds like a call: the voices that are kept apart, of the many English ones every eighth."""
+    for index, speaker in enumerate(one for one in speakers(folder) if one.test and one.language in OTHERS):
+        if speaker.language != "en" or index % 8 == 0:
+            yield replace(speaker, takes=0, others=0.3)
 
 
 class Voices:
@@ -224,9 +238,12 @@ def _trimmed(sound: np.ndarray) -> np.ndarray:
 def main(voices: Path, target: Path, part: int, parts: int, detector: str) -> None:
     mixed(voices)
     chance, engine = random.Random(part), Voices(voices)
-    talking = {"wake": speakers, "fi9": for_darija, "over": over_nexus}[detector](voices)
-    names = OVER if detector == "over" else DETECTORS[detector]
-    near = NEAR.get(detector, OTHERS)
+    who = {"wake": speakers, "fi9": for_darija, "over": over_nexus, "read": readers, "near": mistaken}
+    talking = who[detector](voices)
+    names = {"over": OVER, "read": tuple(READ), "near": ()}.get(detector) or DETECTORS.get(detector, ())
+    # What is nearly a call for one detector is that for all of them together.
+    every = {language: [*said, *NEAR["fi9"].get(language, [])] for language, said in OTHERS.items()}
+    near = every if detector == "near" else NEAR.get(detector, OTHERS)
     rows, sounds = [], []
     # A voice that was not downloaded is left out, and the rest still speak.
     everyone = sorted(
@@ -235,14 +252,15 @@ def main(voices: Path, target: Path, part: int, parts: int, detector: str) -> No
     for index, speaker in enumerate(everyone):
         if index % parts != part:
             continue
-        ways = ACCENTS[speaker.accent] if speaker.accent else CALLS[speaker.language] | SHORT.get(speaker.language, {})
+        read = {name: ways[speaker.language] for name, ways in READ.items() if speaker.language in ways}
+        ways = ACCENTS[speaker.accent] if speaker.accent else CALLS[speaker.language] | SHORT.get(speaker.language, {}) | read
         said = [(name, chance.choice(ways[name])) for name in names for _ in range(speaker.takes)]
         others = near.get(speaker.language, [])
         said += [("", text) for text in chance.sample(others, round(len(others) * speaker.others))]
         for name, text in said:
             sound = engine.say(speaker, text, speed := chance.uniform(0.8, 1.3))
             # A voice that stumbles over two or three words goes on for seconds, and says nothing that is worth learning.
-            if len(sound) and (not name or len(sound) < LONGEST * RATE / speed):
+            if len(sound) and (not name or name in READ or len(sound) < LONGEST * RATE / speed):
                 rows.append({**speaker.__dict__, "phrase": name, "text": text})
                 sounds.append((sound * 32767).astype(np.int16))
         if index % 100 < parts:

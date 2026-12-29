@@ -189,6 +189,20 @@ def _sound() -> dict[str, Any]:
     }
 
 
+def plenty() -> bool:
+    """Whether there is so much free memory that a large model may stay in it for a while without anybody missing it."""
+    memory = psutil.virtual_memory()
+    return bool(memory.available >= max(3 << 30, memory.total // 4))
+
+
+def hands() -> int:
+    """How many threads read a sentence or say one: a fast core each, and four at most.
+
+    The work is cut into equal parts, and the slowest thread decides when all are done. A slow core does less than half of
+    what a fast one does, so two fast ones are done sooner than two fast and two slow ones together."""
+    return max(2, min(4, cores().fast))
+
+
 def probe() -> dict[str, Any]:
     return {**_fixed(), "sound": _sound()}
 

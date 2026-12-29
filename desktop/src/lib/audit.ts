@@ -17,6 +17,7 @@ export const KINDS: Record<string, string> = {
   'settings.trust': 'Permissions changed', 'settings.microphone': 'Microphone', 'settings.vision': 'Screen reading',
   'settings.desktop_control': 'Desktop control', 'settings.automations_paused': 'Automations paused',
   'settings.keep_heard': 'Words of the voice written down',
+  'voice.learned': 'Your voice learned', 'voice.forgotten': 'Your voice forgotten',
   'conversations.cleared': 'Conversations deleted', 'conversations.expired': 'Old conversations let go',
   'day.mail': 'Mailbox', 'day.calendar': 'Calendar',
   'secret.saved': 'Key saved', 'secret.removed': 'Key removed', 'mind.chosen': 'Who thinks', 'download.started': 'Download started', 'update.installed': 'Update installed',

@@ -153,12 +153,21 @@ class Workflow(BaseModel):
         ]
 
 
+def the_once(schedule: Schedule) -> datetime | None:
+    """When something that is to happen a single time happens."""
+    if not schedule.on or not schedule.at:
+        return None
+    return datetime.fromisoformat(f"{schedule.on}T{schedule.at[0]}").astimezone()
+
+
 def next_time(schedule: Schedule, after: datetime) -> datetime | None:
     """The first run strictly after `after`, in the user's local time.
 
     Local wall-clock times are resolved day by day, so nine o'clock stays nine o'clock when the
     clocks change.
     """
+    if schedule.on:
+        return once if (once := the_once(schedule)) and once > after else None
     if schedule.every_minutes:
         return after + timedelta(minutes=schedule.every_minutes)
     if not schedule.at or not schedule.days:

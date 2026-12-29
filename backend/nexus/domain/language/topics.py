@@ -21,7 +21,7 @@ def _set(text: str) -> frozenset[str]:
 
 _SOUND = _set(
     "volume sound audio son sons sout soute lsout l-sout vol speaker speakers haut-parleur haut-parleurs loudness"
-    " music musique"
+    " music musique lmusique l-musique lmusic mosi9a lmosi9a l-mosi9a musi9a lmusi9a moussi9a"
 )
 _LOUDER = _set(
     "up increase increasing raise raising higher more boost augmente augmenter augmentez monte monter montez hausse pousse"
@@ -53,8 +53,8 @@ _ALONE = {
 }
 # Only when it is all that is said: "mute the microphone" is about something else.
 _MUTED = (["mute"], ["mute", "it"], ["mute", "that"])
-_STOPPED = _set("7bes hbes")
-_MUSIC = _set("music musique")
+_STOPPED = _set("7bes hbes tfi teffi sedd sed eteins eteindre ferme off cut close coupe couper")
+_MUSIC = _set("music musique lmusique l-musique lmusic mosi9a lmosi9a l-mosi9a musi9a lmusi9a moussi9a")
 _A_BIT = _set("bit little slightly peu legerement chwiya chwia chwya")
 _A_LOT = _set("lot much way beaucoup bezzaf bzaf bzzaf")
 
@@ -106,7 +106,9 @@ _SWITCHED = _set("turn switch put")
 
 # -- what plays right now ---------------------------------------------------------------------
 
-_PLAYING = lex.MUSIC_WORDS | _set("video clip playback lecture film movie podcast it la l")
+_PLAYING = lex.MUSIC_WORDS | _set("video clip playback lecture film movie podcast it la l lvideo") | _MUSIC
+# “Turn off the music”, `tfi l-musique`: what plays is stopped, and the sound of the computer stays as it is.
+_OFF = _set("off tfi teffi sedd sed eteins eteindre ferme cut close")
 _PAUSE = _set("pause stop halt 7bes wqef w9ef we99ef hbes arrete arreter stoppe coupe")
 _RESUME = _set("resume continue unpause reprends reprendre kemmel zid")
 _NEXT = _set("next skip suivant suivante suivez passe tali jay")
@@ -129,7 +131,8 @@ def media(said: Sequence[str]) -> Media | None:
         return "resume"
     if words & _PAUSE and (plays or (words & {"pause"} and len(words) <= 3)):
         return "pause"
-    return None
+    # “Close the video” may be about a window.
+    return "pause" if words & _OFF and words & _MUSIC and len(words) <= 5 else None
 
 
 # -- the machine ------------------------------------------------------------------------------

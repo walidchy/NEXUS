@@ -78,6 +78,8 @@ class Context:
     by_model: bool = False
     # A model has just asked something back: a name alone is then the answer to it, and no order to open that.
     asked: bool = False
+    # The switch of the computer that was turned last, whoever turned it: “turn it off again” is about that one.
+    switched: str = ""
     # The last request, when it was a question about the user's day, and whether NEXUS asked for the city then.
     day: Goal | None = None
     asked_for_a_city: bool = False

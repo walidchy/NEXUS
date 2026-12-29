@@ -5,7 +5,7 @@ import { Memories } from '@/components/Memories'
 import { PackRow, usePacks } from '@/components/Packs'
 import { ALWAYS, Trust } from '@/components/Trust'
 import { Button, Card, Choices, cx, FIELD, Loading, Row, Screen, Switch } from '@/components/ui'
-import { PHRASES, Wave } from '@/components/Voice'
+import { MyVoice, PHRASES, Wave } from '@/components/Voice'
 import { WhoThinks } from '@/components/WhoThinks'
 import { YourDay } from '@/components/YourDay'
 import { api } from '@/lib/api'
@@ -125,6 +125,7 @@ function Hearing() {
         {assistant?.mode === 'error' && <p className="py-3 text-body text-amber">{assistant.problem}</p>}
         <Row label="I speak" detail={hears === 'darija' ? 'Darija as it is spoken, with French and English words in it. A whole sentence in French is read less well.' : 'Darija has a hearing of its own. Choose it if that is what you speak.'}><Choices label="I speak" value={hears} onChange={(chosen) => void change({ voice: { hears: chosen } })} options={spoken} /></Row>
         <Switch on={wake_word} disabled={!microphone || (!native && !status?.ears)} label={phrases.length ? `Wake when I say ${phrases.map((phrase) => `“${PHRASES[phrase]}”`).join(' or ')}` : 'Wake when I say its name'} detail="A small detector waits for the phrase. Everything else is dropped at once. After a call it listens on for as long as you talk with it, without its name, and rests after 45 seconds of silence." onChange={(on) => void change({ voice: { wake_word: on } })} />
+        {native && <MyVoice />}
         <Switch on={claps} disabled={!microphone || !native} label="Wake when I clap twice" detail={native ? 'Two claps in a row, a quarter to half a second apart, then silence.' : 'This needs the desktop application.'} onChange={(on) => void change({ voice: { claps: on } })} />
         {native && <Row label="When I call it" detail={shows === 'full' ? 'The whole window comes in front of what you are doing. Later answers show in the small one, so that what NEXUS opened for you stays in sight.' : 'The small window comes over what you are doing, and leaves again by itself.'}><Choices label="When I call it" value={shows} onChange={(chosen) => void change({ voice: { shows: chosen } })} options={[{ value: 'small', label: 'Small window' }, { value: 'full', label: 'Whole window' }]} /></Row>}
         <Switch on={speaks} label="Answer aloud" detail="When you spoke to it, in one or two sentences." onChange={(on) => void change({ voice: { speak: on } })} />
@@ -204,7 +205,7 @@ function Keys() {
         <Row label="Answers in" detail="Automatic follows the language you used."><Choices label="Answers in" value={settings.interface.reply_in} onChange={(reply_in) => void change({ interface: { reply_in } })} options={[{ value: 'auto', label: 'Automatic' }, { value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'ary', label: 'Darija' }]} /></Row>
         <Row label="Call NEXUS over any application" detail={taken?.call ? <span className="text-amber">{TAKEN}</span> : 'A key with Ctrl, Alt or Shift, such as Ctrl+Alt+Space.'}><input value={shortcut} onChange={(event) => setShortcut(event.target.value)} onBlur={() => shortcut.trim() && shortcut !== settings.shortcut && void change({ shortcut: shortcut.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut" maxLength={40} spellCheck={false} className={cx(FIELD, 'num w-64')} /></Row>
         <Row label="Stop everything, from any application" detail={taken?.stop ? <span className="text-amber">{TAKEN}</span> : 'Every plan ends, what NEXUS started is stopped, and it stops talking. It works with the window closed.'}><input value={stop} onChange={(event) => setStop(event.target.value)} onBlur={() => stop.trim() && stop !== settings.stop_shortcut && void change({ stop_shortcut: stop.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut to stop everything" maxLength={40} spellCheck={false} className={cx(FIELD, 'num w-64')} /></Row>
-        <Row label="In the window"><p className="text-note text-soft"><kbd className="num text-ink">Ctrl K</kbd> order, <kbd className="num text-ink">F</kbd> immersive view, <kbd className="num text-ink">Esc Esc</kbd> stop everything</p></Row>
+        <Row label="In the window"><p className="text-note text-soft"><kbd className="num text-ink">Ctrl K</kbd> order, <kbd className="num text-ink">Ctrl B</kbd> side bar, <kbd className="num text-ink">F11</kbd> only the core, on the whole screen, <kbd className="num text-ink">Esc Esc</kbd> stop everything</p></Row>
       </div>
     </Card>
   )

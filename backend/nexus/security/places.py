@@ -4,7 +4,9 @@ import os
 import re
 from pathlib import Path
 
+from nexus.domain.language.text import fold
 from nexus.infrastructure.detect import MANIFESTS
+from nexus.infrastructure.folders import USUAL, usual_folders
 
 # Folders that hold keys, sessions or other programs' data.
 _PRIVATE = {
@@ -30,7 +32,8 @@ _SECRET_NAME = re.compile(
 _DEVICE = re.compile(r"(?i)^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$")
 # Folders of keys, wherever they lie. The rest of `_PRIVATE` is program data, at the top of the user's folder.
 _KEYS = frozenset({".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", ".git"})
-_EVERYONES = frozenset({"desktop", "documents", "downloads", "pictures", "music", "videos"})
+# What these folders are called where the computer speaks French.
+_IN_FRENCH = {"bureau": "desktop", "telechargements": "downloads", "images": "pictures", "musique": "music"}
 _SYSTEM_POSIX = ("/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/proc", "/sbin", "/sys", "/usr", "/var")
 _SYSTEM_MAC = ("/System", "/Library", "/private", "/Applications")
 
@@ -63,19 +66,19 @@ class Places:
     ) -> None:
         self.home = (home or Path.home()).resolve()
         self._data = data.resolve() if data else None
-        personal = [self.home / name for name in ("Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos")]
+        # The desktop that is on the screen, which may be one that OneDrive keeps.
+        self.folders = usual_folders(self.home)
         self._projects = [path.resolve() for path in projects or []]
-        self.roots = [path.resolve() for path in (*personal, *roots)] + self._projects
+        self.roots = [path.resolve() for path in (*self.folders.values(), *roots)] + self._projects
 
     def known(self, name: str) -> Path | None:
         """`downloads`, `documents`… as used in a sentence."""
-        return {
-            "downloads": self.home / "Downloads",
-            "documents": self.home / "Documents",
-            "desktop": self.home / "Desktop",
-            "pictures": self.home / "Pictures",
-            "home": self.home,
-        }.get(name)
+        return self.home if name == "home" else self.folders.get(name)
+
+    @property
+    def moved(self) -> dict[str, Path]:
+        """The usual folders that are not where their names say: `Desktop`, and where it is."""
+        return {USUAL[name]: place for name, place in self.folders.items() if place != self.home / USUAL[name]}
 
     def resolve(self, said: str) -> Path:
         """Turn what was said into a real path, following links, then check that it is allowed."""
@@ -83,9 +86,7 @@ class Places:
         if "\0" in text or text.startswith(("\\\\", "//")):
             raise Forbidden("Network and device paths are not supported.")
         named = self.known(text.casefold())
-        path = named or Path(text).expanduser()
-        if not path.is_absolute():
-            path = self.home / path
+        path = self._as_it_is(named or self._from(self.home, Path(text).expanduser()))
         # `name.txt:stream` hides data beside a file on Windows, and `CON` is a device.
         if any(":" in part for part in path.parts[1:]) or any(_DEVICE.match(part) for part in path.parts):
             raise Forbidden("This name is reserved by the system.")
@@ -106,9 +107,8 @@ class Places:
             raise Forbidden("A path is needed.")
         if "\0" in text or text.startswith(("\\\\", "//")):
             raise Forbidden("Network and device paths are not supported.")
-        path = self.known(text.casefold()) or Path(os.path.expandvars(text)).expanduser()
-        if not path.is_absolute():
-            path = (base or self.home) / path
+        path = self.known(text.casefold()) or self._from(base, Path(os.path.expandvars(text)).expanduser())
+        path = self._as_it_is(path)
         if any(":" in part for part in path.parts[1:]) or any(_DEVICE.match(part) for part in path.parts):
             raise Forbidden("This name is reserved by the system.")
         real = Path(os.path.realpath(self._meant(path)))
@@ -116,6 +116,23 @@ class Places:
         if change and any(real == folder or folder in real.parents for folder in _system_folders()):
             raise Forbidden("This is a folder of the system.")
         return real
+
+    def _from(self, base: Path | None, path: Path) -> Path:
+        return path if path.is_absolute() else (base or self.home) / path
+
+    def _as_it_is(self, path: Path) -> Path:
+        """`Desktop/list.txt` on the desktop that is on the screen, and `Bureau/list.txt` as well. Something that is there
+        under the very name that was said is what was meant."""
+        if self.home not in path.parents:
+            return path
+        first, *rest = path.relative_to(self.home).parts
+        name = fold(first)
+        place = self.folders.get(_IN_FRENCH.get(name, name))
+        if place is None or place == self.home / first or (rest and path.exists()):
+            return path
+        if name in _IN_FRENCH and (self.home / first).exists():
+            return path
+        return place.joinpath(*rest)
 
     def _meant(self, path: Path) -> Path:
         """`/home/user/Desktop/a.txt` from a model that guessed where the user's folder is: the real Desktop.
@@ -128,8 +145,8 @@ class Places:
         if not guessed or path.exists() or path.parent.exists():
             return path
         for place, part in enumerate(parts[2:4], start=2):
-            if part.casefold() in _EVERYONES:
-                return self.home.joinpath(part.title(), *parts[place + 1 :])
+            if folder := self.folders.get(part.casefold()):
+                return folder.joinpath(*parts[place + 1 :])
         return path
 
     def named(self, name: str, limit: int = 5) -> list[Path]:
@@ -140,7 +157,7 @@ class Places:
         wanted, found = Path(name).name.casefold(), []
         if not wanted or wanted in {".", ".."}:
             return []
-        for folder in (self.home / "Desktop", self.home / "Documents", self.home / "Downloads", self.home):
+        for folder in (*(self.folders[name] for name in ("desktop", "documents", "downloads")), self.home):
             for pattern in ("*", "*/*"):
                 if folder == self.home and pattern != "*":
                     continue
@@ -184,7 +201,7 @@ class Places:
     def ground(self, path: Path) -> Path:
         """The project that a file or a folder is a part of, or else the folder it lies in."""
         folder = path if path.is_dir() else path.parent
-        ends = {self.home, *(self.home / name.title() for name in _EVERYONES)}
+        ends = {self.home, *self.folders.values()}
         for place in (folder, *folder.parents):
             if place in ends or place == place.parent:
                 break

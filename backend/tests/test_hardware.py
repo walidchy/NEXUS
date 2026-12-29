@@ -71,3 +71,34 @@ def test_the_kinds_of_the_cores_are_said_where_there_are_two() -> None:
     }  # fmt: skip
     assert "10 cores (2 fast and 8 slow) and 12 threads" in hardware.written(laptop)
     assert "10 cores and 12 threads" in hardware.written({**laptop, "slow_cores": 0})
+
+
+@pytest.mark.parametrize(
+    ("cores", "threads"),
+    [
+        ((2, 8, 12), 2),  # an i5-1235U: two fast cores are done sooner than two of them and two slow ones together
+        ((4, 8, 16), 4),  # an i5-12500H
+        ((8, 0, 16), 4),
+        ((2, 0, 4), 2),
+        ((1, 4, 6), 2),
+    ],
+)
+def test_a_sentence_is_read_and_said_by_the_fast_cores(
+    cores: tuple[int, int, int], threads: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(hardware, "cores", lambda: hardware.Cores(*cores))
+    assert hardware.hands() == threads
+
+
+@pytest.mark.parametrize(
+    ("total", "available", "there_is"), [(16, 7.5, True), (16, 3.5, False), (8, 3.2, True), (8, 2.0, False)]
+)
+def test_a_model_stays_in_memory_only_where_nobody_misses_it(
+    total: float, available: float, there_is: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Memory:
+        def __init__(self) -> None:
+            self.total, self.available = int(total * (1 << 30)), int(available * (1 << 30))
+
+    monkeypatch.setattr(hardware.psutil, "virtual_memory", Memory)
+    assert hardware.plenty() is there_is

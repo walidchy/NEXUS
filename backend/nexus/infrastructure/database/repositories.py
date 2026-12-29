@@ -232,6 +232,12 @@ class Plans(Repository):
             row = session.get(ExecutionPlan, id)
             return _plan(row) if row else None
 
+    def of(self, conversation: str, limit: int = 6) -> list[Plan]:
+        """What was done in this conversation, the newest first."""
+        query = select(ExecutionPlan).where(ExecutionPlan.conversation_id == conversation)
+        with self.database.session() as session:
+            return [_plan(row) for row in session.scalars(query.order_by(ExecutionPlan.created_at.desc()).limit(limit))]
+
     def recent(self, limit: int = 50, before: str | None = None, state: str | None = None) -> list[Plan]:
         query = select(ExecutionPlan).order_by(ExecutionPlan.created_at.desc()).limit(limit)
         if before:

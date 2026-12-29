@@ -26,6 +26,7 @@ def sound(text: str) -> str:
     return re.sub(r"(.)\1+", r"\1", "".join(joined))
 
 
+_VOWELS = "aeiouy"
 # Letters that a name in Arabic script cannot tell apart, brought to one.
 _SAME = tuple(
     (re.compile(pattern), letter)
@@ -42,6 +43,20 @@ _SAME = tuple(
         *((r"(?<=.)[aeiouwy3']+", ""), (r"^[aeiou3']+", ""), (r"(.)\1+", r"\1")),
     )
 )
+
+
+def alike(word: str, name: str) -> bool:
+    """Whether a word of a sentence is this name, spelled another way: `ahmad`, `a7md` and Ahmed. Three consonants tell a
+    name from other words, and two do not: « je serai » is about no Sara, and `salam` is no Salma."""
+    word, name = fold(word), fold(name)
+    same = len(sound := bones(name)) >= 3 and bones(word) == sound
+    return word == name or (
+        same and _is_open(word[:1]) == _is_open(name[:1]) and _is_open(word[-1:]) == _is_open(name[-1:])
+    )
+
+
+def _is_open(letter: str) -> bool:
+    return letter in _VOWELS
 
 
 def bones(name: str) -> str:

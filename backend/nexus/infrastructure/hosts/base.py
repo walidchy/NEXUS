@@ -8,13 +8,25 @@ import webbrowser
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, NamedTuple
 
 from nexus.domain.language.known import OF_A_PROGRAM
 
 
 class HostError(Exception):
     """The system refused or could not do something. The message is written for the user."""
+
+
+class Turned(NamedTuple):
+    """A switch of the computer after it was turned."""
+
+    said: str
+    # Whether a second look saw it. None where Windows does not tell.
+    seen: bool | None = None
+    # The action, and its value, that bring back what was there before.
+    before: tuple[str, str] | None = None
+    # How bright the screen is now.
+    level: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,8 +137,8 @@ class Host(ABC):
         if not await asyncio.to_thread(webbrowser.open, address):
             raise HostError("No mail program is set up on this computer.")
 
-    async def control(self, action: str, value: str = "") -> tuple[str, bool | None]:
-        """Change something of the computer itself. Says what is so now, and whether a second look saw it."""
+    async def control(self, action: str, value: str = "") -> Turned:
+        """Change something of the computer itself."""
         raise HostError("NEXUS can only do this on Windows.")
 
     async def set_volume(self, action: str, amount: float) -> int | None:

@@ -77,7 +77,8 @@ async def _answer(nexus: Nexus, world: World, approve: bool) -> None:
 
 async def one(task: Task, model: LanguageModel | None, folder: Path | None = None, control: bool = False) -> Result:
     """One task from a fresh folder to its check. `control` is for somebody who has turned “Desktop control” on."""
-    base = folder or Path(tempfile.mkdtemp(prefix="nexus-eval-"))
+    # By its whole name: Windows may give the short one, `C:\\Users\\RUNNER~1`, and a check compares places.
+    base = (folder or Path(tempfile.mkdtemp(prefix="nexus-eval-"))).resolve()
     home = base / "home"
     furnish(home)
     began = time.perf_counter()

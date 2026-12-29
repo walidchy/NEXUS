@@ -461,12 +461,33 @@ async def test_the_name_of_a_thing_is_its_first_line_and_the_rest_is_asked_for(a
 
 
 async def test_nothing_is_written_over(at: Desks, home: Path) -> None:
+    """Whoever says the same sentence twice has two lists. The first one stays as it was, and the answer knows the name of
+    the second."""
     (home / "Desktop" / "list.txt").write_text("mine")
     desk = at(Notepad(home))
-    plan, _ = await through(desk, "save it in Notepad", read(), write(1, "milk"), save("Desktop/list.txt"))
-    assert states(plan) == [("window.read", "done"), ("window.write", "done")]
-    assert 'Your next call: window_save(file: "Desktop/list (2).txt")' in desk.model.results()[2]
+    plan, _ = await through(desk, "write milk in Notepad", read(), write(1, "milk"), save("Desktop/list.txt"))
+    assert states(plan) == [("window.read", "done"), ("window.write", "done"), ("window.save", "done")]
+    assert plan.steps[-1].title == "Save it from Notepad as list (2).txt in Desktop"
+    told = desk.model.results()[2]
+    assert f"Saved as {home / 'Desktop' / 'list (2).txt'}." in told
+    assert told.endswith(
+        "say so, and that the file is called “list (2).txt”, because there was one with the other name."
+    )
     assert (home / "Desktop" / "list.txt").read_text() == "mine"
+    assert (home / "Desktop" / "list (2).txt").read_text() == "milk"
+
+
+async def test_the_list_of_the_last_time_is_not_the_one_that_is_saved(at: Desks, home: Path) -> None:
+    """The Notepad of Windows 11 opens with it, and its name is the one that is asked for again."""
+    old = home / "Desktop" / "shopping list.txt"
+    old.write_text("Shopping list\n- salt")
+    desk, request = at(TabbedNotepad(home, old)), "open Notepad, write a shopping list, and save it on my desktop"
+    beside(desk, request)
+    await through(
+        desk, request, read("Notepad"), write(1, "Shopping list", "- milk"), save("Desktop/shopping list.txt")
+    )
+    assert old.read_text() == "Shopping list\n- salt"
+    assert (home / "Desktop" / "shopping list (2).txt").read_text() == "Shopping list\n- milk"
 
 
 async def test_a_name_alone_goes_to_documents(at: Desks, home: Path) -> None:
@@ -482,7 +503,9 @@ async def test_without_a_name_it_says_that_one_is_needed_and_goes_on_from_there(
     assert (home / "Desktop" / "list.txt").read_text() == "milk"
 
 
-@pytest.mark.parametrize("said", ["", "monday", "monday.txt", "monday - Notepad", "Notepad/monday.txt"])
+@pytest.mark.parametrize(
+    "said", ["", "monday", "monday.txt", "monday - Notepad", "*monday.txt - Notepad", "Notepad/monday.txt"]
+)
 async def test_what_has_a_name_is_saved_under_it(at: Desks, home: Path, said: str) -> None:
     file = home / "Desktop" / "monday.txt"
     file.write_text("Monday")
@@ -491,12 +514,12 @@ async def test_what_has_a_name_is_saved_under_it(at: Desks, home: Path, said: st
     assert plan.steps[2].evidence[0].label == "The window shows it as saved, under the name that it has"
 
 
-async def test_the_desktop_is_the_one_on_the_screen(at: Desks, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_desktop_is_the_one_on_the_screen(at: Desks, home: Path) -> None:
     """Where OneDrive keeps the desktop, what goes into the folder Desktop of the user is seen nowhere."""
     kept = home / "OneDrive" / "Bureau"
     kept.mkdir(parents=True)
     desk = at(Notepad(home))
-    monkeypatch.setattr(desk.nexus.box.hands, "folder", lambda name, home: kept if name == "Desktop" else None)
+    desk.nexus.box.places.folders["desktop"] = kept
     plan, _ = await through(desk, "write milk in Notepad", read(), write(1, "milk"), save("Desktop/list.txt"))
     assert (kept / "list.txt").read_text() == "milk" and list((home / "Desktop").iterdir()) == []
     assert plan.steps[-1].evidence[0].label == f"{kept / 'list.txt'} is there, 4 bytes"
@@ -804,3 +827,50 @@ def test_every_task_has_a_window_of_its_own() -> None:
 
 def test_a_pane_is_told_from_another() -> None:
     assert Pane("a").id != Pane("a").id
+
+
+# -- the text that is meant ----------------------------------------------------------------------------
+
+
+def _open(path: str) -> list[Any]:
+    return [("files.open", {"path": path})]
+
+
+@pytest.mark.parametrize("kind", [Notepad, TabbedNotepad])
+async def test_the_list_that_is_meant_is_opened_first(at: Desks, home: Path, kind: type[Notepad]) -> None:
+    """Something else is in the window. It stays as it is, whether a file gets a tab there or a window of its own."""
+    monday, listed = home / "Documents" / "monday.txt", home / "Desktop" / "shopping list.txt"
+    monday.write_text("Monday")
+    listed.write_text("Shopping list\n- bread")
+    desk, request = at(kind(home, monday)), "add milk to my shopping list in Notepad and save it"
+    beside(desk, request)
+    plan, _ = await through(desk, request, _open("Desktop/shopping list.txt"), read(), write(1, "- milk"), save())
+    assert [state for _, state in states(plan)] == ["done"] * 4, [step.error for step in plan.steps]
+    assert (monday.read_text(), listed.read_text()) == ("Monday", "Shopping list\n- bread\n- milk")
+
+
+async def test_another_note_is_not_written_into(at: Desks, home: Path) -> None:
+    """A small model may go to the window at once, or write without a look."""
+    monday = home / "Documents" / "monday.txt"
+    monday.write_text("Monday")
+    (home / "Desktop" / "shopping list.txt").write_text("Shopping list")
+    notepad = TabbedNotepad(home, monday)
+    desk, request = at(notepad), "add milk to my shopping list in Notepad"
+    beside(desk, request)
+    _, questions = await through(desk, request, read(), write(1, "milk"))
+    assert questions == [] and notepad.page.value == "Monday"
+    goes_on = 'shopping list.txt is not open in Notepad. Your next call: files_open(path: "Desktop/shopping list.txt")'
+    assert all(goes_on in told for told in desk.model.results()) and len(desk.model.results()) == 2
+
+
+async def test_of_two_windows_the_one_with_the_list_is_read(at: Desks, home: Path) -> None:
+    monday, listed = home / "Documents" / "monday.txt", home / "Desktop" / "shopping list.txt"
+    monday.write_text("Monday")
+    listed.write_text("Shopping list")
+    desk, request = (
+        at(Notepad(home, monday), Notepad(home, listed)),
+        "add milk to my shopping list in Notepad and save it",
+    )
+    beside(desk, request)
+    await through(desk, request, write(1, "milk"), save())
+    assert (monday.read_text(), listed.read_text()) == ("Monday", "Shopping list\nmilk")

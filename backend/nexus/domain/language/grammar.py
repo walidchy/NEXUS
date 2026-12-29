@@ -8,15 +8,21 @@ as doubt: with any doubt the reading may miss the point, and somebody else is as
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from itertools import pairwise
 
-from nexus.domain.language import arabic, control, sending, today, topics
+from nexus.domain.clock import now
+from nexus.domain.language import arabic, control, reckoning, reminding, sending, today, topics
 from nexus.domain.language import lexicon as lex
+from nexus.domain.language.forgetting import turned_round
 from nexus.domain.language.frame import SMALL, Frame, frame, without_tail
 from nexus.domain.language.known import PLAYERS
+from nexus.domain.language.moment import moment_in, when_it_is_to_be
 from nexus.domain.language.names import Match, Named
 from nexus.domain.language.numbers import with_digits
+from nexus.domain.language.request import only_asks
 from nexus.domain.language.sounds import bones
+from nexus.domain.language.switches import switch_in
 from nexus.domain.language.text import Word, find_phrase, keys, original, quoted
 from nexus.domain.language.things import (
     ABSENT,
@@ -30,7 +36,18 @@ from nexus.domain.language.things import (
 )
 from nexus.domain.language.tokens import tokens_of
 from nexus.domain.language.tongue import language_in, language_of
-from nexus.domain.language.types import Goal, Kind, Language, Reason, Target, Trigger, Unclear, Understanding, Verb
+from nexus.domain.language.types import (
+    Goal,
+    Kind,
+    Language,
+    Reason,
+    Schedule,
+    Target,
+    Trigger,
+    Unclear,
+    Understanding,
+    Verb,
+)
 from nexus.domain.language.verbs import Opening, begins_an_order, opening_at
 from nexus.domain.language.when import duration, find_trigger
 
@@ -71,6 +88,8 @@ _OWN_FILES = tuple(
     )
 )
 _MINE = frozenset(["my", "mon", "ma", "mes", "notre", "our"])
+_MINE_AFTER = frozenset(["dyali", "dyalna"])
+_MAKES = frozenset(["dir", "diri", "dirli", "fais", "fais-moi", "faire", "make", "new", "nouveau", "zid", "bghit"])
 # How an order for a window is said when its name had to be found by its sound.
 _FOR_A_WINDOW = {"focus": "switch to {}", "minimise": "minimise {}", "maximise": "maximise {}"}
 # A bare name of one of these just opens: there is nothing else one does with a website or a folder.
@@ -115,10 +134,52 @@ class Grammar:
         self.things = Things(catalogue)
         self._darija = False
         self._at_set_times = False
+        self._now = now().astimezone()
 
     # -- reading ------------------------------------------------------------------------------
 
     def read(self, text: str) -> Understanding:
+        self._now = now().astimezone()
+        said = turned_round(text)
+        reading = self._reckoned(text) or self._later(said) or self._read(said)
+        return reading if said == text else reading.model_copy(update={"text": text})
+
+    def _reckoned(self, text: str) -> Understanding | None:
+        """“What's 17% of 2350?”, “how many days until 14 March?”, and “and of 3000?” right after."""
+        last, language = self.catalogue.context.day, language_of(text)
+        before = last.text or "" if last and last.verb is Verb.RECKON and last.destination == "sum" else ""
+        found = reckoning.read(text, language, self._now, before)
+        if found is None:
+            return None
+        goal = Goal(verb=Verb.RECKON, text=found.about, destination=found.unit, source=text)
+        return Understanding(text=text, language=language, goals=(goal,))
+
+    def _later(self, text: str) -> Understanding | None:
+        """“Open Spotify tomorrow at 8”, “pause the music in 20 minutes”: one order, once, at another time.
+
+        The time stands at an end of the sentence, and what is left without it has to be an order that is read whole.
+        “Book a table for tomorrow at 8” is none, and a reminder has its time in itself.
+        """
+        said = with_digits(text)
+        words = without_wake_word(list(tokens_of(said, self.things.knows).words))
+        while words and (words[-1].is_break or words[-1].key in _PLEASE):
+            words.pop()
+        found = when_it_is_to_be(words, self._now)
+        if found is None or find_trigger(words):
+            return None
+        at, first, last = found
+        rest = original(said, words[:first] if first else words[last:])
+        reading = self._read(rest) if rest else None
+        if reading is None or reading.unclear or reading.doubt or reading.refused or not reading.goals:
+            return None
+        if not all(_can_wait(goal, original(said, words[first:last])) for goal in reading.goals):
+            return None
+        if any(self.things.is_unknown(goal.target) for goal in reading.goals):
+            return None
+        once = Schedule(on=f"{at:%Y-%m-%d}", at=(f"{at:%H:%M}",))
+        return reading.model_copy(update={"text": text, "trigger": once})
+
+    def _read(self, text: str) -> Understanding:
         said, text = text, _without_preamble(with_digits(text))
         read = tokens_of(text, self.things.knows)
         self._darija = read.darija
@@ -133,7 +194,9 @@ class Grammar:
         whole, refused = _Read(), []
         mentioned = self._mentioned(tokens)
         recent = list(self.catalogue.context.recent)
-        for clause in self._clauses(tokens):
+        clauses = list(self._clauses(tokens))
+        self._is_all = len(clauses) == 1
+        for clause in clauses:
             language = clause.language or language
             part = self._read_clause(text, clause, mentioned, recent)
             if played := self._played_next(text, clause, part, whole.goals):
@@ -215,6 +278,9 @@ class Grammar:
         said = [clause for clause in clauses if any(not word.is_break for word in clause.whole)]
         # "Bro," and "please" on their own ask for nothing.
         asked = [clause for clause in said if clause.verb or clause.body]
+        if len(asked) > 1 and all(word.key in lex.YES_OR_NO or word.is_break for word in asked[0].whole):
+            # “No, put it back”: the “no” is about what went before.
+            asked.pop(0)
         return asked or said
 
     @staticmethod
@@ -246,15 +312,24 @@ class Grammar:
         project = mentioned or self.catalogue.current
         if _is_greeting(whole):
             return _Read.goal(Verb.GREET, source)
+        if (which := reminding.takes_back(text, clause.whole[clause.frame.end :])) is not None:
+            return _Read.goal(Verb.UNREMIND, source, text=which)
+        if reminding.asks_which(clause.whole):
+            return _Read.goal(Verb.AGENDA, source, text="reminders")
         file = sending.for_the_phone(clause.whole[clause.frame.end :], self.catalogue.context.on_the_phone)
         if file is not None:
             return self._send(file, source, recent)
+        # “Is the Wi-Fi on?” turns nothing.
+        if not only_asks(source) and (switch := switch_in(whole, self.catalogue.context.switched)):
+            return _Read.goal(Verb.SWITCH, source, text=switch.action, destination=switch.value)
         if verb is None and _is_thanks(whole):
             return _Read.goal(Verb.GREET, source, text="thanks")
         if asked := self._of_the_day(clause):
             return _Read([_asks_of_the_day(one, source) for one in asked])
         if verb in _TAKES_REST:
             return self._dictation(text, verb, clause, source)
+        if verb is not Verb.CREATE and _makes_a_folder(whole):
+            return self._create(text, clause, source)
         if about := self._about(clause, whole, source, mentioned):
             return about
         if (
@@ -287,7 +362,8 @@ class Grammar:
             asked = today.questions(clause.whole) or today.questions(clause.whole[clause.frame.end :])
             if asked:
                 return asked
-        last = self.catalogue.context.day
+        # “First, open Chrome” is not about the first e-mail.
+        last = self.catalogue.context.day if self._is_all else None
         match last:
             case Goal(verb=Verb.MAIL):
                 before = today.Asked("mail")
@@ -314,7 +390,13 @@ class Grammar:
             return _Read.goal(Verb.EXPLAIN, source, text="screen" if on_screen else "logs", project=mentioned)
         if topics.looks_at_the_screen(whole):
             return _Read.goal(Verb.LOOK, source)
-        if verb not in {Verb.CREATE, Verb.SEARCH, Verb.MOVE, Verb.DELETE} and (volume := topics.volume(whole)):
+        # “Play some music tomorrow at 9” names no loudness, and neither does “in 20 minutes”.
+        timed = duration(clause.whole) or today.names_a_day(" ".join(word.text for word in clause.whole))
+        if (
+            verb not in {Verb.CREATE, Verb.SEARCH, Verb.MOVE, Verb.DELETE}
+            and (volume := topics.volume(whole))
+            and not timed
+        ):
             return _Read.goal(Verb.VOLUME, source, text=volume.action, minutes=volume.amount)
         if verb in {None, Verb.STOP, Verb.OPEN, Verb.PLAY, Verb.START} and (media := topics.media(whole)):
             return _Read.goal(Verb.MEDIA, source, text=media)
@@ -331,14 +413,13 @@ class Grammar:
             return _Read.goal(Verb.REPORT, source, target=Target(kind=Kind.MACHINE, id=reading, label=reading))
         return None
 
-    @staticmethod
-    def _power(clause: _Clause, source: str) -> _Read | None:
+    def _power(self, clause: _Clause, source: str) -> _Read | None:
         """`shut down the computer in 20 minutes`: what to do with it, and after how long."""
         if any(first.key in _ASKS_ITSELF and then.key == "i" for first, then in pairwise(clause.whole)):
             return None
-        words, wait = _without_delay(clause.whole[clause.frame.end :])
+        words, wait = _without_delay(clause.whole[clause.frame.end :], self._now)
         action = topics.power(words)
-        if action is None and clause.verb and topics.the_computer(_without_delay(clause.body)[0]):
+        if action is None and clause.verb and topics.the_computer(_without_delay(clause.body, self._now)[0]):
             action = _POWER_BY_VERB.get(clause.verb)
         minutes = wait if action in {"shut down", "restart"} else None
         if action is None or (wait and not minutes):
@@ -376,6 +457,9 @@ class Grammar:
                 return self._files(text, verb, clause, source, recent)
             case Verb.LIST:
                 return _Read.goal(verb, source, text=_list_of(said))
+            case Verb.CANCEL if set(meaningful(said)) - _WHAT_GOES_ON:
+                # “Cancel the meeting tomorrow” is about a meeting, and not about what NEXUS is doing.
+                return _Read.why(source, "no_target", Goal(verb=verb, source=source))
             case _:
                 return _Read.goal(verb, source)
 
@@ -400,7 +484,7 @@ class Grammar:
         after = self._verb_after_name(text, clause, source, recent)
         if after:
             return after
-        if self.catalogue.context.asked:
+        if self.catalogue.context.asked or (_tells_of_himself(clause.whole) and not clause.frame.wants):
             return _Read.why(source, "no_action")
         if len(said) == 1 and (written := self.things.written(said, [word.text for word in clause.body])):
             # An address or a path, written out and nothing else: there is one thing to do with it.
@@ -567,7 +651,10 @@ class Grammar:
         said = [word.key for word in words]
         if (place or used) and not self.things.left(said):
             return _Read.goal(Verb.OPEN, source, target=place or used, using=used if place else None)
-        if not self.things.left([key for key in said if key not in lex.MUSIC_WORDS | {"chi", "some", "something"}]):
+        # “Play some music tomorrow at 9” names no song either.
+        when = moment_in(words, self._now)
+        named = [key for at, key in enumerate(said) if not (when and when.exact and at in when.words)]
+        if not self.things.left([key for key in named if key not in lex.MUSIC_WORDS | {"chi", "some", "something"}]):
             before = next(
                 (goal.text for goal in reversed(self.catalogue.context.last) if goal.verb is Verb.SEARCH), None
             )
@@ -619,6 +706,9 @@ class Grammar:
         maybe = verb is Verb.FIND or set(said) & lex.PROJECT_WORDS
         if maybe and not place and not in_files and (project := self._find_project(said, words, text, source)):
             return project
+        mine = bool(said) and (said[0] in _MINE or said[-1] in _MINE_AFTER)
+        if mine and len(said) > 1 and said[-1] in _MINE_AFTER:
+            words = words[:-1]
         wanted = quoted(source) or _strip_filler(text, words, extra={"about", "sur", "3la"})
         if place is None and self.things.points([word.key for word in clause.whole]):
             place = next((target for target in recent if self._can_search(target)), None)
@@ -633,7 +723,7 @@ class Grammar:
             return _Read.goal(Verb.FIND, source, text=wanted)
         if place or used or on_web:
             return _Read.goal(Verb.SEARCH, source, target=place, using=used, text=wanted)
-        if said and said[0] in _MINE:
+        if mine:
             return _Read.goal(Verb.FIND, source, text=wanted)
         # On the way through a website, a search is meant for that website.
         here = (
@@ -844,27 +934,35 @@ class Grammar:
     # -- reminders, notes and files -----------------------------------------------------------
 
     def _remind(self, text: str, clause: _Clause, source: str) -> _Read:
-        span = duration(clause.body)
-        if span is None and not self._at_set_times:
+        early = reminding.wakes(clause.whole)
+        found = reminding.read(text, clause.body, self._now, early)
+        if found.before:
+            day = f"{found.at:%Y-%m-%d}" if found.at else None
+            about = found.message or None
+            return _Read.goal(
+                Verb.REMIND, source, text=about, minutes=found.minutes, before=found.before, destination=day
+            )
+        language = clause.language or Language.ENGLISH
+        message = found.message or (reminding.GET_UP if early else reminding.IT_IS_TIME)[language]
+        if self._at_set_times:
+            return _Read.goal(Verb.REMIND, source, text=message)
+        if found.at:
+            return _Read.goal(Verb.REMIND, source, text=message, destination=f"{found.at:%Y-%m-%dT%H:%M}")
+        if found.minutes is None:
             return _Read.why(source, "no_target")
-        minutes, start, end = span or (None, 0, 0)
-        before = [word for word in clause.body[:start] if word.key not in {"in", "dans", "for", "de", "mn", "b3d", "f"}]
-        after = list(clause.body[end:])
-        while after and (after[0].is_break or after[0].key in {"to", "that", "de", "que", "d", "bach", "belli"}):
-            after.pop(0)
-        message = original(text, after) or original(text, before)
-        if not message and minutes is None:
-            return _Read.why(source, "no_target")
-        return _Read.goal(Verb.REMIND, source, minutes=minutes, text=message or None)
+        return _Read.goal(Verb.REMIND, source, text=message, minutes=found.minutes)
 
     def _create(self, text: str, clause: _Clause, source: str) -> _Read:
         said = [word.key for word in clause.body]
         if lex.FOLDER_WORDS & set(said):
             position = next(index for index, key in enumerate(said) if key in lex.FOLDER_WORDS)
-            name = quoted(source) or _name_after(text, clause.body[position + 1 :])
+            name, behind = _name_after(text, clause.body[position + 1 :])
+            name = quoted(source) or name
             if not name:
                 return _Read.why(source, "no_target")
-            place = _path_in(clause.body) or _folder(said) or "documents"
+            # “A folder called Pictures on my desktop” is on the desktop, and “in Work, a folder called…” says so before.
+            around = [word.key for word in (*clause.body[:position], *behind)]
+            place = _path_in(clause.body) or _folder(around) or "documents"
             return _Read.goal(Verb.CREATE, source, target=Target(kind=Kind.PATH, id=place, label=place), text=name)
         note = quoted(source) or _strip_filler(text, clause.body, extra={"note", "called", "that", "que", ":"})
         return _Read.goal(Verb.CREATE, source, text=note) if note else _Read.why(source, "no_target")
@@ -900,8 +998,17 @@ def without_wake_word(tokens: list[Word]) -> list[Word]:
     if tokens and tokens[0].key in {"hey", "ok", "okay", "dis", "salut", "a"} and len(tokens) > 1:
         index = 1 if tokens[1].key in lex.WAKE_WORDS else 0
     if index < len(tokens) and tokens[index].key in lex.WAKE_WORDS:
-        return _trim(tokens[index + 1 :])
-    return _trim(tokens)
+        return _behind_the_greeting(_trim(tokens[index + 1 :]))
+    return _behind_the_greeting(_trim(tokens))
+
+
+def _behind_the_greeting(tokens: list[Word]) -> list[Word]:
+    """“Good morning, what's the weather?”, « السلام عليكم، حل كروم »: what is wanted comes after the greeting. A greeting
+    with nothing behind it stays."""
+    if not (size := _greeting([word.key for word in tokens])):
+        return tokens
+    left = without_wake_word(tokens[size:])
+    return left if any(not word.is_break for word in left) else tokens
 
 
 def _trim(tokens: Sequence[Word]) -> list[Word]:
@@ -931,6 +1038,36 @@ def _without_preamble(text: str) -> str:
         # “closes” is close, and “searches” is search.
         verb = next((short for short in (verb[:-1], verb[:-2]) if begins_an_order(short.lower())), verb)
     return verb + text[found.end() :]
+
+
+# What may be done once at another time. The computer itself is switched off by its own clock, and a reminder has one.
+_WAITS = frozenset({Verb.OPEN, Verb.STOP, Verb.START, Verb.RESTART, Verb.PREPARE, Verb.PLAY, Verb.MEDIA})
+
+
+_WHAT_GOES_ON = frozenset(
+    keys(
+        "everything all it that this task tasks order orders request action job operation work plan last thing things whole"
+        " tout ca cela tache ordre demande travail derniere dernier action kolchi koulchi ga3 hadchi dakchi hadak dakchi lakher"
+        " about you doing were are what mission now search answer download"
+    )
+)
+_PLEASE = frozenset(
+    ["please", "pls", "plait", "stp", "svp", "3afak", "3fak", "thanks", "merci", "s'il", "te", "il", "s"]
+)
+
+
+def _can_wait(goal: Goal, when: str) -> bool:
+    """`when` is the time as it was said. “The volume at 20” is no order for eight in the evening, and “Meet Me at
+    Midnight” is a song."""
+    if goal.verb is Verb.POWER:
+        return goal.text in {"lock", "sleep"}
+    clear = bool(re.search(r"\d ?(?:[:h]|[ap]\.?m\b)|[^\W\d_]{4}|\bm3a\b|مع", when))
+    if goal.verb is Verb.SWITCH:
+        # “Increase the brightness by 10” is no hour.
+        return goal.text != "empty recycle bin" and (clear or goal.text != "brightness")
+    if goal.verb is Verb.VOLUME:
+        return clear or goal.text in {"mute", "unmute"}
+    return goal.verb in _WAITS and (goal.verb is not Verb.PLAY or any(sign.isdigit() for sign in when))
 
 
 def _is_whole(tokens: Sequence[Word]) -> bool:
@@ -1069,18 +1206,24 @@ def _path_in(body: Sequence[Word]) -> str | None:
     return next((word.text for word in body if is_path(word.text)), None)
 
 
-def _name_after(text: str, body: Sequence[Word]) -> str:
-    """The name in `folder called Reports in Documents`."""
-    skip = {"called", "named", "appele", "nomme", "smito", "smitou"}
+def _makes_a_folder(whole: Sequence[str]) -> bool:
+    """`dir liya dossier smito Khdma`, « fais-moi un dossier appelé Factures », “new folder Photos”. The verb is the one of
+    many other things, and it is the folder with a name that makes this an order for one."""
+    at = next((at for at, key in enumerate(whole) if key in lex.FOLDER_WORDS), -1)
+    made = next((at for at, key in enumerate(whole) if key in _MAKES), -1)
+    named = lex.CALLED & set(whole[at + 1 :]) or whole[made : made + 1] in (["new"], ["nouveau"])
+    return 0 <= made < at <= made + 6 and bool(named)
+
+
+def _name_after(text: str, body: Sequence[Word]) -> tuple[str, Sequence[Word]]:
+    """The name in `folder called Reports in Documents`, and what stands behind it."""
+    skip = lex.CALLED | {"for", "pour", "l", "my", "mon", "ma", "mes", "jdid", "new", "nouveau"}
     stop = {"in", "dans", "inside", "f", "fi", "on", "sur"}
-    kept: list[Word] = []
-    for word in body:
-        if word.key in skip and not kept:
-            continue
-        if word.key in stop or word.is_break or is_path(word.text):
-            break
-        kept.append(word)
-    return original(text, kept)
+    begins = next((at for at, word in enumerate(body) if word.key not in skip), len(body))
+    ends = begins
+    while ends < len(body) and not (body[ends].key in stop or body[ends].is_break or is_path(body[ends].text)):
+        ends += 1
+    return original(text, body[begins:ends]), body[ends:]
 
 
 def _name_of(text: str, words: Sequence[Word]) -> str:
@@ -1095,9 +1238,9 @@ def _name_of(text: str, words: Sequence[Word]) -> str:
 
 def _own_name(text: str, segment: Sequence[Word]) -> str:
     """`portfolio` in `my portfolio` and in `l-portfolio dyali`. Empty when nothing says it is the user's own."""
-    if not any(word.key in _MINE | {"dyali", "dyalna"} for word in segment):
+    if not any(word.key in _MINE | _MINE_AFTER for word in segment):
         return ""
-    kept = [word for word in segment if word.key not in lex.FILLER | _MINE | {"dyali", "dyalna"} and not word.is_break]
+    kept = [word for word in segment if word.key not in lex.FILLER | _MINE | _MINE_AFTER and not word.is_break]
     return original(text, kept) if 1 <= len(kept) <= 4 else ""
 
 
@@ -1131,6 +1274,12 @@ _ARTICLES = frozenset(
         "had",
     ]
 )
+
+
+def _tells_of_himself(whole: Sequence[Word]) -> bool:
+    """“I'm home” and “ana f YouTube” say where somebody is. They open nothing."""
+    said = [word.key for word in whole[:2]]
+    return said in (["i", "m"], ["i", "am"], ["je", "suis"]) or said[:1] == ["ana"]
 
 
 def _strip_filler(text: str, body: Sequence[Word], extra: Iterable[str] = ()) -> str:
@@ -1168,9 +1317,12 @@ _POWER_BY_VERB: dict[Verb, topics.Power] = {Verb.STOP: "shut down", Verb.RESTART
 _AFTER = frozenset(["in", "after", "dans", "apres", "mn", "b3d", "men", "from"])
 
 
-def _without_delay(said: Sequence[Word]) -> tuple[list[str], float | None]:
-    """The words of an order, and apart from them the minutes it is to wait."""
+def _without_delay(said: Sequence[Word], now: datetime) -> tuple[list[str], float | None]:
+    """The words of an order, and apart from them the minutes it is to wait: “in 20 minutes”, or until “at 23:00”."""
     span, words = duration(said), [word.key for word in said]
+    moment = moment_in(said, now) if span is None else None
+    if moment and moment.exact:
+        return [key for at, key in enumerate(words) if at not in moment.words], (moment.at - now).total_seconds() / 60
     if span is None:
         return words, None
     return [key for key in words[: span[1]] + words[span[2] :] if key not in _AFTER], span[0]
@@ -1181,22 +1333,43 @@ _BY_FORCE = frozenset(["force", "kill", "terminate", "tue", "9tel", "qtel", "bez
 _POINTS = frozenset(
     ["there", "here", "y", "la-bas", "tmma", "temma", "tma", "hnak", "hna", "hnaya", "fih", "fiha", "3lih", "it"]
 )
-_GREETINGS = frozenset(
-    [
-        "hello",
-        "hi",
-        "hey",
-        "bonjour",
-        "bonsoir",
-        "salut",
-        "salam",
-        "slm",
-        "coucou",
-        "morning",
-        "evening",
-        "good",
-        "afternoon",
-    ]
+_GREETINGS = tuple(
+    sorted(
+        (
+            keys(phrase)
+            for phrase in (
+                *(
+                    "good morning",
+                    "good afternoon",
+                    "good evening",
+                    "good day",
+                    "morning",
+                    "hello",
+                    "hello there",
+                    "hi",
+                ),
+                *(
+                    "hi there",
+                    "hey",
+                    "hey there",
+                    "bonjour",
+                    "bonsoir",
+                    "salut",
+                    "coucou",
+                    "salam",
+                    "slm",
+                    "ahlan",
+                    "ahla",
+                ),
+                *("salam 3likom", "salam 3likoum", "salam 3alikom", "salam 3alaykom", "salam 3laykom", "salam 3likm"),
+                *("salamo 3alaykom", "salamou 3alaykoum", "ahlan wa sahlan", "ahlan w sahlan", "mr7ba", "mer7ba"),
+                *("sba7 lkhir", "sba7 l-khir", "sba7 l khir", "sbah lkhir", "sba7 nour", "sba7 nnour", "sba7 nor"),
+                *("msa lkhir", "msa l-khir", "msa l khir", "mselkhir", "msalkhir", "msa nour", "msa nnour"),
+            )
+        ),
+        key=len,
+        reverse=True,
+    )
 )
 _RUNNING = frozenset(
     [
@@ -1257,12 +1430,18 @@ def _asks_of_the_day(asked: today.Asked, source: str) -> Goal:
             return Goal(verb=Verb.WEATHER, source=source, text=asked.name or None, destination=asked.day)
 
 
+def _greeting(said: Sequence[str]) -> int:
+    """How many words at the beginning greet, and say nothing else."""
+    return next((len(phrase) for phrase in _GREETINGS if tuple(said[: len(phrase)]) == phrase), 0)
+
+
 def _is_greeting(said: Sequence[str]) -> bool:
     """`good morning nexus` with nothing else to do."""
-    left = [
-        key for key in said if key not in lex.WAKE_WORDS and key not in {",", "!", ".", "?", "sba7", "lkhir", "l-khir"}
-    ]
-    return bool(left or "sba7" in said) and all(key in _GREETINGS for key in left)
+    left = [key for key in said if key not in lex.WAKE_WORDS and key not in {",", "!", ".", "?"}]
+    greeted = False
+    while size := _greeting(left):
+        left, greeted = left[size:], True
+    return greeted and not left
 
 
 _THANKS = frozenset(
