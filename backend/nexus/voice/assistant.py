@@ -28,8 +28,9 @@ from nexus.application.bus import Bus
 from nexus.application.operator import KEEP_ON, Operator, Reply
 from nexus.application.runner import Runner
 from nexus.application.say import say
+from nexus.domain.language.numbers import in_figures
 from nexus.domain.language.reminding import is_complete
-from nexus.domain.language.text import asks_back, brief, fold, sentences_of
+from nexus.domain.language.text import asks_back, brief, sentences_of
 from nexus.domain.language.tongue import language_of
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Plan, Risk, StepState
@@ -1368,8 +1369,8 @@ class Assistant:
     def _its_own(self, order: str, began: float, over: bool = False) -> bool:
         """Whether NEXUS said this itself a moment ago, and it came back through the room. What began when the room was
         quiet again cannot be that. Said `over` its voice, one word is enough: no yes may come from its own mouth."""
-        now, heard = self._clock(), fold(order)
-        if not over and (began > self._quiet_at + _OVER or len(heard) < 12):
+        now, heard = self._clock(), in_figures(order)
+        if not over and (began > self._quiet_at + _OVER or len(order) < 12):
             return False
         lately = [said for at, said in self._voiced if now - at <= _OWN_WORDS]
         if len(heard) < 12:
@@ -1413,6 +1414,8 @@ class Assistant:
             if word == "halt":
                 await self._operator.halt()
             await self._order(KEEP_ON)
+        elif word == "stop" and self._operator.takes_back(order, self.view.conversation):
+            await self._order(order, sentence)
         elif word is not None and word not in {"yes", "no"}:
             await self._obey(word)
         else:
@@ -1666,7 +1669,7 @@ class Assistant:
         if keep:
             self._said = (text, language)
         self._asks = asks_back(text)
-        self._voiced.append((self._clock(), fold(text)))
+        self._voiced.append((self._clock(), in_figures(text)))
 
     async def _play(self, sound: Wave, rate: int, said: str, language: Language) -> None:
         """One piece, and the words up to its end, shown at the moment its sound begins. When somebody speaks over it, it

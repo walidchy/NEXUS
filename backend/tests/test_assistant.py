@@ -15,6 +15,7 @@ import pytest
 
 from nexus.bootstrap import Nexus
 from nexus.domain.language.arabic import is_arabic
+from nexus.domain.language.numbers import in_figures
 from nexus.domain.language.types import Language
 from nexus.infrastructure.sound import BLOCK, RATE, SoundError
 from nexus.voice.assistant import (
@@ -888,6 +889,22 @@ async def test_a_word_that_nobody_knows_leaves_it_silent(room: Room) -> None:
     await speaking(room)
     await over_it(room, "Barca.")
     assert room.mode is Mode.LISTENING and not room.loudspeaker.playing
+
+
+@pytest.mark.parametrize(
+    ("said", "read"),
+    [
+        # On a computer that played into its own microphone it fell silent for this one.
+        ("It is 12:44.", "It is twelve."),
+        ("Il est 12 h 44.", "Il est douze heures quarante-quatre."),
+        ("The memory is 73% full.", "Seventy-three percent full."),
+    ],
+)
+async def test_a_number_is_its_own_word_too(room: Room, said: str, read: str) -> None:
+    await speaking(room)
+    room.assistant._voiced.append((room.clock.now, in_figures(said)))
+    await over_it(room, read)
+    assert room.mode is Mode.SPEAKING, "these were its own words"
 
 
 async def test_it_does_not_go_on_stopping_for_its_own_voice(room: Room) -> None:
@@ -2483,3 +2500,16 @@ async def test_nobody_waits_for_a_room_that_is_never_silent(room: Room, slow: An
         while room.assistant.view.said != "Rabat was founded in the twelfth century.":
             await room.hear(SPEECH)
     assert room.engine.spoken == ["Rabat was founded in the twelfth century."]
+
+
+async def test_cancel_that_takes_back_what_was_just_done(room: Room, home: Path) -> None:
+    """Said while nothing goes on any more, it was heard and nothing came of it."""
+    room.nexus.settings.update({"trust": "full", "trust_chosen": True})
+    (home / "Documents").mkdir(exist_ok=True)
+    await awake(room)
+    for name in ("Trips", "Bills"):
+        await room.ask(f"make a folder called {name} in my documents")
+        assert (home / "Documents" / name).is_dir()
+    await room.ask("cancel that")
+    assert not (home / "Documents" / "Bills").exists() and (home / "Documents" / "Trips").is_dir()
+    assert room.engine.spoken[-1].startswith("Undone.")

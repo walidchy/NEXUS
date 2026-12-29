@@ -865,7 +865,7 @@ class Operator:
                     return await self.submit(last.request, chat, came)
             case Verb.CANCEL:
                 stopped = [await self._runner.cancel(plan.id) for plan in self._runner.active]
-                if not stopped and _UNDOES.match(text) and self._changed_just_now(chat):
+                if not stopped and self.takes_back(text, chat):
                     return await self._undo(chat, language)
                 reply = say("cancelled", language, done="") if stopped else say("refused", language)
             case _:
@@ -903,6 +903,10 @@ class Operator:
             facts = f"{outcome.summary}." if language is Language.ENGLISH else ""
             return self._answer(chat, say("undone", language, facts=facts).strip(), language)
         return self._answer(chat, say("nothing_to_undo", language), language)
+
+    def takes_back(self, text: str, chat: str | None) -> bool:
+        """Whether “cancel that” is about what was just done, and not about something that still goes on."""
+        return bool(_UNDOES.match(text)) and not self._runner.active and self._changed_just_now(chat or "")
 
     def _changed_just_now(self, chat: str) -> bool:
         """Whether “cancel that” is about something that has happened already."""

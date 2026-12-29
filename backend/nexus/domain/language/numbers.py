@@ -84,8 +84,19 @@ def counted_out(text: str) -> str:
     return "".join([*out, text[last:]])
 
 
-def _runs(text: str) -> list[tuple[int, int, int]]:
-    found: list[tuple[int, int, int]] = []
+_BETWEEN_FIGURES = re.compile(r"(?<=\d)\s*(?:[:h]|heures?|hours?|o'clock)\s*(?=\d|\W|$)")
+
+
+def in_figures(text: str) -> str:
+    """A sentence as it is written and as it is heard, in one form: “12:44” is said “twelve forty four”, and « 12 h 44 »
+    is said « douze heures quarante-quatre »."""
+    said = re.sub(r"\s*\b(?:percent|per cent|pour cent|pourcent)\b", "%", fold(counted_out(text)))
+    said = re.sub(r"(?<=\d)\s*(?:point|virgule|,)\s*(?=\d)", ".", said)
+    return " ".join(_BETWEEN_FIGURES.sub(" ", said).split())
+
+
+def _runs(text: str) -> list[tuple[int, int, int | str]]:
+    found: list[tuple[int, int, int | str]] = []
     pieces = list(_WORD_OF_A_NUMBER.finditer(text))
     index = 0
     while index < len(pieces):
@@ -96,7 +107,7 @@ def _runs(text: str) -> list[tuple[int, int, int]]:
             stop -= 1
         if stop > index:
             said = [fold(piece.group()) for piece in pieces[index:stop]]
-            found.append((pieces[index].start(), pieces[stop - 1].end(), _value(said)))
+            found.append((pieces[index].start(), pieces[stop - 1].end(), _as_time(said) or _value(said)))
             index = stop
             continue
         count = _counts(pieces[index].group())
