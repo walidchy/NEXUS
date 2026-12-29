@@ -153,11 +153,13 @@ stateDiagram-v2
 
 **A strong model is not helped like a small one.** What a model on a laptop needs (examples, the meaning of Darija words, a nudge towards a tool, a second try, the sum of what it has read: `application/sums.py`) would only make a service slower and worse. Each provider says whether its model `needs_help`, and gets it only then. Two checks stay for every model: a change that is missing is said, and nothing is called done that nobody did. A file that the user asked for by name is looked for on the disk before an answer may say that it was written.
 
-**A service has a stand-in.** No credit, a refused key, too many requests or no network: the task goes on with the model on this computer, the user is told once, and the service is left alone for a while (`providers/mind.py`). What a service refuses by name in a request is left out from then on, and not looked up in a table of services (`providers/openai.py`).
+**A service has a stand-in, and is not given up at the first silence.** On a weak connection a request is sent again three times within four seconds, and the line stays open from one question to the next (`providers/line.py`). No credit, a refused key, too many requests or no network: the task goes on with the model on this computer, the user is told once, and the service has its place back as soon as it can be reached (`providers/mind.py`). What a service refuses by name in a request is left out from then on, and not looked up in a table of services (`providers/openai.py`).
 
 **Two hearings, one at a time.** Parakeet reads 25 European languages in a moment and has never seen an Arabic letter. fihrIA-ASR reads Moroccan Darija with French and English words in it, and needs more memory. The user says once what they speak. No sound is read by both, and none is sent anywhere to find out which language it is.
 
 **The end of a sentence is heard, not counted.** A fixed silence is either too short for somebody who thinks or too long for everybody else. A small network (Smart Turn, `voice/ending.py`) says after every pause how much the voice sounded as if it had finished, and NEXUS waits longer the less it did. What comes after the pause belongs to the same sentence, also when NEXUS has begun to think about the first half.
+
+**The voice begins with the first sentence.** An answer is made aloud while it is still being written, one sentence at a time, and the first one is asked to be short. What stands before it is taken out of the way: the line to a service is opened while the user speaks, the models of the voice stay in memory where there is room, and while somebody waits, Windows is asked for the fast cores (`infrastructure/pace.py`), because it gives a program without a window the slow ones.
 
 **George's words become sounds here.** The voice of Kokoro reads signs for sounds and not letters. The library that runs the other voices can turn words into them, and leaves out every word that is not in its list: "opened", "backend", "GitHub". So `voice/pronounce.py` does it: the list first, then its endings and compounds, the names of programs, figures and short forms, and the spelling for the rest. No word is ever left out.
 
@@ -172,6 +174,8 @@ stateDiagram-v2
 **The day is asked for, never announced.** Mail, calendar, weather and the briefing are looked up when somebody asks and at no other time. There is no check in the background, no badge with a number and no greeting with news. Whoever wants the briefing every morning says so once, and has made an automation.
 
 **Permission is given to a fingerprint.** It covers the tool, its exact parameters and what it touches. If a manifest or a link changes between the question and the action, the fingerprint no longer fits and the step stops.
+
+**“Type it in the search bar” is a search.** Whoever says that wants to see what is found. So NEXUS opens the page of results of the site that was named, that was just opened, or that the browser in front shows by its title (`domain/language/searching.py`, `tools/pages.py`), and types nothing. Only the search field of another program is written into.
 
 **Buttons are read, not seen.** Windows describes buttons and fields to screen readers. NEXUS uses the same description, so it finds “Save” by its name without video, and works without a graphics card.
 
