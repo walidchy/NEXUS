@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  Bell, Command, Copy, FolderGit2, History, MessagesSquare, Minus, Settings2, Smartphone, X,
+  Bell, Command, Copy, FolderGit2, History, MessagesSquare, Minus, PanelLeftClose, PanelLeftOpen, Settings2, Smartphone, X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { api, inTauri } from '@/lib/api'
@@ -8,7 +8,7 @@ import { when } from '@/lib/format'
 import { MOVE, QUICK } from '@/lib/motion'
 import { shell } from '@/lib/shell'
 import type { Mind } from '@/lib/types'
-import { attempt, dismiss, open, type Screen, useStore } from '@/state/store'
+import { attempt, dismiss, open, type Screen, showBar, useStore } from '@/state/store'
 import { Glyph } from './Glyph'
 import { cx, IconButton } from './ui'
 import { MicBadge } from './Voice'
@@ -101,15 +101,26 @@ function thinks(mind: Mind | null): string {
   return `${mind.label}${mind.private ? ', on this computer' : ', in the cloud'}`
 }
 
+/** The bar on top. With the side bar closed nothing of it is seen until somebody points at it or comes there by keyboard,
+ * except what the user has to know: that the screen is being looked at, and that a phone is watching. */
 export function TitleBar() {
-  const { machine, mind, watching, settings, phone } = useStore((state) => state)
+  const { machine, mind, watching, settings, phone, bar, link, firstRun } = useStore((state) => state)
   const phones = phone?.phones.filter((row) => row.connected) ?? []
+  const bare = !bar && link === 'live' && !firstRun
+  const quiet = cx('flex items-center gap-1', bare && 'opacity-0 transition-opacity group-focus-within/top:opacity-100 group-hover/top:opacity-100 [@media(hover:none)]:opacity-100')
   return (
-    <header data-tauri-drag-region className="z-40 flex h-11 shrink-0 items-center justify-between border-b border-line bg-graphite pr-1.5 pl-3.5">
-      <div className="pointer-events-none flex items-center gap-2.5">
-        <Glyph size={20} />
-        <span className="wide text-note font-semibold tracking-wide">NEXUS</span>
-        {machine && <span className="ml-2 text-meta text-faint max-sm:hidden">{machine.host}</span>}
+    <header data-tauri-drag-region className={cx('group/top z-40 flex h-11 shrink-0 items-center justify-between border-b pr-1.5 pl-2', bare ? 'border-transparent' : 'border-line bg-graphite')}>
+      <div className={quiet}>
+        {link === 'live' && !firstRun && (
+          <IconButton icon={bar ? PanelLeftClose : PanelLeftOpen} label={`${bar ? 'Close' : 'Open'} the side bar (Ctrl B)`} aria-expanded={bar} onClick={() => showBar(!bar)} />
+        )}
+        {!bare && (
+          <div className="pointer-events-none ml-1 flex items-center gap-2.5">
+            <Glyph size={20} />
+            <span className="wide text-note font-semibold tracking-wide">NEXUS</span>
+            {machine && <span className="ml-2 text-meta text-faint max-sm:hidden">{machine.host}</span>}
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-1">
         {watching && <span className="mr-2 flex items-center gap-2 text-note text-amber"><span className="size-2 rounded-full bg-amber" aria-hidden />Looking at the screen</span>}
@@ -118,20 +129,22 @@ export function TitleBar() {
             <Smartphone size={14} aria-hidden />{phones.length === 1 ? `${phones[0]?.name} is watching` : `${phones.length} phones are watching`}
           </button>
         )}
-        {settings?.desktop_control && <span className="mr-2 text-note text-soft max-sm:hidden">Desktop control is on</span>}
-        <button type="button" onClick={() => open('settings', 'model')} className="mr-1 flex h-7 items-center gap-2 rounded-control px-2 text-note text-soft hover:bg-raised hover:text-ink">
-          <span className={cx('size-1.5 rounded-full', mind?.resting ? 'bg-amber' : mind?.ready ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />
-          {thinks(mind)}
-        </button>
-        <MicBadge />
-        <Notices />
-        {inTauri && (
-          <>
-            <IconButton icon={Minus} size={16} label="Minimise" onClick={() => void shell.minimise()} />
-            <IconButton icon={Copy} size={14} label="Resize" onClick={() => void shell.maximise()} />
-            <IconButton icon={X} size={16} label="Close to the tray" onClick={() => void shell.close()} className="hover:bg-red hover:text-void" />
-          </>
-        )}
+        <div className={quiet}>
+          {settings?.desktop_control && <span className="mr-2 text-note text-soft max-sm:hidden">Desktop control is on</span>}
+          <button type="button" onClick={() => open('settings', 'model')} className="mr-1 flex h-7 items-center gap-2 rounded-control px-2 text-note text-soft hover:bg-raised hover:text-ink">
+            <span className={cx('size-1.5 rounded-full', mind?.resting ? 'bg-amber' : mind?.ready ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />
+            {thinks(mind)}
+          </button>
+          <MicBadge />
+          <Notices />
+          {inTauri && (
+            <>
+              <IconButton icon={Minus} size={16} label="Minimise" onClick={() => void shell.minimise()} />
+              <IconButton icon={Copy} size={14} label="Resize" onClick={() => void shell.maximise()} />
+              <IconButton icon={X} size={16} label="Close to the tray" onClick={() => void shell.close()} className="hover:bg-red hover:text-void" />
+            </>
+          )}
+        </div>
       </div>
     </header>
   )
