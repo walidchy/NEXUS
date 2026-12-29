@@ -9,13 +9,15 @@ import re
 import secrets as random
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 from urllib.parse import urlsplit
 
 from ical.calendar import Calendar
 
+from nexus.domain.language.sounds import bones
+from nexus.domain.language.text import keys
 from nexus.infrastructure import weather
 from nexus.infrastructure.calendars import CalendarError, Event, between, parsed
 from nexus.infrastructure.mailbox import Letter, Mailbox, MailboxError, Server, Wanted, server_of
@@ -26,6 +28,8 @@ from nexus.settings import SettingsStore
 # A calendar of many years is a large file. It is fetched once for one answer, which may look into it several times.
 _FEED_BYTES, _FEED_SECONDS = 25_000_000, 60.0
 _WRITERS_SECONDS = 600.0
+# How many e-mails are read out in a row to whoever says “read them”: as many as were named.
+_MOST_ALOUD = 3
 _MOST_CALENDARS = 6
 # Where the user finds what the window asks for. The window names one of these, and never an address of its own.
 PAGES = {
@@ -128,6 +132,11 @@ class Day:
     async def letters(self, wanted: Wanted, most: int) -> tuple[int, list[Numbered]]:
         """How many there are, and the newest of them, each with its number."""
         count, numbered = await self._look(wanted, most)
+        for address in await self._spelled(wanted.who) if wanted.who and not count else ():
+            # « أحمد » writes his own name in other letters, and a name that was heard is spelled as it sounds.
+            count, numbered = await self._look(replace(wanted, who=address), most)
+            if count:
+                break
         self._listed = [entry.number for entry in numbered] or self._listed
         self.at_hand = numbered[0].number if len(numbered) == 1 else self.at_hand
         return count, numbered
@@ -135,6 +144,11 @@ class Day:
     async def _look(self, wanted: Wanted, most: int) -> tuple[int, list[Numbered]]:
         count, found = await asyncio.to_thread(self._box().look, wanted, most)
         return count, [Numbered(self._number(letter), letter) for letter in found]
+
+    @property
+    def was_asked_for_mail(self) -> bool:
+        """Whether some of it was named since NEXUS was started: “what does he want?” is about that."""
+        return bool(self._listed)
 
     def known(self, number: int) -> Letter | None:
         """A message that was listed, as it was listed."""
@@ -150,18 +164,29 @@ class Day:
             self._writers = time.monotonic(), kept
         return kept
 
+    async def knows(self, address: str) -> bool:
+        """Whether this address is one that somebody in the mailbox has."""
+        address = address.casefold()
+        seen = {one.casefold() for letter in self._seen.values() for one in (letter.address, *letter.to)}
+        return address in seen or any(address == other.casefold() for _, other in await self.writers())
+
+    async def _spelled(self, who: str) -> list[str]:
+        """The addresses of those whose name sounds like this one."""
+        return [address for name, address in await self.writers() if called(who, name, address)][:_MOST_ALOUD]
+
     async def last_from(self, who: str) -> int:
         """The number of the last message from or to somebody of this name. 0 where there is none."""
-        words = who.casefold().split()
-        if not words:
+        if not who.strip():
             return 0
         mine, people = self.address.casefold(), dict[str, Numbered]()
-        for entry in (await self._look(Wanted(who=who), 12))[1]:
+        _, found = await self._look(Wanted(who=who), 12)
+        for address in [] if found else await self._spelled(who):
+            found += (await self._look(Wanted(who=address), 1))[1]
+        for entry in found:
             letter = entry.letter
             sent = letter.address.casefold() == mine
             address = next(iter(letter.to), "") if sent else letter.address
-            name = address if sent else f"{letter.sender} {address}"
-            if all(word in name.casefold() for word in words):
+            if called(who, "" if sent else letter.sender, address):
                 people.setdefault(address.casefold(), entry)
         # The same person may write from two places: then it is the last one.
         names = {entry.letter.sender.casefold() for entry in people.values() if entry.letter.address.casefold() != mine}
@@ -171,14 +196,15 @@ class Day:
             raise MailboxError(f"More than one person is called “{who}”: {listed}. Ask the user which one.")
         return next((entry.number for entry in people.values()), 0)
 
-    def number_of(self, which: str) -> int:
-        """The number of one of those that were named last: “1” for the first, “-1” for the last, or who wrote it."""
-        if re.fullmatch(r"-?\d+", which):
-            at = int(which)
-            return self._listed[at - (at > 0)] if -len(self._listed) <= at <= len(self._listed) and at else 0
-        said = which.casefold()
-        writers = ((n, f"{self._seen[n].sender} {self._seen[n].address}".casefold()) for n in self._listed)
-        return next((number for number, writer in writers if said in writer), 0)
+    def numbers_of(self, which: str | None) -> list[int]:
+        """The numbers of those that were named last: of the first (“1”), of the last (“-1”), of the few that were said
+        (“all”), or of the one that somebody of this name wrote. 0 where there is no such one."""
+        if which == "all":
+            return self._listed[:_MOST_ALOUD] or [0]
+        if which and not re.fullmatch(r"-?\d+", which):
+            return [next((n for n in self._listed if called(which, self._seen[n].sender, self._seen[n].address)), 0)]
+        at = int(which or 1)
+        return [self._listed[at - (at > 0)] if at and -len(self._listed) <= at <= len(self._listed) else 0]
 
     async def letter(self, number: int) -> Letter:
         """One of the messages that were listed, whole."""
@@ -289,6 +315,16 @@ class Day:
         if found is None:
             raise WebError(f"No place called “{name.strip()[:60]}” was found.")
         return found
+
+
+def called(said: str, name: str, address: str) -> bool:
+    """Whether somebody goes by this name: `ahmed` is Ahmed Alami, and so is « أحمد »."""
+    whole = f"{name} {address}".casefold()
+    if all(word in whole for word in said.casefold().split()):
+        return bool(said.strip())
+    sounds = {bones(word) for word in keys(name)}
+    meant = [bones(word) for word in keys(said)]
+    return bool(meant) and all(len(word) > 1 and word in sounds for word in meant)
 
 
 def _mail_key(address: str, server: str) -> str:

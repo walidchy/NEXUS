@@ -1,4 +1,4 @@
-"""Closing a program: the way its own button does, or by force when the user says so."""
+"""Closing a program: the way its own button does, or by force when the user says so. A website is closed in the browser."""
 
 import asyncio
 import contextlib
@@ -8,8 +8,8 @@ from dataclasses import dataclass
 import psutil
 
 from nexus.application.say import say
-from nexus.domain.language.known import PROGRAMS, Program, program_of
-from nexus.domain.language.names import Named, Names
+from nexus.domain.language.known import PROGRAMS, Program, Site, program_of, site
+from nexus.domain.language.names import SITE_NAMES, Named, Names, names_of
 from nexus.domain.language.text import fold, keys
 from nexus.domain.language.types import Kind, Language
 from nexus.domain.plan import Evidence, Risk
@@ -17,6 +17,7 @@ from nexus.infrastructure.hands import HandsError, Window
 from nexus.security.policy import Scope
 from nexus.tools.apps import installed
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
+from nexus.tools.pages import is_browser, site_of
 
 # Ending these takes the session or the whole system down with them.
 PROTECTED = frozenset(
@@ -63,6 +64,7 @@ class _Running:
     name: str
     titles: frozenset[str]
     files: tuple[str, ...]
+    said: str = ""
 
 
 class CloseParams(Params):
@@ -77,8 +79,9 @@ class AppClose(Tool[CloseParams]):
     instant = True
     risk = Risk.LOW
     summary = (
-        "Close a program that is running, like chrome or word, the way its own button does. It may ask the user to save "
-        "first. `force` ends it at once and loses unsaved work: only when the user says so."
+        "Close a program that is running, like chrome or word, the way its own button does, or a website that is open, like "
+        "youtube. A program may ask the user to save first. `force` ends it at once and loses unsaved work: only when the "
+        "user says so."
     )
     params = CloseParams
     limit = 20.0
@@ -122,6 +125,8 @@ class AppClose(Tool[CloseParams]):
             open_still = await self._left(windows, box)
         except HandsError as error:
             raise ToolError(str(error)) from error
+        if not windows and (where := _site(program.said)):
+            return await self._close_page(where, box)
         if not windows:
             if await asyncio.to_thread(_processes_of, program, box):
                 raise ToolError(
@@ -140,6 +145,49 @@ class AppClose(Tool[CloseParams]):
             facts=[Fact(key="fact.closed", values={"name": program.name})],
             data={"open_still": False},
         )
+
+    async def _close_page(self, where: Site, box: Toolbox) -> Outcome:
+        """The tab of a browser that shows this site: the one in front of its window, or one behind it."""
+        try:
+            window = await asyncio.to_thread(_page_of, where, box) or await self._brought_forward(where, box)
+            if window is None:
+                raise ToolError(f"{where.name} is not open.")
+            await asyncio.to_thread(box.hands.show, window.id, "focus")  # it may lie small at the bottom of the screen
+            await asyncio.to_thread(box.hands.keys, window.id, "ctrl+w")
+            open_still, until = True, time.monotonic() + _PATIENCE
+            while open_still and time.monotonic() < until:
+                now = next((one for one in await asyncio.to_thread(box.hands.windows) if one.id == window.id), None)
+                open_still = now is not None and now.title == window.title
+                await asyncio.sleep(0.1 * open_still)
+        except HandsError as error:
+            raise ToolError(str(error)) from error
+        name = "fact.still_open" if open_still else "fact.closed"
+        return Outcome(
+            summary=f"{where.name} is still open" if open_still else f"Closed {where.name}",
+            facts=[Fact(key=name, values={"name": where.name})],
+            data={"open_still": open_still},
+        )
+
+    @staticmethod
+    async def _brought_forward(where: Site, box: Toolbox) -> Window | None:
+        """A site behind the one that a window shows is only seen in the names of its tabs. Every browser goes to a tab by its
+        number. Told to select it through the accessibility layer, Edge said yes and did nothing."""
+        for window in filter(is_browser, await asyncio.to_thread(box.hands.windows)):
+            tabs = [one for one in await asyncio.to_thread(box.hands.controls, window.id) if one.role == "tab"]
+            for tab in (one for one in tabs if site_of(one.name) == where):
+                beside = [one for one in tabs if one.top == tab.top] if len(tabs) > 1 else tabs
+                beside = beside if len(beside) > 1 else [one for one in tabs if one.left == tab.left]
+                number = sorted(beside, key=lambda one: (one.top, one.left)).index(tab) + 1
+                await asyncio.to_thread(box.hands.show, window.id, "focus")
+                await asyncio.to_thread(box.hands.keys, window.id, f"ctrl+{min(number, 8)}")
+                for _ in range(number - 8):
+                    await asyncio.to_thread(box.hands.keys, window.id, "ctrl+tab")
+                until = time.monotonic() + _PATIENCE
+                while time.monotonic() < until:
+                    if found := await asyncio.to_thread(_page_of, where, box):
+                        return found
+                    await asyncio.sleep(0.1)
+        return None
 
     @staticmethod
     async def _left(asked: list[Window], box: Toolbox) -> bool:
@@ -188,8 +236,18 @@ def _running(said: str, box: Toolbox) -> _Running:
     own = app.file if app and not (known and known.role == "shell") else ""
     names = {said, *((app.name,) if app else ()), *((known.name, *known.also) if known else ())}
     files = dict.fromkeys(_stem(file) for file in (*(known.files if known else ()), own, said) if file)
-    name = app.name if app else known.name if known else said
-    return _Running(name, frozenset(fold(called) for called in names), tuple(files))
+    where = None if app or known else _site(said)
+    name = app.name if app else known.name if known else where.name if where else said
+    return _Running(name, frozenset(fold(called) for called in names), tuple(files), said)
+
+
+def _site(said: str) -> Site | None:
+    found = names_of(SITE_NAMES).matches(list(keys(said)))
+    return site(found[0].named.id) if found and found[0].score >= 90 else None
+
+
+def _page_of(where: Site, box: Toolbox) -> Window | None:
+    return next((one for one in box.hands.windows() if is_browser(one) and site_of(one.title) == where), None)
 
 
 def _known(said: str) -> Program | None:

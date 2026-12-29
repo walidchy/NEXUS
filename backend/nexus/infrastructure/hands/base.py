@@ -10,7 +10,6 @@ from abc import ABC, abstractmethod
 from collections.abc import Collection
 from contextvars import ContextVar
 from dataclasses import dataclass
-from pathlib import Path
 from typing import ClassVar
 
 from rapidfuzz import fuzz
@@ -31,6 +30,15 @@ class Window:
     id: int
     title: str
     app: str
+
+
+@dataclass(frozen=True, slots=True)
+class Worked:
+    """The window that a task was at work in, what the program is called, and the request in the words of the user."""
+
+    window: Window
+    program: str
+    asked: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +99,8 @@ class Hands(ABC):
     reach: ClassVar[bool] = True
     # How long a window takes to answer, next to a real one. A pretend one answers at once.
     pace: ClassVar[float] = 1.0
+    # Where a task was last at work, for the request after it: “add milk to it”.
+    worked_in: Worked | None = None
 
     @abstractmethod
     def windows(self) -> list[Window]:
@@ -138,11 +148,6 @@ class Hands(ABC):
     @abstractmethod
     def pointer(self) -> tuple[int, int]:
         """Where the mouse is. If the user moves it, NEXUS lets go."""
-
-    def folder(self, name: str, home: Path) -> Path | None:
-        """Where the system has the `Desktop` of the user whose folder this is, when it knows better than the name. With
-        OneDrive, the desktop on the screen is another folder than the one in the folder of the user."""
-        return None
 
     def interrupted(self) -> bool:
         """Whether to let go at once: the task was stopped, or the user holds Escape down."""

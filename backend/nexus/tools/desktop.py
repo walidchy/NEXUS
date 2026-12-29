@@ -240,27 +240,35 @@ class DesktopWindow(_DesktopTool[MotionParams]):
         )
 
 
-class DesktopClose(_DesktopTool[WindowParams]):
+class CloseWindowParams(WindowParams):
+    tab: bool = False
+
+
+class DesktopClose(_DesktopTool[CloseWindowParams]):
     name = "desktop.close"
-    summary = "Close a window the way its own button does. The application may still ask to save."
-    params = WindowParams
+    summary = (
+        "Close a window the way its own button does, or only the tab in front. The application may still ask to save."
+    )
+    params = CloseWindowParams
 
-    def title(self, params: WindowParams, box: Toolbox, language: Language) -> str:
-        return say(self.name, language, app=params.app)
+    def title(self, params: CloseWindowParams, box: Toolbox, language: Language) -> str:
+        return say("desktop.close_tab" if params.tab else self.name, language, app=params.app)
 
-    async def run(self, params: WindowParams, box: Toolbox) -> Outcome:
+    async def run(self, params: CloseWindowParams, box: Toolbox) -> Outcome:
+        if params.tab:
+            await do(box, lambda: box.hands.keys(params.window, "ctrl+w"))
+            return Outcome(summary=f"Closed the tab in front in {params.app}")
         await do(box, lambda: box.hands.close(params.window))
         return Outcome(summary=f"Asked {params.app} to close")
 
-    async def verify(self, params: WindowParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
+    async def verify(self, params: CloseWindowParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
         await asyncio.sleep(0.6)
         left: list[Window] = await asyncio.to_thread(box.hands.windows)
-        gone = all(window.id != params.window for window in left)
+        # Another tab gives the window another title.
+        gone = all(window.id != params.window or (params.tab and window.title != params.title) for window in left)
+        what = "The tab" if params.tab else "The window"
         return [
-            Evidence(
-                ok=True,
-                label="The window is closed" if gone else "The application is asking you something first",
-            )
+            Evidence(ok=True, label=f"{what} is closed" if gone else "The application is asking you something first")
         ]
 
 

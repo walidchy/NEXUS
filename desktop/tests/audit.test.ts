@@ -42,6 +42,8 @@ describe('the sealed log, in words', () => {
     expect(told('phone.paired', { phone: 'p1', name: 'Walid’s iPhone', address: '192.168.1.20' })).toBe('Walid’s iPhone')
     expect(told('phone.allowed', { phone: 'p1', name: 'Walid’s iPhone', may: ['see', 'order'] })).toBe('Walid’s iPhone may give orders')
     expect(told('phone.allowed', { phone: 'p1', name: 'Walid’s iPhone', may: ['see'] })).toBe('Walid’s iPhone may only watch')
+    expect(told('phone.allowed', { phone: 'p1', name: 'Walid’s iPhone', may: ['see', 'order', 'power', 'files'] })).toBe('Walid’s iPhone may give orders, switch this computer off, and exchange files')
+    expect(told('phone.file', { phone: 'p1', name: 'Walid’s iPhone', file: 'photo.jpg', size: 12 })).toBe('photo.jpg, Walid’s iPhone')
     expect(told('phone.order', { phone: 'p1', name: 'Walid’s iPhone', request: 'start the shop' })).toBe('start the shop')
     expect(told('update.installed', { from: '0.3.0', to: '0.4.0', sha256: 'abc' })).toBe('0.3.0 to 0.4.0')
     expect(told('settings.vision', { enabled: false })).toBe('Turned off')

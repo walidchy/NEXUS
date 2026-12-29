@@ -82,6 +82,9 @@ def other_clock(sound: Wave, apart: float) -> Wave:
     )
 
 
+_HUM = 0.001  # of the microphone itself
+
+
 class Air:
     """What reaches the microphone: the person, the loudspeaker, both as the room answers them, and a hum."""
 
@@ -90,15 +93,20 @@ class Air:
         self._person, self._laptop = response(room, "person"), response(room, "laptop")
         self.person, self.played = np.zeros((2, seconds * RATE), np.float32)
         self.at = 0
-        self._hum = np.random.default_rng(seed)
+        self._hum, self._other_hum = np.random.default_rng(seed), np.random.default_rng(seed + 1)
 
     def add(self, into: Wave, sound: Wave, at: int) -> None:
         into[at : at + len(sound)] += sound[: max(0, len(into) - at)]
 
+    def heard(self, sound: Wave) -> Wave:
+        """Something the person says, as it reaches the microphone when nothing else is to be heard."""
+        there = through(sound, self._person)
+        return np.asarray(there + self._other_hum.normal(0, _HUM, len(there)), np.float32)
+
     def block(self) -> Pcm:
         mixed = self._answered(self.person, self._person) + self._answered(self.played, self._laptop)
         self.at += BLOCK
-        mixed = mixed + self._hum.normal(0, 0.001, BLOCK)
+        mixed = mixed + self._hum.normal(0, _HUM, BLOCK)
         return np.clip(np.round(mixed * 32768), -32768, 32767).astype(np.int16)
 
     def _answered(self, sound: Wave, room: Wave) -> Wave:

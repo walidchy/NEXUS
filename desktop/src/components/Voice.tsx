@@ -3,10 +3,10 @@ import { AudioLines, Ear, Mic, MicOff, Moon, TriangleAlert, Volume2 } from 'luci
 import { useEffect, useRef, useState } from 'react'
 import { BANDS, levels } from '@/lib/levels'
 import { QUICK } from '@/lib/motion'
-import type { Assistant, VoiceMode, WakePhrase } from '@/lib/types'
-import { callNexus, handsFreeAsked, isAwake, mute, rememberAsked } from '@/lib/voice'
+import type { Assistant, Lesson, VoiceMode, WakePhrase } from '@/lib/types'
+import { callNexus, forgetVoice, isAwake, learnVoice, mute, rememberAsked, wasAsked } from '@/lib/voice'
 import { change, open, useStore } from '@/state/store'
-import { cx } from './ui'
+import { Button, cx } from './ui'
 
 export const PHRASES: Record<WakePhrase, string> = { hey_jarvis: 'Hey Jarvis', wake_up_jarvis: 'Wake up Jarvis', fi9_jarvis: 'Fi9 Jarvis', hey_nexus: 'Hey Nexus' }
 
@@ -81,22 +81,72 @@ export function MicBadge() {
   )
 }
 
+const LESSON: Record<Lesson['state'], string> = { getting: 'Getting the part that tells voices apart. That is done once', listening: 'Read this aloud', reading: 'Comparing' }
+
+/** The sentence that is to be read aloud now. */
+function ReadAloud({ lesson, className }: { lesson: Lesson; className?: string }) {
+  return (
+    <div className={className} role="status" aria-live="polite" data-lesson={lesson.state}>
+      <div className="flex items-center gap-3 text-note">
+        <Wave from={levels.heard} className={lesson.state === 'listening' ? 'text-cyan' : 'text-line-strong'} />
+        <span className="shrink-0 text-cyan">{LESSON[lesson.state]}</span>
+        {lesson.state !== 'getting' && <span className="num shrink-0 text-soft">{lesson.step} of {lesson.of}</span>}
+        <button type="button" onClick={() => void forgetVoice()} className="press pointer-events-auto ml-auto shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Stop</button>
+      </div>
+      {lesson.sentence && <p className="mt-1.5 text-body font-medium text-ink">“{lesson.sentence}”</p>}
+      {lesson.problem && <p className="mt-1 text-note text-amber">{lesson.problem}</p>}
+    </div>
+  )
+}
+
+/** In Settings: let NEXUS learn the voice it belongs to, and forget it with one click. */
+export function MyVoice() {
+  const assistant = useStore((state) => state.assistant)
+  const ready = useStore((state) => Boolean(state.voice?.native && state.voice.ears && state.settings?.voice.microphone))
+  if (assistant?.lesson) return <ReadAloud lesson={assistant.lesson} className="py-3.5" />
+  const known = Boolean(assistant?.knows_you)
+  return (
+    <div className="flex items-start justify-between gap-8 py-3.5">
+      <div className="min-w-0">
+        <p className="text-body font-medium">{known ? 'NEXUS knows your voice' : 'Learn my voice'}</p>
+        <p className="mt-1 max-w-read text-note text-pretty text-soft">
+          {known ? 'It hears you more surely, and a television less. Others can still call it. Your voice is never a permission: what NEXUS asks before it does it, it asks everybody.' : 'Read three sentences aloud, and it hears you more surely, and a television less. Only numbers that tell your voice from others are kept, in one file on this computer, and one click removes them.'}
+        </p>
+        {!known && assistant?.problem && ready && <p className="mt-1 text-note text-amber">{assistant.problem}</p>}
+      </div>
+      {known ? <Button small onClick={() => void forgetVoice()}>Forget my voice</Button> : <Button small disabled={!ready} onClick={() => void learnVoice()}>Learn my voice</Button>}
+    </div>
+  )
+}
+
 /** What NEXUS hears and says while it is awake, above the line to write on. `brief` leaves the words to whoever shows them. */
 export function VoiceLine({ brief = false }: { brief?: boolean }) {
   const assistant = useStore((state) => state.assistant)
   const voice = useStore((state) => state.settings?.voice)
   const native = useStore((state) => Boolean(state.voice?.native))
-  const [asked, setAsked] = useState(handsFreeAsked)
+  const ears = useStore((state) => Boolean(state.voice?.ears))
+  const [asked, setAsked] = useState(() => wasAsked('handsfree'))
+  const [offered, setOffered] = useState(() => wasAsked('learn'))
+  const [called, setCalled] = useState(false)
   const awake = isAwake(assistant)
+  // Whoever has called it once knows what it is about.
+  if (awake && assistant?.by === 'phrase' && !called) setCalled(true)
   const resting = assistant?.mode === 'sleeping'
   const said = assistant?.mode === 'speaking'
   // Asked once, here, in so many words: the first run does not ask for the microphone.
   const invited = Boolean(native && assistant?.mode === 'off' && voice && !voice.microphone && !asked)
+  const offers = !brief && native && ears && resting && called && !offered && assistant.knows_you === false
   const answer = (yes: boolean): void => {
-    rememberAsked()
+    rememberAsked('handsfree')
     setAsked(true)
     if (yes) void change({ voice: { microphone: true, wake_word: true, claps: true } })
   }
+  const learn = (yes: boolean): void => {
+    rememberAsked('learn')
+    setOffered(true)
+    if (yes) void learnVoice()
+  }
+  if (assistant?.lesson) return brief ? null : <ReadAloud lesson={assistant.lesson} className="mb-2 px-2" />
   return (
     <AnimatePresence initial={false}>
       {assistant && invited && (
@@ -107,7 +157,15 @@ export function VoiceLine({ brief = false }: { brief?: boolean }) {
           <button type="button" onClick={() => answer(false)} className="press shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Not now</button>
         </motion.div>
       )}
-      {assistant && !invited && (awake || resting || assistant.mode === 'error') && (
+      {assistant && offers && (
+        <motion.div key="offered" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={QUICK} className="pointer-events-auto mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 text-note" role="group" aria-label="Learn my voice" data-voice-line="offered">
+          <AudioLines size={15} className="shrink-0 text-cyan" aria-hidden />
+          <span className="min-w-0 flex-1 basis-80 text-soft">Shall NEXUS learn your voice? You read three sentences aloud. It then hears you more surely, and a television less. What it learns stays on this computer, and one click in Settings removes it.</span>
+          <button type="button" onClick={() => learn(true)} className="press chosen shrink-0 rounded-control border px-2.5 py-1 text-note text-ink hover:bg-cyan/15">Learn my voice</button>
+          <button type="button" onClick={() => learn(false)} className="press shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Not now</button>
+        </motion.div>
+      )}
+      {assistant && !invited && !offers && (awake || resting || assistant.mode === 'error') && (
         <motion.div
           key={awake ? 'awake' : assistant.mode}
           initial={{ opacity: 0, y: 8 }}

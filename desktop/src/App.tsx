@@ -4,11 +4,12 @@ import { Boundary } from '@/components/Boundary'
 import { Rail, TitleBar, Toasts } from '@/components/Frame'
 import { Loading } from '@/components/ui'
 import { useStill } from '@/lib/motion'
+import { shell } from '@/lib/shell'
 import { hush, hushVoice, listen, useVoice, voiceAnswer } from '@/lib/voice'
 import { Boot, Recovery } from '@/screens/Boot'
 import { Center } from '@/screens/Center'
 import { Welcome } from '@/screens/Welcome'
-import { enterImmersive, followAddress, type Screen, start, stop, stopEverything, useStore } from '@/state/store'
+import { enterImmersive, followAddress, open, type Screen, showBar, start, stop, stopEverything, useStore } from '@/state/store'
 
 const pages: Record<Exclude<Screen, 'center'>, ReturnType<typeof lazy>> = {
   conversation: lazy(() => import('@/screens/Conversation')),
@@ -32,6 +33,12 @@ function useKeys(): void {
         hushVoice()
         if (useVoice.getState().mode === 'push') hush()
         else if (useStore.getState().immersive) enterImmersive(false)
+      } else if (event.key.toLowerCase() === 'b' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey) {
+        event.preventDefault()
+        showBar(!useStore.getState().bar)
+      } else if (event.key === 'F11') {
+        event.preventDefault()
+        enterImmersive(!useStore.getState().immersive)
       } else if (event.key.toLowerCase() === 'f' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
         enterImmersive(!useStore.getState().immersive)
       }
@@ -61,7 +68,7 @@ function useWakeWord(): void {
 }
 
 export function App() {
-  const { link, screen, immersive, firstRun } = useStore((state) => state)
+  const { link, screen, immersive, bar, firstRun } = useStore((state) => state)
   const still = useStill()
   useKeys()
   useWakeWord()
@@ -69,6 +76,11 @@ export function App() {
   useEffect(() => {
     void start()
     return stop
+  }, [])
+  useEffect(() => {
+    // Called by voice, the window comes with the page that shows what is heard and said, whatever was open in it.
+    const off = shell.on('front', () => open('center'))
+    return () => void off.then((end) => end())
   }, [])
   useEffect(() => {
     document.documentElement.dataset['motion'] = still ? 'reduced' : 'full'
@@ -88,7 +100,7 @@ export function App() {
     <div className="flex h-full flex-col">
       {!immersive && <TitleBar />}
       <div className="flex min-h-0 flex-1">
-        {live && !immersive && !firstRun && <Rail />}
+        {live && !immersive && bar && !firstRun && <Rail />}
         <main className="relative min-w-0 flex-1">
           {link === 'starting' ? (
             <Boot />

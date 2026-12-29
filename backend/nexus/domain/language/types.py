@@ -33,6 +33,7 @@ class Verb(StrEnum):
     RECALL = "recall"
     REVIEW = "review"
     REMIND = "remind"
+    UNREMIND = "unremind"  # a reminder is taken back
     UNDO = "undo"
     REPEAT = "repeat"
     CANCEL = "cancel"
@@ -46,10 +47,12 @@ class Verb(StrEnum):
     MEDIA = "media"  # what plays right now: pause it, skip it
     VOLUME = "volume"
     POWER = "power"  # the computer itself: shut down, restart, sleep, lock
+    SWITCH = "switch"  # its colours, its radios, how bright the screen is
     LOOK = "look"  # what is on the screen
     MAIL = "mail"  # what came by e-mail
     AGENDA = "agenda"  # what is planned
     WEATHER = "weather"
+    RECKON = "reckon"  # a sum, or the days until a date
     ALLOW = "allow"  # a switch of NEXUS that the user turns on in so many words
     ABOUT = "about"  # NEXUS itself: its model, its microphone, its version
     REST = "rest"
@@ -88,6 +91,8 @@ class Goal(Model):
     text: str | None = None
     destination: str | None = None
     minutes: float | None = None
+    # What is planned and comes after it: “remind me an hour before the exam”.
+    before: str | None = None
     # The program to do it with: "open YouTube in Firefox".
     using: Target | None = None
     source: str = ""
@@ -121,9 +126,11 @@ class Unclear(Model):
 
 
 class Schedule(Model):
-    """Fixed times on chosen days, or a steady interval."""
+    """Fixed times on chosen days, a steady interval, or once on one day."""
 
     kind: Literal["schedule"] = "schedule"
+    # The one day of “open Spotify tomorrow at 8”. It is over after that.
+    on: str = Field(default="", pattern=r"^$|^\d{4}-\d{2}-\d{2}$")
     days: tuple[int, ...] = (0, 1, 2, 3, 4, 5, 6)
     at: tuple[str, ...] = ()
     every_minutes: int | None = Field(default=None, ge=1, le=24 * 60)
@@ -148,6 +155,8 @@ class Understanding(Model):
     goals: tuple[Goal, ...] = ()
     unclear: tuple[Unclear, ...] = ()
     trigger: Trigger | None = None
+    # So many orders were made one: “open Chrome and go to YouTube” is one page in that browser.
+    merged: int = 0
     # Words with a meaning that no rule used. With any of them, the reading may miss the point.
     doubt: tuple[str, ...] = ()
     # "Don't open it": what must not be done.

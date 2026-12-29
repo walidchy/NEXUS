@@ -4,6 +4,7 @@ Each goes through the door Windows has for it, and none of them needs an adminis
 read back, so that whoever asked is told what is and not what was sent.
 """
 
+import contextlib
 import ctypes
 import subprocess
 import sys
@@ -37,16 +38,23 @@ $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) (
   [System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
 $radio = $radios | Where-Object { $_.Kind -eq '%(kind)s' } | Select-Object -First 1
 if (-not $radio) { 'none'; exit 0 }
+$before = "$($radio.State)"
 $null = Await ($radio.SetStateAsync('%(state)s')) $status
-"$($radio.State)"
+"$before $($radio.State)"
 """
+# `%s` is a number, or `$before + 20`.
 _BRIGHTNESS = """
 $screens = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction SilentlyContinue
 if (-not $screens) { 'none'; exit 0 }
+function Get-Level {
+  [int](Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness }
+$before = Get-Level
+$wanted = [Math]::Max(0, [Math]::Min(100, %s))
 $screens | ForEach-Object {
-  $null = Invoke-CimMethod -InputObject $_ -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = [byte]%d } }
+  $null = Invoke-CimMethod -InputObject $_ -MethodName WmiSetBrightness -Arguments @{
+    Timeout = [uint32]1; Brightness = [byte]$wanted } }
 Start-Sleep -Milliseconds 400
-"$((Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness)"
+"$before $wanted $(Get-Level)"
 """
 
 
@@ -67,9 +75,13 @@ def _powershell(script: str) -> str:
     return said[-1].strip()
 
 
-def set_shade(light: bool) -> bool:
-    """The colours of Windows and of the programs that follow it. Says whether they are what was asked for."""
+def set_shade(light: bool) -> tuple[bool, bool]:
+    """The colours of Windows and of the programs that follow it. Says whether they were light, and whether they are
+    now what was asked for."""
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _LOOKS, 0, winreg.KEY_SET_VALUE | winreg.KEY_READ) as key:
+        was = True  # as long as nobody has chosen
+        with contextlib.suppress(FileNotFoundError):
+            was = bool(winreg.QueryValueEx(key, "AppsUseLightTheme")[0])
         for name in ("AppsUseLightTheme", "SystemUsesLightTheme"):
             winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, int(light))
         kept = winreg.QueryValueEx(key, "AppsUseLightTheme")[0]
@@ -77,31 +89,40 @@ def set_shade(light: bool) -> bool:
     user32.SendMessageTimeoutW(
         _EVERY_WINDOW, _SETTING_CHANGED, 0, ctypes.c_wchar_p("ImmersiveColorSet"), _NOT_IF_HUNG, 200, None
     )
-    return bool(kept == int(light))
+    return was, bool(kept == int(light))
 
 
-def set_wallpaper(picture: Path) -> bool:
-    if not user32.SystemParametersInfoW(_SET_WALLPAPER, 0, ctypes.c_wchar_p(str(picture)), _KEEP_AND_TELL):
-        raise HostError(f"Windows could not show {picture.name}.")
+def wallpaper() -> str:
+    """Where the picture behind the windows is. Nothing, where there is only a colour."""
     shown = ctypes.create_unicode_buffer(1024)
     user32.SystemParametersInfoW(_GET_WALLPAPER, len(shown), shown, 0)
-    return Path(shown.value) == picture
+    return shown.value
 
 
-def set_brightness(percent: int) -> int:
-    said = _powershell(_BRIGHTNESS % percent)
-    if not said.isdigit():
+def set_wallpaper(picture: str) -> bool:
+    if not user32.SystemParametersInfoW(_SET_WALLPAPER, 0, ctypes.c_wchar_p(picture), _KEEP_AND_TELL):
+        raise HostError(f"Windows could not show {Path(picture).name}.")
+    return Path(wallpaper()) == Path(picture)
+
+
+def set_brightness(value: str) -> tuple[int, int, int]:
+    """`50`, or `+20` and `-20` from where it is. Returns what it was, what was asked for, and what it is."""
+    said = _powershell(_BRIGHTNESS % (f"$before {value[0]} {int(value[1:])}" if value[0] in "+-" else int(value)))
+    numbers = said.split()
+    if len(numbers) != 3 or not all(number.isdigit() for number in numbers):
         raise HostError("This screen does not let Windows change its brightness. It has buttons of its own.")
-    return int(said)
+    before, wanted, level = map(int, numbers)
+    return before, wanted, level
 
 
-def set_radio(kind: str, on: bool) -> bool:
-    """`WiFi` or `Bluetooth`. Says whether it is as it was asked for."""
+def set_radio(kind: str, on: bool) -> tuple[bool, bool]:
+    """`WiFi` or `Bluetooth`. Says whether it was on, and whether it is now as it was asked for."""
     state = "On" if on else "Off"
     said = _powershell(_RADIO % {"kind": kind, "state": state})
     if said == "none":
         raise HostError(f"This computer has no {'Wi-Fi' if kind == 'WiFi' else kind} that Windows can switch.")
-    return said == state
+    before, _, now = said.partition(" ")
+    return before == "On", now == state
 
 
 def lock() -> None:

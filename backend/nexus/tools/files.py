@@ -143,7 +143,7 @@ def looked_at(box: Toolbox, said: str) -> Scope:
 
 def _downloaded(box: Toolbox, path: Path) -> bool:
     """Whether a file came from outside: it lies where the browser puts what it fetches."""
-    downloads = box.places.home / "Downloads"
+    downloads = box.places.folders["downloads"]
     return path == downloads or downloads in path.parents
 
 
@@ -466,7 +466,7 @@ class FilesNote(Tool[NoteParams]):
     params = NoteParams
 
     def _path(self, box: Toolbox) -> Path:
-        return box.places.home / "Documents" / "NEXUS" / f"{now().astimezone():%Y-%m-%d}.md"
+        return box.places.folders["documents"] / "NEXUS" / f"{now().astimezone():%Y-%m-%d}.md"
 
     def title(self, params: NoteParams, box: Toolbox, language: Language) -> str:
         return say(self.name, language)

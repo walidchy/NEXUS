@@ -49,7 +49,7 @@ class George:
         folder = self._downloads.path("george")
         options = onnxruntime.SessionOptions()
         # Somebody waits for the first sentence, so up to four cores share it. That lasts as long as the sentence.
-        options.intra_op_num_threads, options.inter_op_num_threads = max(2, min(4, hardware.cores().all)), 1
+        options.intra_op_num_threads, options.inter_op_num_threads = hardware.hands(), 1
         # Threads that wait for the next sentence at full speed keep a processor busy for nothing. Memory that is kept
         # for it is three times what the voice needs.
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")

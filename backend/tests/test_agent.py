@@ -106,7 +106,7 @@ async def test_an_order_for_the_window_in_front_is_carried_out_at_once(
         "write a poem about the sea",
         "kteb liya risala l l'ostad",
         "select the best three photos and put them in a folder",
-        "switch to dark mode",
+        "switch to a darker theme in my editor",
         "click on the first result and summarize it",
     ],
 )
@@ -459,7 +459,7 @@ async def test_a_script_that_wants_pandas_gets_the_table_itself(desk: Desk) -> N
     assert [(call["name"], call["arguments"]) for call in asked] == [
         ("files.read", {"path": "Documents/lis spent.csv"})
     ]
-    assert told.endswith("(NEXUS has added this up: dirhams adds up to 365, on average 182.5.)")
+    assert "(NEXUS has added this up: dirhams adds up to 365, on average 182.5.)" in told
     # One that only writes a table is run, and fails with the reason.
     desk.plays([("code.run", {"code": "import pandas as pd\npd.DataFrame().to_excel('new.xlsx')"})], "It did not work.")
     plan, _ = await desk.ask("make me an empty table new.xlsx with a script, would you")
@@ -468,12 +468,12 @@ async def test_a_script_that_wants_pandas_gets_the_table_itself(desk: Desk) -> N
 
 async def test_days_are_counted_before_a_small_model_is_asked(desk: Desk) -> None:
     desk.plays("It is a while.")
-    await desk.ask("how many days until the first of June?")
+    await desk.ask("how many days until the first of June, and what should I do until then?")
     assert "(NEXUS has counted: from " in desk.model.asked[0][-1]["content"]
     desk.model.asked.clear()
     desk.model.needs_help = False  # type: ignore[misc]
     desk.plays("It is a while.")
-    await desk.ask("how many days until the first of June?")
+    await desk.ask("how many days until the first of June, and what should I do until then?")
     assert "NEXUS has counted" not in desk.model.asked[0][-1]["content"]
 
 
@@ -1245,6 +1245,13 @@ async def test_after_a_search_nexus_itself_asks_for_the_page_to_be_read(desk: De
     assert found.index("<<<end of the text from outside>>>") < found.index("Read the best one with web_fetch")
 
 
+async def test_the_note_about_the_language_is_no_part_of_the_answer(desk: Desk) -> None:
+    """What a small model reads last is “(Answer in French.)”, and a real one ended its answer with it."""
+    desk.plays([("files.list", {"path": "Documents"})], "Il y a deux fichiers. (Répondre en français.)")
+    _, said = await desk.ask("qu'est-ce qu'il y a dans mes documents, en gros ?")
+    assert said == "Il y a deux fichiers."
+
+
 async def test_a_step_that_failed_is_a_reason_to_say_that_it_cannot(desk: Desk) -> None:
     desk.plays([("files.read", {"path": "Documents/none.txt"})], "I cannot open the file: it is not there.")
     _, said = await desk.ask("what does none.txt in my documents say, in one word?")
@@ -1259,6 +1266,18 @@ async def test_a_step_that_failed_is_a_reason_to_say_that_it_cannot(desk: Desk) 
         "Done! I've saved hello.txt.",
         "Le fichier courses.txt a été enregistré sur le bureau.",
         "Your folder has been created on the desktop.",
+        # A real model said this one, and nothing had been put down.
+        "I have scheduled a reminder for you to call Youssef tomorrow at 8:30 AM.",
+        "I will remind you tomorrow at 8:30.",
+        "Your reminder is set for tomorrow at 8:30.",
+        "D'accord, je te rappellerai demain à 8h30.",
+        "Votre rappel est programmé pour demain.",
+        "L'événement a été ajouté à votre agenda.",
+        "I've sent the e-mail to Sara.",
+        "I have sent a message to your landlord about the rent being two days late.",
+        "Dark mode has been turned off.",
+        "I've turned off the Wi-Fi.",
+        "Le mode sombre a été désactivé.",
     ],
 )
 async def test_what_it_says_it_did_without_a_tool_did_not_happen(desk: Desk, said: str) -> None:
@@ -1266,6 +1285,40 @@ async def test_what_it_says_it_did_without_a_tool_did_not_happen(desk: Desk, sai
     plan, answer = await desk.ask("put the word hello in a new file hello.txt on my desktop, would you")
     assert (states(plan), answer) == ([("files.write", "done")], "hello.txt is there.")
     assert "Do this now" in desk.model.asked[1][-1]["content"]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        'Je vais chercher votre CV et le placer dans le dossier "Université".',
+        "I apologize for the confusion. I will put the file back in its original location.",
+        "Sure! Let me check what is in the folder.",
+        "I recommend a look at your papers. You can use the `files_list` tool for this.",
+    ],
+)
+async def test_what_it_is_going_to_do_is_done_and_not_announced(desk: Desk, said: str) -> None:
+    desk.model.needs_help = True
+    desk.plays(said, [("files.list", {"path": "Documents"})], "It is there.")
+    plan, answer = await desk.ask("have a look at my papers and see whether my CV is with them, would you")
+    assert (states(plan), answer) == ([("files.list", "done")], "It is there.")
+    # And after a look at something.
+    desk.plays([("files.list", {"path": "Downloads"})], said, [("files.list", {"path": "Documents"})], "It is there.")
+    plan, answer = await desk.ask("have a look at my papers and see whether my CV is with them, would you")
+    assert len(plan.steps) == 2 and answer == "It is there."
+
+
+async def test_what_it_makes_of_a_text_may_be_announced(desk: Desk) -> None:
+    desk.model.needs_help = True
+    said = "I will make it shorter: The rent comes on the third."
+    desk.plays(said)
+    assert (await desk.ask("make this shorter, would you: the rent will come on the third of the month"))[1] == said
+
+
+@pytest.mark.parametrize("said", ["did you send it?", "est-ce que tu l'as envoyé ?", "wach siftih?"])
+async def test_whoever_asks_whether_it_was_done_may_be_told_so(desk: Desk, said: str) -> None:
+    desk.plays("I have sent the e-mail to Sara.")
+    _, answer = await desk.ask(said)
+    assert answer == "I have sent the e-mail to Sara." and len(desk.model.asked) == 1
 
 
 async def test_it_is_not_repeated_when_it_says_it_did_something_and_did_nothing(desk: Desk) -> None:
@@ -1283,6 +1336,10 @@ async def test_it_is_not_repeated_when_it_says_it_did_something_and_did_nothing(
         "I opened my eyes. The city was silent.",
         "The project was created by Linus Torvalds in 1991, and its first document was a letter.",
         "Le projet Python a été créé par Guido van Rossum.",
+        "The meeting was set for noon. Nobody came.",
+        "L'e-mail a été inventé par Ray Tomlinson.",
+        "The first e-mail was sent in 1971.",
+        "I have written a message for you: “The rent will be two days late.”",
     ],
 )
 async def test_a_letter_or_a_story_may_say_i(desk: Desk, said: str) -> None:
@@ -1423,12 +1480,29 @@ async def test_darija_is_said_in_french_first(asked: str, written: str, french: 
 async def test_only_a_model_on_this_computer_is_given_the_french(desk: Desk) -> None:
     asked, darija = "goul liya nokta", Language.DARIJA
     model = OnTheLaptop("Raconte-moi une blague. »")
-    turn = await desk.nexus.agent._as_asked(model, darija, [], asked, [], spoken=False)
+    turn, _ = await desk.nexus.agent._as_asked(model, darija, [], asked, [], spoken=False)
     assert turn["content"].endswith("\n\nRaconte-moi une blague.") and asked not in turn["content"]
     assert "goul = tell" in model.asked[0][0]["content"] and model.asked[0][0]["content"].endswith(asked)
     # What it could not say in French is given to it as it was written, with the meaning of the words.
-    turn = await desk.nexus.agent._as_asked(OnTheLaptop(f"{asked} »"), darija, [], asked, [], spoken=False)
+    turn, _ = await desk.nexus.agent._as_asked(OnTheLaptop(f"{asked} »"), darija, [], asked, [], spoken=False)
     assert asked in turn["content"] and "goul = tell" in turn["content"]
     larger = ScriptedService()
-    turn = await desk.nexus.agent._as_asked(larger, darija, [], asked, [], spoken=False)
+    turn, _ = await desk.nexus.agent._as_asked(larger, darija, [], asked, [], spoken=False)
     assert turn["content"].endswith(asked) and not larger.asked
+
+
+async def test_a_small_model_is_reminded_of_the_language(desk: Desk) -> None:
+    """« حط فيه السيفي ديالي » was answered with “The CV has been copied to the folder”."""
+    desk.model.needs_help = True
+    look = [("files.list", {"path": "Documents"})]
+    for said, reminded in (
+        ("regarde un peu ce qu'il y a dans mes documents", True),
+        ("have a look at my papers", False),
+    ):
+        desk.plays(look, "Voilà.")
+        await desk.ask(said)
+        assert desk.model.asked[-1][-1]["content"].endswith("(Answer in French.)") is reminded
+    desk.model.needs_help = False
+    desk.plays(look, "Voilà.")
+    await desk.ask("regarde un peu ce qu'il y a dans mes documents")
+    assert "(Answer in French.)" not in desk.model.asked[-1][-1]["content"]

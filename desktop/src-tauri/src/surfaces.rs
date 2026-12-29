@@ -106,7 +106,7 @@ pub fn tell_again(app: &AppHandle) {
 }
 
 pub fn show_main(app: &AppHandle) {
-    apart(app, |app| open_main(app, ""));
+    apart(app, open_main);
 }
 
 pub fn switch_overlay(app: &AppHandle) {
@@ -118,7 +118,8 @@ pub fn summon(app: &AppHandle, view: View) {
         app,
         match view {
             View::Overlay => call_overlay,
-            View::Full => |app| open_main(app, "?immersive"),
+            View::Full => call_main,
+            View::Aside => call_aside,
         },
     );
 }
@@ -141,31 +142,60 @@ pub fn prepare(app: &AppHandle) {
     });
 }
 
-fn open_main(app: &AppHandle, how: &str) -> tauri::Result<()> {
+fn open_main(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window(MAIN) {
         window.unminimize()?;
         appear(&window)?;
-        window.set_focus()?;
-        return if how.is_empty() {
-            Ok(())
-        } else {
-            window.emit("immersive", ())
-        };
+        return window.set_focus();
     }
-    WebviewWindowBuilder::new(
-        app,
-        MAIN,
-        WebviewUrl::App(format!("index.html{how}").into()),
-    )
-    .title("NEXUS")
-    .inner_size(1320.0, 840.0)
-    .min_inner_size(900.0, 620.0)
-    .center()
-    .decorations(false)
-    .background_color(Color(7, 9, 11, 255))
-    .build()?;
+    let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+        .title("NEXUS")
+        .inner_size(1320.0, 840.0)
+        .min_inner_size(900.0, 620.0)
+        .center()
+        .decorations(false)
+        .background_color(Color(7, 9, 11, 255))
+        .build()?;
     tell(app);
-    Ok(())
+    // Called by voice while somebody works in another program, it would open behind that one.
+    window.set_focus()
+}
+
+/// By voice, for whoever chose the whole window: it comes with the page on which NEXUS is seen to hear, and the small
+/// one, which shows the same, goes.
+fn call_main(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(small) = app.get_webview_window(OVERLAY) {
+        vanish(&small)?;
+    }
+    open_main(app)?;
+    app.emit_to(MAIN, "front", ())
+}
+
+/// Whether somebody works in this window. The window itself says no as soon as the page inside it has the keyboard, so
+/// Windows is asked.
+#[cfg(windows)]
+fn in_front(window: &WebviewWindow) -> bool {
+    let front = winsafe::HWND::GetForegroundWindow();
+    window
+        .hwnd()
+        .is_ok_and(|own| front.is_some_and(|front| front.ptr() == own.0))
+}
+
+#[cfg(not(windows))]
+fn in_front(window: &WebviewWindow) -> bool {
+    window.is_focused().unwrap_or(false)
+}
+
+/// An answer, for whoever chose the whole window. It would cover the program that was just opened, so the small one
+/// comes, and none at all where the whole one is in front.
+fn call_aside(app: &AppHandle) -> tauri::Result<()> {
+    if app
+        .get_webview_window(MAIN)
+        .is_some_and(|window| in_front(&window))
+    {
+        return Ok(());
+    }
+    call_overlay(app)
 }
 
 /// A window that floats above the others and has no frame of its own.

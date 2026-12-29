@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from nexus.domain.language.known import PROGRAMS, program_of
-from nexus.infrastructure.hosts.base import Application, Host, HostError
+from nexus.infrastructure.hosts.base import Application, Host, HostError, Turned
 
 log = logging.getLogger(__name__)
 
@@ -174,46 +174,49 @@ class WindowsHost(Host):
         except OSError as error:
             raise HostError("No mail program is set up on this computer.") from error
 
-    async def control(self, action: str, value: str = "") -> tuple[str, bool | None]:
+    async def control(self, action: str, value: str = "") -> Turned:
         if sys.platform != "win32":
             raise HostError("This only works on Windows.")
         return await asyncio.to_thread(self._change, action, value)
 
     @staticmethod
-    def _change(action: str, value: str) -> tuple[str, bool | None]:
+    def _change(action: str, value: str) -> Turned:
         if sys.platform != "win32":
             raise HostError("This only works on Windows.")
         from nexus.infrastructure.hosts import windows_control as windows
 
         match action:
             case "dark mode" | "light mode":
-                return f"{action.capitalize()} is on", windows.set_shade(action == "light mode")
+                light, kept = windows.set_shade(action == "light mode")
+                return Turned(f"{action.capitalize()} is on", kept, ("light mode" if light else "dark mode", ""))
             case "wallpaper":
-                return f"{Path(value).name} is the wallpaper", windows.set_wallpaper(Path(value))
+                before = windows.wallpaper()
+                return Turned(f"{Path(value).name} is the wallpaper", windows.set_wallpaper(value), (action, before))
             case "brightness":
-                level = windows.set_brightness(int(value))
-                return f"The brightness is {level}%", abs(level - int(value)) <= 5
+                was, wanted, level = windows.set_brightness(value)
+                return Turned(f"The brightness is {level}%", abs(level - wanted) <= 5, (action, str(was)), level)
             case "wifi on" | "wifi off" | "bluetooth on" | "bluetooth off":
                 kind, _, state = action.partition(" ")
                 named = "Wi-Fi" if kind == "wifi" else "Bluetooth"
-                return f"{named} is {state}", windows.set_radio("WiFi" if kind == "wifi" else named, state == "on")
+                on, kept = windows.set_radio("WiFi" if kind == "wifi" else named, state == "on")
+                return Turned(f"{named} is {state}", kept, (f"{kind} {'on' if on else 'off'}", ""))
             case "lock":
                 windows.lock()
-                return "The computer is locked", None
+                return Turned("The computer is locked")
             case "sleep":
                 windows.sleep()
-                return "The computer goes to sleep", None
+                return Turned("The computer goes to sleep")
             case "shut down" | "restart":
                 windows.switch_off(int(value), action == "restart")
                 when = f"in {round(int(value) / 60)} minutes" if int(value) >= 60 else f"in {value} seconds"
                 word = "restarts" if action == "restart" else "shuts down"
-                return f"The computer {word} {when}. “Cancel the shut down” stops it", None
+                return Turned(f"The computer {word} {when}. “Cancel the shut down” stops it")
             case "cancel shut down":
                 there = windows.stay_on()
-                return "The computer stays on" if there else "No shut down was waiting. The computer stays on", None
+                return Turned("The computer stays on" if there else "No shut down was waiting. The computer stays on")
             case "empty recycle bin":
                 windows.empty_bin()
-                return "The recycle bin is empty", None
+                return Turned("The recycle bin is empty")
         raise HostError(f"NEXUS cannot do this: {action}.")
 
     async def set_volume(self, action: str, amount: float) -> int | None:

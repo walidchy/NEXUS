@@ -3,19 +3,22 @@
 The controls are the ones that Windows Server 2025 and Windows 11 have shown to NEXUS, with their real names and numbers.
 """
 
+import dataclasses
 import re
 from pathlib import Path
 
 import pytest
 
-from nexus.application.instructions import FIRST, SAY_IT
+from nexus.application.at_hand import at_hand
+from nexus.application.instructions import FIRST, NOW, SAY_IT, in_that_language
 from nexus.bootstrap import Nexus
 from nexus.domain.language.text import fold
-from nexus.infrastructure.hands import Control, Window
+from nexus.domain.language.types import Language
+from nexus.infrastructure.hands import Control, Window, Worked
 from nexus.infrastructure.hosts import Application
 from nexus.providers.base import Turn
 from nexus.tools import desktop
-from nexus.tools.window import ahead, files, limits, texts, view
+from nexus.tools.window import ahead, document, files, limits, texts, view
 from nexus.tools.window import tools as window_tools
 from nexus.tools.window.beside import Beside
 from tests.fakes import FakeHands
@@ -246,11 +249,11 @@ def test_after_a_field_comes_the_next_one_and_then_the_button_that_keeps_it() ->
 
 
 def test_a_form_begins_with_its_first_field() -> None:
-    """Told to give “the number of a field”, the model wrote name and number into one, or said that it knows no number."""
+    """Told less, the model wrote name and number into one field, asked the user which field is which, or gave up."""
     told = ahead.after_a_look(FORM, HOME, "ajoute Hamza au 0677889900 dans la fenêtre Contacts")
-    assert told.endswith(
-        'Every field takes only its own part of it. Your next call: window_write(field: "1. Nom", lines: […])'
-    )
+    call = 'window_write(field: "1. Nom", lines: [what the user said for “1. Nom”])'
+    assert told.startswith("Nothing is done yet, and it can be done in this window.")
+    assert told.endswith(f"Every field takes only its own part of it. Your next call: {call}")
 
 
 def test_a_text_goes_on_the_page_and_not_into_the_list_of_fonts_above_it() -> None:
@@ -290,7 +293,7 @@ def test_a_program_that_refuses_is_told_from_one_that_only_says_something(said: 
 
 
 def test_a_window_that_shows_nothing_is_said_to_be_one() -> None:
-    assert ahead.after_a_look([], HOME, "press Start in the game").endswith("no field and no button. Tell the user so.")
+    assert "you see no button and no field" in ahead.after_a_look([], HOME, "press Start in the game")
     assert "Answer it" in ahead.after_a_look([], HOME, "what does the game say?")
 
 
@@ -521,6 +524,15 @@ def test_a_list_that_is_only_named_is_said_to_have_lines(asked: str, only_named:
     assert "Your next call: window_write(field: 1, lines: [" in told
 
 
+def test_what_the_page_holds_from_the_last_time_is_not_written_again() -> None:
+    """Notepad came up with the shopping list of yesterday, and the model wrote the same one again."""
+    older, asked = "What stands there is older and stays as it is, so write something else.", "write a list in Notepad"
+    page = OLDER[0]
+    assert page.value and older in ahead.after_a_look([page], HOME, asked)
+    assert older not in ahead.after_a_look([page], HOME, "add milk to my list in Notepad")
+    assert older not in ahead.after_a_look([dataclasses.replace(page, value=" ")], HOME, asked)
+
+
 # -- texts and files -----------------------------------------------------------------------------------
 
 
@@ -561,6 +573,21 @@ def test_the_list_of_a_window_is_no_text_for_a_note() -> None:
     shown = view.written(Window(1, "a - Notepad", "notepad"), "Notepad", OLDER, view.in_numbers(OLDER))
     assert view.lists(shown) and view.lists("bread\n 6. menu “File”") and view.lists("3. button without a name")
     assert not view.lists("1. bread\n2. eggs\n3. button for the coat\n10. page 5 of the book")
+
+
+@pytest.mark.parametrize(
+    ("text", "asked", "older"),
+    [
+        ("Shopping list\n- bread\n- salt", "write a shopping list in Notepad", True),
+        ("• Salt\n• Bread", "write a shopping list in Notepad", True),
+        ("Shopping list\n- bread\n- milk", "write a shopping list in Notepad", False),
+        ("Bread\nSalt", "write a list with bread and salt in Notepad", False),
+        ("- bread", "write something in Notepad", False),
+        ("", "write something in Notepad", False),
+    ],
+)
+def test_the_list_of_the_last_time_is_no_new_one(text: str, asked: str, older: bool) -> None:
+    assert texts.is_the_older(text, "Shopping list\r\n- bread\r\n- salt\r\n", asked) is older
 
 
 def test_a_window_that_speaks_of_itself_is_no_text_for_a_note() -> None:
@@ -693,8 +720,8 @@ def test_every_arabic_word_is_written_the_way_names_are_compared() -> None:
 
 
 def line(nexus: Nexus, asked: str) -> str:
-    beside = Beside(nexus.box)
-    return beside({"role": "user", "content": f"Answer in English. {FIRST}\n\n{asked}"}).strip()
+    turn: Turn = {"role": "user", "content": f"Answer in English. {FIRST}\n\n{asked}"}
+    return Beside(nexus.box)(turn).removeprefix(turn["content"]).strip()
 
 
 @pytest.fixture
@@ -726,6 +753,23 @@ def with_notepad(nexus: Nexus, hands: FakeHands) -> Nexus:
 )
 def test_a_request_about_a_program_gets_a_line(with_notepad: Nexus, asked: str, told: str) -> None:
     assert line(with_notepad, asked).startswith(told)
+
+
+@pytest.mark.parametrize(
+    ("asked", "told"),
+    [
+        ("mets Karim, 0699887766, de Casablanca dans Contacts", "[Contacts is open on this computer."),
+        ("add Sara in Contacts", "[Contacts is open on this computer."),
+        ("who of my contacts lives in Fes?", ""),
+        ("put this in my Contacts folder", ""),
+        ("Contacts are what I need", ""),
+    ],
+)
+def test_a_word_of_every_day_is_a_name_when_it_is_written_like_one(
+    with_notepad: Nexus, hands: FakeHands, asked: str, told: str
+) -> None:
+    hands.open.insert(0, Window(10, "Contacts", "contacts"))
+    assert line(with_notepad, asked).startswith(told) and bool(line(with_notepad, asked)) is bool(told)
 
 
 @pytest.mark.parametrize(
@@ -765,8 +809,11 @@ def test_the_line_says_once_what_it_says(with_notepad: Nexus, hands: FakeHands) 
     turn: Turn = {"role": "user", "content": f"{FIRST}\n\nopen Notepad and write hello"}
     first = beside(turn)
     hands.open.insert(0, Window(10, "Untitled - Notepad", "notepad"))
-    assert first and beside(turn) == first
-    assert beside({"role": "user", "content": "The task is not done. Put it right."}) == ""
+    assert first != turn["content"] and beside(turn) == first
+    assert (
+        beside({"role": "user", "content": "The task is not done. Put it right."})
+        == "The task is not done. Put it right."
+    )
     assert (beside.asked, beside.program) == ("open Notepad and write hello", "Notepad")
 
 
@@ -781,20 +828,200 @@ def test_the_language_of_the_answer_is_the_one_that_the_model_was_told(with_note
 def test_a_name_that_was_lost_in_french_is_taken_from_what_was_said(with_notepad: Nexus, name: str) -> None:
     beside = Beside(with_notepad.box)
     beside({"role": "user", "content": f"[words]\n\n{SAY_IT}\n\nzid 'jib l khobz' f la note li f {name}"})
-    line = beside(
-        {"role": "user", "content": f"{FIRST}\n\najoute 'prends le pain' dans la note qui est dans les notes"}
-    )
-    assert line.strip() == "[Notepad is a program on this computer. Begin with app_open, then window_read.]"
+    asked = f"{FIRST}\n\najoute 'prends le pain' dans la note qui est dans les notes"
+    line = "[Notepad is a program on this computer. Begin with app_open, then window_read.]"
+    assert beside({"role": "user", "content": asked}) == f"{asked}\n\n{line}"
+
+
+def result(tool: str, content: str) -> Turn:
+    return {"role": "tool", "content": content, "call": {"id": "1", "name": tool, "arguments": {"app": "Notepad"}}}
 
 
 def test_after_the_program_was_opened_its_window_is_read(with_notepad: Nexus) -> None:
-    def result(tool: str, content: str) -> Turn:
-        return {"role": "tool", "content": content, "call": {"id": "1", "name": tool, "arguments": {"app": "Notepad"}}}
-
-    beside = Beside(with_notepad.box)
-    opened = result("app.open", "OK. Opened Notepad. Notepad is open.")
-    assert beside(opened) == "", "nobody has asked for anything in it"
+    beside, opened = Beside(with_notepad.box), "OK. Opened Notepad. Notepad is open."
+    assert beside(result("app.open", opened)) == opened, "nobody has asked for anything in it"
     beside({"role": "user", "content": f"{FIRST}\n\nopen Notepad and write hello"})
-    assert beside(opened) == '\nYour next call: window_read(app: "Notepad")'
-    assert beside(result("app.open", "FAILED: No program is called Notepad.")) == ""
-    assert beside(result("files.read", "OK. hello")) == ""
+    goes_on = f'{opened}\nYour next call: window_read(app: "Notepad")'
+    assert beside(result("app.open", opened)) == goes_on
+    assert beside(result("app.open", f"{opened}\n\n{in_that_language(Language.FRENCH)}")) == goes_on
+    for other in (("app.open", "FAILED: No program is called Notepad."), ("files.read", "OK. hello")):
+        assert beside(result(*other)) == other[1]
+
+
+@pytest.mark.parametrize(
+    ("last", "is_due"),
+    [
+        ("It is written, and not saved yet. Your next call: window_save()", False),
+        ("Take the next step now: window_press(what: a number of this list)", False),
+        ("If all of it is done, say so.", True),
+        ("Answer it from what this window says.", True),
+    ],
+)
+def test_the_language_of_an_answer_is_said_when_one_is_due(with_notepad: Nexus, last: str, is_due: bool) -> None:
+    """With “(Answer in French.)” after the next call, the model answered that the line is in the note. It was not."""
+    told, reminder = f"OK. Read the window.\n{last}", in_that_language(Language.DARIJA)
+    read = Beside(with_notepad.box)(result("window.read", f"{told}\n\n{reminder}"))
+    assert read == (f"{told}\n\n{reminder}" if is_due else told)
+
+
+@pytest.fixture
+def with_texts(with_notepad: Nexus, home: Path) -> Nexus:
+    for name in (
+        "Documents/notes.txt",
+        "Documents/budget 2026.txt",
+        "Documents/budget.csv",
+        "Desktop/shopping list.txt",
+    ):
+        (home / name).write_text("x", encoding="utf-8")
+    return with_notepad
+
+
+def as_read(nexus: Nexus, asked: str) -> str:
+    """The way a request is read with what `at_hand` says about its files."""
+    where = at_hand(nexus.box.places, [], [asked]).line
+    assert '" is in ' in where
+    read = Beside(nexus.box)({"role": "user", "content": f"{FIRST}\n\n{asked}\n\n{where}"})
+    assert read.startswith(f"{FIRST}\n\n{asked}\n\n")
+    return read.partition(asked)[2]
+
+
+@pytest.mark.parametrize(
+    ("asked", "is_told"),
+    [
+        # What is open in a window is there, and what is called a little like it is not meant. Each sent the model to a file.
+        ("add milk to budget 2026.txt in Paper", False),
+        ("ajoute 'prends le pain' dans la note qui est dans mes notes dans cette fenêtre", False),
+        # These are about a file as well.
+        ("add the lines of notes.txt to the text in Paper", True),
+        ("open Notepad and write down what is in my notes", True),
+    ],
+)
+def test_where_a_file_is_leads_away_from_what_is_open(with_texts: Nexus, asked: str, is_told: bool) -> None:
+    assert ('.txt" is in Documents.' in as_read(with_texts, asked)) is is_told
+
+
+@pytest.mark.parametrize(
+    ("asked", "path"),
+    [
+        ("add milk to my shopping list in Notepad", "Desktop/shopping list.txt"),
+        ("open Notepad and add milk to my shopping list.", "Desktop/shopping list.txt"),
+        ("ouvre ma liste de courses dans le bloc-notes et ajoute du lait", "Desktop/shopping list.txt"),
+        ("open notes.txt in Notepad and add a line about the dentist", "Documents/notes.txt"),
+    ],
+)
+def test_the_text_that_is_meant_is_opened_first(with_texts: Nexus, hands: FakeHands, asked: str, path: str) -> None:
+    """Another one is in the window. Without this the model wrote “milk” there, and said that it is on the list."""
+    hands.open.insert(0, Window(10, "monday.txt - Notepad", "notepad"))
+    name = path.partition("/")[2]
+    begins = f'{name} is not open yet. Begin with files_open, path: "{path}", then window_read.'
+    assert as_read(with_texts, asked) == f"\n\n[{begins} Write only what is new.]"
+    hands.open[0] = Window(10, f"*{name} - Notepad", "notepad")
+    assert (
+        as_read(with_texts, asked)
+        == "\n\n[Notepad is open on this computer. Begin with window_read. Write only what is new.]"
+    )
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "add bread to the notes that are open in Notepad",  # whatever they are called
+        "ajoute du pain à la liste de courses ouverte dans le bloc-notes",
+        "open Notepad, write a shopping list, and save it on my desktop",  # a new one
+        "add the lines of notes.txt to the text in Notepad",
+        "open my budget in Notepad and add 200 for the rent",  # a table is not opened by Notepad
+        "open the notes of Notepad",
+        "add milk to my shopping list in Paper",  # nobody knows which files another program opens
+    ],
+)
+def test_no_other_text_is_opened(with_texts: Nexus, hands: FakeHands, asked: str) -> None:
+    (with_texts.box.places.home / "Documents" / "budget 2026.txt").unlink()
+    hands.open.insert(0, Window(10, "monday.txt - Notepad", "notepad"))
+    beside = Beside(with_texts.box)
+    beside({"role": "user", "content": f"{FIRST}\n\n{asked}"})
+    assert beside.document is None and beside.program in {"Notepad", "Paper"}
+
+
+NOTEPAD = Window(10, "*Milk - Notepad", "notepad")
+
+
+def follows(nexus: Nexus, *talk: str) -> tuple[Beside, str]:
+    """How the last request of a conversation is read, when a task for the one before it was at work in Notepad."""
+    beside = Beside(nexus.box)
+    for said in talk[:-1]:
+        beside({"role": "user", "content": said})
+    return beside, beside({"role": "user", "content": f"Answer in English, briefly. {FIRST}\n\n{talk[-1]}"})
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "add milk and rice to it",
+        "now add a book for my father",
+        "save it on my desktop as gifts.txt",
+        "what is on the list now?",
+        "ajoute-y du riz",
+        "enregistre-la sur le bureau",
+        "زيد فيها الحليب",
+    ],
+)
+def test_a_request_goes_on_in_the_window_of_the_one_before(with_notepad: Nexus, hands: FakeHands, asked: str) -> None:
+    """The model answered “I have added milk and rice to your shopping list”, and had done nothing."""
+    before = "open Notepad and write a list"
+    hands.open.insert(0, NOTEPAD)
+    hands.worked_in = Worked(NOTEPAD, "Notepad", before)
+    beside, read = follows(with_notepad, before, asked)
+    assert read.startswith(
+        f"Answer in English, briefly. {NOW}\n\n{asked}\n\n[This goes on in the window of Notepad, which"
+    )
+    assert (beside.program, beside.window) == ("Notepad", NOTEPAD)
+    once_more = beside({"role": "user", "content": f"Answer in English, briefly. {NOW}\n\n{asked}"})
+    assert once_more == read, "asked again, after an answer without a tool"
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "add a reminder for tomorrow at 8",
+        "ajoute une réunion demain dans mon agenda",
+        "add dark mode to my site",
+        "add milk to groceries.txt",
+        "what is the capital of Mali?",
+        "quelle est la capitale du Mali ?",
+        "is it going to rain?",
+    ],
+)
+def test_a_request_about_something_else_does_not(with_notepad: Nexus, hands: FakeHands, asked: str) -> None:
+    before = "open Notepad and write a list"
+    hands.open.insert(0, NOTEPAD)
+    hands.worked_in = Worked(NOTEPAD, "Notepad", before)
+    assert follows(with_notepad, before, asked)[1].endswith(f"{FIRST}\n\n{asked}")
+
+
+def test_only_the_request_right_before_counts_and_only_while_its_window_is_there(
+    with_notepad: Nexus, hands: FakeHands
+) -> None:
+    before, asked = "open Notepad and write a list", "add milk to it"
+    hands.worked_in = Worked(NOTEPAD, "Notepad", before)
+    assert follows(with_notepad, before, asked)[0].window is None, "it was closed"
+    hands.open.insert(0, NOTEPAD)
+    assert follows(with_notepad, before, asked)[0].window == NOTEPAD
+    assert follows(with_notepad, before, "what is in my inbox?", asked)[0].window is None
+    assert follows(with_notepad, "Today is Tuesday.", asked)[0].window is None, "another conversation"
+
+
+@pytest.mark.parametrize(
+    ("title", "is_it"),
+    [
+        ("monday.txt - Notepad", True),
+        ("*monday - Notepad", True),
+        ("Notepad - Monday.txt", True),
+        (r"C:\Users\sara\monday.txt - Notepad++", True),
+        ("monday (2).txt - Notepad", False),
+        ("last monday.txt - Notepad", False),
+        ("mondays.txt - Notepad", False),
+        ("Untitled - Notepad", False),
+    ],
+)
+def test_a_title_says_which_file_is_open(title: str, is_it: bool) -> None:
+    assert document.shows(title, Path("monday.txt")) is is_it

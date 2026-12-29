@@ -1,7 +1,7 @@
 name: The model in the real Notepad
 on:
   push:
-    branches: ['look/never']
+    branches: ['look/notepad-11']
 permissions:
   contents: read
 jobs:
@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        on: [windows-2025, windows-11-arm]
+        on: [windows-11-arm]
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 70
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: backend
@@ -36,8 +36,8 @@ jobs:
       - name: Fetch the model the way the program does
         run: python ../scripts/as_x64.py ../scripts/packs.py home/models mind-quick
       - name: Give it the tasks in the real Notepad
-        run: python ../scripts/as_x64.py evals --builtin mind-quick --real --times 3 --out notepad.json
-        timeout-minutes: 55
+        run: python ../scripts/as_x64.py evals --builtin mind-quick --real --times 2 --out notepad.json
+        timeout-minutes: 75
       - name: What it did
         if: always()
         run: python -c "import json; [print(one['id'], one['passed'], one['seconds'], *one['detail'], one['reply'], one['problem'], sep='\n   ') for one in json.load(open('notepad.json', encoding='utf-8'))['results']]"

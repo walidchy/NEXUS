@@ -75,8 +75,12 @@ pub enum Ask {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum View {
+    /// The small window, over whatever is there.
     Overlay,
+    /// The whole window, in front of everything.
     Full,
+    /// The small window, unless the whole one is in front and shows the same.
+    Aside,
 }
 
 enum State {
@@ -389,7 +393,8 @@ mod tests {
             &b"{\"port\": 1}\n{\"do\": \"summon\", \"view\": \"overlay\"}\nnot json\n{\"do\": \"format_disk\"}\n\
                {\"do\": \"microphone\", \"open\": true, \"mode\": \"sleeping\"}\n{\"do\": \"dismiss\"}\n\
                {\"do\": \"dismiss\", \"everything\": true}\n\
-               {\"do\": \"phone\", \"open\": true, \"watching\": 1}\n"[..],
+               {\"do\": \"phone\", \"open\": true, \"watching\": 1}\n\
+               {\"do\": \"summon\", \"view\": \"full\"}\n{\"do\": \"summon\", \"view\": \"aside\"}\n"[..],
             |ask| asked.borrow_mut().push(ask),
         );
         assert_eq!(
@@ -407,7 +412,9 @@ mod tests {
                 Ask::Phone {
                     open: true,
                     watching: 1
-                }
+                },
+                Ask::Summon { view: View::Full },
+                Ask::Summon { view: View::Aside }
             ]
         );
     }

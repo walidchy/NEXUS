@@ -72,6 +72,8 @@ _A_LIST = re.compile(
 _CANNOT_SEE = "and that you cannot see whether it has worked."
 PRESSED = f"But nothing in the window shows that this has worked. Say that you have pressed it, {_CANNOT_SEE}"
 SAVED = f"But nothing in the window shows that it is saved. Say that you have tried to save it, {_CANNOT_SEE}"
+# Notepad comes up with the list of the last time. Asked for a list, the model wrote the same one again.
+_OLDER = "What stands there is older and stays as it is, so write something else. "
 _IS_YOURS = "is left to you, so think of usual things. "
 _OF_A_LIST = f"A list has at least five lines. What they say {_IS_YOURS}"
 _A_NUMBER = re.compile(
@@ -105,8 +107,9 @@ _LITTLE = frozenset(
 )
 
 
-def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "") -> str:
-    """`program` is what the request calls the program: a word that names nothing in its window."""
+def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "", folder: str = "") -> str:
+    """`program` is what the request calls the program: a word that names nothing in its window. `folder` is where it says
+    that a file goes."""
     if for_a_file(listed):
         return _the_file(listed, home)
     if is_a_question(asked):
@@ -115,24 +118,26 @@ def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "
     if not listed:
         # Some programs draw their buttons themselves, and tell Windows nothing about them.
         return (
-            "Nothing is done, and nothing can be done here: this window shows no field and no button. Tell the user so."
+            "It cannot be done. Say that you see no button and no field in this window, and that the user has to do it."
         )
     fields = _to_fill(listed)
-    write = (
-        f"window_write(field: {_as_said(*fields[0]) if len(fields) > 1 else fields[0][0]}, lines: {_the_lines(asked, fields)})"
-        if fields
-        else ""
-    )
+    write, form = _to_write(asked, fields), len(fields) > 1
+    begin = "Nothing is done yet."
     if _AN_OPTION.search(fold(asked)):
         step = _to_an_option(listed, asked, frozenset(), program)
+    elif form and _TO_WRITE.search(fold(asked)):
+        begin = "Nothing is done yet, and it can be done in this window."
+        step = f"Every field takes only its own part of it. Your next call: {write}"
     elif write and _TO_WRITE.search(fold(asked)):
-        each = "Every field takes only its own part of it. " if len(fields) > 1 else ""
-        step = f"{each}{_of_a_list(asked)}Your next call: {write}"
+        older = _OLDER if fields[0][1].long and fields[0][1].value.strip() and not goes_on(asked) else ""
+        step = f"{older}{_of_a_list(asked)}Your next call: {write}"
     elif _A_NEW_PAGE.search(fold(asked)):
         step = 'Your next call: window_press(what: "ctrl+n")'
+    elif _SAVED.search(fold(asked)) and any(control.long for control in listed):
+        step = f"Your next call: {_to_save(folder)}"
     else:
         step = f"Take the next step now{f': {write}, or' if write else ':'} window_press(what: a number of this list)"
-    return f"Nothing is done yet. {_reminded(asked)}{step}"
+    return f"{begin} {_reminded(asked)}{step}"
 
 
 def after_writing(listed: list[Control], home: Path, asked: str, folder: str, file: Path | None) -> str:
@@ -145,12 +150,15 @@ def after_writing(listed: list[Control], home: Path, asked: str, folder: str, fi
             return (
                 f"{_reminded(asked)}If something of it is still to be done, do it now. If not, say that it is written."
             )
-        save = f'window_save(file: "{folder}/" and a name for it)' if folder else "window_save()"
-        return f"It is written, and not saved yet. {_reminded(asked)}Your next call: {save}"
+        return f"It is written, and not saved yet. {_reminded(asked)}Your next call: {_to_save(folder)}"
     then = f"window_press(what: {keeps})" if keeps else "window_press with the button that keeps it"
     return (
         f"It is written, and not kept yet. {_reminded(asked)}Write what is still missing of it. When nothing is: {then}"
     )
+
+
+def _to_save(folder: str) -> str:
+    return f'window_save(file: "{folder}/" and a name for it)' if folder else "window_save()"
 
 
 def after_a_name(name: str, listed: list[Control], asked: str) -> str:
@@ -210,8 +218,10 @@ def after_a_refusal(listed: list[Control], asked: str, held: str) -> str:
     return f"It is not done yet, and this message says what is missing. Your next call: window_press(what: {button})"
 
 
-def after_saving(asked: str) -> str:
-    return f"{_reminded(asked)}If something of it is still to be done, do it now. If all of it is done, say so."
+def after_saving(asked: str, instead: str = "") -> str:
+    """`instead` is the name it got because the one that was asked for is taken. Told it further up, the model said the other."""
+    said = f", and that the file is called “{instead}”, because there was one with the other name" if instead else ""
+    return f"{_reminded(asked)}If something of it is still to be done, do it now. If all of it is done, say so{said}."
 
 
 def in_its_language(said: str, language: str) -> str:
@@ -243,13 +253,21 @@ def _to_fill(listed: list[Control]) -> list[tuple[int, Control]]:
     return own or fields
 
 
-def _the_lines(asked: str, fields: list[tuple[int, Control]]) -> str:
-    """What is to be written, where the user said it word for word and there is one page for it."""
-    page = len(fields) == 1 and fields[0][1].long
-    if page and (exact := word_for_word(asked)):
-        return json.dumps([exact], ensure_ascii=False)
-    # Told only “[…]”, the model wrote the whole list of the window below a note, three times of three.
-    return "[only what is new]" if page and fields[0][1].value.strip() and goes_on(asked) else "[…]"
+def _to_write(asked: str, fields: list[tuple[int, Control]]) -> str:
+    """The call that writes, with as much of it as is known. Told only “lines: […]”, the model asked which field is which, or
+    said that it cannot do this; and below an open note it wrote the whole list of the window, three times of three."""
+    if not fields:
+        return ""
+    number, control = fields[0]
+    if len(fields) > 1:
+        called = _as_said(number, control)
+        return f"window_write(field: {called}, lines: [what the user said for “{called.strip('"')}”])"
+    lines = "[…]"
+    if control.long and (exact := word_for_word(asked)):
+        lines = json.dumps([exact], ensure_ascii=False)
+    elif control.long and control.value.strip() and goes_on(asked):
+        lines = "[only what is new]"
+    return f"window_write(field: {number}, lines: {lines})"
 
 
 def _of_a_list(asked: str) -> str:

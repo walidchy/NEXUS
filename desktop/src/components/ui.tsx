@@ -207,6 +207,16 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
   )
 }
 
+/** One thing that can be set: what it is, what it means, and what sets it. */
+export function Row({ label, detail, children }: { label: string; detail?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2.5 py-3.5">
+      <div className="min-w-0 max-w-brief flex-1 basis-64"><p className="text-body font-medium">{label}</p>{detail && <p className="mt-1 text-note text-pretty text-soft">{detail}</p>}</div>
+      {children}
+    </div>
+  )
+}
+
 /** A field to write in, without a width. Its place under the keyboard is shown by the same ring as a button's. */
 export const FIELD =
   'h-10 min-w-0 rounded-control border border-line-strong bg-graphite px-3 text-body text-ink placeholder:text-faint transition-colors hover:border-faint select-text disabled:opacity-45'

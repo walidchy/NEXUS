@@ -1,6 +1,6 @@
 [package]
 name = "nexus-desktop"
-version = "0.7.0"
+version = "0.9.0"
 description = "The window of NEXUS"
 authors = ["Walid Chyboub"]
 license = "MIT"
@@ -25,6 +25,9 @@ tauri-plugin-autostart = "2.7.0"
 tauri-plugin-dialog = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
+
+[target.'cfg(windows)'.dependencies]
+winsafe = { version = "0.0.29", default-features = false, features = ["user"] }
 
 [lints.rust]
 unsafe_code = "forbid"

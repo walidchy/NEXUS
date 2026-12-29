@@ -5,6 +5,7 @@ import re
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from collections.abc import AsyncIterator
+from contextlib import suppress
 from typing import Any, Literal, NotRequired, TypedDict
 
 import httpx
@@ -21,6 +22,8 @@ class ModelError(Exception):
     def __init__(self, message: str, why: Why = "other") -> None:
         super().__init__(message)
         self.why: Why = why
+        # The seconds to wait before it is asked again, when the service named them.
+        self.wait: float | None = None
 
 
 class TooLong(ModelError):
@@ -92,10 +95,14 @@ class LanguageModel(ABC):
 
     async def prepare(self, opening: list[Turn], tools: list[Offer]) -> None:
         """Somebody is about to ask something: read what every conversation begins with, so that the request
-        waits only for itself. A service needs none of this."""
+        waits only for itself. For a service that is the line to it, and nothing is said over it yet."""
         if self.private:
             async for _ in self.converse([*opening, {"role": "user", "content": "."}], tools, 1):
                 pass
+
+    async def reach(self) -> bool | None:
+        """Whether the service can be reached at this moment. None for a model that needs no line."""
+        return None
 
     async def embed(self, texts: list[str]) -> list[list[float]] | None:
         return None
@@ -159,7 +166,10 @@ def refusal(answer: httpx.Response, label: str) -> ModelError:
     if code in {400, 413} and _TOO_LONG.search(answer.text[:2000]):
         return TooLong(f"{label} cannot hold a text this long.")
     meaning = _MEANS.get(code, f"answered with an error ({code})")
-    return ModelError(f"{label} {meaning}{f': {said}' if said else '.'}", why_of(code, said))
+    error = ModelError(f"{label} {meaning}{f': {said}' if said else '.'}", why_of(code, said))
+    with suppress(ValueError):
+        error.wait = float(answer.headers.get("retry-after", ""))
+    return error
 
 
 def why_of(code: int, said: str) -> Why:

@@ -24,6 +24,21 @@ from tests.fakes import FakeHands
         ("minimise", "minimise", "", ""),
         ("close this window", "close", "", ""),
         ("read this window", "read", "", ""),
+        ("go back", "press", "alt+left", ""),
+        ("go back to the previous page", "press", "alt+left", ""),
+        ("page précédente", "press", "alt+left", ""),
+        ("rje3 lour", "press", "alt+left", ""),
+        ("رجع اللور", "press", "alt+left", ""),
+        ("go forward", "press", "alt+right", ""),
+        ("refresh the page", "press", "f5", ""),
+        ("actualise la page", "press", "f5", ""),
+        ("open a new tab", "press", "ctrl+t", ""),
+        ("ouvre un nouvel onglet", "press", "ctrl+t", ""),
+        ("حل ليا تاب جديدة", "press", "ctrl+t", ""),
+        ("next tab", "press", "ctrl+tab", ""),
+        ("go back to the previous tab", "press", "ctrl+shift+tab", ""),
+        ("go back to Chrome", "focus", "Chrome", ""),
+        ("رجع لكروم", "focus", "كروم", ""),
     ],
 )
 def test_orders(say: str, motion: str, text: str, field: str) -> None:
@@ -41,7 +56,9 @@ def test_scrolling(say: str, amount: int) -> None:
     assert order.amount == amount
 
 
-@pytest.mark.parametrize("say", ["open Chrome", "close Chrome", "what is a click", "prepare Canzi", ""])
+@pytest.mark.parametrize(
+    "say", ["open Chrome", "close Chrome", "what is a click", "prepare Canzi", "back", "go to the page about cats", ""]
+)
 def test_other_sentences_are_left_alone(say: str) -> None:
     assert read(say) is None
 

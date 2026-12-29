@@ -47,7 +47,7 @@ describe('the voice of the service', () => {
   })
 
   it('keeps the counts of a trial', () => {
-    receive(event('voice.trial', { phrases: { hey_jarvis: 2 }, claps: 1, seconds: 12.4, loudest: -18, quietest: -60 }))
+    receive(event('voice.trial', { phrases: { hey_jarvis: 2 }, claps: 1, missed: '', seconds: 12.4, loudest: -18, quietest: -60 }))
     expect(useStore.getState().trial).toMatchObject({ phrases: { hey_jarvis: 2 }, claps: 1 })
   })
 })

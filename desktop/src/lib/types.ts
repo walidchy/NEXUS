@@ -20,6 +20,8 @@ export interface Step {
   needs: string[]
   risk: Risk
   scope_label: string
+  /** What the tool was given. An e-mail is shown from it, whole, before the yes. */
+  params: Record<string, unknown>
   fingerprint: string
   decision: 'allow' | 'ask' | 'deny'
   reason: string
@@ -247,6 +249,13 @@ export interface Download {
   error: string | null
 }
 
+/** The mailbox, the calendars and the city that are connected. Nothing secret comes back from the service. */
+export interface Day {
+  mail: { address: string; ready: boolean }
+  calendars: { id: string; name: string }[]
+  place: string
+}
+
 export interface Settings {
   interface: { reply_in: 'auto' | Language; name: string }
   model: { provider: 'none' | 'local' | 'ollama' | 'claude' | 'openai' | 'gemini' | 'service'; url: string; name: string; embedder: string }
@@ -264,7 +273,10 @@ export interface Settings {
     speaker: string
     /** What the user speaks. Darija has a hearing of its own, which reads the French and English words in it too. */
     hears: Hears
+    /** The window that comes when NEXUS is called by its name or with claps. */
+    shows: 'small' | 'full'
   }
+  day: { mail: string; mail_server: string; calendars: { id: string; name: string }[]; place: { name: string; latitude: number; longitude: number } }
   alerts: { enabled: boolean }
   /** Days a conversation is kept after its last word. 0 keeps it until it is deleted. */
   retention: { conversations_days: number }
@@ -302,7 +314,9 @@ export interface Update {
 }
 
 /** A phone that was paired at the desk. `orders` is whether it may give any, and not only watch. */
-export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean; orders: boolean }
+/** What a phone may do besides watching. Without `order` there is nothing else. */
+export type PhoneMay = 'order' | 'power' | 'files'
+export interface PhoneRow { id: string; name: string; paired_at: string; seen_at: string | null; connected: boolean; may: PhoneMay[] }
 
 /** Phone Link: whether a phone can reach NEXUS, where, and who is paired. */
 export interface PhoneLink {
@@ -403,10 +417,19 @@ export interface Assistant {
   microphone: boolean
   /** The conversation does not end by itself: only “go to sleep” ends it. */
   staying: boolean
+  /** It knows the voice it belongs to. */
+  knows_you?: boolean
+  /** It is learning that voice now. */
+  lesson?: Lesson | null
 }
 
+/** “Learn my voice”: the sentence to read aloud now, and why the last one has to be read again. */
+export interface Lesson { state: 'getting' | 'listening' | 'reading'; sentence: string; step: number; of: number; problem: string }
+
 /** What a trial of the wake phrases and the claps has counted so far. */
-export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; seconds: number; loudest: number; quietest: number }
+export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: number; missed: Missed; seconds: number; loudest: number; quietest: number }
+/** What spoke against the last two sounds that were nearly two claps. */
+export type Missed = 'unlike' | 'apart' | 'before' | 'between' | 'after' | 'room' | ''
 
 export type Why = 'credit' | 'key' | 'busy' | 'offline' | 'request' | 'other'
 
@@ -438,8 +461,11 @@ export interface VoiceStatus {
   voice: boolean
   /** The service has a microphone and a loudspeaker of its own, so it works with the window closed. */
   native?: boolean
-  people: { id: string; name: string; kind: 'woman' | 'man'; pitch: number }[]
+  people: Person[]
 }
+
+/** One of the voices. `pack` is the part of the program that he comes with. */
+export interface Person { id: string; name: string; kind: 'woman' | 'man'; pitch: number; pack: string; accent: string }
 
 export interface MachineFacts { host: string; system: string; processor: string; cores: number; threads: number; memory: number }
 

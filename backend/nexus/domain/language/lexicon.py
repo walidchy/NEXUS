@@ -103,6 +103,7 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
                 "donne-moi",
                 "mets",
                 "mets-moi",
+                "mettre",
                 "utilise",
                 "utiliser",
                 "voir",
@@ -115,7 +116,17 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
     },
     Verb.FIND: {
         EN: (
-            *("find", "find me", "look for", "locate", "where is", "where are", "where's", "where did i put"),
+            *(
+                "find",
+                "find me",
+                "look for",
+                "looking for",
+                "locate",
+                "where is",
+                "where are",
+                "where's",
+                "where did i put",
+            ),
             *("which file talks about", "which file mentions", "which document talks about", "which document mentions"),
             *("which of my files talks about", "which of my files mentions", "which of my files talk about"),
         ),
@@ -132,10 +143,27 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
     Verb.SEARCH: {
         EN: (*("search for", "search", "search me", "do a search for", "make a search for", "look up", "google"),),
         FR: ("cherche", "chercher", "cherche-moi", "recherche", "rechercher", "fais une recherche sur", "googlise"),
-        ARY: ("9elleb 3la", "9eleb 3la", "9leb 3la", "qelleb 3la", "9elleb liya 3la", "9elleb", "9elleb liya"),
+        ARY: (
+            *("9elleb 3la", "9eleb 3la", "9leb 3la", "qelleb 3la", "9elleb liya 3la", "9elleb", "9elleb liya"),
+            *(
+                f"{verb}{how}"
+                for verb in ("serchi", "searchi", "sercher", "b7et")
+                for how in (" liya 3la", " 3la", " liya", "")
+            ),
+        ),
     },
     Verb.PLAY: {
-        EN: ("play", "play me", "play us", "listen to", "let me hear", "watch", "stream"),
+        EN: (
+            "play",
+            "play me",
+            "play us",
+            "listen to",
+            "let me hear",
+            "let's hear",
+            "let's listen to",
+            "watch",
+            "stream",
+        ),
         FR: ("joue", "jouer", "joue-moi", "fais-moi écouter", "écouter", "mets la chanson", "mets la musique"),
         ARY: ("tle9 liya", "tle9", "tla9", "sme3ni", "sme33ni", "sem3ni", "khdem liya musique", "ntsennet", "nsme3"),
     },
@@ -145,9 +173,9 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
         ARY: ("werrini", "warrini", "wrini", "chno homa"),
     },
     Verb.CREATE: {
-        EN: ("create", "make a", "write a note", "write down", "note down", "take a note"),
+        EN: ("create", "make a", "make me a", "write a note", "write down", "note down", "take a note"),
         FR: ("crée", "créer", "écris une note", "prends note", "note"),
-        ARY: ("sayeb", "sawb", "kteb", "creyi"),
+        ARY: ("sayeb", "sawb", "kteb", "creyi", "kreyi"),
     },
     Verb.MOVE: {
         EN: ("move",),
@@ -187,19 +215,68 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
         ARY: ("chno 3refti 3la", "chno kate3ref 3la", "chno kat3ref 3la", "chno kat3ref"),
     },
     Verb.REVIEW: {
-        EN: ("what did you do", "what have you done", "show the journal", "show me the journal"),
+        EN: (
+            "what did you do",
+            "what did you just do",
+            "what have you done",
+            "what have you just done",
+            "show the journal",
+            "show me the journal",
+        ),
         FR: ("qu'as-tu fait", "qu'est-ce que tu as fait", "montre le journal", "ouvre le journal"),
         ARY: ("chno derti", "ach derti", "werrini l-journal", "werrini journal"),
     },
     Verb.REMIND: {
-        EN: ("remind me", "set a reminder", "set a timer"),
-        FR: ("rappelle-moi", "rappelle moi", "mets un rappel", "mets un minuteur"),
-        ARY: ("fekkerni", "fekrni", "fakkerni"),
+        EN: (
+            *(
+                "remind me",
+                "set a reminder",
+                "add a reminder",
+                "create a reminder",
+                "make a reminder",
+                "set me a reminder",
+            ),
+            *("set a timer", "start a timer", "set me a timer", "set an alarm", "set the alarm", "set me an alarm"),
+            *("set my alarm", "add an alarm", "wake me up", "wake me"),
+        ),
+        FR: (
+            *(
+                "rappelle-moi",
+                "rappelle moi",
+                "mets un rappel",
+                "mets-moi un rappel",
+                "ajoute un rappel",
+                "crée un rappel",
+            ),
+            *("programme un rappel", "fais-moi penser", "mets un minuteur", "lance un minuteur", "mets une alarme"),
+            *("mets-moi une alarme", "programme une alarme", "mets un réveil", "mets le réveil", "mets mon réveil"),
+            *("programme un réveil", "réveille-moi", "réveille moi"),
+        ),
+        ARY: (
+            *("fekkerni", "fekrni", "fakkerni", "fiye9ni", "fey9ni", "fay9ni", "feye9ni", "dir liya rappel"),
+            *("dir liya un rappel", "dir liya alarm", "dir liya alarme", "dir liya l'alarme", "dir liya reveil"),
+            *("dir liya minuteur", "dir liya timer", "dir alarm", "dir liya reminder"),
+        ),
     },
     Verb.UNDO: {
-        EN: ("undo that", "undo it", "undo", "put it back", "revert that"),
-        FR: ("annule la dernière action", "défais ça", "défais", "reviens en arrière"),
-        ARY: ("reje3 dakchi", "rejje3 dakchi", "reje3ha", "rejje3ha"),
+        EN: (
+            *("undo that", "undo it", "undo", "put it back", "put them back", "put that back", "revert that"),
+            *("bring it back", "bring them back", "restore it", "restore them", "change it back"),
+        ),
+        FR: (
+            *("annule la dernière action", "défais ça", "défais", "reviens en arrière"),
+            *("remets-le", "remets-la", "remets-les", "remets ça", "remets comme avant", "remets tout comme avant"),
+        ),
+        ARY: (
+            *("reje3 dakchi", "rejje3 dakchi", "reje3ha", "rejje3ha", "rejje3o", "reje3o", "rejje3hom", "reje3hom"),
+            *(
+                "rejje3 kolchi kif kan",
+                "rejje3ha kif kanet",
+                "rejje3o l blasto",
+                "rejje3o lblasto",
+                "rejje3ha l blastha",
+            ),
+        ),
     },
     Verb.REPEAT: {
         EN: ("do it again", "do that again", "again", "same again"),
@@ -248,7 +325,10 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
             "quoi de neuf",
             "commence ma journée",
         ),
-        ARY: ("3tini briefing", "3tini l-briefing", "chno jdid", "chno kayn lyoum", "bda nhari"),
+        ARY: (
+            *("3tini briefing", "3tini l-briefing", "chno jdid", "chno kayn lyoum", "bda nhari", "3tini jdid"),
+            *("3tini ljdid", "chno kayn jdid", "3tini chno kayn", "3tini lkholasa dyal nhar"),
+        ),
     },
     Verb.REST: {
         EN: ("go to sleep", "go back to sleep"),
@@ -413,9 +493,9 @@ EVERYTHING = (
 )
 
 FOLDERS: dict[str, tuple[str, ...]] = {
-    "downloads": ("downloads", "download folder", "téléchargements", "telechargements"),
-    "documents": ("documents", "my documents", "mes documents"),
-    "desktop": ("desktop", "bureau"),
+    "downloads": ("downloads", "download folder", "téléchargements", "telechargements", "ltelechargements"),
+    "documents": ("documents", "my documents", "mes documents", "ldocuments"),
+    "desktop": ("desktop", "bureau", "lbureau", "l-bureau", "lbiro"),
     "pictures": ("pictures", "photos", "images"),
     "music": ("music folder", "my music", "dossier musique", "ma musique"),
     "videos": ("videos", "my videos", "mes vidéos", "video folder"),
@@ -446,12 +526,32 @@ MUSIC_WORDS = frozenset(
         "chansons",
         "morceau",
         "titre",
-        "mousi9a",
-        "musi9a",
-        "mousiqa",
         "ghniya",
         "oghniya",
         "aghani",
+        *("lmusique", "l-musique", "lmusic", "zik", "zi9", "moussi9a", "musi9a", "lmusi9a", "mosi9a", "lmosi9a"),
+        *("l-mosi9a", "mousi9a", "lmousi9a", "mousiqa", "lghniya", "laghniya"),
+    ]
+)
+# With one of these, whoever wants to hear music leaves it to NEXUS which.
+SOME = frozenset(
+    [
+        *("some", "something", "any", "anything", "bit", "few", "whatever", "random", "nice", "good", "cool"),
+        *(
+            "chi",
+            "7aja",
+            "haja",
+            "zwin",
+            "zwina",
+            "peu",
+            "quelque",
+            "chose",
+            "n'importe",
+            "quelle",
+            "quel",
+            "quoi",
+            "bonne",
+        ),
     ]
 )
 
@@ -509,8 +609,28 @@ PROGRAM_WORDS = frozenset(
 SITE_WORDS = frozenset(
     ["site", "website", "web", "page", "webpage", "url", "lsite", "websites", "link", "lien", "online"]
 )
-FOLDER_WORDS = frozenset(["folder", "directory", "dossier", "repertoire", "dosi", "dossi", "folders", "dossiers"])
+FOLDER_WORDS = frozenset(
+    [
+        "folder",
+        "directory",
+        "dossier",
+        "repertoire",
+        "dosi",
+        "dossi",
+        "folders",
+        "dossiers",
+        "ldossier",
+        "ldosi",
+        "ldossi",
+    ]
+)
 FILE_WORDS = frozenset(["file", "files", "fichier", "fichiers", "document", "pdf"])
+# “A folder called Work”.
+CALLED = frozenset(
+    ["called", "named", "appele", "appelee", "nomme", "nommee", "smito", "smitou", "smiyto", "smiytou", "smiytha"]
+)
+# “No, put it back”: the first word is about what went before.
+YES_OR_NO = frozenset(["no", "nope", "nah", "non", "lla", "yes", "yeah", "yep", "oui", "ouais", "iyeh", "ah"])
 
 # Words that carry no meaning for the action, in front of or after a name.
 FILLER = frozenset(
@@ -574,6 +694,10 @@ HINTS: dict[Language, frozenset[str]] = {
         keys(
             "le la les mon ma mes est et quoi de du des pour avec tous chaque quand dans sur je tu il un une que veux peux moi"
             " ce cette ces qui ne pas merci beaucoup"
+            # How a reminder begins: « appeler Youssef », « acheter du pain ».
+            " appeler acheter payer sortir prendre aller faire partir envoyer reviser manger boire dormir finir rendre"
+            " verifier repondre telephoner travailler etudier nettoyer ranger preparer nourrir arroser recuperer deposer"
+            " calcule combien fois moins font divise moyenne"
         )
     ),
     ARY: frozenset(
@@ -582,6 +706,7 @@ HINTS: dict[Language, frozenset[str]] = {
             " 3afak belli bli ila mn men bghit bghitek bghitk brit britk khoya khouya sahbi sa7bi khassni khasni ghir tani"
             " mazal bach bax l li lik ana nta nti hna temma tmma machi walo bezzaf chwiya dir dirli glt golt goul dghya"
             " kayn kayna rah rani zaama yallah wakha safi 3ndi 3andi 3ndek chokran choukran"
+            " fih fiha fihom bih biha lih liha lihom dyalo dyalha dyalhom zid zidli zidha jib jibli khoud kteb ktebli sift"
         )
     ),
 }

@@ -238,7 +238,10 @@ def test_a_threshold_in_darija() -> None:
         ("كليكي على OK", "click", "OK"),
         ("هبط", "scroll", ""),
         ("صغر", "minimise", ""),
-        ("سد هاد الفنيترة", "close", "had fenetra"),
+        ("سد هاد الفنيترة", "close", ""),
+        ("سد هاد الطاب", "close", "tab"),
+        ("نزل لتحت", "scroll", ""),
+        ("رجع", "press", "alt+left"),
     ],
 )
 def test_the_keyboard_and_the_windows_in_arabic_letters(said: str, motion: str, text: str) -> None:

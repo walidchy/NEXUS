@@ -1,10 +1,11 @@
 /** The sealed log in words: what each kind of entry is called, and the one detail worth showing beside it. */
 
 import { LEVELS } from '@/components/Trust'
+import { allowed } from '@/lib/phone'
 
-/** Every kind the service writes. `tests/audit.test.ts` reads the service to make sure none is missing. */
 const NAMES: Record<string, string> = { claude: 'Claude', openai: 'OpenAI', gemini: 'Gemini', ollama: 'Ollama' }
 
+/** Every kind the service writes. `tests/audit.test.ts` reads the service to make sure none is missing. */
 export const KINDS: Record<string, string> = {
   'plan.created': 'Plan made', 'plan.cancelled': 'Plan cancelled', 'task.finished': 'Task finished',
   'permission.granted': 'You allowed', 'permission.refused': 'You refused', 'permission.revoked': 'Permission removed',
@@ -16,7 +17,9 @@ export const KINDS: Record<string, string> = {
   'settings.trust': 'Permissions changed', 'settings.microphone': 'Microphone', 'settings.vision': 'Screen reading',
   'settings.desktop_control': 'Desktop control', 'settings.automations_paused': 'Automations paused',
   'settings.keep_heard': 'Words of the voice written down',
+  'voice.learned': 'Your voice learned', 'voice.forgotten': 'Your voice forgotten',
   'conversations.cleared': 'Conversations deleted', 'conversations.expired': 'Old conversations let go',
+  'day.mail': 'Mailbox', 'day.calendar': 'Calendar',
   'secret.saved': 'Key saved', 'secret.removed': 'Key removed', 'mind.chosen': 'Who thinks', 'download.started': 'Download started', 'update.installed': 'Update installed',
   'phone.on': 'Phone Link turned on', 'phone.off': 'Phone Link turned off',
   'phone.certificate': 'Certificate made', 'phone.certificate.renewed': 'New certificate made',
@@ -24,6 +27,7 @@ export const KINDS: Record<string, string> = {
   'phone.pairing.asked': 'A phone asked to be paired', 'phone.pairing.wrong_code': 'Wrong pairing code', 'phone.pairing.refused': 'You refused a phone',
   'phone.paired': 'Phone paired', 'phone.connected': 'Phone connected', 'phone.removed': 'Phone removed',
   'phone.allowed': 'What a phone may do', 'phone.order': 'Order from a phone', 'phone.stop': 'Stopped from a phone',
+  'phone.file': 'File from a phone', 'phone.offered': 'File for a phone',
 }
 
 /** What an entry is called. A finished step is called verified only when the entry holds what was seen. */
@@ -42,11 +46,13 @@ export function told(kind: string, body: Record<string, unknown>): string {
   if (kind === 'settings.trust') return `${level(body['before'])}, now ${level(body['now'])}`
   if (kind === 'update.installed') return `${String(body['from'])} to ${String(body['to'])}`
   if (kind.startsWith('conversations.')) return `${String(body['count'])} with their plans`
-  if (kind === 'phone.allowed') return `${String(body['name'])} ${Array.isArray(body['may']) && body['may'].includes('order') ? 'may give orders' : 'may only watch'}`
+  if (kind === 'phone.allowed') return `${String(body['name'])} may ${(Array.isArray(body['may']) && allowed(body['may'])) || 'only watch'}`
+  if (kind === 'phone.file' || kind === 'phone.offered') return `${String(body['file'])}, ${String(body['name'])}`
   if (kind === 'task.finished') return `${String(body['tools'])} tools in ${(Number(body['took_ms']) / 1000).toFixed(1)} s`
   if (Array.isArray(body['command'])) return body['command'].join(' ')
   if (Array.isArray(body['projects'])) return body['projects'].join(', ')
   for (const key of ['request', 'scope', 'summary', 'error', 'name', 'tool', 'folder', 'pack', 'address', 'reason'] as const) if (typeof body[key] === 'string' && body[key]) return body[key]
   if (typeof body['enabled'] === 'boolean') return body['enabled'] ? 'Turned on' : 'Turned off'
+  if (typeof body['connected'] === 'boolean') return body['connected'] ? 'Connected' : 'Disconnected'
   return ''
 }

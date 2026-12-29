@@ -1,9 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Cpu, Maximize2, Minimize2, Square } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Lines } from '@/components/Answer'
-import { Offered } from '@/components/Automations'
 import { BetterMind } from '@/components/Brain'
+import { Caption } from '@/components/Caption'
 import { CommandBar } from '@/components/CommandBar'
 import { VoiceLine } from '@/components/Voice'
 import { PlanCard } from '@/components/PlanCard'
@@ -12,7 +11,7 @@ import { Core } from '@/core/Core'
 import { api } from '@/lib/api'
 import { bytes, percent, rate } from '@/lib/format'
 import { MOVE } from '@/lib/motion'
-import type { Memory, Message, Phase, Run } from '@/lib/types'
+import type { Memory, Phase, Run } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { corePhase, useVoice } from '@/lib/voice'
 import { enterImmersive, open, openChat, order, stopEverything, useStore } from '@/state/store'
@@ -48,52 +47,6 @@ function Status() {
       <p className="mt-2 max-w-brief truncate text-body text-soft">{line}</p>
     </div>
   )
-}
-
-/** The last thing NEXUS said, large, with what can be done about it. */
-function Caption() {
-  const messages = useStore((state) => state.messages)
-  const piece = useStore((state) => state.piece)
-  const heard = useVoice((state) => state.heard)
-  const last = messages.at(-1)
-  const said: Message | undefined = last?.role === 'nexus' ? last : undefined
-  const text = piece || said?.text || (heard && last?.role === 'user' ? '' : '')
-  return (
-    <AnimatePresence mode="wait">
-      {text && (
-        <motion.div
-          key={piece ? 'piece' : said?.id}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={MOVE}
-          className="mb-4 text-center"
-        >
-          <p className="selectable over-core mx-auto line-clamp-5 max-w-read text-lead text-balance whitespace-pre-line"><Lines text={text} /></p>
-          {!piece && said && <Follow message={said} />}
-        </motion.div>
-      )}
-    </AnimatePresence>
-  )
-}
-
-function Follow({ message }: { message: Message }) {
-  const { suggestion, unclear, automation, sources, notice, offer } = message.data
-  const options = unclear?.flatMap((item) => item.options) ?? []
-  if (suggestion) return <div className="mt-3"><Button onClick={() => void order(suggestion)}>Yes, {suggestion}</Button></div>
-  if (automation?.workflow) return <Offered offer={automation} className="glass mx-auto mt-3 max-w-read" />
-  if (sources?.length) return <div className="mt-3"><Button tone="ghost" onClick={() => open('conversation')}>See the {sources.length} sources</Button></div>
-  if (offer) return <div className="mt-3"><Button onClick={() => open('settings', 'model')}>Choose who thinks</Button></div>
-  if (notice) return <p className="over-core mx-auto mt-3 max-w-read text-note text-balance text-amber">{notice}</p>
-  if (options.length)
-    return (
-      <div className="mt-3 flex flex-wrap justify-center gap-2">
-        {options.slice(0, 5).map((option) => (
-          <Button key={option.id} small onClick={() => void order(unclear?.[0]?.source ? `${unclear[0].source} ${option.label}` : option.label)}>{option.label}</Button>
-        ))}
-      </div>
-    )
-  return null
 }
 
 function Vitals() {
@@ -165,7 +118,7 @@ export function Center() {
             {runs.length > 0 && <Button small tone="ghost" icon={Square} onClick={() => void stopEverything()}>Stop everything</Button>}
             {/* The readings open the machine screen. A narrow window has no room for them. */}
             {!immersive && <IconButton icon={Cpu} label="This computer" className="xl:hidden" onClick={() => open('machine')} />}
-            <IconButton icon={immersive ? Minimize2 : Maximize2} label={immersive ? 'Leave the immersive view (Esc)' : 'Immersive view (F)'} onClick={() => enterImmersive(!immersive)} />
+            <IconButton icon={immersive ? Minimize2 : Maximize2} label={immersive ? 'Leave the full screen (Esc)' : 'Full screen (F11)'} onClick={() => enterImmersive(!immersive)} />
           </div>
         </header>
         <div className="flex-1" />

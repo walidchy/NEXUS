@@ -29,12 +29,19 @@ _MINUTES = frozenset({"minute", "minutes", "min", "mins", "mn", "d9i9a", "d9ay9"
 _HOURS = frozenset({"hour", "hours", "hr", "hrs", "h", "heure", "heures", "sa3a", "swaye3", "swaya3"})
 _SECONDS = frozenset({"s", "second", "seconds", "sec", "secs", "seconde", "secondes", "tanya", "twani"})
 # Darija has a word for half of something, for a quarter of it, and for two of it.
-_HALF = frozenset({"ness", "nos", "noss", "nss", "half", "demi", "demie"})
+_HALF = frozenset({"ness", "nes", "nos", "noss", "nss", "half", "demi", "demie"})
 _QUARTER = frozenset({"rbe3", "rbo3", "rob3", "rb3", "reb3", "quarter", "quart"})
 _PAIRS = {"sa3tayn": 120.0, "sa3tin": 120.0, "d9i9tayn": 2.0, "d9i9tin": 2.0}
 _AND = frozenset({"w", "ou", "o", "wa", "et", "and"})
 # `mn b3d sa3a`: after these, a unit alone is one of it.
-_FROM_NOW = frozenset({"b3d", "be3d", "ba3d", "f", "fi", "in", "dans"})
+_FROM_NOW = frozenset({"b3d", "be3d", "ba3d", "f", "fi", "in", "dans", "hna", "daba"})
+_IN_SO_LONG = frozenset({"in", "dans", "within", "after", "apres", "pendant", "during", "for", "b3d", "hna", "daba"})
+_AT_AN_HOUR = frozenset({"at", "a", "around", "vers", "m3a", "by"})
+_ONE = frozenset({"a", "an", "un", "une"})
+_THREE = frozenset({"three", "trois", "3", "tlata", "tlt"})
+_QUARTERS = frozenset({"quarters", "quarts"})
+_OF_ONE = frozenset({"of", "an", "a", "d", "de"})
+_SPELLED = {"one": 1.0, "two": 2.0, "three": 3.0, "four": 4.0, "five": 5.0, "deux": 2.0, "trois": 3.0}
 
 _EVERY = tuple(
     keys(phrase)
@@ -126,25 +133,80 @@ def unit_minutes(key: str) -> float | None:
 def duration(tokens: Sequence[Word], start: int = 0) -> tuple[float, int, int] | None:
     """The first duration from `start`: minutes, and the span of words that said it."""
     for index in range(start, len(tokens)):
-        amount = number(tokens[index])
-        glued = re.match(r"^(\d+)(min|mn|h|s|sec)$", tokens[index].key)
-        if glued:
-            return float(glued.group(1)) * (unit_minutes(glued.group(2)) or 1 / 60), index, index + 1
-        if amount is not None and index + 1 < len(tokens):
-            minutes = unit_minutes(tokens[index + 1].key)
-            if minutes is not None:
-                return _and_a_part(tokens, amount * minutes, minutes, index, index + 2)
-        if tokens[index].key in {"an", "une", "a"} and index + 1 < len(tokens):
-            minutes = unit_minutes(tokens[index + 1].key)
-            if minutes is not None:
-                return _and_a_part(tokens, minutes, minutes, index, index + 2)
-        if said := spoken_span(tokens, index):
-            return said[0], index, said[1]
-        # `mn b3d sa3a`, `f d9i9a`: one of it, and maybe half of one more.
-        minutes = unit_minutes(tokens[index].key)
-        if minutes is not None and index > start and tokens[index - 1].key in _FROM_NOW:
-            return _and_a_part(tokens, minutes, minutes, index, index + 1)
+        if found := _lasts(tokens, index, index > start):
+            total, end, unit = found
+            # “1 hour and 20 minutes”, « 1 h 30 », `sa3a w 10 d9ay9`.
+            joined = end + (end < len(tokens) and tokens[end].key in _AND)
+            following = _lasts(tokens, joined, False) if joined < len(tokens) else None
+            if following and following[2] < unit:
+                return total + following[0], index, following[1]
+            if unit == 60.0 and end < len(tokens) and re.fullmatch(r"[0-5]\d", tokens[end].key):
+                return total + int(tokens[end].key), index, end + 1
+            return total, index, end
     return None
+
+
+def _lasts(tokens: Sequence[Word], index: int, behind: bool) -> tuple[float, int, float] | None:
+    """How many minutes the words from `index` on are, where they end, and the unit they were said in."""
+    key = tokens[index].key
+    before = tokens[index - 1].key if behind else ""
+    hours = re.fullmatch(r"\d+h", key) or (
+        key.isdigit() and tokens[index + 1 : index + 2] and tokens[index + 1].key in _HOURS
+    )
+    if hours and before in _AT_AN_HOUR:
+        return None  # « à 23h », « à 23 heures »: that is when, and not for how long
+    if glued := re.fullmatch(r"(\d+)(min|mn|h|s|sec)", key):
+        unit = unit_minutes(glued[2]) or 1 / 60
+        return float(glued[1]) * unit, index + 1, unit
+    # “In 1h30” is how long it takes. “At 1h30” is an hour of the day.
+    if (glued := re.fullmatch(r"(\d{1,2})h([0-5]\d)", key)) and before in _IN_SO_LONG:
+        return int(glued[1]) * 60.0 + int(glued[2]), index + 1, 1.0
+    if key in {"demi-heure", "demi-heures"}:
+        return 30.0, index + 1, 60.0
+    if said := spoken_span(tokens, index):
+        return *_and_a_part(tokens, said[0], 60.0, index, said[1])[::2], 60.0
+    if amount := _amount(tokens, index):
+        many, at = amount
+        if at < len(tokens) and tokens[at].key == "demi-heure":
+            return many * 30.0, at + 1, 60.0
+        if at < len(tokens) and (unit := unit_minutes(tokens[at].key) or 0.0):
+            total, _, end = _and_a_part(tokens, many * unit, unit, index, at + 1)
+            return total, end, unit
+    # `mn b3d sa3a`, `mn hna sa3a`, `f d9i9a`: one of it, and maybe half of one more.
+    if (unit := unit_minutes(key) or 0.0) and before in _FROM_NOW:
+        total, _, end = _and_a_part(tokens, unit, unit, index, index + 1)
+        return total, end, unit
+    return None
+
+
+def _amount(tokens: Sequence[Word], index: int) -> tuple[float, int] | None:
+    """How many, and where the unit stands: “two and a half”, “half an”, “three quarters of an”, « un quart d' »."""
+
+    def key(at: int) -> str:
+        return tokens[at].key if at < len(tokens) else ""
+
+    def over(at: int, words: frozenset[str]) -> int:
+        while key(at) in words:
+            at += 1
+        return at
+
+    first = key(index)
+    if (first in _THREE and key(index + 1) in {"quarters", "quarts"}) or first in {"quarters", "quarts"}:
+        return 0.75, over(index + 1, _QUARTERS | _OF_ONE)
+    one = index + (first in _ONE)
+    if key(one) in _HALF:
+        return 0.5, over(one + 1, _OF_ONE)
+    if key(one) in _QUARTER:
+        return 0.25, over(one + 1, _OF_ONE)
+    if first in _ONE:
+        return (2.0, index + 3) if key(index + 1) == "couple" and key(index + 2) == "of" else (1.0, index + 1)
+    many = number(tokens[index])
+    many = _SPELLED.get(first) if many is None else many
+    if many is None:
+        return None
+    half = index + 1 + (key(index + 1) in _AND)
+    half += half > index + 1 and key(half) in _ONE
+    return (many + 0.5, half + 1) if half > index + 1 and key(half) in _HALF else (many, index + 1)
 
 
 def spoken_span(tokens: Sequence[Word], index: int) -> tuple[float, int] | None:
@@ -247,8 +309,8 @@ def _schedule_at(
                 return Found(Schedule(every_minutes=round(said[0])), start, said[1])
         named = [plain[after]] if after < len(plain) else []
         days = DAY_NAMES.get(named[0]) if named else None
-        if days is None:
-            return None
+        if days is None or (opening == ("on",) and not named[0].endswith("s")):
+            return None  # “on Friday” is the next one, and “on Fridays” are all of them
         after += 1
         while after + 1 < len(plain) and plain[after] in {"and", "et", "w", ","} and plain[after + 1] in DAY_NAMES:
             days = tuple(sorted({*days, *DAY_NAMES[plain[after + 1]]}))
