@@ -33,6 +33,15 @@ class Window:
 
 
 @dataclass(frozen=True, slots=True)
+class Worked:
+    """The window that a task was at work in, what the program is called, and the request in the words of the user."""
+
+    window: Window
+    program: str
+    asked: str
+
+
+@dataclass(frozen=True, slots=True)
 class Control:
     id: int
     name: str
@@ -90,6 +99,8 @@ class Hands(ABC):
     reach: ClassVar[bool] = True
     # How long a window takes to answer, next to a real one. A pretend one answers at once.
     pace: ClassVar[float] = 1.0
+    # Where a task was last at work, for the request after it: “add milk to it”.
+    worked_in: Worked | None = None
 
     @abstractmethod
     def windows(self) -> list[Window]:
