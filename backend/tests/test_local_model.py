@@ -229,7 +229,7 @@ async def test_what_is_known_about_a_turn_stands_beside_it(bench: Bench) -> None
         read: list[str] = bench.did()[-1]
         return read
 
-    BESIDE.set(lambda turn: f" [{turn['role']}]" if "Notepad" in turn["content"] else "")
+    BESIDE.set(lambda turn: f"{turn['content']} [{turn['role']}]" if "Notepad" in turn["content"] else turn["content"])
     try:
         assert await converse(begins) == [*opening, "open Notepad [user]"]
         assert await converse(goes_on) == [
