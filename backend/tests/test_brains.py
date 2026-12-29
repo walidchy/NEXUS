@@ -16,6 +16,7 @@ from nexus.domain.plan import PlanState
 from nexus.domain.services import address_of, key_name, service_at, whose
 from nexus.infrastructure.database.engine import Database
 from nexus.infrastructure.database.repositories import SettingsTable
+from nexus.infrastructure.downloads import PACKS
 from nexus.providers.base import Declined, ModelError, Why
 from nexus.providers.choice import sensible
 from nexus.providers.claude import Claude
@@ -427,7 +428,7 @@ async def test_an_error_after_some_words_were_shown_is_told_and_the_next_request
 ) -> None:
     house.plays(["The capital ", CREDIT], spare=("Paris.",))
     said = await house.ask("What is the capital of Japan?")
-    assert said["text"].startswith("Claude has no credit left. Plain orders still work.") and not house.spare.asked
+    assert said["text"].startswith("Claude has no credit left. Plain orders still work") and not house.spare.asked
     said = await house.ask("What is the capital of France?")
     assert said["text"] == "Paris." and said["data"]["notice"].startswith("Claude has no credit left.")
     assert len(house.service.asked) == 1
@@ -451,15 +452,15 @@ def test_in_darija_it_is_said_the_way_he_wrote_it() -> None:
     )
 
 
-async def test_with_no_model_here_the_reason_is_told_and_one_is_offered(alone: House) -> None:
+async def test_with_nobody_to_stand_in_the_reason_is_told_and_the_service_is_asked_each_time(alone: House) -> None:
+    """Whoever chose a service wants that one to think. No other model is offered, and it is not left alone for an hour."""
     alone.plays(CREDIT)
     said = await alone.ask("What is the capital of Japan?")
-    assert said["text"].startswith("Claude has no credit left. Plain orders still work.")
+    assert said["text"].startswith("Claude has no credit left. Plain orders still work")
     assert "credit balance is too low" in said["text"], "with the reason of the service"
-    assert said["data"]["offer"] == "mind-quick"
-    # The second request after "no credit" does not reach the service, and is told the same.
+    assert "offer" not in said["data"]
     again = await alone.ask("What is the capital of France?")
-    assert again["text"] == said["text"] and len(alone.service.asked) == 1
+    assert again["text"] == said["text"] and len(alone.service.asked) == 2
     heard = await alone.ask("What is the capital of France?", "voice")
     assert heard["text"] == say("service.credit", Language.ENGLISH, name="Claude") + " " + say(
         "service.nobody", Language.ENGLISH
@@ -661,3 +662,17 @@ def test_a_service_is_named_by_what_it_is_called() -> None:
         OpenAICompatible("https://api.openai.com/v1", "gpt-6-luna", "k", called="OpenAI").label == "OpenAI · gpt-6-luna"
     )
     assert OpenAICompatible("https://api.example.com/v1", "m", "k").called == "api.example.com"
+
+
+async def test_the_model_on_this_computer_stands_in_only_for_somebody_who_wants_that(
+    nexus: Nexus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mind = nexus.mind
+    monkeypatch.setattr(mind, "_fixed", None)
+    monkeypatch.setattr(mind, "_here", lambda: [PACKS["mind-quick"]])
+    nexus.settings.update({"model": {"provider": "claude"}})
+    mind._secrets.set(key_name("claude", ""), CLAUDE)
+    mind.configure()
+    assert mind.model is not None and mind.spare is None and mind.to_get is None
+    nexus.settings.update({"model": {"stand_in": True}})
+    assert mind.spare is not None

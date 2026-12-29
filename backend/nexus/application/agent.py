@@ -297,9 +297,9 @@ class Agent:
         asked = history or [Turn(role="user", content=plan.request)]
         task = _Task(plan, asked, spoken, self.offers(), told, began, model)
         try:
-            if (rest := self._mind.resting) and not self._stand_in(task):
-                # It could not answer a moment ago, and is not asked again at every request.
-                raise ModelError(rest.problem, rest.why)
+            # Who could not answer a moment ago is not asked again while somebody stands in. With nobody there, the only
+            # way to an answer is to ask.
+            self._stand_in(task)
             await self._begin(task)
             if task.begins.answer:
                 told.text = say(task.begins.answer, plan.language)

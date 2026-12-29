@@ -46,6 +46,9 @@ class ModelChoice(_Section):
     url: str = ""
     name: str = ""
     embedder: str = ""
+    # Whether the model on this computer answers when the chosen service cannot. Whoever gave NEXUS a key chose who
+    # thinks, so nobody else does until they say so.
+    stand_in: bool = False
 
 
 Speaker = Literal["george", "atlas", "castor", "vega", "nova"]

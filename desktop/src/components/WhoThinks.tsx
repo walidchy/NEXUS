@@ -1,7 +1,7 @@
 import { Check, CloudOff, KeyRound, LoaderCircle, RotateCw, TriangleAlert } from 'lucide-react'
 import { type SubmitEvent, useEffect, useState } from 'react'
 import { PackRow, usePacks } from '@/components/Packs'
-import { Button, Card, Choices, cx, FIELD, TextField } from '@/components/ui'
+import { Button, Card, Choices, cx, FIELD, Switch, TextField } from '@/components/ui'
 import { api } from '@/lib/api'
 import type { Mind, Settings, Tried, Why } from '@/lib/types'
 import { attempt, change, useStore } from '@/state/store'
@@ -22,8 +22,8 @@ const CHOICES: { value: Provider; label: string }[] = [
 const THEN: Record<Why, string> = {
   credit: 'Add credit on its site, then press Try again.',
   key: 'Check that the whole key was copied, and paste it once more.',
-  busy: 'It is asked again by itself after a minute.',
-  offline: 'It is asked again by itself after a minute.',
+  busy: 'It is asked again with your next request.',
+  offline: 'It is asked again with your next request.',
   request: '',
   other: '',
 }
@@ -110,12 +110,19 @@ function Service({ provider, mind, saved, tried, onTried }: { provider: Provider
 function Here({ mind, name, standing }: { mind: Mind; name: string; standing: boolean }) {
   const packs = usePacks(['mind'])
   const fitting = mind.suited.pack
-  if (standing && mind.spare) return <p className="mt-4 border-t border-line pt-4 text-note text-soft">When it cannot answer, {mind.spare} on this computer answers in its place.</p>
+  const steps = useStore((state) => state.settings?.model.stand_in ?? false)
   const shown = packs?.filter((pack) => pack.id === fitting || (!standing && pack.id === name)) ?? []
   return (
     <div className="mt-4 border-t border-line pt-3">
-      {standing && <p className="pb-2 text-note text-pretty text-soft">When it cannot answer, plain orders still work. For the rest, a model on this computer can stand in:</p>}
-      <ul>{shown.map((pack) => <PackRow key={pack.id} pack={pack} fits={pack.id === fitting} />)}</ul>
+      {standing && (
+        <Switch
+          label="Let the model on this computer stand in"
+          detail={mind.spare ? `${mind.spare} answers when the service cannot, more slowly and less well.` : 'For when the service cannot answer. While this is off, nobody but the service you chose thinks for you.'}
+          on={steps}
+          onChange={(on) => void change({ model: { stand_in: on } })}
+        />
+      )}
+      {(!standing || (steps && !mind.spare)) && <ul>{shown.map((pack) => <PackRow key={pack.id} pack={pack} fits={pack.id === fitting} />)}</ul>}
     </div>
   )
 }
@@ -159,7 +166,7 @@ export function WhoThinks() {
       </div>
       {rest && (
         <div className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-row border border-amber/35 bg-amber/8 px-3.5 py-3" role="status">
-          <p className="selectable min-w-0 flex-1 basis-80 text-body text-pretty break-words">{rest.problem} <span className="text-soft">{mind.spare ? `${mind.spare} answers in its place. ` : ''}It is asked again in {minutes(rest.seconds)}.</span></p>
+          <p className="selectable min-w-0 flex-1 basis-80 text-body text-pretty break-words">{rest.problem} <span className="text-soft">{mind.spare ? `${mind.spare} answers in its place. It is asked again in ${minutes(rest.seconds)}.` : 'It is asked again with your next request.'}</span></p>
           <Button small disabled={asking} onClick={() => void again()}>{asking ? 'Asking' : 'Try again'}</Button>
         </div>
       )}

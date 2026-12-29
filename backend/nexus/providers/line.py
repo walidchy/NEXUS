@@ -19,13 +19,13 @@ from nexus.providers.base import Call, ModelError
 log = logging.getLogger(__name__)
 # Seconds within which a connection has to stand, and within which a service has to begin its answer. On a good line
 # both together take one.
-CONNECT, BEGINS = 6.0, 15.0
+CONNECT, BEGINS = 6.0, 20.0
 # How long a line stays open when nothing goes over it. The next question of a conversation comes sooner. One that has
 # been still for longer may be dead without anybody having said so.
 _STAYS = 50.0
 # The pauses before the same request is sent again, and the seconds after which it is not any more.
 PAUSES = (0.3, 1.0, 2.5)
-_ENOUGH = 20.0
+_ENOUGH = 40.0
 # “Try again in twenty seconds” is too long for somebody who waits for a word.
 _SOON = 5.0
 

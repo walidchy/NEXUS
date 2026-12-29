@@ -258,7 +258,7 @@ export interface Day {
 
 export interface Settings {
   interface: { reply_in: 'auto' | Language; name: string }
-  model: { provider: 'none' | 'local' | 'ollama' | 'claude' | 'openai' | 'gemini' | 'service'; url: string; name: string; embedder: string }
+  model: { provider: 'none' | 'local' | 'ollama' | 'claude' | 'openai' | 'gemini' | 'service'; url: string; name: string; embedder: string; stand_in: boolean }
   voice: {
     microphone: boolean
     speak: boolean
