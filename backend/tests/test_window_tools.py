@@ -450,6 +450,22 @@ async def test_what_has_a_name_is_saved_under_it(at: Desks, home: Path, said: st
     assert plan.steps[2].evidence[0].label == "The window shows it as saved, under the name that it has"
 
 
+async def test_the_desktop_is_the_one_on_the_screen(at: Desks, home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where OneDrive keeps the desktop, what goes into the folder Desktop of the user is seen nowhere."""
+    kept = home / "OneDrive" / "Bureau"
+    kept.mkdir(parents=True)
+    desk = at(Notepad(home))
+    monkeypatch.setattr(desk.nexus.box.hands, "folder", lambda name, home: kept if name == "Desktop" else None)
+    plan, _ = await through(desk, "write milk in Notepad", read(), write(1, "milk"), save("Desktop/list.txt"))
+    assert (kept / "list.txt").read_text() == "milk" and list((home / "Desktop").iterdir()) == []
+    assert plan.steps[-1].evidence[0].label == f"{kept / 'list.txt'} is there, 4 bytes"
+
+
+async def test_a_folder_may_be_called_as_the_user_calls_it(at: Desks, home: Path) -> None:
+    await through(at(Notepad(home)), "write milk in Notepad", read(), write(1, "milk"), save("Bureau/list.txt"))
+    assert (home / "Desktop" / "list.txt").read_text() == "milk"
+
+
 async def test_another_name_for_what_has_one_is_no_success(at: Desks, home: Path) -> None:
     file = home / "Desktop" / "monday.txt"
     file.write_text("Monday")
