@@ -110,6 +110,13 @@ class Screen(FakeHands):
         if make := self._starts.get(app):
             self.programs.insert(0, make())
 
+    def open_text(self, file: Path) -> None:
+        """What a double click does: a text comes up in Notepad."""
+        notepad = self.program("notepad") or (make() if (make := self._starts.get("notepad")) else None)
+        if file.suffix == ".txt" and isinstance(notepad, Notepad):
+            shown = notepad.with_file(file)
+            self.programs[:] = [shown, *(program for program in self.programs if program is not shown)]
+
     def program(self, app: str) -> Program | None:
         return next((program for program in self.programs if program.app == app), None)
 
@@ -195,6 +202,10 @@ class ScreenHost(FakeHost):
         await super().launch(application)
         self._screen.start(application.id)
 
+    async def open_path(self, path: Path) -> None:
+        await super().open_path(path)
+        self._screen.open_text(path)
+
 
 # -- the programs ----------------------------------------------------------------------------------
 
@@ -273,6 +284,10 @@ class Notepad(Program):
             self.new()
         elif combination == "enter" and self.front is not self.main:
             self.press(next(widget for widget in self.front.widgets if widget.key in {"1", "6"}))
+
+    def with_file(self, file: Path) -> "Notepad":
+        """It has one page, so another file gets a window of its own."""
+        return Notepad(self.home, file)
 
     def new(self) -> None:
         if self.changed:
@@ -425,6 +440,15 @@ class TabbedNotepad(Notepad):
     def new(self) -> None:
         self.others.append((self.file, self.page, self._saved))
         self._empty()
+
+    def with_file(self, file: Path) -> Notepad:
+        """In a tab of its own, in front of the others."""
+        if self.file or self.page.value:
+            self.others.append((self.file, self.page, self._saved))
+        self.file, self.page = file, self._page(file.read_text(encoding="utf-8"))
+        self._saved = self.page.value
+        self._show()
+        return self
 
     def _settings(self) -> None:
         """They take the place of the page. Most of them are further down."""

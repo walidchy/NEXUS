@@ -5,6 +5,7 @@ The real ones are in `test_windows_desktop.py`.
 """
 
 import asyncio
+import dataclasses
 import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -875,3 +876,54 @@ def test_every_task_has_a_window_of_its_own() -> None:
 
 def test_a_pane_is_told_from_another() -> None:
     assert Pane("a").id != Pane("a").id
+
+
+# -- the text that is meant ----------------------------------------------------------------------------
+
+
+def _open(path: str) -> list[Any]:
+    return [("files.open", {"path": path})]
+
+
+@pytest.mark.parametrize("kind", [Notepad, TabbedNotepad])
+async def test_the_list_that_is_meant_is_opened_first(at: Desks, home: Path, kind: type[Notepad]) -> None:
+    """Something else is in the window. It stays as it is, whether a file gets a tab there or a window of its own."""
+    monday, listed = home / "Documents" / "monday.txt", home / "Desktop" / "shopping list.txt"
+    monday.write_text("Monday")
+    listed.write_text("Shopping list\n- bread")
+    desk, request = at(kind(home, monday)), "add milk to my shopping list in Notepad and save it"
+    beside(desk, request)
+    plan, _ = await through(desk, request, _open("Desktop/shopping list.txt"), read(), write(1, "- milk"), save())
+    assert [state for _, state in states(plan)] == ["done"] * 4, [step.error for step in plan.steps]
+    assert (monday.read_text(), listed.read_text()) == ("Monday", "Shopping list\n- bread\n- milk")
+
+
+async def test_another_note_is_not_written_into(at: Desks, home: Path) -> None:
+    """A small model may go to the window at once, or write without a look."""
+    monday = home / "Documents" / "monday.txt"
+    monday.write_text("Monday")
+    (home / "Desktop" / "shopping list.txt").write_text("Shopping list")
+    notepad = TabbedNotepad(home, monday)
+    desk, request = at(notepad), "add milk to my shopping list in Notepad"
+    beside(desk, request)
+    _, questions = await through(desk, request, read(), write(1, "milk"))
+    assert questions == [] and notepad.page.value == "Monday"
+    goes_on = 'shopping list.txt is not open in Notepad. Your next call: files_open(path: "Desktop/shopping list.txt")'
+    assert all(goes_on in told for told in desk.model.results()) and len(desk.model.results()) == 2
+
+
+@pytest.mark.parametrize("file", ["notepad.exe", ""])
+async def test_of_two_windows_the_one_with_the_list_is_read(at: Desks, home: Path, file: str) -> None:
+    """The Notepad of the Store has no file that Windows would tell."""
+    monday, listed = home / "Documents" / "monday.txt", home / "Desktop" / "shopping list.txt"
+    monday.write_text("Monday")
+    listed.write_text("Shopping list")
+    desk, request = (
+        at(Notepad(home, monday), Notepad(home, listed)),
+        "add milk to my shopping list in Notepad and save it",
+    )
+    apps = desk.nexus.box.applications
+    apps[:] = [dataclasses.replace(app, file=file) if app.id == "notepad" else app for app in apps]
+    beside(desk, request)
+    await through(desk, request, write(1, "milk"), save())
+    assert (monday.read_text(), listed.read_text()) == ("Monday", "Shopping list\nmilk")

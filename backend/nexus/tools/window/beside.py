@@ -11,8 +11,9 @@ to that file for “the note that is open in Notepad”, eight times of nine.
 """
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 from nexus.application.instructions import FIRST, SAY_IT, in_that_language
 from nexus.domain.language.known import program_of
@@ -22,7 +23,7 @@ from nexus.infrastructure.hands import HandsError, Window
 from nexus.infrastructure.hosts import Application
 from nexus.providers.base import Turn
 from nexus.tools.base import Toolbox
-from nexus.tools.window import ahead, limits
+from nexus.tools.window import ahead, document, limits
 
 _ANSWER_IN = re.compile(r"Answer in ([\w ]+),")
 # “How do I print in Notepad?” wants to be told, and not to be shown.
@@ -60,9 +61,21 @@ _EVERYDAY = frozenset(
 # “"notes.txt" is in Documents.”, for a request with “note” in it, and where to begin with it. See `at_hand`.
 _WHERE_FILES_ARE = re.compile(r'\n\n\[(?:"[^"\n]+" is in [^"\n]+\. ?)+(?:Begin with files_\w+, path: "[^"\n]+"\.)?\]')
 _A_FILE = re.compile(r'"([^"\n]+)" is in ')
+# After these the window of the program comes up. A file is only opened for one that shows it.
+_OPENED_BY = frozenset({"app.open", "files.open"})
 # The last words of each result, and those of a step in a window that is not the last one.
 _BEFORE_AN_ANSWER = in_that_language(Language.FRENCH)
 _A_CALL = re.compile(r"\bYour next call\b|\bwindow_[a-z]+\b")
+
+
+class _Called(NamedTuple):
+    """A program by one of its names, what it is called here, and whether it is open."""
+
+    name: str
+    program: str
+    is_open: bool
+    # Which one it is, when it is a known one: “Bloc-notes” is the Notepad of a Windows in French.
+    id: str = ""
 
 
 class Beside:
@@ -76,6 +89,8 @@ class Beside:
         self.asked = self.program = ""
         # What the answer is to be in: “French”, or “simple French” for a request in Darija.
         self.language = ""
+        # The text that is to be changed in it, when one of the user's files is meant.
+        self.document: document.Document | None = None
         # What was said in Darija. The model is given it in French, and the name of a program may be lost on the way.
         self._in_darija = ""
 
@@ -83,7 +98,7 @@ class Beside:
         """The words of this turn for a small model. Only the turn that holds a request has the sentence before it."""
         content = turn["content"]
         if turn["role"] == "tool":
-            opened = turn.get("call", {}).get("name") == "app.open" and content.startswith("OK")
+            opened = turn.get("call", {}).get("name") in _OPENED_BY and content.startswith("OK")
             return _to_go_on(content, f'window_read(app: "{self.program}")' if opened and self.program else "")
         manner, begins, asked = content.partition(FIRST)
         if not begins:
@@ -102,24 +117,44 @@ class Beside:
             windows = self._box.hands.windows()
         except HandsError:
             return content
-        for text in filter(None, (self.asked, self._in_darija)):
+        texts = [text for text in (self.asked, self._in_darija) if text]
+        for text in texts:
             said = keys(text)
-            for name, program, is_open in self._programs(windows):
+            for name, program, is_open, id in self._programs(windows):
                 if _is_meant(name, said, is_open and _written_as_a_name(name, text)):
                     if not any(word[0].isalnum() for word in {*said} - _ONLY_OPENS - {*keys(name)}):
                         return content  # it is to be opened, and nothing is to be done in it
-                    content = _without_files(content, text, windows) if is_open else content
-                    steps = "Begin with window_read." if is_open else "Begin with app_open, then window_read."
-                    state = "is open on this computer" if is_open else "is a program on this computer"
                     self.program = program
-                    return f"{content}\n\n[{program} {state}. {steps}{ahead.how_to_write(self.asked)}]"
+                    self.document = document.meant(texts, self._box.places) if id == "notepad" else None
+                    if is_open or self.document:
+                        content = self._without_files(content, text, windows)
+                    return f"{content}\n\n[{self._begins(is_open, windows)}{ahead.how_to_write(self.asked)}]"
             if windows and _WINDOW & set(said):
                 about = "[This is about the window of the program in front. Begin with window_read.]"
-                return f"{_without_files(content, text, windows)}\n\n{about}"
+                return f"{self._without_files(content, text, windows)}\n\n{about}"
         return content
 
-    def _programs(self, windows: list[Window]) -> Iterator[tuple[str, str, bool]]:
-        """Every name a program goes by, what it is called here, and whether it is open. Those that are open come first."""
+    def _begins(self, is_open: bool, windows: list[Window]) -> str:
+        if self.document and not any(document.shows(window.title, self.document.file) for window in windows):
+            name, path = self.document.file.name, self.document.path
+            return f'{name} is not open yet. Begin with files_open, path: "{path}", then window_read.'
+        if is_open:
+            return f"{self.program} is open on this computer. Begin with window_read."
+        return f"{self.program} is a program on this computer. Begin with app_open, then window_read."
+
+    def _without_files(self, content: str, asked: str, windows: list[Window]) -> str:
+        """The request without the places of files, as long as they are not needed: what is open is in its window, and a name
+        that is only a little like what was said is not meant."""
+        where = _WHERE_FILES_ARE.search(content)
+        if where is None:
+            return content
+        known = self.document.file.name if self.document else ""
+        others = (Path(name) for name in _A_FILE.findall(where[0]) if name != known)
+        needed = (file for file in others if not any(document.shows(window.title, file) for window in windows))
+        return content if any(fold(file.name) in fold(asked) for file in needed) else content.replace(where[0], "")
+
+    def _programs(self, windows: list[Window]) -> Iterator[_Called]:
+        """Every name a program goes by. Those that are open come first."""
         running = {window.app.casefold() for window in windows}
         for window in windows:
             if (
@@ -127,18 +162,21 @@ class Beside:
                 and not limits.of_window(window, limits.full(self._box))
                 and not _browser(window.app)
             ):
-                yield name, name, True
+                known = program_of(f"{window.app.casefold()}.exe", "", "")
+                yield _Called(name, name, True, known.id if known else "")
         apps = [
             (app, app.file.removesuffix(".exe") in running)
             for app in self._box.applications
             if not _elsewhere(app, limits.full(self._box))
         ]
         for app, is_open in sorted(apps, key=lambda found: not found[1]):
-            yield app.name, app.name, is_open
-            if known := program_of(app.file, app.package, app.name):
+            known = program_of(app.file, app.package, app.name)
+            id = known.id if known else ""
+            yield _Called(app.name, app.name, is_open, id)
+            if known:
                 # On a Windows in French it is called “Bloc-notes”, and people say “Notepad” all the same.
-                yield known.name, known.name, is_open
-                yield from ((name, app.name, is_open) for name in known.also)
+                yield _Called(known.name, known.name, is_open, id)
+                yield from (_Called(name, app.name, is_open, id) for name in known.also)
 
 
 def _to_go_on(content: str, call: str = "") -> str:
@@ -148,17 +186,6 @@ def _to_go_on(content: str, call: str = "") -> str:
     if call:
         return f"{body}\nYour next call: {call}"
     return body if _A_CALL.search(body.rpartition("\n")[2]) else content
-
-
-def _without_files(content: str, asked: str, windows: Iterable[Window]) -> str:
-    """The request without the places of files, as long as they are not needed: what is open is in its window, and a name
-    that is only a little like what was said is not meant."""
-    where = _WHERE_FILES_ARE.search(content)
-    if where is None:
-        return content
-    titles, files = [fold(window.title) for window in windows], map(Path, _A_FILE.findall(where[0]))
-    needed = (file for file in files if not any(fold(file.stem) in title for title in titles))
-    return content if any(fold(file.name) in fold(asked) for file in needed) else content.replace(where[0], "")
 
 
 def _name_in(window: Window) -> str:
