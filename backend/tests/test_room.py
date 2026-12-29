@@ -359,6 +359,45 @@ async def test_the_order_may_follow_the_name_in_one_breath(room: Room, capsys: p
     assert -0.5 < (room.woke - room.ends) / RATE < 1.0
 
 
+async def test_an_order_is_not_lost_behind_a_call_that_has_to_be_read(
+    room: Room, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With an accent, or in a loud room, the detector is not certain, and the hearing reads what may have been a call. A
+    short order is over by then. Here the detector is never certain."""
+    await room.until(
+        "resting with the microphone open", lambda: room.view.mode is Mode.SLEEPING and room.view.microphone
+    )
+    listener = room.nexus.assistant._listener
+    assert listener
+    listener._thresholds[:] = 2.0
+    loud = room.nexus.settings.current.voice.volume
+    room.say("Hey Jarvis, speak louder.")
+    await room.until("speaking louder", lambda: room.nexus.settings.current.voice.volume > loud, 15)
+    await room.rests()
+    await asyncio.sleep(1.2)
+    room.say("Go to sleep.")
+    await room.until("going back to rest", lambda: room.view.mode is Mode.SLEEPING, 20)
+    await asyncio.sleep(2.5)
+
+    room.say("Hey Jarvis, open my downloads folder.")
+    await room.until("opening the folder", lambda: any(path.endswith("Downloads") for path in room.host.opened), 25)
+    await room.rests()
+    assert "jarvis" not in room.view.heard.lower(), "its name is not part of the order"
+    assert not any("Walid" in said for said in room.said), f"an order was answered with a greeting: {room.said}"
+    await asyncio.sleep(1.2)
+    room.say("Go to sleep.")
+    await room.until("going back to rest", lambda: room.view.mode is Mode.SLEEPING, 20)
+    await asyncio.sleep(2.5)
+
+    # Its name alone is still answered soon: the time it took to read it is part of the time in which an order may follow.
+    room.say("Hey Jarvis.")
+    ended = room.ended
+    await room.until("greeting", lambda: room.view.mode is Mode.SPEAKING and "Walid" in room.view.said, 8)
+    with capsys.disabled():
+        print(f"\n      greeted {room.first_sound_after(ended):.2f} s after a “Hey Jarvis” that had to be read")
+    assert room.first_sound_after(ended) < 2.5
+
+
 async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room: Room) -> None:
     """The words for NEXUS itself, through the real hearing: stay, say it again, speak another way, stop everything."""
     await room.until(
