@@ -27,6 +27,13 @@ from nexus.domain.language.types import Kind
         ("tous les jours à neuf heures", "tous les jours à 9 heures"),
         ("every day at eight thirty", "every day at 8:30"),
         ("when memory passes ninety percent for two minutes", "when memory passes 90 percent for 2 minutes"),
+        # The hour, the way people say it in Darija and the way it is written.
+        ("غدا مع الثالثة ونص", "غدا مع 3:30"),
+        ("مع السابعة قل ربع", "مع 6:45"),
+        ("مع الساعة التاسعة", "مع الساعة 9"),
+        ("مع الثانية عشرة", "مع 12"),
+        ("مع الحادية عشرة ونص", "مع 11:30"),
+        ("f sa3a tlata", "f sa3a 3"),
     ],
 )
 def test_a_number_said_as_words_becomes_digits(said: str, written: str) -> None:
@@ -34,7 +41,11 @@ def test_a_number_said_as_words_becomes_digits(said: str, written: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "said", ["remember that chapter two is late", "crée un dossier brouillons", "open the one from Sara", "", "42"]
+    "said",
+    [
+        *("remember that chapter two is late", "crée un dossier brouillons", "open the one from Sara", "", "42"),
+        *("قرا ليا الثالثة", "شحال فالساعة", "ch7al f sa3a", "f tlata"),
+    ],
 )
 def test_other_numbers_keep_their_words(said: str) -> None:
     assert with_digits(said) == said

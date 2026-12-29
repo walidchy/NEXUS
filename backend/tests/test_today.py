@@ -28,6 +28,20 @@ MAIL = [
     *(("chouf liya les mails dyali", "new", None), ("wach jani chi email mn Ahmed", "new", "Ahmed")),
     *(("chno kayn f lmail", "new", None), ("واش عندي شي إيميل جديد", "new", None)),
     *(("شوف ليا الإيميلات ديالي", "new", None), ("وصلني شي ايميل اليوم", "today", None)),
+    # The hearing for Darija writes the word in more than one way, and ties the small words to it.
+    *(("واش كاين شي ميل جديد؟", "new", None), ("واش جاوني شي ميلات", "new", None), ("آخر ميل", "last", None)),
+    *(("شنو آخر ميل جاني", "last", None), ("شي حاجة جديدة فالميل", "new", None), ("الميلات ديال اليوم", "today", None)),
+    *(("شحال عندي ديال الميلات", "new", None), ("how many e-mails do I have?", "new", None)),
+    # Who wrote, and whether somebody did.
+    *(
+        ("who wrote to me?", "new", None),
+        ("qui m'a écrit aujourd'hui ?", "today", None),
+        ("chkoun sift liya", "new", None),
+    ),
+    *(("did Ahmed send me an e-mail?", "new", "Ahmed"), ("has Sara Bennani sent me any mail", "new", "Sara Bennani")),
+    *(("est-ce que Sara m'a répondu ?", "new", "Sara"), ("wach jawbni Ahmed", "new", "Ahmed")),
+    *(("واش صيفط ليا أحمد شي ميل", "new", "أحمد"), ("واش جاني شي جواب من عند أحمد", "new", "أحمد")),
+    *(("any answer from Ahmed?", "new", "Ahmed"), ("send me the last email", "last", None)),
 ]
 AGENDA = [
     *(("what do I have tomorrow", "tomorrow"), ("what's on my calendar on friday?", "4"), ("what's on today", "today")),
@@ -46,6 +60,9 @@ AGENDA = [
         ("wach msali ghedda", "tomorrow"),
     ),
     *(("شنو عندي غدا", "tomorrow"), ("واش عندي شي رونديفو اليوم", "today")),
+    *(("واش عندي شي موعد اليوم", "today"), ("شنو البرنامج ديال غدا", "tomorrow"), ("شنو كاين فالأجندا", "today")),
+    *(("شنو باقي ليا اليوم", "today"), ("شنو عندي الأسبوع الجاي", "next week"), ("chno 3ndi had chhar", "month")),
+    *(("what do I have next week?", "next week"), ("j'ai quoi la semaine prochaine ?", "next week")),
 ]
 WEATHER = [
     *(
@@ -62,6 +79,14 @@ WEATHER = [
     *(("est-ce qu'il va pleuvoir demain", None, "tomorrow"), ("météo demain à Casablanca", "Casablanca", "tomorrow")),
     *(("kifach ljaw lyoum f Casa", "Casablanca", "today"), ("wach ghadi tsob chta ghedda", None, "tomorrow")),
     *(("كيفاش الجو اليوم فالرباط", "Rabat", "today"), ("الطقس غدا فمراكش", "Marrakesh", "tomorrow")),
+    *(
+        ("كي داير الجو غدا", None, "tomorrow"),
+        ("حالة الطقس فأكادير", "Agadir", "today"),
+        ("واش نهز المظلة", None, "today"),
+    ),
+    *(("واش غادا تصب الشتا اليوم فالرباط", "Rabat", "today"), ("شحال فدرجة الحرارة", None, "today")),
+    # A greeting comes first, and is no part of the question.
+    *(("good morning, what's the weather?", None, "today"), ("salam, kidayr ljaw?", None, "today")),
 ]
 # They hold the same words and ask for something else, or for more.
 OTHERS = [
@@ -87,6 +112,11 @@ OTHERS = [
         *("I have a meeting tomorrow", "J'ai une réunion demain matin.", "3ndi rdv ghedda", "It's hot today."),
         *("il fait chaud aujourd'hui", "il pleut à Rabat", "there's a new email", "عندي رونديفو غدا"),
     ),
+    # An order to write one, and somebody who wants to be told how.
+    *("sift mail l Sara", "صيفط ميل لسارة", "كتب ميل لأحمد", "envoie un mail à Sara demain", "answer Ahmed"),
+    *("how do I send an email?", "how do I check my email?", "comment lire mes mails ?", "كيفاش نصيفط ميل"),
+    *("did you send the e-mail to Ahmed?", "Ahmed wrote to me yesterday", "who wrote Harry Potter?"),
+    *("did you send me the file?", "any news from Morocco?", "شنو البرنامج اللي كيستهلك الرام"),
 ]
 
 
@@ -132,6 +162,21 @@ def test_what_asks_for_something_else_is_left_alone(grammar: Grammar, said: str)
 )
 def test_the_voice_that_goes_up_makes_a_question_of_it(grammar: Grammar, said: str, asked: Verb) -> None:
     assert [goal.verb for goal in grammar.read(said).goals] == [asked]
+
+
+@pytest.mark.parametrize(
+    ("said", "first", "last"),
+    [
+        ("next week", "2027-01-04", "2027-01-10"),
+        ("semaine prochaine", "2027-01-04", "2027-01-10"),
+        ("month", "2026-12-29", "2026-12-31"),
+        ("next month", "2027-01-01", "2027-01-31"),
+        ("mois prochain", "2027-01-01", "2027-01-31"),
+        ("next friday", "2027-01-01", "2027-01-01"),
+    ],
+)
+def test_the_weeks_that_come(said: str, first: str, last: str) -> None:
+    assert named_day(said, date(2026, 12, 29)) == (date.fromisoformat(first), date.fromisoformat(last))
 
 
 def test_two_questions_in_one_breath_are_two_answers(grammar: Grammar) -> None:
@@ -186,6 +231,16 @@ def words(said: str) -> list[Word]:
         ("9ra liya tani", Asked("mail"), Asked("letter", name="2")),
         ("read the one from Ahmed", Asked("mail"), Asked("letter", name="Ahmed")),
         ("and the second one?", Asked("mail"), Asked("letter", name="2")),
+        ("9ra liya lewel", Asked("mail"), Asked("letter", name="1")),
+        ("قرا ليا الأول", Asked("mail"), Asked("letter", name="1")),
+        ("قرا ليا اللخر", Asked("mail"), Asked("letter", name="-1")),
+        ("شنو كيقول فيه", Asked("mail"), Asked("letter", name="1")),
+        ("وديال أحمد", Asked("mail"), Asked("letter", name="أحمد")),
+        ("w lakhor?", Asked("mail"), Asked("letter", name="2")),
+        ("and Ahmed's?", Asked("mail"), Asked("letter", name="Ahmed")),
+        ("read them", Asked("mail"), Asked("letter", name="all")),
+        ("قراهم ليا", Asked("mail"), Asked("letter", name="all")),
+        ("lis-les", Asked("mail"), Asked("letter", name="all")),
         ("and the one from Sara?", Asked("mail"), Asked("letter", name="Sara")),
         ("read my notes file", Asked("mail"), None),
         ("it", Asked("mail"), None),

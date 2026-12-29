@@ -95,6 +95,40 @@ SHORTCUTS = frozenset(
     }
 )
 
+# Orders that name no key, for the one that every browser and the file manager know.
+_PAGE = r"(?:(?: to)? (?:the |this )?(?:previous |last )?page| one page)"
+_NAMELESS = tuple(
+    (re.compile(rf"^(?:{pattern})$", re.IGNORECASE), keys)
+    for keys, pattern in (
+        (
+            "alt+left",
+            rf"(?:go|take me|move) back{_PAGE}?|(?:the )?previous page|(?:la )?page (?:précédente|precedente|d'avant)",
+        ),
+        (
+            "alt+left",
+            r"(?:reviens|retourne|va) (?:à|a) la page (?:précédente|precedente|d'avant)|rje3 (?:lour|l-?page li 9bel)",
+        ),
+        ("alt+right", rf"(?:go|move) forward{_PAGE}?|(?:reviens|va) (?:à|a) la page d'après"),
+        ("f5", r"(?:refresh|reload)(?: (?:the |this )?(?:page|tab|site|website|it))?"),
+        (
+            "f5",
+            r"(?:actualise|recharge|rafraîchis|rafraichis)(?: (?:la |cette )?page)?|(?:3awed )?(?:actualisi|refreshi)(?: l-?page)?",
+        ),
+        (
+            "ctrl+t",
+            r"(?:open )?(?:a |another )?new tab|(?:ouvre )?(?:un )?nouvel onglet|(?:7el |7el liya )(?:chi )?(?:tab|onglet) jdid[a]?",
+        ),
+        (
+            "ctrl+tab",
+            r"(?:go to |switch to )?(?:the )?next tab|(?:passe à |passe a |va à |va a )?(?:l'|l )?onglet suivant",
+        ),
+        (
+            "ctrl+shift+tab",
+            r"(?:go (?:back )?to |switch to )?(?:the )?(?:previous|last) tab|(?:passe à |passe a |va à |va a |reviens à )?(?:l'|l )?onglet (?:précédent|precedent)",
+        ),
+    )
+)
+
 _SPOKEN: tuple[tuple[Motion, str], ...] = (
     (
         "read",
@@ -122,8 +156,8 @@ _TYPES = frozenset({"kteb", "tapi"})
 _DARIJA = {
     bones(word): word
     for word in (
-        *("kliki", "brek", "werrek", "hbet", "tle3", "sgher", "kebber", "sedd", "9ra", "douz", "rje3"),
-        *("3la", "l", "liya", "had", "fenetra", "ecran", "bezzaf", *_TYPES),
+        *("kliki", "brek", "werrek", "hbet", "tle3", "sgher", "kebber", "sedd", "9ra", "douz", "rje3", "7el"),
+        *("3la", "l", "liya", "had", "fenetra", "ecran", "bezzaf", "tab", "onglet", "jdid", "jdida", "lour", *_TYPES),
     )
 }
 _ARTICLE = re.compile(r"(?i)^(?:the|on|le|la|les|l'|l-|un|une|a)\s*")
@@ -133,6 +167,9 @@ _THIS = re.compile(r"(?i)^(?:(?:this|the|cette|la|had)\s+)?(?:window|it|fenêtre
 def read(text: str) -> Order | None:
     """The order in a clause, or `None` when it is not one for the application in front."""
     clause = _in_latin(text.strip().rstrip(".!"))
+    for pattern, keys in _NAMELESS:
+        if pattern.match(clause):
+            return Order(motion="press", text=keys)
     for motion, pattern in _PATTERNS:
         match = pattern.match(clause)
         if not match:
@@ -177,6 +214,9 @@ def _in_latin(clause: str) -> str:
     for word in words(clause):
         listed = _DARIJA.get(bones(word.key)) if arabic.is_arabic(word.text) else None
         if listed is None:
+            if opening == ["rje3"] and word.text.startswith("ل"):
+                # `رجع لكروم`: the "to" is tied to the name.
+                return f"rje3 l {clause[word.start + 1 :]}"
             break
         opening.append(listed)
         end = word.end

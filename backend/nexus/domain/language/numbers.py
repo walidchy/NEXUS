@@ -7,7 +7,7 @@ import re
 from collections.abc import Sequence
 
 from nexus.domain.language import arabic
-from nexus.domain.language.text import Word, fold, words
+from nexus.domain.language.text import Word, fold, keys, words
 from nexus.domain.language.verbs import bones
 from nexus.domain.language.when import unit_minutes
 
@@ -59,6 +59,8 @@ _AFTER = re.compile(
 _BEFORE = re.compile(r"(?i)\b(?:ports?|at|à|vers|around|heures?)\s+$")
 _RUN = re.compile(r"[^\W\d_]+(?:[-\s]+[^\W\d_]+)*")
 _WORD = re.compile(r"[^\W\d_]+")
+# `3echra` is a word, and has a figure in it.
+_WORD_OF_A_NUMBER = re.compile(r"(?:\d(?=[^\W\d_]))?[^\W\d_][\w]*")
 
 
 def with_digits(text: str) -> str:
@@ -71,6 +73,49 @@ def with_digits(text: str) -> str:
         if text[end : end + 1] == "-":  # "dix-minutes"
             out, last = [*out, " "], end + 1
     return "".join([*out, text[last:]])
+
+
+def counted_out(text: str) -> str:
+    """Every number that is said in words as digits, for a sentence that is about numbers: “twelve times eight”."""
+    out, last = [], 0
+    for start, end, value in _runs(text):
+        out += [text[last:start], str(value)]
+        last = end
+    return "".join([*out, text[last:]])
+
+
+def _runs(text: str) -> list[tuple[int, int, int]]:
+    found: list[tuple[int, int, int]] = []
+    pieces = list(_WORD_OF_A_NUMBER.finditer(text))
+    index = 0
+    while index < len(pieces):
+        stop = index
+        while stop < len(pieces) and _continues(text, pieces, index, stop):
+            stop += 1
+        while stop > index and fold(pieces[stop - 1].group()) in _JOIN:
+            stop -= 1
+        if stop > index:
+            said = [fold(piece.group()) for piece in pieces[index:stop]]
+            found.append((pieces[index].start(), pieces[stop - 1].end(), _value(said)))
+            index = stop
+            continue
+        count = _counts(pieces[index].group())
+        end = index
+        if count is not None and count < 20 and index + 2 < len(pieces):
+            # `khamsa w 3echrin`: five and twenty.
+            tens = _counts(pieces[index + 2].group())
+            joined = next(iter(keys(pieces[index + 1].group())), "")
+            if tens is not None and 20 <= tens < 100 and joined in _AND:
+                count, end = count + tens, index + 2
+        if count is not None:
+            found.append((pieces[index].start(), pieces[end].end(), count))
+        index = end + 1
+    return found
+
+
+def _counts(word: str) -> int | None:
+    key = next(iter(keys(word)), "")
+    return _COUNTS.get(key) or (_BY_BONES.get(bones(key)) if arabic.is_arabic(word) else None)
 
 
 def _found(text: str) -> list[tuple[int, int, str]]:
@@ -189,8 +234,13 @@ _COUNTS: dict[str, int] = {
 _BY_BONES = {bones(word): value for word, value in _COUNTS.items()}
 _OF = frozenset({"d", "dyal", "dial", "de"})
 _AND = frozenset({"w", "ou", "o", "wa"})
-_AT = frozenset({"f", "fi", "m3a"})
-_HALF = frozenset({"ness", "nos", "noss", "nss"})
+_CLOCK = frozenset({"sa3a", "ssa3a"})
+_AT = frozenset({"f", "fi", "m3a"}) | _CLOCK
+# The hour the way it is written: « مع الثالثة ونص ». Elsewhere « الثالثة » is the third of something.
+_HOURS = {"wa7da": 1, "tanya": 2, "talta": 3, "rab3a": 4, "khamsa": 5, "sadsa": 6, "sab3a": 7, "tamna": 8, "tas3a": 9}
+_HOURS |= {"3achra": 10, "7adia": 11}
+_AND_TEN = frozenset({"3chra", "3achra", "3chr"})
+_HALF = frozenset({"ness", "nes", "nos", "noss", "nss"})
 _QUARTER = frozenset({"rbe3", "rbo3", "rob3", "rb3", "reb3"})
 _LESS = frozenset({"9ell", "ghir", "lla", "illa"})
 _HUNDRED = frozenset({"mya", "lmya", "miya", "lmiya", "mia"})
@@ -229,6 +279,9 @@ def _count(word: Word) -> int | None:
 def _counted(tokens: Sequence[Word], index: int) -> tuple[int, int] | None:
     """The number that begins at `index` and the position after it: `khamsa w 3echrin` is twenty-five."""
     value = _count(tokens[index])
+    if index and tokens[index - 1].key in _AT and (hour := _HOURS.get(tokens[index].key)):
+        eleven_or_twelve = index + 1 < len(tokens) and tokens[index + 1].key in _AND_TEN
+        return ({11: 11, 2: 12}.get(hour, hour), index + 2) if eleven_or_twelve else (hour, index + 1)
     if value is None:
         return None
     joined = _and_then(tokens, index + 1)
@@ -268,7 +321,8 @@ def _expected(tokens: Sequence[Word], index: int, value: int, after: int) -> tup
             minutes, end = part
             hour = value if minutes >= 0 else value - 1 or 12
             return f"{hour}:{minutes % 60:02d}", end
-        return None if tokens[index].key in _ALSO_A_DAY else (str(value), after)
+        a_day = tokens[index].key in _ALSO_A_DAY and tokens[index - 1].key not in _CLOCK
+        return None if a_day else (str(value), after)
     return None
 
 

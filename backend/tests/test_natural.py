@@ -83,6 +83,12 @@ REPORTED = [
     ("What is consuming my RAM?", "report machine:memory"),
     ("Increase the volume", "volume"),
     ("Find my Sentinel AI project", "find project:sentinel-ai"),
+    ("Good morning Jarvis, open Chrome", "open app:google chrome"),
+    ("Good morning", "greet"),
+    ("turn off the music", "media"),
+    # “Cancel the meeting” is not “cancel”.
+    ("cancel", "cancel"),
+    ("cancel the meeting tomorrow", "?no_target"),
 ]
 
 
@@ -130,6 +136,8 @@ FRENCH = [
     # Redis is a service before it is French for "say again".
     ("est-ce que Redis tourne ?", "check service:redis"),
     ("rappelle-moi dans une heure et demie", "remind"),
+    ("bonjour Jarvis, ouvre Chrome", "open app:google chrome"),
+    ("éteins la musique", "media"),
 ]
 
 
@@ -156,6 +164,13 @@ DARIJA = [
     ("wach katsme3ni", "about"),
     # What plays is stopped. The sound of the computer is left as it is.
     ("7bes l-musique", "media"),
+    ("tfi l-musique", "media"),
+    ("sedd lmusique", "media"),
+    ("ch3el l-musique", "volume"),
+    # A greeting is no part of the order.
+    ("salam, 7ell Chrome", "open app:google chrome"),
+    ("salam 3likom 7ell Chrome", "open app:google chrome"),
+    ("sba7 lkhir", "greet"),
     ("7bes sout", "volume"),
     ("tbark llah 3lik", "greet"),
     ("fekkerni mn b3d sa3a bach nsali", "remind"),
@@ -178,6 +193,10 @@ ARABIC = [
     ("سد كروم", "stop process:chrome"),
     ("شنو كياكل الرام", "report machine:memory"),
     ("حبس الموسيقى", "media"),
+    ("طفي الموسيقى", "media"),
+    ("السلام عليكم حل كروم", "open app:google chrome"),
+    ("صباح الخير جارفيس، حل كروم", "open app:google chrome"),
+    ("السلام عليكم", "greet"),
     ("واش ريديس خدام", "check service:redis"),
     ("فكرني من بعد نص ساعة", "remind"),
 ]

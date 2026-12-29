@@ -11,6 +11,7 @@ import re
 from collections.abc import Callable
 
 from nexus.domain.language import arabic, darija
+from nexus.domain.language.people import person
 from nexus.domain.language.text import words
 from nexus.domain.language.verbs import bones, skeleton
 
@@ -30,6 +31,7 @@ _ACTS = {
     "read": "9ra 9rali 9rit 9riti 9rina",
     "write": "kteb ktebli",
     "send": "sift sifet",
+    "answer": "jaweb jawb jaob",
     "change": "bedel beddel",
     "move, or convert": "7ewwel 7ewel",
     "copy": "nsekh nse5 copi copier",
@@ -59,7 +61,7 @@ _ACTS = {
     "switch off": "tfi",
     "switch on": "ch3el",
     "stop": "7bes wqef w9ef",
-    "go on, finish": "kemmel",
+    "finish, go on": "kemmel",
     "start": "bda",
     "try": "jerreb jereb 7awel",
     "know": "3ref",
@@ -130,6 +132,7 @@ _MEANS = {
     "year": "3am",
     "morning": "sba7",
     "evening": "3chiya",
+    "night": "lila lilt llila lilat",
     "minute": "d9i9a",
     "minutes": "d9ay9 d9aye9",
     "hour, clock": "sa3a",
@@ -140,7 +143,7 @@ _MEANS = {
     "small": "sghir sghira",
     "the first": "luwwel lowwel lewwel",
     "the last": "lakher lekher",
-    "more, most": "kter ktar",
+    "more, most": "kter ktar aktar akter aktr",
     "best": "a7sen",
     "good": "mezyan mzyan",
     "wrong, a mistake": "ghalat lghalat",
@@ -161,6 +164,8 @@ _MEANS = {
     "the background": "fond lfond khelfiya",
     "copy, version": "noskha nskha noss5a",
     "owner of": "moul mol moula",
+    "to the owner of": "lmoul lmol lmoula",
+    "OK": "wakha waxa",
     "money": "flous lflous",
     "price": "taman ttaman",
     "the capital": "l3asima",
@@ -170,7 +175,12 @@ _MEANS = {
     "pictures": "tsawer tsawr",
     "work": "khdma khedma",
     "question": "so2al sou2al",
-    "answer": "jaweb jawbni",
+    "answer me": "jawbni jawebni jaobni",
+    "said": "gal galt galet galou 9al 9alt",
+    "she wants": "bghat baghya",
+    "ready": "wajed wajd wajda wajdin",
+    "two days": "yomayn youmayn yomin",
+    "e-mail": "mail lmail limayl mil lmil imil iimil iimayl aimil",
     "the desktop": "lbureau",
     "I have": "3ndi",
     "you have": "3ndek",
@@ -202,12 +212,26 @@ _LOOKS: list[tuple[dict[str, str], Callable[[str], str]]] = [
 _WHO = re.compile(r"^(?:gha|ka)?[nty](?=.{2})")
 _NOW = re.compile(r"^(?:gha|ka|ta)(?=.{3})")
 # “It” and “them” at the end of an act: `mse7ha`, `beddelhom`.
-_WHOM = (("hom", " them"), ("ha", " it"), ("ih", " it"), ("eh", " it"), ("h", " it"))
+_WHOM = (("hom", " them"), ("ha", " it"), ("ih", " it"), ("eh", " it"), ("h", " it"), ("o", " it"))
+# Nobody answers a thing: `jawbo` is “answer him”.
+_TO_PEOPLE = frozenset({"answer", "ask", "help", "wait"})
 # What was done: `ktebt`, `mse7ti`, `7ettina`, `siftou`.
 _DONE = re.compile(r"(?:ina|iti|it|iw|tou|tiw|ti|at|na|ou|w|t)$")
 _NOT = re.compile(r"^ma[- ]?(.{3,})ch$")
 # “The”, and the small words that Arabic letters write together with the next one: `flmdina`, `فالمدينة`.
 _BEFORE = [("fl", "in the "), ("bl", "with the "), ("wl", "and the "), ("l", "the "), ("f", "in "), ("w", "and ")]
+
+
+# The same letter before a name: « لسارة » is “to Sara”.
+_BEFORE_A_NAME = {"l": "to ", "w": "and ", "b": "with ", "f": "in "}
+
+
+def _named(word: str) -> str:
+    """Somebody's name, written the way a model knows it. A name is surer than a word that only looks like it."""
+    if name := person(word):
+        return f"{name} (a name)"
+    name = person(word[1:]) if word[:1] in _BEFORE_A_NAME else ""
+    return f"{_BEFORE_A_NAME[word[0]]}{name} (a name)" if name else ""
 
 
 def _listed(word: str) -> str | None:
@@ -231,14 +255,16 @@ def _act(word: str) -> str | None:
 
 def meaning_of(word: str) -> str | None:
     """`bghit`, `brit` and `بغيت` are one word, and so are `kteb`, `ktb` and `كتب`."""
-    if found := _listed(word):
+    if found := _OURS.get(word) or _DAILY.get(word) or _named(word) or _listed(word):
         return found
     if found := _act(word):
         return found
     for letters, whom in _WHOM:
         rest = word.removesuffix(letters)
         if rest != word and len(rest) >= 3 and (found := _act(rest) or (_exactly(rest) if len(rest) >= 3 else None)):
-            return found + whom
+            return found + (
+                whom if found not in _TO_PEOPLE or letters == "hom" else " her" if letters == "ha" else " him"
+            )
     rest = _DONE.sub("", word)
     if rest != word and len(rest) >= 3 and (found := _exactly(rest)):
         return found
@@ -259,11 +285,31 @@ def meaning_of(word: str) -> str | None:
 _BY_BONES = _LOOKS[3][0] | _LOOKS[2][0]
 
 
+def unknown(sentence: str) -> list[str]:
+    """The words of a Darija sentence that this list does not know, as they were written. A model that has never heard of
+    `selgina` wrote “milk” for it, and it is better kept than guessed."""
+    found = []
+    for word in words(sentence):
+        latin = word.key if arabic.is_arabic(word.text) else word.text.lower()
+        if (
+            len(latin) >= 4
+            and not word.is_break
+            and not re.search(r"\d{2,}|[./\\]", word.text)
+            and not meaning_of(latin)
+        ):
+            found.append(word.text)
+    return list(dict.fromkeys(found))
+
+
 def meanings(sentence: str) -> str:
     """The words of a Darija sentence that are known, each with its meaning, in the order they were said."""
     known: dict[str, str] = {}
     denied = False
-    for word in words(sentence):
+    said = words(sentence)
+    for index, word in enumerate(said):
+        if word.key == "m3a" and index + 1 < len(said) and said[index + 1].text[:1].isdigit():
+            known[f"{word.text} {said[index + 1].text}"] = "at that hour"
+            continue
         # A capital letter in the middle of a sentence is a name the user gave (“Khdma”), not a word.
         name = word.start > 0 and word.text[:1].isupper()
         if word.is_break or name or word.text in known or re.search(r"\d{2,}|[./\\]", word.text):
