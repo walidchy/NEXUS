@@ -575,6 +575,21 @@ def test_the_list_of_a_window_is_no_text_for_a_note() -> None:
     assert not view.lists("1. bread\n2. eggs\n3. button for the coat\n10. page 5 of the book")
 
 
+@pytest.mark.parametrize(
+    ("text", "asked", "older"),
+    [
+        ("Shopping list\n- bread\n- salt", "write a shopping list in Notepad", True),
+        ("• Salt\n• Bread", "write a shopping list in Notepad", True),
+        ("Shopping list\n- bread\n- milk", "write a shopping list in Notepad", False),
+        ("Bread\nSalt", "write a list with bread and salt in Notepad", False),
+        ("- bread", "write something in Notepad", False),
+        ("", "write something in Notepad", False),
+    ],
+)
+def test_the_list_of_the_last_time_is_no_new_one(text: str, asked: str, older: bool) -> None:
+    assert texts.is_the_older(text, "Shopping list\r\n- bread\r\n- salt\r\n", asked) is older
+
+
 def test_a_window_that_speaks_of_itself_is_no_text_for_a_note() -> None:
     """Next to two tabs, the model wrote all of this into a note, and said that the line of the user was there."""
     names = [

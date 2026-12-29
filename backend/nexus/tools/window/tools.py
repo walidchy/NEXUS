@@ -353,7 +353,10 @@ class WindowWrite(_Change[WriteParams]):
 def _why_not(text: str, control: Control, work: Work) -> str:
     """What is wrong with this text for a page. Next to two tabs, the model wrote their names and “Line 3, Column 1” into a
     note, another time the whole list of the window, and told the user each time that the line was there."""
-    if not texts.what_is_new(text, control.value).strip() and not _wants_a_new_page(work, control):
+    if _wants_a_new_page(work, control):
+        if texts.is_the_older(text, control.value, asked()):
+            return "that is the text of the last time, and a new one was asked for"
+    elif not texts.what_is_new(text, control.value).strip():
         return "it stands there already"
     if view.lists(text) or texts.says_of_itself(text, (one.name for one in work.seen if one.role not in WRITABLE)):
         return "the window says that about itself"

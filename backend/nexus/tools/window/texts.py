@@ -53,6 +53,19 @@ def says_of_itself(text: str, names: Iterable[str]) -> bool:
     return len(lines) > 1 and sum(line in around for line in lines) * 2 > len(lines)
 
 
+def is_the_older(text: str, held: str, asked: str) -> bool:
+    """Whether something new is only what the page holds from the last time, line by line. What the user said counts for
+    nothing here: “write a list with bread and salt” may well be that list."""
+    said = squeezed(fold(asked))
+    own = [item for item in _items(text) if item not in said]
+    return len(own) > 1 and {*own} <= {*_items(held)}
+
+
+def _items(text: str) -> list[str]:
+    """Its lines without what stands in front of them in a list."""
+    return [item for line in text.splitlines() if (item := squeezed(fold(line)).strip("-*•[]."))]
+
+
 def what_is_new(text: str, held: str) -> str:
     """What is typed at the end of a page. A small model often sends all of the page, with its own line at the end."""
     held = held.replace("\r\n", "\n").replace("\r", "\n")

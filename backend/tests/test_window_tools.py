@@ -478,15 +478,22 @@ async def test_nothing_is_written_over(at: Desks, home: Path) -> None:
 
 
 async def test_the_list_of_the_last_time_is_not_the_one_that_is_saved(at: Desks, home: Path) -> None:
-    """The Notepad of Windows 11 opens with it, and its name is the one that is asked for again."""
-    old = home / "Desktop" / "shopping list.txt"
-    old.write_text("Shopping list\n- salt")
+    """The Notepad of Windows 11 opens with it, and its name is the one that is asked for again. Half of the time the model
+    sent the same list again."""
+    old, listed = home / "Desktop" / "shopping list.txt", ("Shopping list", "- salt", "- rice")
+    old.write_text("\n".join(listed))
     desk, request = at(TabbedNotepad(home, old)), "open Notepad, write a shopping list, and save it on my desktop"
     beside(desk, request)
     await through(
-        desk, request, read("Notepad"), write(1, "Shopping list", "- milk"), save("Desktop/shopping list.txt")
+        desk,
+        request,
+        read(),
+        write(1, *listed),
+        write(1, "Shopping list", "- milk"),
+        save("Desktop/shopping list.txt"),
     )
-    assert old.read_text() == "Shopping list\n- salt"
+    assert "that is the text of the last time, and a new one was asked for" in desk.model.results()[1]
+    assert old.read_text() == "\n".join(listed)
     assert (home / "Desktop" / "shopping list (2).txt").read_text() == "Shopping list\n- milk"
 
 
