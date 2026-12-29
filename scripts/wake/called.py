@@ -2,6 +2,7 @@
 
     python called.py calls DATA <models> [folder of the detectors]      by voices that nothing was taught with
     python called.py quiet DATA <models> [folder of the detectors]      the same, softer and softer, as from far away
+    python called.py breath DATA <models> [folder of the detectors]     calls with an order right after them, in one breath
     python called.py hours DATA <models> [folder of the detectors]      people, television and music, and nobody who calls
     python called.py more DATA <models> [folder of the detectors]       the same with another day of recordings
     python called.py last DATA <models> [folder of the detectors]       and with a third one, when everything has been chosen
@@ -12,9 +13,10 @@
 `<models>` is the models folder of an installed NEXUS, for the hearing. DATA is what `gather.py` and `speak.py` made. The
 detectors are those of NEXUS, or `wake.npz` and `fi9.npz` in a folder of their own.
 
-A sound the detector is sure of wakes NEXUS at once. One that may have been a call is read by the hearing, and wakes it
-when it ends with its name (`nexus.voice.assistant`). So is one that came out of the middle of a sentence. Of what is hardly
-like a call at most six are read in ten minutes, so a television that goes on for hours is followed with that rule too.
+A sound the detector is sure of wakes NEXUS at once. One that may have been a call is read by the hearing, and wakes it when
+its name ends it or begins an order (`nexus.voice.engine.is_call`). So is one that came out of the middle of a sentence. Of
+what is hardly like a call at most six are read in ten minutes, so a television that goes on for hours is followed with
+that rule too.
 """
 
 import os
@@ -155,24 +157,34 @@ def _begin(
     _room[:] = []
 
 
+def _placed(data: Path, said: Said, index: int, quiet: bool, softer: float = 0.0) -> Pcm:
+    """What somebody says, in a room of its own. The room goes on after it, so that the second look has its moment."""
+    if not _room:
+        _room.extend(_noises(data))
+    placed, _ = Room(_room[0], _room[1], seed=index).place(said.raw(index), clean=quiet)
+    if softer:
+        loud = placed.astype(np.float32) * 10 ** (softer / 20) + np.random.default_rng(index).normal(0, 6, len(placed))
+        placed = np.clip(np.round(loud), -32768, 32767).astype(np.int16)
+    still = np.random.default_rng(index).normal(0, max(1.0, float(np.std(placed[: RATE // 2]))), int(1.2 * RATE))
+    return np.concatenate([placed, np.clip(still, -32768, 32767).astype(np.int16)])
+
+
 def _called(job: tuple[Path, int, bool, float, bool, Reader | None]) -> tuple[bool, bool, str]:
     """Whether a call was heard at once, whether it was heard at all, and what the hearing wrote."""
     data, index, quiet, softer, one_level, reader = job
     assert _hearing and _said
     _hearing.one_level = one_level
-    if not _room:
-        _room.extend(_noises(data))
-    room = Room(_room[0], _room[1], seed=index)
-    voice = _said.raw(index)
-    placed, _ = room.place(voice, clean=quiet)
-    if softer:
-        loud = placed.astype(np.float32) * 10 ** (softer / 20) + np.random.default_rng(index).normal(0, 6, len(placed))
-        placed = np.clip(np.round(loud), -32768, 32767).astype(np.int16)
-    # The room goes on after the call, so that the second look has its moment.
-    still = np.random.default_rng(index).normal(0, max(1.0, float(np.std(placed[: RATE // 2]))), int(1.2 * RATE))
     owner = None if reader is None else _lesson(reader, index, quiet)
-    found = list(_hearing.follow(np.concatenate([placed, np.clip(still, -32768, 32767).astype(np.int16)]), owner=owner))
+    found = list(_hearing.follow(_placed(data, _said, index, quiet, softer), owner=owner))
     return any(one.at_once for one in found), bool(found), " | ".join(one.said for one in found)
+
+
+def _in_one_breath(job: tuple[Path, int, bool]) -> tuple[bool, bool]:
+    """The same for a call with an order right after it."""
+    data, index, quiet = job
+    assert _hearing and _read
+    found = list(_hearing.follow(_placed(data, _read, index, quiet)))
+    return any(one.at_once for one in found), bool(found)
 
 
 def _noises(data: Path) -> tuple[list[np.ndarray], list[np.ndarray]]:
@@ -222,6 +234,22 @@ def calls(
                         )
                     line.append(f"{language} ({len(rows)}) quiet {shares[0]} noisy {shares[1]}")
                 print(f"  {phrase:15} " + "   ".join(line), flush=True)
+
+
+def breath(data: Path, models: Path, detectors: Path, hears: str = "european") -> None:
+    """The sentences of a lesson begin with a call, and nobody waits before the order."""
+    by: dict[str, list[int]] = {}
+    for index, row in enumerate(Said(*sorted((data / "said-read").glob("voices-*.npz"))).rows):
+        if (row["voice"], row["id"]) != TAUGHT_TOO:
+            by.setdefault(who(row), []).append(index)
+    print("an order in one breath with the call, heard at once and in all, of a hundred")
+    with Pool(workers(hears), _begin, (data, models, detectors, PHRASES, hears)) as pool:
+        for language, rows in sorted(by.items()):
+            shares = []
+            for quiet in (True, False):
+                found = pool.map(_in_one_breath, [(data, index, quiet) for index in rows], 4)
+                shares.append("/".join(f"{np.mean([one[place] for one in found]) * 100:.0f}" for place in (0, 1)))
+            print(f"  {language:11} ({len(rows)}) quiet {shares[0]} noisy {shares[1]}", flush=True)
 
 
 def _followed(job: tuple[str, list[Path], int, Reader | None]) -> tuple[str, float, int, list[str]]:
@@ -396,10 +424,13 @@ if __name__ == "__main__":
         calls(first, second, own, phrases=ASKED_FOR)
     elif what == "quiet":
         calls(first, second, own, (-10.0, -20.0, -30.0))
+    elif what == "breath":
+        breath(first, second, own)
     elif what == "owner":
         owner(first, second, own)
     elif what == "darija":
         calls(first, second, own, hears="darija")
+        breath(first, second, own, hears="darija")
         hours(first, second, own, hears="darija")
     elif what == "near":
         near(first, second, own)

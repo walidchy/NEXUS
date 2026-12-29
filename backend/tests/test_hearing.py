@@ -246,7 +246,14 @@ def test_what_the_other_hearing_writes_is_put_right(tmp_path: Path, written: str
         ("Jarvis.", 0.3, False),  # the same, once: the detector has to be half sure too
         ("Hey Travis.", 0.9, False),
         ("", 0.9, False),
+        ("Hey Jarvis, what is the", 0.2, True),  # the order began in the same breath
+        ("But the windows. Hey Jarvis, remind me to", 0.2, True),
+        ("Wake up, Jarvis. Open night.", 0.2, True),
+        ("Jarvis, open my", 0.6, True),
+        ("Jarvis, open my", 0.3, False),
+        ("The film has Jarvis in it", 0.8, False),
         ("هاي جارفيس", 0.2, True),
+        ("فيق جارفيس حل ليا", 0.2, True),
         ("فيق جارفيس", 0.2, True),
         ("آ جافيس", 0.2, True),
         ("جارفيس", 0.6, True),
@@ -254,7 +261,7 @@ def test_what_the_other_hearing_writes_is_put_right(tmp_path: Path, written: str
         ("جاري", 0.9, False),
     ],
 )
-def test_a_doubtful_call_is_one_when_it_ends_with_the_name(heard: str, sure: float, calls: bool) -> None:
+def test_a_doubtful_call_is_one_when_the_name_ends_it_or_begins_an_order(heard: str, sure: float, calls: bool) -> None:
     assert is_call(heard, sure) is calls
 
 

@@ -699,10 +699,10 @@ class Assistant:
             return
         heard, self._perhaps = self._perhaps, None
         if heard and heard.early:
-            self._later = heard, now + _ITS_END
+            self._later = heard, now
             return
-        if self._later and now >= self._later[1]:
-            heard, self._later = self._later[0], None
+        if self._later and now >= self._later[1] + _ITS_END:
+            heard, self._later = replace(self._later[0], ago=now - self._later[1]), None
         if (
             heard is None
             or not worth_reading(heard, now, self._read_at)
@@ -731,7 +731,9 @@ class Assistant:
                 trial.phrases[heard.phrase] = trial.phrases.get(heard.phrase, 0) + 1
                 self._bus.publish("voice.trial", trial)
             elif called and self.view.mode is Mode.SLEEPING:
-                await self._wake("phrase", heard.phrase, before=[*past[-_KEPT:], *self._meanwhile])
+                since = round(heard.ago / _BLOCK_SECONDS)
+                before = [*past[-_KEPT - since :], *self._meanwhile]
+                await self._wake("phrase", heard.phrase, before=before, since=since + len(self._meanwhile))
             self._meanwhile = []
 
     def _interrupted(self, block: Pcm, now: float) -> str:
@@ -1065,8 +1067,13 @@ class Assistant:
         async with self._gate:
             await self._wake(by, phrase, greet)
 
-    async def _wake(self, by: By, phrase: str = "", greet: bool = True, before: Sequence[Pcm] | None = None) -> None:
-        """Called: show the interface, be ready to hear, and greet if nothing follows."""
+    async def _wake(
+        self, by: By, phrase: str = "", greet: bool = True, before: Sequence[Pcm] | None = None, since: int = 0
+    ) -> None:
+        """Called: show the interface, be ready to hear, and greet if nothing follows.
+
+        A call that had to be read is known to be one about a second later. `before` is the sound of it and of what came with
+        it, and so many of its last blocks came `since`: a short order may be in them, from its first word to its last."""
         voice = self._settings.current.voice
         if not voice.microphone:
             raise VoiceError("The microphone is off. Turn it on in Settings.")
@@ -1109,10 +1116,15 @@ class Assistant:
         self._greet_at = now + _PATIENCE if greet and voice.greeting else 0.0
         self._greeting_due = bool(self._greet_at)
         self._warm_soon()
-        for block in before:
+        for block in before[: len(before) - since]:
             await self._listen(block, now)
         if self._session and self.view.mode in {Mode.LISTENING, Mode.HEARING}:
             self._session.mark()
+        for block in before[len(before) - since :]:
+            await self._listen(block, now)
+        if self._greet_at:
+            # The patience began with the call.
+            self._greet_at -= since * _BLOCK_SECONDS
 
     def _warm_soon(self) -> None:
         self._hurry(True)
