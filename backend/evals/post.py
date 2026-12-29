@@ -87,6 +87,9 @@ class _Canned(Mailbox):
             raise MailboxError("This message is not in the mailbox any more.")
         return found
 
+    def writers(self, most: int = 200) -> list[tuple[str, str]]:
+        return [(letter.sender, letter.address) for letter in reversed(LETTERS)]
+
     def check(self) -> int:
         return 2
 

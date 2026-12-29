@@ -12,7 +12,7 @@ from pathlib import Path
 import psutil
 
 from evals.task import Task
-from evals.windows import NOTE, things
+from evals.windows import NOTE, bread_and_eggs, things
 from evals.world import World
 from nexus.infrastructure.hosts import Application, Host, current_host
 
@@ -21,7 +21,7 @@ _OWN = os.environ.get("USERPROFILE", "")
 
 
 @contextlib.contextmanager
-def _signed_in() -> Iterator[None]:
+def signed_in() -> Iterator[None]:
     """A program that is started finds the real folder of the user. The Notepad of Windows 10 ends at once in another."""
     pretend = os.environ.get("USERPROFILE", "")
     os.environ["USERPROFILE"] = _OWN
@@ -36,7 +36,7 @@ def real_host() -> Host:
     launch = host.launch
 
     async def started(application: Application) -> None:
-        with _signed_in():
+        with signed_in():
             await launch(application)
 
     host.launch = started  # type: ignore[method-assign]
@@ -62,7 +62,7 @@ def _running(name: str) -> set[psutil.Process]:
 def _open_a_note(home: Path) -> None:
     note = home / "Documents" / "monday.txt"
     note.write_text(NOTE, encoding="utf-8")
-    with _signed_in():
+    with signed_in():
         os.startfile(note)  # type: ignore[attr-defined]  # noqa: S606
 
 
@@ -109,6 +109,21 @@ REAL: tuple[Task, ...] = (
             [("window.write", {"field": 1, "lines": ["call the plumber"]})],
             [("window.save", {})],
             "It is in the note, and the note is saved.",
+        ),
+    ),
+    Task(
+        "things-for-a-note-in-the-real-notepad",
+        "add bread and eggs to the note that is open in Notepad and save it",
+        "real",
+        bread_and_eggs,
+        before=_open_a_note,
+        approve=True,
+        real=True,
+        solution=(
+            [("window.read", {"app": "Notepad"})],
+            [("window.write", {"field": 1, "lines": ["bread", "eggs"]})],
+            [("window.save", {})],
+            "Bread and eggs are in the note, and it is saved.",
         ),
     ),
 )

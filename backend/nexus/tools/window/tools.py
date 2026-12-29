@@ -260,9 +260,9 @@ class WindowWrite(_Change[WriteParams]):
             return str(files.place(params.text, asked(), box))
         if not control.long:
             return " ".join(params.text.split())  # Enter in a line of a form would press its button
-        if not texts.what_is_new(params.text, control.value).strip() and not _wants_a_new_page(work, control):
-            raise ToolError(f"Nothing was written, because it stands there already. {work.next}", absent=True)
-        return params.text
+        if reason := _why_not(params.text, control, work):
+            raise ToolError(f"Nothing was written, because {reason}. {work.next}", absent=True)
+        return texts.without_the_order(params.text, asked())
 
     def title(self, params: WriteParams, box: Toolbox, language: Language) -> str:
         work, control = at_work(box), self._field(params, box)
@@ -340,11 +340,23 @@ class WindowWrite(_Change[WriteParams]):
     async def verify(self, params: WriteParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
         """The field itself says whether the text is in it. One that says nothing has proved nothing."""
         work = at_work(box)
-        wanted = texts.squeezed(str(work.file) if work.file and view.for_a_file(work.seen) else params.text)
+        text = texts.without_the_order(params.text, asked())
+        wanted = texts.squeezed(str(work.file) if work.file and view.for_a_file(work.seen) else text)
         fields = (one for one in work.seen if one.role in WRITABLE and one.name == outcome.data["field"])
         if any(wanted in texts.squeezed(one.value) for one in fields):
             return [Evidence(ok=True, label="The text is in the field")]
         raise ToolError("The field does not show the text. Read the window again to see what it holds.")
+
+
+def _why_not(text: str, control: Control, work: Work) -> str:
+    """What is wrong with this text for a page. Next to two tabs, the model wrote their names and “Line 3, Column 1” into a
+    note, another time the whole list of the window, and told the user each time that the line was there."""
+    if not texts.what_is_new(text, control.value).strip() and not _wants_a_new_page(work, control):
+        return "it stands there already"
+    if view.lists(text) or texts.says_of_itself(text, (one.name for one in work.seen if one.role not in WRITABLE)):
+        return "the window says that about itself"
+    exact = texts.squeezed(fold(texts.word_for_word(asked())))
+    return "" if exact in texts.squeezed(fold(f"{text}\n{control.value}")) else "it is not what the user said"
 
 
 def _wants_a_new_page(work: Work, control: Control) -> bool:

@@ -386,9 +386,12 @@ class TabbedNotepad(Notepad):
         name = self._name()
         marks = ("Bold (Ctrl+B)", "Italic (Ctrl+I)", "Strikethrough (Ctrl+Shift+X)", "Link (Ctrl+K)")
         return [
-            *(Widget("tab", f"{self._name_of(file, page)}. Modified.") for file, page, _ in self.others),
-            Widget("tab", f"{name}. {'Modified' if self.changed else 'Unmodified'}.", state="chosen"),
-            *text(name),
+            *(
+                Widget("tab", self._tab(self._name_of(file, page), page.value != was))
+                for file, page, was in self.others
+            ),
+            Widget("tab", self._tab(name, self.changed), state="chosen"),
+            *text(*(self._name_of(file, page) for file, page, _ in self.others), name),
             Widget("button", "Close Tab", key="CloseButton"),
             Widget("button", "Add New Tab", key="AddButton", act=self.new),
             *(Widget("menuitem", menu, state="closed", key=menu) for menu in ("File", "Edit", "View")),
@@ -408,6 +411,16 @@ class TabbedNotepad(Notepad):
                 " UTF-8",
             ),
         ]
+
+    @staticmethod
+    def _tab(name: str, changed: bool) -> str:
+        return f"{name}. {'Modified' if changed else 'Unmodified'}."
+
+    def beside(self, file: Path) -> "TabbedNotepad":
+        """With this file in another tab, as it was left the last time."""
+        self.others.append((file, self._page("milk"), "milk"))
+        self._show()
+        return self
 
     def new(self) -> None:
         self.others.append((self.file, self.page, self._saved))

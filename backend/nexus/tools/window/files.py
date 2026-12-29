@@ -6,7 +6,7 @@ import time
 from itertools import count
 from pathlib import Path
 
-from nexus.domain.language.text import keys
+from nexus.domain.language.text import fold, keys
 from nexus.tools.base import Toolbox
 
 _FOLDERS = {
@@ -31,9 +31,14 @@ def place(said: str, asked: str, box: Toolbox) -> Path:
     show, and nobody could say where it is."""
     name = said.strip().strip("\"'“”") or "name.txt"
     if not re.search(r"[\\/]", name):
-        folder = folder_in(asked) or "Documents"
-        name = str((box.places.known(folder.casefold()) or box.places.home / folder) / name)
-    return box.places.locate(name, change=True)
+        name = f"{folder_in(asked) or 'Documents'}/{name}"
+    file, home = box.places.locate(name, change=True), box.places.home
+    if home not in file.parents or len(file.relative_to(home).parts) < 2:
+        return file
+    # “Bureau/list.txt” is meant for the desktop, and the desktop may be one that OneDrive keeps.
+    first, *rest = file.relative_to(home).parts
+    folder = first if (home / first).is_dir() else _FOLDERS.get(fold(first), first)
+    return box.places.locate(str((box.hands.folder(folder, home) or home / folder).joinpath(*rest)), change=True)
 
 
 def there(file: Path) -> Path | None:
