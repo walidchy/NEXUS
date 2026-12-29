@@ -482,7 +482,9 @@ async def test_without_a_name_it_says_that_one_is_needed_and_goes_on_from_there(
     assert (home / "Desktop" / "list.txt").read_text() == "milk"
 
 
-@pytest.mark.parametrize("said", ["", "monday", "monday.txt", "monday - Notepad", "Notepad/monday.txt"])
+@pytest.mark.parametrize(
+    "said", ["", "monday", "monday.txt", "monday - Notepad", "*monday.txt - Notepad", "Notepad/monday.txt"]
+)
 async def test_what_has_a_name_is_saved_under_it(at: Desks, home: Path, said: str) -> None:
     file = home / "Desktop" / "monday.txt"
     file.write_text("Monday")
