@@ -39,8 +39,8 @@ async def tell(nexus: Nexus, text: str, chat: str | None = None) -> tuple[str, s
         ("ouvre Calculator", "Calculator n'est pas installé sur cet ordinateur."),
         ("go there", "Where? No place has come up yet."),
         ("sir temma", "Fin? Mazal ma dkerti 7ta blassa."),
-        ("play some music", "Which song or artist should I play?"),
-        ("mets de la musique", "Quelle chanson ou quel artiste je mets ?"),
+        ("play some music on Spotify", "Which song or artist should I play?"),
+        ("mets de la musique sur Spotify", "Quelle chanson ou quel artiste je mets ?"),
         ("open my portfolio", "I don't know what your portfolio is yet."),
         ("ouvre mon portfolio", "Je ne sais pas encore ce qu'est ton portfolio."),
         ("7ell liya l-portfolio dyali", "Mazal ma 3reftch chno huwa l-portfolio dyalek."),
@@ -119,7 +119,7 @@ async def test_the_window_gets_an_answer_and_never_an_error(nexus: Nexus) -> Non
     transport = httpx.ASGITransport(create_app(nexus, "t" * 43))
     headers = {"authorization": "Bearer " + "t" * 43}
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:5000", headers=headers) as client:
-        for said in ("Open Calculator", "Open my portfolio", "go there", "play some music"):
+        for said in ("Open Calculator", "Open my portfolio", "go there", "play some music on Spotify"):
             answer = await client.post("/api/orders", json={"text": said})
             assert answer.status_code == 200, (said, answer.text)
             assert answer.json()["plan"] is None
