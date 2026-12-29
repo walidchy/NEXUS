@@ -23,6 +23,7 @@ from nexus.application.bus import Bus
 from nexus.application.memory import own_name
 from nexus.application.planner import Planner
 from nexus.application.projects import discover
+from nexus.application.reckoned import reckoned
 from nexus.application.runner import Runner, public
 from nexus.application.say import closed, join, say
 from nexus.application.starters import told
@@ -38,9 +39,9 @@ from nexus.domain.language.names import Named, Names, service_names
 from nexus.domain.language.request import said_to_an_assistant
 from nexus.domain.language.text import asks_back, brief, plain
 from nexus.domain.language.things import Context, is_address, is_path
-from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
+from nexus.domain.language.types import Goal, Kind, Language, Schedule, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
-from nexus.domain.plan import FINISHED, SATISFIED, Origin, Plan, PlanState, Risk, StepState
+from nexus.domain.plan import FINISHED, SATISFIED, Origin, Plan, PlanState, Risk, Step, StepState
 from nexus.domain.workflow import AutomationError, Workflow, drafted
 from nexus.infrastructure.database.repositories import Conversations, Plans
 from nexus.providers import Mind
@@ -67,6 +68,7 @@ _TALK = {
     Verb.UNDO,
     Verb.REPEAT,
     Verb.CANCEL,
+    Verb.RECKON,
 }
 # Answered by the operator itself, never planned: talk, plus questions about NEXUS and "go to sleep".
 _ASIDE = _TALK | {Verb.ABOUT, Verb.REST}
@@ -87,9 +89,11 @@ _QUESTION_SECONDS = 180.0
 _LOOK_AGAIN_SECONDS = 20.0
 # What the rules say when a sentence is about a project they do not know.
 _NO_PROJECT = frozenset({"unknown_target", "no_project"})
-# Questions that “and tomorrow?” or “read the first one” can go on with.
-_OF_THE_DAY = frozenset({Verb.MAIL, Verb.AGENDA, Verb.WEATHER})
+# Questions that “and tomorrow?”, “read the first one” or “and of 3000?” can go on with.
+_OF_THE_DAY = frozenset({Verb.MAIL, Verb.AGENDA, Verb.WEATHER, Verb.RECKON})
 _ENDS_ONE = re.compile(r"(?i)^\W*(?:please\s+)?(?:stop\s+\w+ing\b|arr[êe]te\s+(?:de|d')\s*)")
+# “Cancel that”, a moment after it was done. “Stop” and “never mind” are no wish to have it back.
+_UNDOES = re.compile(r"(?i)^\W*(?:(?:no|non|lla|لا)\W+)*(?:cancel|annule|annuli|elghi|lghi|[إا]لغي|لغي|أنولي|انولي)")
 _IT_IS = re.compile(r"(?i)^(?:it is|it's|its|that is|that's|c'est|hiya|hia|huwa|howa|rah|ra)?\s*(\S+?)[.!]?$")
 
 
@@ -115,6 +119,14 @@ class _Offered(NamedTuple):
     until: float
     # It only looks, reminds and opens. Anything more is turned on at the computer.
     harmless: bool
+
+
+class _Later(NamedTuple):
+    """Something for once that was just taken on. “No, never mind” is about it."""
+
+    chat: str
+    id: str
+    until: float
 
 
 class _Suggested(NamedTuple):
@@ -161,6 +173,7 @@ class Operator:
         self._suggested: _Suggested | None = None
         # An order with a schedule waits for a yes as well. Who keeps it works through the operator, and comes after it.
         self._offered: _Offered | None = None
+        self._later: _Later | None = None
         self.automations: Automations
         # What each conversation has been about, so "it", "there" and "that project" have a meaning.
         self._context: dict[str, Context] = {}
@@ -207,7 +220,8 @@ class Operator:
         grammar, by_form = Grammar(self.catalogue()), said_to_an_assistant(text)
         reading = grammar.read(text)
         goals = reading.goals if not reading.unclear else ()
-        if not goals and self._context.get(conversation or "", Context()).day:
+        # “And tomorrow?” by itself has the form of a question, and nothing that says about what.
+        if all(goal.verb is Verb.ASK for goal in goals) and self._context.get(conversation or "", Context()).day:
             following = Grammar(self.catalogue(conversation)).read(text)
             if following.goals and all(goal.verb in _OF_THE_DAY for goal in following.goals):
                 return "an order"
@@ -393,7 +407,11 @@ class Operator:
             reply, data = await self._about("automations", language)
             return self._answer(chat, reply, language, data)
         if reading.trigger:
-            return await self._offer_automation(chat, reading, language)
+            return await self._offer_automation(chat, reading, language, away)
+        kept, self._later = self._later, None
+        if kept and kept.chat == chat and time.monotonic() < kept.until and _takes_back(text, goals):
+            self.automations.remove(kept.id)
+            return self._answer(chat, say("automation.no", language), language)
         reasons = {item.reason for item in unclear}
         if ("missing" in reasons and await self._look_again()) or (
             reasons & _NO_PROJECT and await self.look_for_projects()
@@ -835,6 +853,8 @@ class Operator:
                 reply = say("review.some", language, items=items) if done else say("review.none", language)
             case Verb.UNDO:
                 return await self._undo(chat, language)
+            case Verb.RECKON:
+                reply = reckoned(goal, language)
             case Verb.REPEAT:
                 last = next(iter(self._plans.recent(1)), None)
                 if last is None:
@@ -845,6 +865,8 @@ class Operator:
                     return await self.submit(last.request, chat, came)
             case Verb.CANCEL:
                 stopped = [await self._runner.cancel(plan.id) for plan in self._runner.active]
+                if not stopped and _UNDOES.match(text) and self._changed_just_now(chat):
+                    return await self._undo(chat, language)
                 reply = say("cancelled", language, done="") if stopped else say("refused", language)
             case _:
                 # Files are no answer to a question. It takes a model, and the user is told where to get one.
@@ -865,15 +887,30 @@ class Operator:
         return say("list.none", language)
 
     async def _undo(self, chat: str, language: Language) -> Reply:
+        """The last thing that changed something. When that cannot be undone, nothing before it is touched instead."""
         for plan in self._plans.recent(10):
-            step = next((step for step in reversed(plan.steps) if step.undoable), None)
-            if step:
-                try:
-                    outcome = await self._runner.undo(plan, step)
-                except ToolError as error:
-                    return self._answer(chat, say("failed", language, problem=str(error)), language)
-                return self._answer(chat, say("undone", language, facts=outcome.summary + "."), language)
+            step = next(filter(_changed_something, reversed(plan.steps)), None)
+            if step is None:
+                continue
+            if not step.undoable:
+                key = "undo.trash" if step.tool == "files.trash" else "undo.cannot"
+                return self._answer(chat, say(key, language, what=step.title), language, well=False)
+            try:
+                outcome = await self._runner.undo(plan, step)
+            except ToolError as error:
+                return self._answer(chat, say("failed", language, problem=str(error)), language)
+            # What a tool sums up is in English. The step was named in the language of the request.
+            facts = f"{outcome.summary}." if language is Language.ENGLISH else ""
+            return self._answer(chat, say("undone", language, facts=facts).strip(), language)
         return self._answer(chat, say("nothing_to_undo", language), language)
+
+    def _changed_just_now(self, chat: str) -> bool:
+        """Whether “cancel that” is about something that has happened already."""
+        since = stamp(now() - timedelta(seconds=_QUESTION_SECONDS))
+        return any(
+            last.conversation == chat and last.created_at > since and any(map(_changed_something, last.steps))
+            for last in self._plans.recent(1)
+        )
 
     def _history(self, chat: str, question: str) -> list[Turn]:
         rows = [row for row in self._conversations.messages(chat, limit=_THREAD[0]) if row["text"]]
@@ -967,8 +1004,9 @@ class Operator:
 
     # -- what is to happen by itself ----------------------------------------------------------
 
-    async def _offer_automation(self, chat: str, reading: Understanding, language: Language) -> Reply:
-        """A sentence with a schedule. NEXUS says when and what, and turns it on after a yes, never before."""
+    async def _offer_automation(self, chat: str, reading: Understanding, language: Language, away: bool) -> Reply:
+        """A sentence with a schedule. NEXUS says when and what, and turns it on after a yes, never before. What is to
+        happen a single time was asked for as clearly as if it were for now, so nobody is asked about it again."""
         assert reading.trigger is not None
         draft = drafted(reading, language)
         problems = [self.explain(item, language) for item in reading.unclear]
@@ -988,6 +1026,12 @@ class Operator:
         harmless = all(step["risk"] in {Risk.READ_ONLY.value, Risk.LOW.value} for step in review["steps"])
         self._offered = _Offered(chat, draft, approved, time.monotonic() + _QUESTION_SECONDS, harmless)
         when, what = told(reading.trigger, language), draft.name[:1].lower() + draft.name[1:]
+        once = isinstance(reading.trigger, Schedule) and bool(reading.trigger.on)
+        costly = any(step["risk"] == Risk.DESTRUCTIVE.value for step in review["steps"])
+        if once and not costly and (harmless or not away) and not self._box.settings.current.automations_paused:
+            kept = self.automations.begin(draft, approved)
+            self._offered, self._later = None, _Later(chat, kept["id"], time.monotonic() + _QUESTION_SECONDS)
+            return self._answer(chat, say("automation.later", language, when=when, what=what), language)
         offer = {
             "when": when,
             "workflow": draft.model_dump(mode="json"),
@@ -1131,6 +1175,15 @@ class Operator:
 def _from(device: str) -> dict[str, Any] | None:
     """What a line of the conversation keeps about the phone it was written on."""
     return {"device": device} if device else None
+
+
+def _changed_something(step: Step) -> bool:
+    """Not a look at something, and not a page or a program that was opened."""
+    return step.state in SATISFIED and (step.undoable or step.risk not in {Risk.READ_ONLY, Risk.LOW})
+
+
+def _takes_back(text: str, goals: list[Goal]) -> bool:
+    return command_of(text) == "no" or [goal.verb for goal in goals] in ([Verb.CANCEL], [Verb.UNDO])
 
 
 def _ends_one(reading: Understanding) -> bool:

@@ -58,14 +58,20 @@ def doubt_a_small_model(
     if _OFF_LIMITS.search(asked):
         return Doubt()
     if not acted:
-        claims = bool(_CLAIMS.search(text))
-        return Doubt(NOW if claims or _GIVES_UP.search(text[:240]) or _only_talks(asked, text) else "", claims)
+        # “Did you send it?” may be answered with what was done a minute ago.
+        claims = bool(_CLAIMS.search(text)) and not only_asks(asked.partition("\n\n")[2])
+        only_words = _GIVES_UP.search(text[:240]) or _ANNOUNCES.search(text) or _A_TOOL.search(text)
+        return Doubt(NOW if claims or only_words or _only_talks(asked, text) else "", claims)
+    if _ANNOUNCES.search(text):
+        return Doubt(_GO_ON)
     if not changed and _CLAIMS_A_CHANGE.search(text):
         return Doubt(_NOTHING_DONE, True)
     if not changed and _COULD_LOOK.search(text):
         return Doubt(_LOOK_THEN)
     if there := [path for path in elsewhere() if not says_where(text, path)]:
         return Doubt(f"There is {' and '.join(map(str, there[:3]))}. Go on with that, and answer my request.")
+    if _A_TOOL.search(text):
+        return Doubt(_NO_NAMES)
     # A tool that failed is a reason to say that it cannot. After tools that all worked, it is a habit.
     return Doubt(_YOU_CAN if well and _HELPLESS.search(text) else "")
 
@@ -113,6 +119,26 @@ _GIVES_UP = re.compile(
     r"|je ne (?:peux|suis) pas|je suis incapable|je n'ai pas (?:accès|la (?:possibilité|capacité)|d'outil))\b",
     re.I,
 )
+# « Je vais chercher votre CV et le placer dans le dossier. » And that was all of it.
+_ANNOUNCES = re.compile(
+    r"^\W*(?:(?:ok|okay|sure|alright|of course|d'accord|bien sûr|très bien)\W+)?"
+    r"(?:(?:i apologi[sz]e|(?:i'm |i am )?sorry|désolé|je m'excuse)[^.!?\n]*[.!?]\s*)?"
+    r"(?:i(?:'ll| will|'m going to| am going to)|let me|je vais|laisse(?:z)?-moi) (?:now |first |d'abord |maintenant )?"
+    r"(?:look|check|list|search|find|open|read|create|make|put|move|rename|delete|remove|add|run|start|launch|install"
+    r"|download|set|change|update|save|copy|restore|organi[sz]e|sort|close|get|fetch"
+    r"|regarder|vérifier|lister|chercher|rechercher|trouver|ouvrir|lire|créer|faire|mettre|placer|déplacer|renommer"
+    r"|supprimer|ajouter|exécuter|lancer|installer|télécharger|régler|changer|modifier|enregistrer|copier|restaurer"
+    r"|remettre|ranger|fermer|consulter|récupérer)\b[^\n:]{0,240}$",
+    re.I,
+)
+# “You can use the `calendar_look` tool for this”, to somebody who can use none.
+_A_TOOL = re.compile(
+    r"\b(?:files|mail|calendar|web|code|shell|machine|computer|weather|window|reminder|memory|app|media)_[a-z]{3,}\b(?!\()"
+)
+_NO_NAMES = (
+    "Answer again, in the same language, without the name of a tool: the user has none and does not see yours. Do not "
+    "mention this message."
+)
 # The same after some work: “I cannot run it for you”. What it did not find is no such thing.
 _HELPLESS = re.compile(
     r"\b(?:i (?:cannot|can'?t|can not|am (?:not able|unable) to|do(?: not|n'?t) have (?:access|the ability))"
@@ -126,10 +152,21 @@ _HELPLESS = re.compile(
 # as well, and an answer with “The project was created in 1991”, so it has to be about a thing on this computer.
 _THINGS = (
     r"(?:file|folder|script|document|project|reminder|repository|fichier|dossier|projet|rappel|dépôt|desktop|downloads"
-    r"|documents|bureau|téléchargements)\b"
+    r"|documents|bureau|téléchargements|alarm|timer|event|meeting|appointment|calendar|alarme|minuteur|événement"
+    r"|réunion|rendez-vous|calendrier|agenda)\b"
 )
-_CHANGED = r"created|made|written|wrote|saved|moved|copied|deleted|renamed|installed|added|updated|changed|removed"
-_CHANGÉ = r"créé|écrit|enregistré|déplacé|copié|supprimé|renommé|installé|ajouté|modifié|mis"
+_CHANGED = (
+    r"created|made|written|wrote|saved|moved|copied|deleted|renamed|installed|added|updated|changed|removed|scheduled"
+    r"|planned|set(?: up)?"
+)
+_CHANGÉ = r"créé|écrit|enregistré|déplacé|copié|supprimé|renommé|installé|ajouté|modifié|mis|programmé|planifié|réglé"
+# “I have written a message for you:” may be followed by the message. “I have sent it” is about somebody else's screen.
+_SENT = r"(?:i(?:'ve| have)? (?:just |now |already |successfully )?sent|j'ai (?:bien |déjà )?envoyé)\b"
+# “I will remind you tomorrow at 8”, and there is nothing that would.
+_PROMISES = (
+    r"(?:i(?:'ll| will|'m going to| am going to) (?:remind|wake|notify|alert) you|you(?:'ll| will) be (?:reminded|notified)"
+    r"|je (?:te|vous) (?:rappellerai|préviendrai|réveillerai)|je vais (?:te|vous) (?:rappeler|prévenir|réveiller))\b"
+)
 
 
 _POLITELY = r"(?:ok\W+|okay\W+|sure\W+|done\W+|d'accord\W+|voilà\W+|c'est fait\W+)?"
@@ -143,15 +180,16 @@ def _i_have(english: str, french: str) -> str:
 
 
 _CLAIMS = re.compile(
-    rf"^\W*{_POLITELY}(?:{_i_have(f'{_CHANGED}|opened|started|set', f'{_CHANGÉ}|fait|ouvert|lancé')}"
-    rf"|(?:the|your|le|la|votre|ton) {_THINGS}[^\n]{{0,60}}? (?:has been|have been|a été|a bien été) \w+\b"
-    r"(?! (?:par|by) | (?:en|in) \d))",
+    rf"^\W*{_POLITELY}(?:{_i_have(f'{_CHANGED}|opened|started', f'{_CHANGÉ}|fait|ouvert|lancé')}|{_PROMISES}|{_SENT}"
+    rf"|(?:the|your|le|la|l'|votre|ton) ?(?:{_THINGS}|e-?mail\b|message\b)[^\n]{{0,60}}? (?:has been|have been|a été|a bien été) \w+\b"
+    r"(?! (?:par|by) | (?:en|in) \d)"
+    rf"|(?:the|your|le|la|l'|votre|ton) ?{_THINGS} (?:is|est) (?:now |bien |maintenant )?(?:{_CHANGED}|{_CHANGÉ})e?\b)",
     re.I,
 )
 # After a look at something, in any of its sentences. "I have opened the file" is then no lie, and "the project has been
 # updated" may be what the page said, as may be what stands in quotes. "I have added the line" is a lie.
 _CLAIMS_A_CHANGE = re.compile(
-    rf"(?:(?:^|[.!?:]\s|\n)[^\w\"“«']*|,? (?:and|et) ){_POLITELY}{_i_have(_CHANGED, _CHANGÉ)}", re.I
+    rf"(?:(?:^|[.!?:]\s|\n)[^\w\"“«']*|,? (?:and|et) ){_POLITELY}(?:{_i_have(_CHANGED, _CHANGÉ)}|{_SENT})", re.I
 )
 # The same about a file with a name, which is there or is not.
 _WROTE = re.compile(
@@ -208,6 +246,7 @@ _YOU_CAN = (
     "up, use the right tool now. Do not say that you cannot, and do not mention this message."
 )
 _LOOK_THEN = "Yes. Do that now, and answer my request from what you find."
+_GO_ON = "Do that now: call the tool, and answer after its result. Do not mention this message."
 _NOTHING_DONE = (
     "Nothing has changed: you have only looked so far. Call the tool that makes the change now, and answer after its "
     "result. Do not mention this message."

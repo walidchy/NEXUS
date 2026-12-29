@@ -25,7 +25,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,12 +35,14 @@ from pydantic import ValidationError
 from rapidfuzz import fuzz
 
 from nexus.application import instructions, letters
+from nexus.application.at_hand import at_hand
 from nexus.application.bus import Bus
 from nexus.application.day import NotConnected
-from nexus.application.instructions import A_SENTENCE, FIRST, IN_FRENCH, SAY_IT, in_darija
+from nexus.application.first_step import Beginning, first_step
+from nexus.application.instructions import A_SENTENCE, FIRST, IN_FRENCH, NOW, SAY_IT, in_darija
 from nexus.application.planner import Planner
 from nexus.application.runner import Runner
-from nexus.application.say import closed, say
+from nexus.application.say import closed, join, say
 from nexus.application.second_look import (
     AFTER_NO,
     STOP,
@@ -55,10 +57,14 @@ from nexus.application.second_look import (
 from nexus.application.sums import added_up, asks_how_long, how_long, made_up, work_it_out
 from nexus.domain.clock import now
 from nexus.domain.language.days import counted
-from nexus.domain.language.text import aloud, complete, fold
+from nexus.domain.language.glossary import unknown
+from nexus.domain.language.moment import moment_of
+from nexus.domain.language.numbers import with_digits
+from nexus.domain.language.text import aloud, asks_back, complete, fold
+from nexus.domain.language.tokens import LISTED
 from nexus.domain.language.types import Language
 from nexus.domain.plan import SATISFIED, Plan, PlanState, Risk, Step, StepState
-from nexus.infrastructure.mailbox import MailboxError
+from nexus.infrastructure.mailbox import MailboxError, is_address
 from nexus.providers import Mind, ModelError
 from nexus.providers.base import (
     Call,
@@ -139,6 +145,9 @@ class _Task:
     talk: list[Turn] = field(default_factory=list)
     # What was asked of the tools since then, and what they found.
     work: list[Turn] = field(default_factory=list)
+    begins: Beginning = field(default_factory=Beginning)
+    # What it was told once, and does not hear again: it may have a reason.
+    told_twice: set[str] = field(default_factory=set)
     # Whether some of the turn that is being written has been seen or heard.
     shown: bool = False
 
@@ -189,8 +198,9 @@ class Agent:
         tools: list[Offer],
         spoken: bool,
         away: bool = False,
-    ) -> Turn:
-        """The request, the way this model is given it.
+        earlier: Sequence[Plan] = (),
+    ) -> tuple[Turn, Beginning]:
+        """The request, the way this model is given it, and the tool it is told to begin with.
 
         A model of a few billion numbers answers in French what it calls impossible in Darija, and with the meaning
         of the words beside it, it says one in the other well. So it does that first, in one short line, and is then
@@ -198,20 +208,31 @@ class Agent:
         """
         manner = instructions.manner(language, spoken, model.needs_help, asked, away)
         if not model.needs_help:
-            return {"role": "user", "content": f"{manner}\n\n{asked}"}
-        days = counted(asked, now().astimezone().date())
+            return {"role": "user", "content": f"{manner}\n\n{asked}"}, Beginning()
+        said = [asked]
         if language is Language.DARIJA:
             on_a_laptop = isinstance(model, LocalModel) and len(asked.split()) <= A_SENTENCE
-            french = await self._in_french(model, before, asked, tools) if on_a_laptop else ""
+            if french := await self._in_french(model, before, asked, tools) if on_a_laptop else "":
+                said.append(french)
             asked = french or f"{asked}\n\n[{in_darija(asked)}]"
-        return {"role": "user", "content": f"{manner} {FIRST}\n\n{asked}" + (f"\n\n{days}" if days else "")}
+        # Only to know what was said last. An answer that repeats an e-mail stands in marks.
+        answered = before[-1]["content"].removeprefix(_QUOTE).removesuffix(_END).strip() if before else ""
+        begins = await first_step(self._box.day, *said, answers=_asked_what_to_answer(earlier, answered))
+        if not any(begins):
+            name = self._box.settings.current.interface.name
+            begins = await asyncio.to_thread(at_hand, self._box.places, earlier, said, name, answered)
+        today = now().astimezone().date()
+        days = next(filter(None, (counted(one, today) for one in said)), "")
+        parts = filter(None, (f"{manner} {FIRST}", asked, days, begins.line))
+        return {"role": "user", "content": "\n\n".join(parts)}, begins
 
     @staticmethod
     async def _in_french(model: LanguageModel, before: list[Turn], asked: str, tools: list[Offer]) -> str:
-        # The beginning of the answer is written for it: it goes on from there, and does not reach for a tool.
+        # The beginning of the answer is written for it: it goes on from there, and does not reach for a tool. An hour in
+        # figures is one it cannot get wrong: of « مع الثالثة ونص » it made “with the third”.
         turns: list[Turn] = [
             *before,
-            {"role": "user", "content": f"[{in_darija(asked)}]\n\n{SAY_IT}\n\n{asked}"},
+            {"role": "user", "content": f"[{in_darija(asked)}]\n\n{SAY_IT}\n\n{with_digits(asked)}"},
             {"role": "assistant", "content": IN_FRENCH},
         ]
         said = ""
@@ -224,7 +245,8 @@ class Agent:
         said = said.removeprefix(IN_FRENCH).partition("»")[0].strip(" «\n")
         if not said or "\n" in said or _plainly(said) == _plainly(asked):
             return ""
-        lost = [name for name in _names(asked) if _plainly(name) not in _plainly(said)]
+        kept = [*_names(asked), *(word for word in unknown(asked) if word not in LISTED)]
+        lost = [name for name in dict.fromkeys(kept) if fold(_plainly(name)) not in fold(_plainly(said))]
         return f"{said} ({', '.join(lost)})" if lost else said
 
     async def get_ready(self) -> None:
@@ -276,7 +298,10 @@ class Agent:
                 # It could not answer a moment ago, and is not asked again at every request.
                 raise ModelError(rest.problem, rest.why)
             await self._begin(task)
-            await self._go_on(task)
+            if task.begins.answer:
+                told.text = say(task.begins.answer, plan.language)
+            else:
+                await self._go_on(task)
         except Declined:
             told.declined = task.model.called
         except ModelError as error:
@@ -296,7 +321,10 @@ class Agent:
             before = [{**turn, "content": _in_short(turn["content"])} for turn in before[-_BEFORE[0] :]]
         before = [*self.opening(model), *before]
         language, away = task.plan.language, task.plan.origin.channel == "phone"
-        request = await self._as_asked(model, language, before, asked, task.tools, task.spoken, away)
+        earlier = self._runner.earlier(task.plan) if model.needs_help else []
+        request, task.begins = await self._as_asked(
+            model, language, before, asked, task.tools, task.spoken, away, earlier
+        )
         task.talk = [*before, request]
 
     async def _go_on(self, task: _Task) -> None:
@@ -350,7 +378,7 @@ class Agent:
                 told.nothing, told.text = claims, text
                 return
             if small:
-                calls = [await self._about_somebody(await self._without_pandas(call), plan.request) for call in calls]
+                calls = [await self._as_was_said(call, plan.request, task.begins) for call in calls]
             work.append({"role": "assistant", "content": text, "calls": calls})
             for call in calls:
                 told.calls += 1
@@ -374,6 +402,8 @@ class Agent:
                     # Before it stands in a file. If it insists, it has its way: the number may be a name or a date.
                     sums += 1
                     result = f"NOT RUN: {work_it_out(numbers)}"
+                elif unfit := await self._cannot_go(task, call):
+                    result = f"NOT RUN: {unfit}"
                 else:
                     held = (("outside", outside), ("private", private), ("earlier", earlier))
                     read = frozenset(name for name, is_held in held if is_held)
@@ -405,6 +435,8 @@ class Agent:
                     refused = refused or (
                         step is not None and step.state is StepState.REFUSED and step.decision == "ask"
                     )
+                if small and call is calls[-1] and (reminder := instructions.in_that_language(plan.language)):
+                    result = f"{result}\n\n{reminder}"
                 work.append({"role": "tool", "content": result, "call": call})
             if refused:
                 # A no is final. The model gets no tool with which to do the same thing another way. NEXUS
@@ -431,6 +463,12 @@ class Agent:
             return Doubt(_READ_IT, found.claims)
         if not found.again and (numbers := self._made_up(task, text)):
             return Doubt(work_it_out(numbers), found.claims)
+        if (begins := task.begins).tool and not (begins.open and asks_back(text)):
+            if begins.sends and not _has_tried(task.work, "mail.send"):
+                return Doubt(letters.SEND_IT, found.claims)
+            if not acted:
+                # It was told where to look, and answered without a look.
+                return Doubt(found.again or NOW, found.claims)
         return found
 
     def _is_nowhere(self, plan: Plan) -> Callable[[str], bool]:
@@ -514,7 +552,9 @@ class Agent:
         plan, told, model = task.plan, task.told, task.model
         text, calls, said, task.shown = "", list[Call](), 0, False
         # Over a change that did not happen NEXUS speaks for itself, so nothing the model says is told ahead.
-        tell = None if unfinished(plan, self._lasting()) else self._tell.get(plan.id)
+        # Over a tool that says itself what came of it, a small model is not heard either.
+        own = model.needs_help and bool(self._own_words(plan))
+        tell = None if own or unfinished(plan, self._lasting()) else self._tell.get(plan.id)
         changed = tell is not None and self._changed(plan)
         limit = _SPEAKS if task.spoken and last else _longest(model.context)
         async for piece in model.converse(task.turns, task.tools, limit, spoken=task.spoken, last=last):
@@ -590,6 +630,7 @@ class Agent:
                 name, arguments = "code.run", {"code": f"import os\nos.chdir({str(folder)!r})\n{code}"}
             if name == "mail.send":
                 arguments = await letters.addressed(self._box.day, arguments, plan.request)
+                arguments = letters.signed(arguments, self._box.settings.current.interface.name)
             arguments = _what_was_quoted(name, arguments, plan.request)
             if (
                 name == "files.write"
@@ -606,6 +647,47 @@ class Agent:
             return None, f"FAILED: {_first_line(error)}"
         await self._runner.perform(plan, step)
         return step, result_of(step)
+
+    async def _cannot_go(self, task: _Task, call: Call) -> str:
+        """Why an e-mail is not even shown to the user: its address was made up, there is a gap in its words, or it speaks
+        of a file that is not there.
+
+        Asked to write to the user's teacher, a model of two billion numbers wrote to one it had invented.
+        """
+        if call["name"] != "mail.send" or "unread" in call:
+            return ""
+        if gap := letters.gap_in(letters.signed(call["arguments"], "")):
+            return f"“{gap}” is still to be filled in. Write it without that, or ask the user what belongs there."
+        if (
+            (tongue := task.begins.tongue)
+            and tongue not in task.told_twice
+            and letters.in_another_language(call["arguments"], tongue, task.plan.request)
+        ):
+            task.told_twice.add(tongue)
+            return f"they wrote in {tongue}. Write the text in {tongue}, and call mail_send again."
+        if letters.promises_a_file(call["arguments"]):
+            return "an e-mail that is sent from here carries no file. Say so, and ask whether it is to go without."
+        to = str(call["arguments"].get("to") or "").strip()
+        told = (turn["content"].casefold() for turn in task.turns if turn["role"] in {"user", "tool"})
+        if not is_address(to) or any(to.casefold() in text for text in told):
+            return ""
+        with suppress(NotConnected, MailboxError):
+            if await self._box.day.knows(to):
+                return ""
+        return (
+            f"nobody has named the address {to}. Ask the user in one sentence for the right one, and do nothing else."
+        )
+
+    async def _as_was_said(self, call: Call, request: str, begins: Beginning) -> Call:
+        """What a small model asks for, with what it lost of the request on the way."""
+        if (
+            call["name"] == "mail.send"
+            and "unread" not in call
+            and begins.number
+            and not call["arguments"].get("answers")
+        ):
+            call = {**call, "arguments": {**call["arguments"], "answers": begins.number}}
+        return at_its_time(await self._about_somebody(await self._without_pandas(call), request), request)
 
     async def _without_pandas(self, call: Call) -> Call:
         """A script that reads a table with pandas, where there is none, becomes the reading of that table.
@@ -651,7 +733,7 @@ class Agent:
                 for step in reversed(plan.steps)
                 if step.tool in {"files.read", "files.write", "files.edit"} and step.state in SATISFIED
             ),
-            places.home / "Documents",
+            places.folders["documents"],
         )
         return {**arguments, "path": str(last / said)}
 
@@ -742,6 +824,17 @@ class Agent:
 
     # -- what is said at the end ----------------------------------------------------------------
 
+    def _own_words(self, plan: Plan) -> str:
+        """What the tools of this task say themselves about what came of them."""
+        return join(
+            [
+                say(fact["key"], plan.language, **fact["values"])
+                for step in plan.steps
+                if step.state in SATISFIED and self._registry.get(step.tool).says_itself
+                for fact in step.data.get("facts", [])
+            ]
+        )
+
     def reply(self, plan: Plan, told: Told, spoken: bool) -> str:
         """The answer the user gets.
 
@@ -783,17 +876,30 @@ class Agent:
         if told.cut:
             parts.append(say("agent.cut", language))
         text = aloud(told.text, 1 if parts else 2) if spoken else told.text
+        if told.small and (own := self._own_words(plan)):
+            looked = all(step.tool in _ON_THE_WAY or self._registry.get(step.tool).says_itself for step in done)
+            text = own if looked else f"{text} {own}"
         if not text and not parts:
             text = say("agent.silent_done" if done else "agent.silent", language)
         return ("\n\n" if not spoken else " ").join(part for part in [text, *parts] if part)
 
 
+# A look into the mailbox before something is sent from it.
+_ON_THE_WAY = frozenset({"mail.look", "mail.read"})
 # What has to be in a request whatever the language: a file, a path, an address, a number, a word with a capital letter
 # in the middle of the sentence, and the one word that is asked about after a colon.
 _A_NAME = re.compile(
     r"[^\s,;:!?()«»\"]*\w[./\\]\w[^\s,;:!?()«»\"]*|\b\d[\d:.,]*\d\b|(?<!\S)\d(?!\S)"
     r"|(?<=[^\W_] )[A-Z][\w-]+|(?<=: )[^\W\d_]+$"
 )
+
+
+def _asked_what_to_answer(earlier: Sequence[Plan], answered: str) -> bool:
+    """Whether the last thing that was done was to read an e-mail, and to ask what it shall write back."""
+    if not earlier or not asks_back(answered) or earlier[0].reply.strip()[:60] != answered.strip()[:60]:
+        return False
+    used = {step.tool for step in earlier[0].steps}
+    return "mail.read" in used and "mail.send" not in used
 
 
 def _names(asked: str) -> list[str]:
@@ -843,6 +949,30 @@ def _to_be_written(call: Call) -> str:
     """The text that a call would put into a file."""
     field = {"files.write": "text", "files.edit": "new"}.get(call["name"])
     return str(call["arguments"].get(field, "")) if field and "unread" not in call else ""
+
+
+def at_its_time(call: Call, request: str) -> Call:
+    """A reminder or something planned, at the time the user named.
+
+    A small model counts the minutes until tomorrow at eight, and is wrong. It leaves the hour out, or takes half past
+    three for the one in the night. The sentence says when it is, so it is read there.
+    """
+    if call["name"] not in {"reminder.set", "calendar.add"} or "unread" in call:
+        return call
+    said, given = moment_of(request, now().astimezone()), call["arguments"]
+    if said is None or not said.exact:
+        return call
+    when = {"at": f"{said.at:%H:%M}"}
+    if said.dated or not given.get("day"):
+        when["day"] = f"{said.at:%Y-%m-%d}"
+    if call["name"] == "reminder.set":
+        given = {key: value for key, value in given.items() if key != "minutes"}
+    return {**call, "arguments": {**given, **when}}
+
+
+def _has_tried(work: list[Turn], tool: str) -> bool:
+    """Whether a model has asked for this tool in this task, whatever came of it."""
+    return any(call["name"] == tool for turn in work for call in turn.get("calls", ()))
 
 
 def _is_python(command: str) -> bool:

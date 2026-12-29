@@ -76,6 +76,8 @@ def build_registry() -> Registry:
             mind.Remember(),
             mind.Forget(),
             mind.RemindSet(),
+            mind.RemindList(),
+            mind.RemindRemove(),
             mind.ExplainError(),
             *desktop.TOOLS,
         ]

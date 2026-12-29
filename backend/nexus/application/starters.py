@@ -2,9 +2,9 @@
 
 from pathlib import Path
 
-from nexus.application.say import say
+from nexus.application.say import moments, say
 from nexus.domain.language.types import Language, Schedule, Threshold
-from nexus.domain.workflow import FileChange, Manual, Starter
+from nexus.domain.workflow import FileChange, Manual, Starter, the_once
 
 _DAYS = {
     Language.ENGLISH: ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"),
@@ -28,6 +28,9 @@ def told(starter: Starter, language: Language = Language.ENGLISH) -> str:
 
 
 def _schedule(schedule: Schedule, language: Language) -> str:
+    if once := the_once(schedule):
+        when = moments(once)[language.value]
+        return when[:1].upper() + when[1:]
     if schedule.every_minutes:
         hours, minutes = divmod(schedule.every_minutes, 60)
         if schedule.every_minutes == 60:

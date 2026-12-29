@@ -137,6 +137,15 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "memory.forget": ("Forget this", "Oublier ceci", "Nnsa hadchi"),
     "remind.due": ("Reminder: {text}", "Rappel : {text}", "Ma tnsach: {text}"),
     "reminder.set": ("Set a reminder in {delay}", "Créer un rappel dans {delay}", "Nfekkrek mn b3d {delay}"),
+    "reminder.at": ("Set a reminder for {when}", "Créer un rappel pour {when}", "Nfekkrek {when}"),
+    "reminder.before": (
+        "Set a reminder before “{thing}”",
+        "Créer un rappel avant « {thing} »",
+        "Nfekkrek 9bel “{thing}”",
+    ),
+    "reminder.some_time": ("Set a reminder", "Créer un rappel", "Nfekkrek"),
+    "reminder.list": ("Look at your reminders", "Regarder tes rappels", "Nchouf tadkirat dyalek"),
+    "reminder.remove": ("Take back a reminder", "Retirer un rappel", "N7eyyed tadkir"),
     "machine.port": (
         "Find who uses port {port}",
         "Trouver qui utilise le port {port}",
@@ -530,6 +539,26 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "fact.stays_on": ("The computer stays on.", "L'ordinateur reste allumé.", "L-PC ghadi yb9a cha3el."),
     "fact.locked": ("The computer is locked.", "L'ordinateur est verrouillé.", "L-PC me9foul."),
     "fact.reminder": ("I will remind you at {time}.", "Je te le rappelle à {time}.", "Ghadi nfekkrek m3a {time}."),
+    "fact.reminder_on": ("I will remind you {when}.", "Je te le rappelle {when}.", "Ghadi nfekkrek {when}."),
+    "fact.reminder_before": (
+        "I will remind you {when}, before “{title}”.",
+        "Je te le rappelle {when}, avant « {title} ».",
+        "Ghadi nfekkrek {when}, 9bel “{title}”.",
+    ),
+    "fact.reminder.no_event": (
+        "I found nothing called “{thing}” in your calendar. At what time shall I remind you?",
+        "Je n'ai rien trouvé qui s'appelle « {thing} » dans ton agenda. Je te le rappelle à quelle heure ?",
+        "Ma l9it walo smito “{thing}” f l-agenda dyalek. M3a chmen sa3a nfekkrek?",
+    ),
+    "fact.reminders": ("{list}.", "{list}.", "{list}."),
+    "fact.reminders.none": ("You have no reminders.", "Tu n'as aucun rappel.", "Ma 3ndek 7ta tadkir."),
+    "fact.reminder.which": ("Which one? {list}.", "Lequel ? {list}.", "Chmen wa7ed? {list}."),
+    "fact.reminder.removed": ("I took back “{text}”.", "J'ai retiré « {text} ».", "7eyyedt “{text}”."),
+    "fact.reminder.removed_all": (
+        "I took back all {count} reminders.",
+        "J'ai retiré les {count} rappels.",
+        "7eyyedt {count} d tadkirat kamlin.",
+    ),
     "fact.remembered": ("I will remember that.", "C'est noté.", "3qelt 3liha."),
     "fact.forgotten.one": ("I forgot one thing.", "J'ai oublié un élément.", "Nsit 7aja we7da."),
     "fact.forgotten.many": ("I forgot {count} things.", "J'ai oublié {count} éléments.", "Nsit {count} dyal l7wayj."),
@@ -713,6 +742,13 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Rien de prévu dans les deux semaines qui viennent.",
         "Ma kayn walo f had jouj d simanat.",
     ),
+    "calendar.stays": (
+        "I can read your calendar and fill in something new. What is in it already is moved or deleted in the calendar "
+        "itself.",
+        "Je peux lire ton agenda et préparer un nouvel événement. Ce qui y est déjà se déplace ou se supprime dans l'agenda "
+        "lui-même.",
+        "N9der n9ra l-agenda dyalek w nwejjed chi 7aja jdida. Li kayn fih deja, kaytbeddel wla kaytmse7 f l-agenda nefso.",
+    ),
     "fact.day.added": (
         "The page of your calendar is open with everything filled in. Press Save there.",
         "La page de ton agenda est ouverte et remplie. Il reste à enregistrer.",
@@ -729,6 +765,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "{place} {day}: {sky}, bin {low} w {high} daraja.{rain}",
     ),
     "fact.weather.days": ("{place}: {list}.", "{place} : {list}.", "{place}: {list}."),
+    "fact.weather.too_far": (
+        "The forecast reaches six days ahead, and no further.",
+        "Les prévisions vont jusqu'à six jours, pas plus loin.",
+        "N9der ngol lik ljaw ghir dyal setta d liyam jayin.",
+    ),
     "cause.core": (
         "One processor core is full because of {name}.",
         "Un cœur du processeur est saturé par {name}.",
@@ -883,6 +924,8 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "C'est activé. Tu la retrouves dans Settings, sous Automations.",
         "Safi, ch3eltha. Ghadi tl9aha f Settings, f Automations.",
     ),
+    # For one time, and at once: “open Spotify tomorrow at 8”.
+    "automation.later": ("All right. {when}: {what}.", "D'accord. {when} : {what}.", "Wakha. {when}: {what}."),
     "automation.paused": (
         "It is kept, but all automations are paused. Turn them on again in Settings.",
         "Je la garde, mais toutes les automatisations sont en pause. Réactive-les dans Settings.",
@@ -1027,6 +1070,41 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Ma kayn walo li n9der nrejje3.",
     ),
     "undone": ("Undone. {facts}", "Annulé. {facts}", "Rejje3tha. {facts}"),
+    "undo.trash": (
+        "It is in the recycle bin. Open the bin, choose it there and restore it.",
+        "C'est dans la corbeille. Ouvre-la, choisis-le et restaure-le.",
+        "Rah f la corbeille. 7ellha, khtarha w dir restaurer.",
+    ),
+    "undo.cannot": (
+        "This cannot be undone: {what}.",
+        "On ne peut pas annuler ça : {what}.",
+        "Hadi ma tatrejje3ch: {what}.",
+    ),
+    # What was worked out
+    "reckon.sum": ("{asked} is {result}.", "{asked}, ça fait {result}.", "{asked} hiya {result}."),
+    "reckon.sum.about": (
+        "{asked} is about {result}.",
+        "{asked}, ça fait environ {result}.",
+        "{asked} hiya t9riban {result}.",
+    ),
+    "reckon.day": ("1 day", "1 jour", "nhar wa7ed"),
+    "reckon.days": ("{count} days", "{count} jours", "{count} nhar"),
+    "reckon.weeks": ("{weeks} weeks", "{weeks} semaines", "{weeks} d simanat"),
+    "reckon.weeks.and": (
+        "{weeks} weeks and {days} days",
+        "{weeks} semaines et {days} jours",
+        "{weeks} d simanat w {days} d liyam",
+    ),
+    "reckon.years": ("{count} years.", "{count} ans.", "{count} 3am."),
+    "reckon.until": ("{long}. It is on {date}.", "{long}. C'est le {date}.", "{long}. Ghadi tkoun nhar {date}."),
+    "reckon.today": ("It is today.", "C'est aujourd'hui.", "Lyoum hada."),
+    "reckon.since": ("{long} since {date}.", "{long} depuis le {date}.", "{long} men nhar {date}."),
+    "reckon.between": (
+        "{long} between {first} and {second}.",
+        "{long} entre le {first} et le {second}.",
+        "{long} bin nhar {first} w nhar {second}.",
+    ),
+    "reckon.weekday": ("It is {date}.", "C'est le {date}.", "Hada nhar {date}."),
     "automation.saved": ("Saved. {when}", "Enregistré. {when}", "Tsejjel. {when}"),
 }
 
@@ -1111,6 +1189,11 @@ def spans(first: date, last: date, today: date) -> dict[str, str]:
         if first.weekday() == 5 and days == 2:
             return dict(zip(_CODES, ("this weekend", "ce week-end", "had weekend"), strict=True))
         told = f"in the next {days} days", f"dans les {days} prochains jours", f"f had {days} iyam"
+        if first > today and first.weekday() == 0 and days == 7:
+            told = "next week", "la semaine prochaine", "simana jaya"
+        elif first > today and first.day == 1 and first.month == last.month:
+            month = first.month - 1
+            told = f"in {_MONTHS[EN][month]}", f"en {_MONTHS[FR][month]}", f"f {_MONTHS[FR][month]}"
         return dict(zip(_CODES, told, strict=True))
     away = (first - today).days
     if away in _NEAR:

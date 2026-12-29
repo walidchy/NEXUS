@@ -241,13 +241,14 @@ class Planner:
                 return [_Draft("memory.remember", {"text": goal.text})]
             case Verb.FORGET if goal.text:
                 return [_Draft("memory.forget", {"text": goal.text})]
+            case Verb.REMIND if goal.before:
+                ahead = {"before": goal.before, "minutes": goal.minutes, "day": goal.destination or ""}
+                return [_Draft("reminder.set", {**ahead, "message": goal.text or goal.before})]
+            case Verb.REMIND if goal.destination:
+                day, _, at = goal.destination.partition("T")
+                return [_Draft("reminder.set", {"day": day, "at": at, "message": goal.text or goal.source})]
             case Verb.REMIND if goal.minutes:
-                return [
-                    _Draft(
-                        "reminder.set",
-                        {"minutes": goal.minutes, "message": goal.text or goal.source},
-                    )
-                ]
+                return [_Draft("reminder.set", {"minutes": goal.minutes, "message": goal.text or goal.source})]
             case Verb.CREATE if goal.text:
                 if target:
                     return [_Draft("files.folder", {"name": goal.text, "place": target.id})]
@@ -266,9 +267,15 @@ class Planner:
             case Verb.LOOK:
                 return [_Draft("screen.read", {})]
             case Verb.MAIL if goal.text == "read":
-                return [_Draft("mail.read", {"number": self._box.day.number_of(goal.destination or "1")})]
+                return [
+                    _Draft("mail.read", {"number": number}) for number in self._box.day.numbers_of(goal.destination)
+                ]
             case Verb.MAIL:
                 return [_Draft("mail.look", {"what": goal.text or "new", "who": goal.destination or ""})]
+            case Verb.UNREMIND:
+                return [_Draft("reminder.remove", {"which": goal.text or ""})]
+            case Verb.AGENDA if goal.text == "reminders":
+                return [_Draft("reminder.list", {})]
             case Verb.AGENDA:
                 return [_Draft("calendar.look", {"day": goal.text or "today"})]
             case Verb.WEATHER:

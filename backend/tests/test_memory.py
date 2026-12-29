@@ -120,6 +120,7 @@ async def test_reminders(nexus: Nexus, drive) -> None:
 
 
 async def test_a_reminder_too_far_away(nexus: Nexus, drive) -> None:
+    # A day that somebody names, such as the 5th of June, may be months ahead.
     plan = await drive("remind me in 9000 hours to sleep")
-    assert "60 days" in plan.steps[0].error
+    assert "up to a year ahead" in plan.steps[0].error
     assert ToolError("x").hint is None

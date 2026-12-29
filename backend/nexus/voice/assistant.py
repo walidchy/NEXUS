@@ -28,6 +28,7 @@ from nexus.application.bus import Bus
 from nexus.application.operator import KEEP_ON, Operator, Reply
 from nexus.application.runner import Runner
 from nexus.application.say import say
+from nexus.domain.language.reminding import is_complete
 from nexus.domain.language.text import asks_back, brief, fold, sentences_of
 from nexus.domain.language.tongue import language_of
 from nexus.domain.language.types import Language
@@ -1157,7 +1158,7 @@ class Assistant:
         Nobody may be in the room, so it does not listen afterwards. The small window stays until it can be read.
         """
         text, language = note["title"], language_of(note["title"])
-        if note["kind"] == "reminder":
+        if note["kind"] == "reminder" and not is_complete(text):
             text = say("remind.due", language, text=text)
         if not self._aloud:
             self._chime(chimes.WAKE)
