@@ -324,7 +324,19 @@ class WindowsHands(Hands):
 
     def controls(self, window: int) -> list[Control]:
         self._exists(window)
-        return self._automation(lambda: self._controls(window))
+        return self._read(window, lambda: self._controls(window))
+
+    def _read(self, window: int, work: Callable[[], list[Control]]) -> list[Control]:
+        """One that is opening a list, shutting a page or going away has no answer for a moment."""
+        for turn in range(4):
+            try:
+                return self._automation(work)
+            except HandsError:
+                raise
+            except Exception:
+                time.sleep(0.2 * (turn + 1))
+        self._exists(window)
+        raise HandsError("This application does not say what is in its window.")
 
     def _controls(self, window: int) -> list[Control]:
         """Every named control in one request. The elements are kept for `press` and `write`."""
@@ -365,16 +377,7 @@ class WindowsHands(Hands):
             user32.ShowWindow(window, 9)
             time.sleep(0.3)
         line = 56 * (user32.GetDpiForWindow(window) or 96) / 96
-        for turn in range(4):
-            try:
-                return self._automation(lambda: self._look(window, line))
-            except HandsError:
-                raise
-            except Exception:
-                # A window that is opening a list, or going away, has no answer for a moment.
-                time.sleep(0.2 * (turn + 1))
-        self._exists(window)
-        raise HandsError("This application does not say what is in its window.")
+        return self._read(window, lambda: self._look(window, line))
 
     def _look(self, window: int, line: float) -> list[Control]:
         """The tree of the window in one request, read from top to bottom. `line` is the height of a line of a form."""
