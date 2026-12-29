@@ -236,6 +236,14 @@ def conversation(shows: str) -> None:
             told(book, 6.0, time.time()); say("  on the screen:", seen()); picture(f"{shows}-5-answered")
         else:
             say("no small window to write in")
+        if shows == "full":
+            # What is asked of a browser: a page, words for its search bar, and the page away again.
+            step("9-youtube", lambda: speak("Open YouTube."), 6.0, 8.0); say("  and then:", seen())
+            step("9-search", lambda: speak("Type weather in Rabat in the search bar."), 6.0, 8.0); say("  and then:", seen())
+            step("9-close", lambda: speak("Close YouTube."), 6.0, 6.0); say("  and then:", seen())
+            step("9-music", lambda: speak("Play some music."), 8.0, 8.0); say("  and then:", seen())
+            step("9-pause", lambda: speak("Pause the music."), 4.0, 4.0)
+            step("9-sum", lambda: speak("What is seventeen percent of two hundred?"), 5.0, 3.0)
         step("7-weather", lambda: speak("What's the weather like?"), 6.0, 6.0)
         if shows == "full":  # it asks for the city once, and keeps it
             step("7-rabat", lambda: speak("Rabat."), 6.0, 6.0)
@@ -246,6 +254,9 @@ def conversation(shows: str) -> None:
         ended = speak("Stop."); told(book, 6.0, ended); picture(f"{shows}-8-stopped")
         step("6-sleep", lambda: speak("Go to sleep."), 5.0, 3.0)
         say("  and then:", seen()); picture(f"{shows}-6-asleep")
+        # Called again, with the order in the same breath.
+        time.sleep(4)
+        step("a-breath", lambda: speak("Hey Jarvis, open my downloads."), 7.0, 6.0); say("  and then:", seen())
         ear.stop(); ear.close()
     finally:
         if recording:
