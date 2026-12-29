@@ -494,7 +494,10 @@ class Planner:
         order = control.read(goal.text or "")
         if order is None:
             raise ToolError(f"I cannot do that yet: “{goal.source}”.")
-        window = self._box.hands.target(order.text if order.motion == "focus" else "")
+        try:
+            window = self._box.hands.target(order.text if order.motion == "focus" else "")
+        except HandsError as error:
+            raise ToolError(str(error)) from error
         params: dict[str, Any] = {"window": window.id, "app": window.app, "title": window.title}
         match order.motion:
             case "click":
