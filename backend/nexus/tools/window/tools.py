@@ -522,8 +522,8 @@ class WindowSave(_Change[SaveParams]):
         is_the_program = fold(folder) == fold(called(work.home, box)) and not (box.places.home / folder).is_dir()
         return name if is_the_program and name else said
 
-    def _file(self, params: SaveParams, box: Toolbox) -> Path | None:
-        """Where it goes. Nothing is written over, so a name that is taken is refused, unless it is that of what is open."""
+    def _wanted(self, params: SaveParams, box: Toolbox) -> Path | None:
+        """The place that was asked for, or nothing when what is open has a name to keep."""
         work = at_work(box)
         pages = [number for number, one in enumerate(work.listed, start=1) if one.long]
         if pages and not any(work.listed[number - 1].value.strip() for number in pages):
@@ -535,18 +535,18 @@ class WindowSave(_Change[SaveParams]):
             )
         if not (named := self._named(params, work, box)):
             return None
-        file, title = files.place(named, asked(), box), fold(work.home.title)
+        file = files.place(named, asked(), box)
         if not file.parent.is_dir():
             raise ToolError(f"There is no folder {file.parent.name} there. Choose another folder, like Desktop.")
-        if files.there(file) and fold(file.stem) not in title:
-            free = files.free(file)
-            shown = free.relative_to(box.places.home) if box.places.home in free.parents else free
-            raise ToolError(
-                f"There is a {file.name} already, and nothing is written over. "
-                f'Your next call: window_save(file: "{shown.as_posix()}")',
-                absent=True,
-            )
         return file
+
+    def _file(self, params: SaveParams, box: Toolbox) -> Path | None:
+        """Where it goes. Nothing is written over: where the name is taken, and not by what is open here, it becomes “list
+        (2).txt”. Sent back with that name, a small model saved nothing, five times of five, and mostly said that it had."""
+        wanted = self._wanted(params, box)
+        if wanted is None or not files.there(wanted) or fold(wanted.stem) in fold(at_work(box).home.title):
+            return wanted
+        return files.free(wanted)
 
     def _is_its_name(self, params: SaveParams, work: Work, box: Toolbox) -> bool:
         """Whether a small model gave the name that is in the title already: “monday”, or “monday - Notepad”."""
@@ -573,7 +573,7 @@ class WindowSave(_Change[SaveParams]):
         return self._scope(work, str(file or "ctrl+s"), forbidden, box).model_copy(update={"outside": outside})
 
     async def run(self, params: SaveParams, box: Toolbox) -> Outcome:
-        work, file = at_work(box), self._file(params, box)
+        work, wanted, file = at_work(box), self._wanted(params, box), self._file(params, box)
         work.count()
         began, before, saved = time.time(), work.now, None
         news = _NOT_SHOWN
@@ -597,13 +597,14 @@ class WindowSave(_Change[SaveParams]):
                 if saved is None:
                     raise ToolError(f"There is no {file.name}. {news}.")
                 news = f"{saved} is there, {saved.stat().st_size} bytes"
-        work.next = ahead.after_saving(asked())
+        work.next = ahead.after_saving(asked(), instead=saved.name if saved and file != wanted else "")
         if news == _NOT_SHOWN:
             work.next = f"{work.next} {ahead.SAVED}"
+        told = f"Saved as {saved}" if saved else news
         return Outcome(
             summary=f"Saved {saved.name}" if saved else "Pressed Ctrl + S",
             data={"window": work.home.title, "news": news, **({"path": str(saved)} if saved else {})},
-            told=f"{f'Saved as {saved}' if saved else news}.\n{self._told(work, box)}",
+            told=f"{told}.\n{self._told(work, box)}",
         )
 
     @staticmethod

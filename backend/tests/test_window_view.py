@@ -3,6 +3,7 @@
 The controls are the ones that Windows Server 2025 and Windows 11 have shown to NEXUS, with their real names and numbers.
 """
 
+import dataclasses
 import re
 from pathlib import Path
 
@@ -519,6 +520,15 @@ def test_a_list_that_is_only_named_is_said_to_have_lines(asked: str, only_named:
     told = ahead.after_a_look(OLDER, HOME, asked)
     assert ("A list has at least five lines." in told) is only_named
     assert "Your next call: window_write(field: 1, lines: [" in told
+
+
+def test_what_the_page_holds_from_the_last_time_is_not_written_again() -> None:
+    """Notepad came up with the shopping list of yesterday, and the model wrote the same one again."""
+    older, asked = "What stands there is older and stays as it is, so write something else.", "write a list in Notepad"
+    page = OLDER[0]
+    assert page.value and older in ahead.after_a_look([page], HOME, asked)
+    assert older not in ahead.after_a_look([page], HOME, "add milk to my list in Notepad")
+    assert older not in ahead.after_a_look([dataclasses.replace(page, value=" ")], HOME, asked)
 
 
 # -- texts and files -----------------------------------------------------------------------------------
