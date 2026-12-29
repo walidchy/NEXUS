@@ -14,6 +14,7 @@ from nexus.tools import (
     services,
     shell,
     system,
+    tabs,
     web,
 )
 from nexus.tools.base import Registry
@@ -36,6 +37,7 @@ def build_registry() -> Registry:
             projects.ProjectStatus(),
             apps.AppOpen(),
             closing.AppClose(),
+            tabs.BrowserTab(),
             apps.WebOpen(),
             playing.MediaPlay(),
             apps.FolderOpen(),

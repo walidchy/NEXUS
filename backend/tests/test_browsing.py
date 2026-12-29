@@ -323,7 +323,30 @@ async def test_a_page_behind_another_one_is_found_by_its_tab(desk: Desk) -> None
     hands = desk.nexus.box.hands = Browser(["Inbox - Gmail", "News", "lofi - YouTube"])
     await desk.ask("سد يوتيوب")
     assert hands.pages == [["Inbox - Gmail", "News"]]
-    assert hands.done == [("focus", "0"), ("keys", "ctrl+3"), ("focus", "0"), ("keys", "ctrl+w")]
+    assert hands.done == [("focus", "0"), ("keys", "ctrl+3"), ("keys", "ctrl+w")]
+
+
+async def test_every_page_of_it_is_closed_and_the_others_stay(desk: Desk) -> None:
+    hands = desk.nexus.box.hands = Browser(["YouTube", "News", "cats - YouTube"], ["lofi - YouTube"], ["Notes", "News"])
+    _, answer = await desk.ask("close YouTube")
+    assert hands.pages == [["News"], [], ["Notes", "News"]] and "YouTube" in answer
+
+
+async def test_a_tab_is_closed_or_shown_by_the_words_of_its_title(desk: Desk) -> None:
+    hands = desk.nexus.box.hands = Browser(["Inbox - Gmail", "Student index form - Google Docs", "NEXUS - GitHub"])
+    desk.plays([("browser.tab", {"do": "close", "name": "index form"})], "It is closed.")
+    plan, _ = await desk.ask("could you please get rid of that index form thing in my browser")
+    assert states(plan) == [("browser.tab", "done")] and hands.pages == [["Inbox - Gmail", "NEXUS - GitHub"]]
+    desk.plays([("browser.tab", {"do": "show", "name": "github"})], "There it is.")
+    await desk.ask("bring me back to where my repository is in the browser, would you")
+    assert hands.seen == [1]
+
+
+async def test_a_tab_that_is_not_there_is_answered_with_those_that_are(desk: Desk) -> None:
+    desk.nexus.box.hands = Browser(["Inbox - Gmail", "News"])
+    desk.plays([("browser.tab", {"do": "close", "name": "index form"})], "It is not open.")
+    plan, _ = await desk.ask("could you please get rid of that index form thing in my browser")
+    assert plan and "Open are: Inbox - Gmail; News" in str(plan.steps[0].error)
 
 
 async def test_the_eleventh_tab_is_reached_as_well(desk: Desk) -> None:
@@ -340,7 +363,7 @@ async def test_a_page_that_is_not_open_is_said_to_be_so(desk: Desk) -> None:
 
 
 async def test_a_page_that_asks_first_is_still_open(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("nexus.tools.closing._PATIENCE", 0.2)
+    monkeypatch.setattr("nexus.tools.tabs._PATIENCE", 0.2)
     hands = desk.nexus.box.hands = Browser(["Draft - Google Docs"])
     hands.asks = True
     _, answer = await desk.ask("close Google Docs")
