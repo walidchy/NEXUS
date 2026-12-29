@@ -385,6 +385,8 @@ class Agent:
             work.append({"role": "assistant", "content": text, "calls": calls})
             for call in calls:
                 told.calls += 1
+                # A tool that says what comes next also says in which language, and stays the last thing that is read.
+                last = instructions.in_that_language(plan.language) if small and call is calls[-1] else ""
                 key = json.dumps([call["name"], call["arguments"]], sort_keys=True, ensure_ascii=False)
                 if refused:
                     # Asked for in the same breath as the step the user said no to. It may be the same thing
@@ -433,13 +435,13 @@ class Agent:
                             helps = [added_up(plan.request, texts), how_long(plan.request, texts)]
                             result = "\n\n".join([result, *filter(None, helps)])
                         if then := self._registry.get(step.tool).then:
-                            result = f"{result}\n{then}"
+                            result, last = f"{result}\n{then}", ""
                     seen[key] = changes
                     refused = refused or (
                         step is not None and step.state is StepState.REFUSED and step.decision == "ask"
                     )
-                if small and call is calls[-1] and (reminder := instructions.in_that_language(plan.language)):
-                    result = f"{result}\n\n{reminder}"
+                if last:
+                    result = f"{result}\n\n{last}"
                 work.append({"role": "tool", "content": result, "call": call})
             if refused:
                 # A no is final. The model gets no tool with which to do the same thing another way. NEXUS
