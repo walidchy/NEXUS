@@ -28,6 +28,7 @@ from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
 from nexus.tools.desktop import FINAL, mark
 from nexus.tools.window import ahead, files, limits, texts, view
 from nexus.tools.window.beside import Beside
+from nexus.tools.window.document import shows
 from nexus.tools.window.work import (
     ANSWERS,
     FIRST_DIALOG,
@@ -129,7 +130,8 @@ class WindowRead(_WindowTool[ReadParams]):
 
     async def run(self, params: ReadParams, box: Toolbox) -> Outcome:
         task = TASK.get() or Task(Beside(box))
-        before, task.work = task.work, await asyncio.to_thread(Work.begin, params.app.strip(), box)
+        before = task.work
+        task.work = await asyncio.to_thread(Work.begin, params.app.strip(), box, task.beside.document)
         TASK.set(task)
         work = task.work
         if before:
@@ -544,7 +546,7 @@ class WindowSave(_Change[SaveParams]):
         """Where it goes. Nothing is written over: where the name is taken, and not by what is open here, it becomes “list
         (2).txt”. Sent back with that name, a small model saved nothing, five times of five, and mostly said that it had."""
         wanted = self._wanted(params, box)
-        if wanted is None or not files.there(wanted) or fold(wanted.stem) in fold(at_work(box).home.title):
+        if wanted is None or not files.there(wanted) or shows(at_work(box).home.title, wanted):
             return wanted
         return files.free(wanted)
 
