@@ -246,11 +246,11 @@ def test_after_a_field_comes_the_next_one_and_then_the_button_that_keeps_it() ->
 
 
 def test_a_form_begins_with_its_first_field() -> None:
-    """Told to give “the number of a field”, the model wrote name and number into one, or said that it knows no number."""
+    """Told less, the model wrote name and number into one field, asked the user which field is which, or gave up."""
     told = ahead.after_a_look(FORM, HOME, "ajoute Hamza au 0677889900 dans la fenêtre Contacts")
-    assert told.endswith(
-        'Every field takes only its own part of it. Your next call: window_write(field: "1. Nom", lines: […])'
-    )
+    call = 'window_write(field: "1. Nom", lines: [what the user said for “1. Nom”])'
+    assert told.startswith("Nothing is done yet, and it can be done in this window.")
+    assert told.endswith(f"Every field takes only its own part of it. Your next call: {call}")
 
 
 def test_a_text_goes_on_the_page_and_not_into_the_list_of_fonts_above_it() -> None:
@@ -290,7 +290,7 @@ def test_a_program_that_refuses_is_told_from_one_that_only_says_something(said: 
 
 
 def test_a_window_that_shows_nothing_is_said_to_be_one() -> None:
-    assert ahead.after_a_look([], HOME, "press Start in the game").endswith("no field and no button. Tell the user so.")
+    assert "you see no button and no field" in ahead.after_a_look([], HOME, "press Start in the game")
     assert "Answer it" in ahead.after_a_look([], HOME, "what does the game say?")
 
 
