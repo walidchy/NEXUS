@@ -601,17 +601,18 @@ Built after 0.8.0 was out. **Done** means shown by a test or a run; what nobody 
 | What | State | Shown by |
 | :-- | :-- | :-- |
 | Speaking stops it, with its name or without, and it goes on when that was for somebody else | Done, in simulated rooms and on recordings of real devices. With its own voice half as loud in the microphone and the person as loud as that, its name stops it 48 times in 48, “stop” 48, “safi” 48 and “7bess” 46 within 0.6 s, and forty minutes of its own voice never did. **On a real laptop: not tried** | `test_echo.py`, `test_assistant.py`, `test_room.py`, [the numbers](scripts/wake/README.md) |
-| “Hey Jarvis”, “Wake up Jarvis”, “Fi9 Jarvis” | Taught anew. With a French and with an Arabic accent, “Hey Jarvis” is heard 94 and 96 times in a hundred in a quiet room and 77 and 82 in a noisy one, “Wake up Jarvis” 100 and 99, 87 and 88, “Fi9 Jarvis” 99 and 93, 88 and 77. In 80.7 hours of people, music and television it woke by mistake 3 times. Before, on the same recordings, 163 times. All voices that call are synthetic, and **no person in a real room has tried it** | [`scripts/wake/README.md`](scripts/wake/README.md), `test_assistant.py`, `test_room.py` |
+| “Hey Jarvis”, “Wake up Jarvis”, “Fi9 Jarvis” | Taught anew. With a French and with an Arabic accent, “Hey Jarvis” is heard 94 and 96 times in a hundred in a quiet room and 77 and 82 in a noisy one, “Wake up Jarvis” 100 and 99, 87 and 88, “Fi9 Jarvis” 99 and 93, 88 and 77. With an order in the same breath (“Hey Jarvis, open my downloads”) 96 and 98, 75 and 82. In 80.7 hours of people, music and television it woke by mistake 4 times. Before, on the same recordings, 163 times. All voices that call are synthetic, and **no person in a real room has tried it** | [`scripts/wake/README.md`](scripts/wake/README.md), `test_assistant.py`, `test_room.py` |
 | “Learn my voice”: three sentences read aloud | Done, in simulated rooms. Offered once, kept only on the computer, never a permission | `test_owner.py`, `test_assistant.py`, `lesson.test.tsx` |
 | Its own words, when they hold a number | Done: “It is twelve”, heard while it said “It is 12:44”, was taken for somebody else, and it fell silent. Found on Windows with the whole program and a sound card that plays into its own microphone | `test_assistant.py` |
 | Five voices to choose from: George, two men, two women | Done. An older choice goes on as the nearest of the five | `test_voice.py`, `test_database.py` |
 | The phone switches the computer off, restarts it, puts it to sleep, locks it | Done, a right of its own for each phone, asked once more there. No test switched a real computer off | `test_phone_orders.py`, `e2e/journeys.spec.ts` |
 | Files between the phone and the computer | Done, up to 200 MB. Sent and fetched byte for byte on the installed program on Windows by .NET, and by a browser of the size of an iPhone | `test_phone_parcels.py`, `check-phone.ps1`, `e2e/journeys.spec.ts` |
 | Speaking into the phone, and hearing the answer there | Done, in a browser with a pretend microphone. **No real iPhone has tried any of this** | `test_phone_speech.py`, `e2e/journeys.spec.ts` |
-| “Any new mail?”, “what does Ahmed want?”, “answer him that Thursday is fine” | Done against a pretend post office, and read, searched and kept unread against a real mail server (Dovecot) on the machine this was written on. **No account at Gmail, iCloud or Yahoo was tried** | `test_mailbox.py`, `test_day.py`, `evals/post.py` |
-| “What do I have tomorrow?”, “put a coffee with Sara in my calendar” | Done with calendars as Google, Outlook and iCloud write them, with what repeats in them. A new event is a filled-in page, and saving it is the user's | `test_calendars.py`, `test_day.py` |
-| “Will it rain tomorrow?” | Done with canned answers of the service. The first city asked for is kept | `test_day.py`, `test_today.py` |
+| “Any new mail?”, “what does Ahmed want?”, “answer him that Thursday is fine” | Done against a pretend post office, and read, searched and kept unread against a real mail server (Dovecot) on the machine this was written on. From a machine of GitHub the servers of Gmail, iCloud and Yahoo answered as NEXUS expects, reading and sending. **Nobody signed in there: no real account was tried** | `test_mailbox.py`, `test_day.py`, `evals/post.py` |
+| “What do I have tomorrow?”, “put a coffee with Sara in my calendar” | Done with calendars as Google, Outlook and iCloud write them, with what repeats in them, and with a real one of Google (the holidays of Morocco). A new event is a filled-in page, and saving it is the user's | `test_calendars.py`, `test_day.py` |
+| “Will it rain tomorrow?” | Done, also against the real service: ten cities of Morocco and New York, each found and answered in 0.2 s, the first one in 0.8. The first city asked for is kept | `test_day.py`, `test_today.py` |
 | “Give me my briefing” | Done: the weather, what is planned, new mail, then the computer and the projects. Only when somebody asks | `test_day.py`, `test_automations.py` |
+| “Open Notepad, write a shopping list, and save it on my desktop” | Done: a model reads the window of another program, writes, presses and saves there, one checked step at a time, while “Use other applications for me” is on. In the real Notepad of Windows Server and of Windows 11 with a played model. **No real model has been watched at it on a laptop** | `test_window_tools.py`, `test_windows_desktop.py`, `windows11.yml`, `evals/windows.py` |
 | “And tomorrow?”, “read the first one” | Done, after a question about the day, by the rules and at once | `test_today.py`, `test_day.py` |
 | “Remind me tomorrow at 8:30 to call Youssef”, “wake me up at 7”, “an hour before the exam”, “what are my reminders?” | Done, by the rules and at once, in the three languages. Before, only “in 20 minutes” was understood, « ce soir à 20h » became a reminder in twenty hours, and nothing took one back in words | `test_later.py`, `test_day.py` |
 | “Open Spotify tomorrow at 8”, “pause the music in 20 minutes”, “shut down the computer at 23:00” | Done. Before, the first opened it at once, the second set the volume to 20, and « à 23h » was 23 hours | `test_later.py`, `test_automations.py` |
@@ -623,37 +624,39 @@ Built after 0.8.0 was out. **Done** means shown by a test or a run; what nobody 
 | “Cancel that”, “no, put it back”, « annule » right after something was done | Done: it is taken back, and nothing older is touched in its place. « Annule » was answered with “nothing was done”, a moment after a file had been deleted | `test_plans.py` |
 | “Go back”, “open a new tab”, « actualise la page », `dir liya dossier smito…` | Done, by the rules | `test_control.py`, `test_language.py` |
 | The desktop of whoever has OneDrive | Done: Windows is asked where the desktop, the documents and the other usual folders are. Before, a file for the desktop could go to a folder that nobody sees. Shown with a pretend OneDrive; **no computer with a real one has tried it** | `test_places.py` |
+| The words of an answer are there, and the voice comes late | Everything that stood before the first sound was gone through. The line to a service is opened while the user still speaks. A strong model is asked to begin with a sentence of six words at most, because the voice begins when the first sentence is made. “Done.” comes from a sound that is kept, while the rest is being made. While somebody waits, Windows is asked for the fast cores: a program without a window gets the slow ones on battery. Hearing and voice stay in memory for half an hour where there is room, and not for three minutes: on two processor cores the hearing takes 12.0 s to come from the disk and 2.5 s when Windows still holds it, George half a second. **Nothing of this was measured on a laptop on battery, or with two kinds of cores** | `test_pace.py`, `test_assistant.py`, `test_hardware.py`, `voice/assistant.py` |
+| “I cannot reach Claude right now”, again and again | A weak connection got one try of five seconds, and then the model of the computer had the word for a minute. Now a request is sent again after 0.3, 1 and 2.5 s, the line is kept open between two questions, an answer that breaks off is asked for once more, and the service has its place back as soon as it can be reached. The user is told once in half an hour. Shown with a pretend service that drops, waits and breaks off. **No weak connection of a user was tried** | `test_line.py`, `test_mind.py`, `test_agent.py` |
+| “Turn on dark mode”, “a bit darker”, “is the Wi-Fi on?”, “put it back” | Done, by the rules and at once, in the three languages. NEXUS says what is so now, and puts back what it turned. No test turned a switch of a real Windows | `test_switches.py` |
+| “Play some music”, “open YouTube and type lofi in the search bar”, “close YouTube”, « ferme l'onglet », «رجع» | Done, by the rules. Before, “play some music” asked which, “type lofi in the search” wrote “lofi in the search” into the window in front, and “close this tab” closed the browser with all its tabs. Of 53 such sentences in three languages that were written down before they were tried, the rules had done 19 as they were meant, 5 wrongly, and left 29 to a model. Now 40, 3 and 10; the three were put right after that | `test_browsing.py` |
+| The side bar opens and closes, the core takes the whole screen, and the words over it leave | Done: the button on top or Ctrl+B, F11 for the core alone over the bar of Windows as well. The words stay for three seconds after the voice has ended, or as long as it takes to read them, and then only the conversation has them | `caption.test.tsx`, `frame.test.tsx`, `e2e/journeys.spec.ts` |
 | What answers a question of NEXUS needs no name | Done. A name alone, said after a model asked something, is the answer to it and opens nothing | `test_assistant.py`, `test_agent.py` |
 | “Close the door”, “the battery of my phone is dead” | No order any more. Of 71 sentences that people say to each other about doors, photos and phones, 17 were taken for orders while NEXUS listened on without a model, and 26 with one. Now 3 and 14: what is left asks something, or is about the computer | `test_request.py` |
 
 ### To check on a real computer
 
-Install 0.8.0 over the version that is there (Settings, Updates). Then:
+Install 0.9.0 over the version that is there (Settings, Updates). Then:
 
-1. **Settings, Voice.** **Get it** next to George (99 MB). Say “Hey Jarvis”: he answers. If he begins too late for you,
-   **Advanced, Speech** has the other voices.
-2. Say a long sentence with a pause in the middle. It has to be read whole. Then go on without the name, also while it works.
-3. Clap twice. If nothing comes, **Settings, Advanced, Try it**, **Start a trial**, and clap again: a line says what spoke
-   against it. **Settings, Diagnostics, Save a report** holds the same, without sound.
-4. **Settings, Voice, When I call it: Whole window**, and call it.
-5. “Open YouTube in Chrome and play …”: does the video begin by itself? “Open the project … in VS Code and …”: does it do the
-   second half?
-6. **Settings, Phone.** Turn it on, pair the iPhone, allow it to give orders. Write “what is using my memory?” on the phone.
-   Then add the page to the Home Screen, close everything, and open it again.
-7. Ask for a long text and look at the Task Manager. **Settings, Diagnostics** says what NEXUS takes and what else is busy.
+1. Ask something, and see how long it takes from your last word to the first sound. If it is still late,
+   **Settings, Diagnostics, Save a report** holds the time of every stage, without sound and without words.
+2. “Hey Jarvis, open YouTube and search for …” in one breath. “Play some music.” “Close YouTube.” “Close this tab.”
+3. Say “stop” while it talks, and then something else.
+4. **Settings, Voice, Learn my voice**: three sentences. Then call it as always.
+5. Close the side bar (Ctrl+B), take the whole screen (F11), and look whether the words leave.
+6. **Settings, Phone.** Allow the iPhone to switch the computer off and to exchange files. Speak into it, lock the
+   computer from it, send a photo to the computer and “send me my CV” to the phone.
+7. **Settings, Your day.** A mailbox with a password for apps, a calendar with its secret address, the city. “Give me my
+   briefing.” “What do I have tomorrow?” “Answer … that Thursday is fine”: read it before you say yes.
+8. “Remind me in 10 minutes to …” “Open Spotify at …” “What are my reminders?”
+9. “Open Notepad, write a shopping list, and save it on my desktop.”
 
 To measure the model itself on the laptop, from the source: `cd backend`, then
-`python -m evals --builtin mind-quick`. It takes the 55 tasks in a folder of its own and touches nothing else.
+`python -m evals --builtin mind-quick`. It takes its tasks in a folder of its own and touches nothing else.
 
 ### What comes next
 
-1. What the trial on a real computer shows.
-2. Power, voice and files from the phone (0.9). [Phone Link](docs/PHONE_LINK.md) has the plan.
-3. Its own voice taken out of the microphone, so that plain speech stops it, and whose voice it is. Both are
-   done with 0.9, in simulated rooms.
-4. E-mail, calendar and a spoken briefing, only when somebody asks for them.
-5. Orders that repeat (“every night, zip my documents”) made by the model. The rules know them for plain orders only.
-6. The model at work in other programs, one checked step at a time.
+1. **1.0 adds nothing.** 0.9 is used every day on a real computer and a real phone, and what does not hold is mended.
+2. After that: orders that repeat (“every night, zip my documents”) made by the model. The rules know them for plain
+   orders only.
 
 [The trial of the voice](docs/TRIAL.md) is still to be run by a person. It is one page now.
 
@@ -668,7 +671,6 @@ To measure the model itself on the laptop, from the source: `cd backend`, then
 - **A look inside the files ends after ten seconds.** With many PDFs the oldest are left out, and NEXUS says how many.
 - **The switches of Windows were never turned for real** by a test: dark mode, wallpaper, brightness, radios, power, recycle bin.
 - **Whether Spotify opens on its own search was not seen.** The address `spotify:search:…` is widely used, but no page of Spotify was found that promises it.
-- **For a third of a second after its last word NEXUS hears nothing,** because the room still holds its voice.
 - **With full access, whoever speaks to NEXUS by its name is obeyed.** It may know the voice it belongs to, and is surer of a call in it. That is never a permission: a voice can be recorded. What cannot be undone is still asked.
 - **A command line is read, not caged.** With full access, a line that hides what it does runs as the user. See [Security](docs/SECURITY.md).
 - **The wake phrases were taught and measured with synthetic voices.** A call that the detector is not certain of is read first and wakes NEXUS a second later, or three and a half when the hearing had left the memory. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).

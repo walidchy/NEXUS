@@ -10,8 +10,9 @@ _BROWSERS = frozenset(
     file.removesuffix(".exe") for program in PROGRAMS if program.role == "browser" for file in program.files
 )
 _APART = re.compile(r"\s+[-–—|·•:]+\s+")
-# “(3) YouTube”: so many messages wait there.
-_COUNTED = re.compile(r"^\(\d+\+?\)\s*")
+# “(3) YouTube”: so many messages wait there. “YouTube and 2 more pages”, « YouTube et 2 pages de plus »: so many tabs are
+# beside it, which only Edge says.
+_COUNTED = re.compile(r"^\(\d+\+?\)\s*|\s+\S{1,3}\s+\d+\s+\S.*$")
 _LOOKS_ON_GOOGLE = re.compile(r"\b(?:google search|recherche google|buscar con google)\b|بحث google")
 _BY_NAME = {fold(called): site for site in reversed(SITES) for called in (site.name, *site.also)}
 

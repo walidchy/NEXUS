@@ -295,9 +295,10 @@ class Planner:
         where = site(goal.target.id) if goal.target and goal.target.kind is Kind.SITE else None
         words, using = (goal.text or "").strip(), self._browser(goal.using)
         if goal.destination == "here":
-            where, field = self._search_in_front(words)
+            where, in_it, field = self._search_in_front(words)
             if field:
                 return field
+            using = using or in_it
         if not words:
             address, label = (where.address, where.name) if where else ("https://www.google.com/", "Google")
         else:
@@ -315,22 +316,24 @@ class Planner:
             return found.name
         raise ToolError(f"No {role} is open.")
 
-    def _search_in_front(self, words: str) -> tuple[Site | None, list[_Draft]]:
-        """Whose search is meant by “the search bar”: that of the website or the program that the user is looking at. Where
-        nothing is known of it, the words are typed into the field, if NEXUS may use other programs."""
+    def _search_in_front(self, words: str) -> tuple[Site | None, dict[str, str], list[_Draft]]:
+        """Whose search is meant by “the search bar”: that of the website or the program that the user is looking at, and in
+        that browser. Where nothing is known of it, the words are typed into the field, if NEXUS may use other programs."""
         try:
             window = self._box.hands.target()
         except HandsError:
-            return None, []
-        if is_browser(window):
-            return site_of(window.title), []
+            return None, {}, []
         known = program_of(f"{window.app}.exe".casefold(), "", window.app)
+        if is_browser(window):
+            here = (app for app in self._box.applications if program_of(app.file, app.package, app.name) == known)
+            app = next(here, None)
+            return site_of(window.title), {"browser": app.id} if app else {}, []
         if where := next((one for one in SITES if known and known.search and one.name == known.name), None):
-            return where, []
+            return where, {}, []
         if not self._box.settings.current.desktop_control:
-            return None, []
+            return None, {}, []
         params = {"window": window.id, "app": window.app, "title": window.title, "text": words, "field": "search"}
-        return None, [_Draft("desktop.type", params)]
+        return None, {}, [_Draft("desktop.type", params)]
 
     def _play(self, goal: Goal) -> list[_Draft]:
         """Music or a video, on the site named or on YouTube by default."""

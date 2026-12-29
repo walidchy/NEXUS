@@ -44,8 +44,8 @@ in quotes, a variable or an expression is left as it is. The user's own rule abo
 
 **The switches of the computer are a closed list.** Dark mode, wallpaper, brightness, Wi-Fi, Bluetooth, lock,
 sleep, shut down, restart, the recycle bin and a screenshot are words a model chooses from (`tools/computer.py`),
-each with one way to do it, and none of its own text reaches Windows. Sleep, shut down, restart and emptying the
-recycle bin wait for a yes in every access level. A screenshot is a file in the user's Pictures and goes nowhere
+each with one way to do it, and none of its own text reaches Windows. Dark mode and brightness are everyday actions, like
+the volume. Sleep, shut down, restart and emptying the recycle bin wait for a yes in every access level. A screenshot is a file in the user's Pictures and goes nowhere
 by itself.
 
 **An e-mail is shown whole before it goes.** With a mailbox connected under **Settings, Your day**, NEXUS can send one. That
@@ -64,7 +64,8 @@ user's.
 **A program is closed the way its own button does it.** NEXUS asks every window of the program to close. That is an
 everyday action, like opening one, because the program itself asks about work that is not saved, and NEXUS then says
 that it is still open. Ending a program by force loses that work, so it is asked every time. The programs Windows
-itself needs, and NEXUS, are never ended.
+itself needs, and NEXUS, are never ended. A website is closed the same way: NEXUS looks for its name in the titles of the
+windows and of the tabs of a browser, and sends the keys that close that one tab. What stands in the page is not read for it.
 
 **What was read gives no orders.** Text from a web page, a search, a file in Downloads, the clipboard, an e-mail or the
 title of an event was written by strangers. It is handed to the model marked as material, and the agent does not rely on the
@@ -179,6 +180,8 @@ with full access. While it is off, no model hears of these tools.
   Passwords, keys and tokens are removed first (`security/redaction.py`), from sentences and from the files that are
   read, and a copied password is not read from the clipboard at all.
 - Trying a new key asks that service one tiny question, which holds nothing of the user's.
+- While somebody speaks, and a service is the one that thinks, NEXUS opens the line to it ahead, so that the answer does not
+  have to wait for that. This request holds neither the key nor a word (`providers/line.py`).
 - When a service has no credit, refuses its key, is too busy or out of reach, the task goes on with the model on this
   computer, if there is one. It never goes on with another service.
 - `web.search` and `web.fetch` request public pages, as a browser would, when a task asks for them.
