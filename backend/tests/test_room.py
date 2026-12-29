@@ -29,7 +29,7 @@ import numpy as np
 import pytest
 
 from nexus.bootstrap import Nexus, build
-from nexus.infrastructure.sound import RATE, Wave, at_16k
+from nexus.infrastructure.sound import BLOCK, RATE, Wave, at_16k
 from nexus.voice.assistant import Mode
 from nexus.voice.wake import MODELS as DETECTORS
 from tests.air import Air, RoomLoudspeaker, RoomMicrophone, loudness
@@ -545,23 +545,34 @@ def before_word(nexus: Nexus, line: Wave, word: str) -> tuple[Wave, Wave]:
     pytest.fail(f"“{word}” was not found in “{written}”")
 
 
+def pieces(nexus: Nexus, sound: Wave) -> Wave:
+    """What NEXUS reads of a sound: the pieces in which somebody spoke, one right after the other."""
+    session = nexus.voice.session("talk")
+    blocks = np.clip(np.round(sound * 32768), -32768, 32767).astype(np.int16)
+    found = [part for at in range(0, len(blocks), BLOCK) for part in session.feed(blocks[at : at + BLOCK].tobytes())[1]]
+    return np.concatenate([*found, *session.flush()])
+
+
 async def in_two(room: Room, line: str, word: str, pause: float) -> tuple[Wave, Wave]:
     """After a normal start, a sentence with a pause before one of its words. It is made again until the hearing writes it as
-    it was meant with that pause as well."""
+    it was meant with that pause as well, wherever in the blocks of the microphone it begins."""
     assistant = room.nexus.assistant
     await made_ahead(room)
     still = np.zeros(RATE // 2, np.float32)
     for _ in range(8):
         first, second = before_word(room.nexus, room.lines[line], word)
         sound = np.concatenate([still, first, np.zeros(int(pause * RATE), np.float32), second, still])
-        heard = await room.nexus.voice.transcribe(room.air.heard(sound))
-        if words(heard.text) == words(line):
+        heard = [
+            (await room.nexus.voice.transcribe(pieces(room.nexus, room.air.heard(sound[later:])))).text
+            for later in range(0, BLOCK, BLOCK // 4)
+        ]
+        if all(words(text) == words(line) for text in heard):
             return first, second
         await room.learn(line)
         assistant._made = ()
         assistant._make_ready()  # what was made before went with the sentences
         await made_ahead(room)
-    pytest.fail(f"The voice that plays the person never said “{line}” clearly with a pause in it: “{heard.text}”")
+    pytest.fail(f"The voice that plays the person never said “{line}” clearly with a pause in it: “{heard}”")
 
 
 async def test_who_looks_for_a_word_is_not_cut_off_and_is_heard_while_it_works(
@@ -583,7 +594,8 @@ async def test_who_looks_for_a_word_is_not_cut_off_and_is_heard_while_it_works(
     await room.rests()
     chat = room.nexus.conversations.messages(room.view.conversation)
     asked = [line["text"] for line in chat if line["role"] == "user"]
-    assert len(asked) == 1 and "consuming my ram" in asked[0].lower(), asked
+    # With that pause the hearing sometimes writes a mark in the middle of it: “What is consuming? My RAM.”
+    assert len(asked) == 1 and words(asked[0])[-3:] == ["consuming", "my", "ram"], asked
 
     # A task that takes a while. The next order needs no name, and is carried out before the task is over.
     from tests.fakes import ScriptedModel
