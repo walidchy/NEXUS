@@ -921,7 +921,7 @@ async def export_diagnostics(request: Request) -> dict[str, Any]:
     The lines of the voice's flight recorder are put next to it. They hold words only if the user asked for that.
     """
     app = nexus(request)
-    downloads = Path.home() / "Downloads"
+    downloads = app.box.places.folders["downloads"]
     found = await diagnostics.report(app)
     try:
         target = await asyncio.to_thread(

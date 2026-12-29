@@ -295,7 +295,7 @@ def build(
         loudspeaker or SystemLoudspeaker(),
         recorder=recorder,
     )
-    orders, parcels = Orders(operator, runner, conversations, audit), Parcels(box.places.home / "Downloads")
+    orders, parcels = Orders(operator, runner, conversations, audit), Parcels(box.places.folders["downloads"])
     speech = Speech(voice, settings, operator, runner, orders, assistant)
     sight = Sight(
         monitor, runner, operator, assistant, conversations, orders.thread, parcels.offers, lambda: speech.hears

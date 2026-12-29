@@ -369,7 +369,7 @@ class CodeRun(Tool[CodeParams]):
 
     @staticmethod
     def _scratch(box: Toolbox) -> Path:
-        return box.places.home / "Documents" / "NEXUS" / "scratch"
+        return box.places.folders["documents"] / "NEXUS" / "scratch"
 
     def title(self, params: CodeParams, box: Toolbox, language: Language) -> str:
         return say(self.name, language, lines=len(params.code.strip().splitlines()))
