@@ -102,11 +102,14 @@ def says_where(text: str, path: Path) -> bool:
     return bool(re.search(at, text, re.I))
 
 
-# What small models say to a question they could answer: "I cannot answer questions about cooking".
+# What small models say to a question they could answer: "I cannot answer questions about cooking". Or they say what they
+# would have to do, and do not do it: "I need to look at Ahmed's e-mails to tell you".
 _GIVES_UP = re.compile(
     r"\b(?:i (?:cannot|can'?t|can not|can only|am (?:not able|unable)"
     r"|do(?: not|n'?t) have (?:access|the (?:ability|capability|means)|an? tool))"
     r"|i'?m (?:unable|not able)|(?:as|am) an? (?:ai|text-based|language model)"
+    r"|i(?: would|'d)? need to (?:look|read|check|open|see|search|access)"
+    r"|(?:je dois|il faudrait que je|j'ai besoin de) (?:regarder?|lire|lise|vérifier?|ouvrir|ouvre|chercher?|consulter?)"
     r"|je ne (?:peux|suis) pas|je suis incapable|je n'ai pas (?:accès|la (?:possibilité|capacité)|d'outil))\b",
     re.I,
 )

@@ -137,6 +137,8 @@ class _Imap(_Line):
                 self.say(f"* {len(self.box)} EXISTS")
             case "UID":
                 self.uid(more, literal)
+            case "FETCH":
+                self.senders(more)
             case "APPEND":
                 assert literal is not None
                 self.office.folders[shlex.split(more)[0]].append(Kept(literal, datetime.now(UTC), True))
@@ -144,6 +146,15 @@ class _Imap(_Line):
                 self.say("* BYE")
         self.say(f"{tag} OK done")
         return name.upper() == "LOGOUT"
+
+    def senders(self, asked: str) -> None:
+        """What stands behind “From:” in the messages from one place to another."""
+        first, _, last = asked.split(" ")[0].partition(":")
+        for number in range(int(first), int(last) + 1):
+            head = self.box[number - 1].raw.partition(b"\n\n")[0].splitlines()
+            line = next((row for row in head if row.lower().startswith(b"from:")), b"") + b"\r\n\r\n"
+            about = f"* {number} FETCH (BODY[HEADER.FIELDS (FROM)] {{{len(line)}}}\r\n"
+            self.say(about.encode() + line + b")")
 
     def uid(self, asked: str, literal: bytes | None) -> None:
         name, _, more = asked.partition(" ")

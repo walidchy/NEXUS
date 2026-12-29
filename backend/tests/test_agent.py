@@ -1062,15 +1062,23 @@ async def test_a_file_that_was_only_read_afterwards_is_not_written(desk: Desk) -
     assert "Bread is on the list" not in said
 
 
-async def test_a_question_that_is_waved_away_is_asked_once_more(desk: Desk) -> None:
+@pytest.mark.parametrize(
+    "waved",
+    [
+        "I cannot answer questions about cooking.",
+        "I need to look at a cookbook to tell you. Could you please tell me which one you have?",
+        "Je dois consulter un livre de cuisine pour te répondre.",
+    ],
+)
+async def test_a_question_that_is_waved_away_is_asked_once_more(desk: Desk, waved: str) -> None:
     """A model of two billion numbers said “I cannot answer questions about cooking” to one question out of four."""
-    desk.plays("I cannot answer questions about cooking.", "Ten minutes in boiling water.")
+    desk.plays(waved, "Ten minutes in boiling water.")
     _, said = await desk.ask("how long do I boil an egg?")
     assert said == "Ten minutes in boiling water."
     # Afresh, as if it had never answered: to "you can do this" a real one answered "I understand".
     again = desk.model.asked[1]
     assert "Do this now" in again[-1]["content"] and again[-1]["content"].endswith("how long do I boil an egg?")
-    assert not any("cooking" in turn["content"] for turn in again)
+    assert not any(waved in turn["content"] for turn in again)
 
 
 async def test_a_second_no_is_taken_and_a_refusal_is_not_argued_with(desk: Desk) -> None:

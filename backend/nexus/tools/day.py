@@ -215,9 +215,9 @@ class MailSend(Tool[SendParams]):
     name = "mail.send"
     risk = Risk.DESTRUCTIVE
     summary = (
-        "Send an e-mail from the user's mailbox. They read it first and say yes. `to` is one address: look for it with "
-        "mail_look when you only know a name. `answers` is the number of the e-mail that it answers, if any. Write it "
-        "the way the user would, in the language of whoever gets it, and sign it with the user's name."
+        "Send an e-mail from the user's mailbox. They read it first and say yes. `to` is one address, or the name of "
+        "somebody who wrote to them. `answers` is the number of the e-mail that it answers, if any. Write it the way "
+        "the user would, in the language of whoever gets it, and sign it with the user's name."
     )
     params = SendParams
     offered = True
