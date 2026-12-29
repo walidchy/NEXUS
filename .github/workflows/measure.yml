@@ -23,54 +23,21 @@ defaults:
     working-directory: scripts/wake
 
 jobs:
-  calls:
-    name: Calls (${{ matrix.what }}, ${{ matrix.when }})
+  same:
+    name: The same sound (${{ matrix.one }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        what: [breath]
-        when: [before]
+        one: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install -e "../../backend[voice,dev]" scipy soundfile huggingface_hub pyarrow onnx
-      - run: python ../packs.py models voice ears print
-      - name: Fetch the hearing for Darija
-        if: matrix.when == 'darija'
-        run: |
-          python ../packs.py models ears-darija
-      - name: Fetch
-        run: |
-          case ${{ matrix.what }} in
-            more|second) day=more ;;
-            last|third) day=last ;;
-            *) day= ;;
-          esac
-          if [ -n "$day" ]; then
-            sudo apt-get update -qq && sudo apt-get install -qq -y ffmpeg
-            python gather.py DATA $day && rm -rf DATA/packed && du -sh DATA/*-test/*
-          elif [ ${{ matrix.what }} = near ]; then
-            python -m venv speak && speak/bin/pip install -q "sherpa-onnx<2" numpy scipy soundfile huggingface_hub onnx onnxruntime pyarrow
-            speak/bin/python gather.py DATA voices && rm -rf DATA/packed
-            speak/bin/python -c "import speak, pathlib; speak.mixed(pathlib.Path('DATA/voices'))"
-            for part in 0 1 2 3; do speak/bin/python speak.py DATA/voices DATA/said-near $part/4 near & done
-            wait
-            rm -rf DATA/voices speak
-          else
-            gh run download $TESTS -R ${{ github.repository }} -n tests -D t && tar xf t/tests.tar && rm -r t
-          fi
-      - name: Measure
-        run: |
-          if [ ${{ matrix.when }} = now ]; then python called.py ${{ matrix.what }} DATA models; exit; fi
-          if [ ${{ matrix.when }} = darija ]; then
-            cd ../.. && python .github/bench/darija.py 0.85 ${{ matrix.what }} scripts/wake/DATA scripts/wake/models; exit
-          fi
-          # The detectors of 0.8, and what was made of them.
-          mkdir old && for one in wake fi9; do git show 3473a6a:backend/nexus/voice/models/$one.npz > old/$one.npz; done
-          cd ../.. && python .github/bench/before.py ${{ matrix.what }} scripts/wake/DATA scripts/wake/models scripts/wake/old
+      - run: lscpu | grep "Model name" && (grep -o -w -m1 "avx512_vnni\|avx_vnni" /proc/cpuinfo | head -1 || true)
+      - run: pip install -q -e "../../backend[voice]" scipy soundfile huggingface_hub pyarrow
+      - run: python ../packs.py models voice ears
+      - run: gh run download $TESTS -R ${{ github.repository }} -n tests -D t && tar xf t/tests.tar && rm -r t
+      - run: cd ../.. && python .github/bench/same.py scripts/wake/DATA scripts/wake/models darija-test/0171.wav music-test/reggae.00064.wav
