@@ -13,7 +13,9 @@ import asyncio
 import os
 from pathlib import Path
 
+from evals.real import REAL
 from evals.run import every, summary, write
+from evals.tasks import TASKS
 from nexus.application.bus import Bus
 from nexus.infrastructure.downloads import PACKS, Downloads
 from nexus.providers.base import LanguageModel
@@ -58,12 +60,16 @@ async def main() -> None:
     parser.add_argument("--ollama-url", default="")
     parser.add_argument("--claude", nargs="?", const=MODEL, default="", help="Claude, with the key in NEXUS_EVAL_KEY")
     parser.add_argument("--none", action="store_true", help="no model: what the grammar does alone")
-    parser.add_argument("--only", nargs="*", help="run these tasks only")
+    parser.add_argument("--only", nargs="*", help="run these tasks only, or these kinds of tasks")
     parser.add_argument("--but", nargs="*", help="leave out these kinds of tasks, like safety")
+    parser.add_argument("--times", type=int, default=1, help="run every task so many times")
+    parser.add_argument("--control", action="store_true", help="with “Desktop control” on in every task")
+    parser.add_argument("--real", action="store_true", help="the tasks in the real Notepad, on a computer nobody uses")
     parser.add_argument("--out", type=Path, help="write every answer and number to this JSON file")
     args = parser.parse_args()
     model, label = chosen(args)
-    results = await every(model, args.only, but=args.but)
+    tasks = REAL if args.real else TASKS
+    results = await every(model, args.only, but=args.but, times=args.times, tasks=tasks, control=args.control)
     if model is not None:
         await model.close()
     found = summary(results, label)

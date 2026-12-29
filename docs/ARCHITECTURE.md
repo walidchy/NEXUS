@@ -175,6 +175,8 @@ stateDiagram-v2
 
 **Buttons are read, not seen.** Windows describes buttons and fields to screen readers. NEXUS uses the same description, so it finds “Save” by its name without video, and works without a graphics card.
 
+**A model reads a window as a short list.** A dialog of Windows has fifty controls, and the model on a laptop holds eight thousand tokens. So `tools/window` gives it what the window says and at most thirty lines with numbers, and after each step a sentence in NEXUS's own words about what can come next. That sentence is what brings a small model to the end of a task. It is a suggestion: each step it leads to is planned, decided, checked and logged like any other.
+
 **An automation is a sentence with a time in it.** The rules read it, NEXUS shows or says the steps, and a yes turns it on (`application/automations.py`). “Open Spotify tomorrow at 8” is one for a single time, and needs no yes. What moment is meant is read in one place (`domain/language/moment.py`), for reminders, for the calendar, for switching the computer off and for these: a small model counts the minutes until tomorrow at eight wrongly, so it is not asked. There is no editor. The engine runs graphs with conditions, as it did when they were drawn by hand, so those that exist still work.
 
 **What can be worked out is asked of nobody.** “What's 17% of 2350?” and “how many days until 14 March?” are read by the rules and worked out in fractions and dates (`domain/language/reckoning.py`). A model of two billion numbers said 409.5 and 36.

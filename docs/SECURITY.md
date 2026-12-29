@@ -148,6 +148,28 @@ No choice reaches further than this:
 - Desktop, Documents, Downloads and the other folders every user has are never moved, only what is in them.
 - A zip that NEXUS packs leaves out the files that hold keys, because a zip is made to be sent.
 
+## In the windows of other programs
+
+With "Desktop control" on, a model may work in the window of an ordinary program: read it, write into a field, press a
+button, save what is open. It is off until the user turns it on, in Settings or in the first run, which offers it together
+with full access. While it is off, no model hears of these tools.
+
+- What a window says is text from outside, like a page of the web. Once a task has read one, every change is shown
+  first, whatever the access level, with the program, the title of its window and the name of the field or button. A
+  yes can be for this step, or for what is done in this one program until the task ends.
+- One change at a time. NEXUS looks at the window right before it and after it, and says only what it saw then. A field
+  that does not show the text, or a file that is not on the disk, is a failure. When a program refuses, asks something
+  first, or shows no change at all, the model is told so, and that it has to say so.
+- What a model has only read in the window does not go into a note: the names of tabs, the line of state, the list with
+  the numbers. Words that the user gave in quotes have to be in what is written.
+- Whatever the user answers (`tools/window/limits.py`): nothing is written or pressed on a page that asks for a password
+  or for a card, and nothing is pressed that pays, signs in or changes a protection. Windows for mail and chat, password
+  managers, security programs, terminals, editors of code, remote desktops and the Explorer are not even read, nor is a
+  browser while its title shows mail, a chat, passwords or an account.
+- A button that deletes, sends or installs is asked for by itself every time, and so is a yes to a question like
+  "replace the file?". NEXUS writes over no file by itself.
+- Twenty changes are the most for one task. The stop key ends it at once, also while it types.
+
 ## What leaves the computer
 
 - With the built-in model or a local Ollama, nothing. The window says which model answers and whether it is
