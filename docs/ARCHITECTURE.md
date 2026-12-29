@@ -175,6 +175,8 @@ stateDiagram-v2
 
 **Buttons are read, not seen.** Windows describes buttons and fields to screen readers. NEXUS uses the same description, so it finds “Save” by its name without video, and works without a graphics card.
 
+**A model reads a window as a short list.** A dialog of Windows has fifty controls, and the model on a laptop holds eight thousand tokens. So `tools/window` gives it what the window says and at most thirty lines with numbers, and after each step a sentence in NEXUS's own words about what can come next. That sentence is what brings a small model to the end of a task. It is a suggestion: each step it leads to is planned, decided, checked and logged like any other.
+
 **An automation is a sentence with a time in it.** The rules read it, NEXUS shows or says the steps, and a yes turns it on (`application/automations.py`). There is no editor. The engine runs graphs with conditions, as it did when they were drawn by hand, so those that exist still work.
 
 **The menu has five places.** Center, Conversation, Projects, History, Settings. The machine opens from its readings in the Center, what NEXUS may do is a part of History, and memory and automations are cards of Settings, because they hold only what somebody asked for.
