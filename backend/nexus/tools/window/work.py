@@ -16,6 +16,7 @@ from nexus.tools.base import Toolbox, ToolError
 from nexus.tools.desktop import do
 from nexus.tools.window import limits, view
 from nexus.tools.window.beside import Beside
+from nexus.tools.window.document import Document, shows
 
 # So many changes in the windows of other programs belong to one task, and no more.
 MOST = 20
@@ -52,15 +53,16 @@ class Work:
     next: str = ""
 
     @classmethod
-    def begin(cls, name: str, box: Toolbox) -> "Work":
-        """Find the window of this program, or the one in front, and look at it once it has come to rest.
+    def begin(cls, name: str, box: Toolbox, text: Document | None = None) -> "Work":
+        """Find the window of this program, or the one in front, and look at it once it has come to rest. Of Notepad it is
+        the one with this text, when one is meant.
 
         A program that is starting may show another window first, for a moment, and its own one empty.
         """
         until = time.monotonic() + _COMES * box.hands.pace
         while True:
             try:
-                home = _find(name, box, until)
+                home = _find(name, box, until, text)
                 around = {window.id for window in box.hands.windows() if window.app == home.app}
                 work = cls(home, frozenset(around - {home.id}))
                 work._settle(box)
@@ -172,7 +174,7 @@ def at_work(box: Toolbox) -> Work:
         raise ToolError(
             "Nothing was done, because no window was read yet. Call window_read first: it gives the numbers."
         )
-    task.work = Work.begin(task.beside.program, box)
+    task.work = Work.begin(task.beside.program, box, task.beside.document)
     return task.work
 
 
@@ -194,13 +196,14 @@ def called(window: Window, box: Toolbox) -> str:
     return next((app.name for app in box.applications if app.file == file), window.app[:1].upper() + window.app[1:])
 
 
-def _find(name: str, box: Toolbox, until: float) -> Window:
-    """The window that is meant, or the one in front. A program that was opened a moment ago gets the time to show one."""
+def _find(name: str, box: Toolbox, until: float, text: Document | None = None) -> Window:
+    """The window that is meant, or the one in front. A program that was opened a moment ago gets the time to show one, and
+    Notepad the time to show this text: until then it goes on showing another."""
     if name and (reason := limits.of_window(Window(0, name, name))):
         raise Forbidden(reason)
     files = {app.file.removesuffix(".exe") for app in installed(name, box) if app.file} if name else set()
     while True:
-        windows = box.hands.windows()
+        windows = [window for window in box.hands.windows() if text is None or not _shows_another(window, text)]
         found = next((window for window in windows if window.app.casefold() in files), None) or _by_name(
             name, windows, box
         )
@@ -209,16 +212,25 @@ def _find(name: str, box: Toolbox, until: float) -> Window:
         if time.monotonic() >= until:
             break
         time.sleep(0.3)
+    if text:
+        raise ToolError(
+            f'{text.file.name} is not open in Notepad. Your next call: files_open(path: "{text.path}")', absent=True
+        )
     if not name:
         raise ToolError("No window of another program is open.")
     is_open = ", ".join(dict.fromkeys(called(window, box) for window in windows)) or "nothing"
     raise ToolError(f"{name} has no window. Call app_open first, if it is a program. Open are: {is_open}.", absent=True)
 
 
+def _shows_another(window: Window, text: Document) -> bool:
+    return window.app.casefold() == "notepad" and not shows(window.title, text.file)
+
+
 def _by_name(name: str, windows: list[Window], box: Toolbox) -> Window | None:
     """By what stands in its title, or by one word of what was said: “Paper options” is about Paper."""
     try:
-        return box.hands.target(name)
+        found = box.hands.target(name)
+        return found if any(window.id == found.id for window in windows) else None
     except HandsError:
         said = {word for word in keys(name) if len(word) > 3}
         return next((window for window in windows if said & {*keys(window.title), window.app.casefold()}), None)

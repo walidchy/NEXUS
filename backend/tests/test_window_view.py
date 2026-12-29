@@ -18,7 +18,7 @@ from nexus.infrastructure.hands import Control, Window
 from nexus.infrastructure.hosts import Application
 from nexus.providers.base import Turn
 from nexus.tools import desktop
-from nexus.tools.window import ahead, files, limits, texts, view
+from nexus.tools.window import ahead, document, files, limits, texts, view
 from nexus.tools.window import tools as window_tools
 from nexus.tools.window.beside import Beside
 from tests.fakes import FakeHands
@@ -883,3 +883,62 @@ def as_read(nexus: Nexus, asked: str) -> str:
 )
 def test_where_a_file_is_leads_away_from_what_is_open(with_texts: Nexus, asked: str, is_told: bool) -> None:
     assert ('.txt" is in Documents.' in as_read(with_texts, asked)) is is_told
+
+
+@pytest.mark.parametrize(
+    ("asked", "path"),
+    [
+        ("add milk to my shopping list in Notepad", "Desktop/shopping list.txt"),
+        ("open Notepad and add milk to my shopping list.", "Desktop/shopping list.txt"),
+        ("ouvre ma liste de courses dans le bloc-notes et ajoute du lait", "Desktop/shopping list.txt"),
+        ("open notes.txt in Notepad and add a line about the dentist", "Documents/notes.txt"),
+    ],
+)
+def test_the_text_that_is_meant_is_opened_first(with_texts: Nexus, hands: FakeHands, asked: str, path: str) -> None:
+    """Another one is in the window. Without this the model wrote “milk” there, and said that it is on the list."""
+    hands.open.insert(0, Window(10, "monday.txt - Notepad", "notepad"))
+    name = path.partition("/")[2]
+    begins = f'{name} is not open yet. Begin with files_open, path: "{path}", then window_read.'
+    assert as_read(with_texts, asked) == f"\n\n[{begins} Write only what is new.]"
+    hands.open[0] = Window(10, f"*{name} - Notepad", "notepad")
+    assert (
+        as_read(with_texts, asked)
+        == "\n\n[Notepad is open on this computer. Begin with window_read. Write only what is new.]"
+    )
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "add bread to the notes that are open in Notepad",  # whatever they are called
+        "ajoute du pain à la liste de courses ouverte dans le bloc-notes",
+        "open Notepad, write a shopping list, and save it on my desktop",  # a new one
+        "add the lines of notes.txt to the text in Notepad",
+        "open my budget in Notepad and add 200 for the rent",  # a table is not opened by Notepad
+        "open the notes of Notepad",
+        "add milk to my shopping list in Paper",  # nobody knows which files another program opens
+    ],
+)
+def test_no_other_text_is_opened(with_texts: Nexus, hands: FakeHands, asked: str) -> None:
+    (with_texts.box.places.home / "Documents" / "budget 2026.txt").unlink()
+    hands.open.insert(0, Window(10, "monday.txt - Notepad", "notepad"))
+    beside = Beside(with_texts.box)
+    beside({"role": "user", "content": f"{FIRST}\n\n{asked}"})
+    assert beside.document is None and beside.program in {"Notepad", "Paper"}
+
+
+@pytest.mark.parametrize(
+    ("title", "is_it"),
+    [
+        ("monday.txt - Notepad", True),
+        ("*monday - Notepad", True),
+        ("Notepad - Monday.txt", True),
+        (r"C:\Users\sara\monday.txt - Notepad++", True),
+        ("monday (2).txt - Notepad", False),
+        ("last monday.txt - Notepad", False),
+        ("mondays.txt - Notepad", False),
+        ("Untitled - Notepad", False),
+    ],
+)
+def test_a_title_says_which_file_is_open(title: str, is_it: bool) -> None:
+    assert document.shows(title, Path("monday.txt")) is is_it

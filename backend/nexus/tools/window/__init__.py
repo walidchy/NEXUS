@@ -9,7 +9,8 @@ and save it”, where a model has to find the way: it reads the window, does one
 * `ahead.py` says what can come next.
 * `limits.py` names what is not done this way, whatever the user answers.
 * `texts.py` and `files.py` are about what is typed there, and where a file goes that a program saves.
-* `beside.py` tells a small model beside the request that it is one for these tools.
+* `beside.py` is how a small model reads the request and what comes back: that these tools are meant, and which call is next.
+* `document.py` finds the text of the user that is meant, when it is not the one in the window.
 """
 
 from nexus.tools.window.tools import TOOLS
