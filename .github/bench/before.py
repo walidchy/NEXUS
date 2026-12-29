@@ -20,7 +20,7 @@ def load(self):
         self._recogniser = sherpa_onnx.OfflineRecognizer.from_transducer(encoder=str(folder / "encoder.int8.onnx"), decoder=str(folder / "decoder.int8.onnx"), joiner=str(folder / "joiner.int8.onnx"), tokens=str(folder / "tokens.txt"), num_threads=2, model_type="nemo_transducer")
 hearing.Parakeet.load, hearing.Parakeet._NAMES = load, None
 assistant.levels, called.is_call = levels, is_call
-assistant.stands_alone = lambda past: True
+assistant.stands_alone = lambda *_: True
 assistant.worth_reading = lambda heard, now, read_at: not (len(read_at) == assistant._LOOKS and now - read_at[0] < assistant._LOOKS_IN)
 what, data, models, old = sys.argv[1], *map(Path, sys.argv[2:5])
 if what == "calls": called.calls(data, models, old); called.calls(data, models, old, phrases=called.ASKED_FOR)

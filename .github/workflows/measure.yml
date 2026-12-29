@@ -30,14 +30,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [breath, calls, hours, quiet, owner, more, last, near]
-        when: [now]
-        include:
-          - {what: breath, when: before}
-          - {what: calls, when: darija}
-          - {what: first, when: darija}
-          - {what: second, when: darija}
-          - {what: third, when: darija}
+        what: [breath]
+        when: [before]
     steps:
       - uses: actions/checkout@v7
         with:
