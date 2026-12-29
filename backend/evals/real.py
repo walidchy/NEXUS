@@ -21,7 +21,7 @@ _OWN = os.environ.get("USERPROFILE", "")
 
 
 @contextlib.contextmanager
-def signed_in() -> Iterator[None]:
+def _signed_in() -> Iterator[None]:
     """A program that is started finds the real folder of the user. The Notepad of Windows 10 ends at once in another."""
     pretend = os.environ.get("USERPROFILE", "")
     os.environ["USERPROFILE"] = _OWN
@@ -36,7 +36,7 @@ def real_host() -> Host:
     launch = host.launch
 
     async def started(application: Application) -> None:
-        with signed_in():
+        with _signed_in():
             await launch(application)
 
     host.launch = started  # type: ignore[method-assign]
@@ -62,7 +62,7 @@ def _running(name: str) -> set[psutil.Process]:
 def _open_a_note(home: Path) -> None:
     note = home / "Documents" / "monday.txt"
     note.write_text(NOTE, encoding="utf-8")
-    with signed_in():
+    with _signed_in():
         os.startfile(note)  # type: ignore[attr-defined]  # noqa: S606
 
 
