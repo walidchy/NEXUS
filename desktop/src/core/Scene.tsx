@@ -14,6 +14,8 @@ export interface SceneProps {
   /** How many memories the user keeps: one gold light for each. */
   kept: number
   preset: Preset
+  /** On battery it draws less often. */
+  sparing?: boolean
   still: boolean
   marks: RefObject<Map<string, HTMLElement>>
 }
@@ -39,29 +41,32 @@ const loud = (): boolean => {
   return sum > 0.05
 }
 
-/** The phases in which a model may be at work on this computer, and take turns away that the graphics card would give. */
+/** The phases in which a model may be at work on this computer. */
 const AT_WORK = new Set<Phase>(['understanding', 'planning', 'executing', 'verifying'])
 
-interface Pace { phase: Phase; preset: Preset; still: boolean; count: number; core: Synapse; onLag: () => void }
+interface Pace { phase: Phase; preset: Preset; sparing: boolean; still: boolean; count: number; core: Synapse; onLag: () => void }
 
 /**
  * Draws only as often as there is something to see. A voice, a hand and a wave are followed at full pace. A core that
  * drifts or thinks is drawn half as often: a model that works on the same small computer needs what is left. A
  * window in the background draws nothing.
  */
-function Ticker({ phase, preset, still, count, core, onLag }: Pace) {
+function Ticker({ phase, preset, sparing, still, count, core, onLag }: Pace) {
   const invalidate = useThree((state) => state.invalidate)
   useEffect(() => {
-    const { resting, working, lag } = PRESETS[preset]
+    const { lag } = PRESETS[preset]
+    const { resting, working } = PRESETS[sparing && preset === 'balanced' ? 'eco' : preset]
     const until = performance.now() + 1400
     let last = 0
     let frame = 0
-    const slow = watch(lag)
+    let slow = watch(lag)
     const tick = (now: number): void => {
       frame = requestAnimationFrame(tick)
       if (still && now > until) return cancelAnimationFrame(frame)
-      // A smaller net is drawn at the first sign. The 3D picture is given up only for what the graphics card cannot do.
-      if (slow(now) && (preset === 'balanced' || !AT_WORK.has(phase))) onLag()
+      // A window behind another one is given few turns to draw, and a model at work takes some of them. Neither says
+      // anything about the graphics card.
+      if (!document.hasFocus() || AT_WORK.has(phase)) slow = watch(lag)
+      else if (slow(now)) onLag()
       const lively = phase === 'listening' || now < stirred.until || core.stirred || loud()
       if (now - last < 1000 / (lively ? working : document.hasFocus() ? resting : ASIDE) - 2) return
       last = now
@@ -69,11 +74,11 @@ function Ticker({ phase, preset, still, count, core, onLag }: Pace) {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [phase, preset, still, count, core, invalidate, onLag])
+  }, [phase, preset, sparing, still, count, core, invalidate, onLag])
   return null
 }
 
-function Field({ phase, around, done, kept, preset, still, marks, core, onLag }: SceneProps & { core: Synapse; onLag: () => void }) {
+function Field({ phase, around, done, kept, preset, sparing = false, still, marks, core, onLag }: SceneProps & { core: Synapse; onLag: () => void }) {
   const gl = useThree((state) => state.gl)
   const size = useThree((state) => state.size)
   const hand = useRef({ x: 0, y: 0, over: false, held: false, from: 0 })
@@ -140,7 +145,7 @@ function Field({ phase, around, done, kept, preset, still, marks, core, onLag }:
       mark.style.opacity = String(shown)
     })
   }, 1)
-  return <Ticker phase={phase} preset={preset} still={still} count={around.length} core={core} onLag={onLag} />
+  return <Ticker phase={phase} preset={preset} sparing={sparing} still={still} count={around.length} core={core} onLag={onLag} />
 }
 
 export default function Scene(props: SceneProps & { onFail: () => void; onLag: () => void }) {
@@ -151,7 +156,7 @@ export default function Scene(props: SceneProps & { onFail: () => void; onLag: (
     <Canvas
       flat
       frameloop="demand"
-      dpr={[1, PRESETS[preset].density]}
+      dpr={[Math.min(1, PRESETS[preset].density), PRESETS[preset].density]}
       // The size of its box as laid out, not as it looks while the overlay grows: that would stay wrong afterwards.
       resize={{ scroll: false, offsetSize: true }}
       gl={{ antialias: false, alpha: true, depth: false, powerPreference: 'low-power' }}

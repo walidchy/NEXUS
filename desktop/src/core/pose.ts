@@ -114,7 +114,7 @@ export function seat({ number, orbit }: Pick<Satellite, 'number' | 'orbit'>, cou
   return [Math.cos(turn) * far * 1.08, Math.sin(turn) * far * 0.96, 0.35]
 }
 
-/** Below the smaller net there is only the picture without a graphics card, so that step takes more to be sure of. */
+/** Below the smaller net the core draws less often, which is seen, so that step takes more to be sure of. */
 const LAST = { enough: 24, over: 10_000 } as const
 
 /**
@@ -124,6 +124,9 @@ const LAST = { enough: 24, over: 10_000 } as const
 export const PRESETS = {
   small: { nodes: 240, dust: 0, samples: 4, density: 2, resting: 20, working: 40, lag: LAST },
   eco: { nodes: 1400, dust: 500, samples: 2, density: 1, resting: 20, working: 30, lag: LAST },
+  least: { nodes: 1400, dust: 0, samples: 0, density: 0.75, resting: 10, working: 20, lag: LAST },
   balanced: { nodes: 2800, dust: 1400, samples: 4, density: 1.5, resting: 30, working: 60, lag: { enough: 40, over: 3000 } },
 } as const
 export type Preset = keyof typeof PRESETS
+/** What a computer takes that cannot keep up. The last ones have nothing below them. */
+export const LESS: Partial<Record<Preset, Preset>> = { balanced: 'eco', eco: 'least' }
