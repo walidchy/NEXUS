@@ -8,7 +8,7 @@ Nothing is recorded. Sound older than three seconds no longer exists.
 """
 
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -152,6 +152,8 @@ class Heard:
     """There is more to it than its sound: it is read however often there was something to read."""
     early: bool = False
     """The detector was sure before the name was over, and it is read all the same. That has to wait for the end."""
+    ago: float = 0.0
+    """So many seconds ago. What may have been a phrase is told later than it was heard."""
 
 
 class Listener:
@@ -162,6 +164,7 @@ class Listener:
     # What may have been a phrase is given 0.4 seconds to become one, and then rests for a shorter time. With less, one clear
     # call in ten was told as a doubtful one, because its beginning had been.
     _WAIT, _PERHAPS_REST = 5, 10
+    _LATE = _WAIT * STEP / RATE
 
     def __init__(
         self, ears: Ears, heads: list[Head], thresholds: dict[str, float], perhaps: dict[str, float] | None = None
@@ -214,7 +217,7 @@ class Listener:
         if doubtful and doubtful.score > self._near.score:
             self._near = doubtful
         self._waiting -= 1
-        return None if self._waiting else self._told(self._near, self._PERHAPS_REST)
+        return None if self._waiting else self._told(replace(self._near, ago=self._LATE), self._PERHAPS_REST)
 
     def _best(self, thresholds: Array, sure: bool) -> Heard | None:
         ready = (self._recent > thresholds).sum(axis=0) >= self._NEEDED

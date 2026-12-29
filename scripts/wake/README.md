@@ -6,7 +6,8 @@ embedding that is already part of NEXUS. They learned the same thing from anothe
 what only one of them takes for a call is rarely one.
 
 They do not decide alone. What they are sure of wakes NEXUS at once, if nobody was speaking right before it. What may
-have been a call is read by the hearing, which is told to expect its name, and it is a call when it ends with that name.
+have been a call is read by the hearing, which is told to expect its name. It is a call when the name ends it, or begins
+an order: “Hey Jarvis, what is the”.
 
 Everything they were made from is fetched and made by the scripts in this folder, so they can be made again from
 nothing. The data is not part of the repository: only the detectors are.
@@ -64,7 +65,7 @@ hearing for English and French is the one that reads here.
 python gather.py DATA more last                       # two more days of recordings, beside those of the test above
 python speak.py DATA/voices DATA/said-near 0/1 near   # sentences made to be mistaken for a call
 python speak.py DATA/voices DATA/said-read 0/1 read   # the three sentences of “Learn my voice”
-python called.py calls DATA <models>                  # and so on, with hours, more, last, near, quiet, owner and darija
+python called.py calls DATA <models>                  # and so on: breath, hours, more, last, near, quiet, owner, darija
 ```
 
 **How often it hears its name**, of a hundred calls in a quiet room / in a noisy one:
@@ -83,6 +84,18 @@ voices of eight people with another first language, two of them Arabic, and are 
 room a sound of a home is up to as loud as the caller, the room echoes, the microphone is a poor one, and in three calls
 of ten somebody else was speaking until just before.
 
+**With an order right after the call**, in one breath (`called.py breath`): “Hey Jarvis, what is the weather like
+today?” These are the three sentences of “Learn my voice”, by the same voices, two in three of them with “Hey Jarvis”:
+
+| | French | Arabic | English | English with an accent |
+| :-- | :-- | :-- | :-- | :-- |
+| 0.8 | 98 / 60 | 96 / 75 | 100 / 87 | 96 / 83 |
+| Now | **96 / 75** | **98 / 82** | 100 / 94 | 92 / 83 |
+
+When such a call is read the order has begun, so the name counts at the beginning of what is read as well as at its end.
+NEXUS was sure at once of 83 / 46 of the French ones and 96 / 59 of the Arabic ones, and with 0.8 of 98 / 60 and 96 /
+75. There are only 48 French sentences, 51 Arabic ones, and 24 in English with an accent.
+
 **How often it wakes by mistake**, in three days of people who do not call, of music and of television:
 
 | What was played | For how long | 0.8 | Now |
@@ -91,35 +104,44 @@ of ten somebody else was speaking until just before.
 | The same in French (FLEURS, Multilingual LibriSpeech) | 22.9 h | 87 | 1 |
 | The same in Arabic (FLEURS) | 1.4 h | 2 | 0 |
 | Moroccans who talk, with French and English words (two sets of recordings) | 22.1 h | 29 | 1 |
-| Music (GTZAN, Free Music Archive) | 10.0 h | 7 | 0 |
+| Music (GTZAN, Free Music Archive) | 10.0 h | 7 | 1 |
 | A television: people talking over music | 6.6 h | 20 | 0 |
 | Sounds of a home and a street (ESC-50, fold 5) | 0.6 h | 0 | 0 |
-| **All of it** | 80.7 h | 163 | **3** |
+| **All of it** | 80.7 h | 163 | **4** |
 
-- The first day, 13.2 hours, is the one that was always measured: 9 times with 0.8, and once now, for a sentence in
-  Darija that the hearing read as “Yes will in Jarvis.”
-- The second day, 32.3 hours, has other books, other Moroccans and other music: 83 times with 0.8, and once now, for a
-  word in an English book. It also changed something. The new detectors were sure of five words on it that were no call,
-  four of them in the middle of a sentence, such as “arrêtez” and “trahison”. Since then, whatever comes out of the
-  middle of speech is read before it counts (`stands_alone` in `assistant.py`).
-- The third day, 35.1 hours, was kept for the end, and nothing was chosen on it: 71 times with 0.8. It was played twice.
-  The new detectors woke NEXUS not once. Then they were given more time for the end of a phrase, so that more calls
-  count at once, and it woke once: for “Et quinze jours après, Jarvis.”, as the hearing read it.
+- The first day, 13.2 hours, is the one that was always measured: 9 times with 0.8, and once now, for a song in which
+  the hearing read “It's Jarvis.”
+- The second day, 32.3 hours, has other books, other Moroccans and other music: 83 times with 0.8, and twice now, for a
+  word in an English book and for one that the hearing read as “Jarvis Dome.” It also changed something. The new
+  detectors were sure of five words on it that were no call, four of them in the middle of a sentence, such as “arrêtez”
+  and “trahison”. Since then, whatever comes out of the middle of speech is read before it counts (`stands_alone` in
+  `assistant.py`).
+- The third day, 35.1 hours, was kept for the end, and nothing was chosen on it: 71 times with 0.8. It was played three
+  times. The new detectors woke NEXUS not once. Then they were given more time for the end of a phrase, so that more
+  calls count at once, and it woke once: for “Et quinze jours après, Jarvis.”, as the hearing read it. With the rule for
+  orders in the same breath it was that one again.
+
+What the hearing writes depends a little on the processor. Eight computers of GitHub read one sentence in Darija: seven
+wrote “Yes.”, and the only one without the instructions called VNNI wrote “Yes will in Jarvis.” and woke NEXUS. So a
+mistake comes or goes with the computer. Of the calls above, measured on two computers that did not write the same, up
+to two in a hundred more or fewer were heard.
 
 **Sentences made to be mistaken for a call**, by the voices that are kept apart:
 
 | | How many | 0.8 | Now |
 | :-- | :-- | :-- | :-- |
-| With its name in them: “Listen, Jarvis.”, “Speak to Jarvis.” | 167 | 37 | 72 |
-| Without its name: “Quick, a jar!”, “Et j'arrive.” | 1,330 | 39 | 16 |
+| With its name in them: “Listen, Jarvis.”, “Speak to Jarvis.” | 167 | 37 | 73 |
+| Without its name: “Quick, a jar!”, “Et j'arrive.” | 1,330 | 39 | 17 |
 
 A name at the end of a few words is a call: “Thank you, Jarvis.” is answered. “Do you know Jarvis?” is not, as long as
-the detector was not nearly sure.
+the detector was not nearly sure. What begins with the name is one when the detector was half sure.
 
 **What it costs.** Waiting for a call takes 2.4% of one core (Intel Xeon, 2.1 GHz), where it took 2.1%. A call that is
-read first wakes NEXUS about a second later than one it is sure of: 0.4 seconds in which it may still become a clear
-one, and 0.6 to read it. When the hearing has left the memory, as it does three minutes after the last word, it takes
-2.5 seconds more. So many of a hundred calls wake it at once, in the quiet room / in the noisy one:
+read first wakes NEXUS up to a second later than one it is sure of: 0.4 seconds in which it may still become a clear
+one, and 0.6 to read it. The time in which an order may follow, before NEXUS greets, begins with the call all the same:
+in the simulated room the greeting came 0.8 seconds after the last sound of a call that had to be read, and 0.64 after a
+clear one. When the hearing has left the memory, as it does some time after the last word, reading takes 2.5 seconds
+more. So many of a hundred calls wake it at once, in the quiet room / in the noisy one:
 
 | | French | Arabic | English | English with an accent |
 | :-- | :-- | :-- | :-- | :-- |
@@ -151,14 +173,15 @@ by itself, and the detectors have learned from soft voices.
 
 | | French | Arabic | English | English with an accent |
 | :-- | :-- | :-- | :-- | :-- |
-| “Hey Jarvis” | 95 / 59 | 94 / 77 | 97 / 78 | 89 / 52 |
-| “Wake up Jarvis” | 98 / 77 | 97 / 80 | 100 / 94 | 94 / 63 |
-| “Fi9 Jarvis” | 98 / 73 | 90 / 62 | 99 / 73 | 80 / 53 |
+| “Hey Jarvis” | 95 / 62 | 94 / 78 | 97 / 79 | 89 / 58 |
+| “Wake up Jarvis” | 98 / 80 | 97 / 81 | 100 / 94 | 94 / 65 |
+| “Fi9 Jarvis” | 98 / 75 | 90 / 65 | 99 / 76 | 80 / 58 |
+| An order in one breath with the call | 98 / 67 | 98 / 80 | 99 / 87 | 96 / 75 |
 
 This hearing knows the name less well, so with it the detectors decide alone from 0.85 on, and 93 / 62 of the French and
-the Arabic calls count at once. In the 80.7 hours it woke NEXUS three times by mistake, once a day. From 0.8 on it would
-have been eight times. What falls behind in the noisy room are the calls that come right after somebody else's words:
-they have to be read, and this hearing often writes something else than “Jarvis”.
+the Arabic calls count at once. In the 80.7 hours it woke NEXUS six times by mistake: once, twice and three times. From
+0.8 on it would have been five times more. What falls behind in the noisy room are the calls that come right after
+somebody else's words: they have to be read, and this hearing often writes something else than “Jarvis”.
 
 **“Hey NEXUS”** is not listened for until somebody turns it on:
 
@@ -185,11 +208,11 @@ read by the same voice, in the same room and into the same microphone as the cal
 
 | | At once | In all |
 | :-- | :-- | :-- |
-| Nobody is known | 90 / 58 | 97 / 83 |
-| Its owner calls | 97 / 66 | 98 / 85 |
-| A guest calls | 23 / 29 | 90 / 79 |
+| Nobody is known | 90 / 58 | 97 / 84 |
+| Its owner calls | 97 / 66 | 99 / 85 |
+| A guest calls | 23 / 29 | 88 / 79 |
 
-On the first day a NEXUS that knows a voice woke once by mistake as well, for a song.
+On the first day a NEXUS that knows a voice woke by mistake once in one run, for a song, and not once in the next.
 
 Five networks were compared, on two people of LibriSpeech at a time, one second of speech against three sentences. The
 number is how often each is wrong when it is wrong about both kinds equally often:
