@@ -327,6 +327,47 @@ async def test_a_password_is_for_the_user_to_type(at: Desks, home: Path) -> None
     assert states(plan)[1] == ("window.write", "failed") and notepad.page.value == ""
 
 
+async def test_only_what_the_user_said_word_for_word_is_written(at: Desks, home: Path) -> None:
+    """Next to two tabs, a small model wrote what the window says about itself, and said that the line was there."""
+    note = home / "Documents" / "monday.txt"
+    note.write_text("Monday\n")
+    desk, request = (
+        at(TabbedNotepad(home, note)),
+        "add the line 'call the plumber' to the note open in Notepad and save it",
+    )
+    beside(desk, request)
+    plan, _ = await through(
+        desk,
+        request,
+        *(read("Notepad"), write(1, "The line was added."), write(1, "call the plumber"), save()),
+    )
+    told = desk.model.results()
+    assert told[0].endswith('Your next call: window_write(field: 1, lines: ["call the plumber"])')
+    assert "Nothing was written, because it is not what the user said." in told[1]
+    assert states(plan) == [("window.read", "done"), ("window.write", "done"), ("window.save", "done")]
+    assert note.read_text() == "Monday\ncall the plumber"
+
+
+async def test_what_a_window_says_about_itself_is_not_written(at: Desks, home: Path) -> None:
+    """Next to two tabs, a small model wrote their names into the note, and told the user that the line was there."""
+    note = home / "Documents" / "monday.txt"
+    note.write_text("Monday\n")
+    pad = TabbedNotepad(home, note)
+    desk, request = at(pad), "ajoute du lait et du pain à ma note dans le bloc-notes"
+    beside(desk, request)
+    plan, _ = await through(
+        desk,
+        request,
+        *(read("Notepad"), write(1, "monday.txt", "Plain text", "Zoom")),
+        *(write(1, "1. page “Text editor”:", "Monday", "2. tab “monday.txt”"), write(1, "ajoute du lait et du pain")),
+    )
+    told = desk.model.results()
+    assert told[0].endswith("window_write(field: 1, lines: [only what is new])")
+    assert all("because the window says that about itself" in said for said in told[1:3])
+    assert pad.page.value == "Monday\ndu lait et du pain", "and the verb of the order is not written either"
+    assert states(plan) == [("window.read", "done"), ("window.write", "done")]
+
+
 async def test_nothing_is_no_text(at: Desks) -> None:
     """A small model goes through all the fields of a form, and sends an empty text for the town that nobody said."""
     contacts = Contacts()

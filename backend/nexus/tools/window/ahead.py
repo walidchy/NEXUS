@@ -5,6 +5,7 @@ the request, and with the next call as the last words, it goes on to the end. It
 the user is asked before anything is changed.
 """
 
+import json
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -14,6 +15,7 @@ from nexus.infrastructure.hands import Control
 from nexus.infrastructure.hands.base import WRITABLE
 from nexus.tools.desktop import FINAL
 from nexus.tools.window import limits
+from nexus.tools.window.texts import word_for_word
 from nexus.tools.window.view import for_a_file, saves
 
 _BUTTONS = frozenset({"button", "splitbutton"})
@@ -117,7 +119,7 @@ def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "
         )
     fields = _to_fill(listed)
     write = (
-        f"window_write(field: {_as_said(*fields[0]) if len(fields) > 1 else fields[0][0]}, lines: […])"
+        f"window_write(field: {_as_said(*fields[0]) if len(fields) > 1 else fields[0][0]}, lines: {_the_lines(asked, fields)})"
         if fields
         else ""
     )
@@ -228,6 +230,8 @@ def how_to_write(asked: str) -> str:
     """For “write a shopping list”, whose content is left to the model. Without it, the model writes “Shopping list”, or asks
     the user what is to stand in it. What is given word for word needs nothing."""
     left = _TO_WRITE.search(fold(asked)) and not _IN_QUOTES.search(asked)
+    if left and goes_on(asked):
+        return " Write only what is new."
     return " Write out every line of a text yourself." if left else ""
 
 
@@ -237,6 +241,15 @@ def _to_fill(listed: list[Control]) -> list[tuple[int, Control]]:
     fields = [(number, control) for number, control in enumerate(listed, start=1) if control.role in WRITABLE]
     own = [it for it in fields if it[1].role != "combobox" and not _FINDS.search(fold(it[1].label))]
     return own or fields
+
+
+def _the_lines(asked: str, fields: list[tuple[int, Control]]) -> str:
+    """What is to be written, where the user said it word for word and there is one page for it."""
+    page = len(fields) == 1 and fields[0][1].long
+    if page and (exact := word_for_word(asked)):
+        return json.dumps([exact], ensure_ascii=False)
+    # Told only “[…]”, the model wrote the whole list of the window below a note, three times of three.
+    return "[only what is new]" if page and fields[0][1].value.strip() and goes_on(asked) else "[…]"
 
 
 def _of_a_list(asked: str) -> str:

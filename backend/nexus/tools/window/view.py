@@ -4,6 +4,7 @@ The model that comes along holds eight thousand tokens, and a dialog of Windows 
 used is left out, what stands there twice is said once, and the rest is a line each.
 """
 
+import re
 from collections.abc import Iterable
 
 from nexus.domain.language.text import brief
@@ -29,6 +30,11 @@ _WORDS = {
     "treeitem": "entry",
     "splitbutton": "button",
 }
+# How a line of this list begins, whatever its program. Nobody writes a note like that.
+_A_LINE = re.compile(
+    rf"(?m)^\s*\d{{1,2}}\. (?:{'|'.join({*_WORDS.values(), 'page', 'switch', 'link', 'tab', 'document'})}) "
+    r"(?:“|without a name)"
+)
 # What comes first when not everything gets a number: fields, then boxes, then buttons, then menus, then entries.
 _WEIGHT = (WRITABLE, {"checkbox", "radio"}, {"button", "splitbutton", "tab"}, {"menuitem"})
 
@@ -123,6 +129,11 @@ def _line(number: int, control: Control, letters: int) -> str:
     marks = [control.state] if control.state in {"on", "off", "mixed", "chosen"} else []
     marks += ["further down"] if control.beyond else []
     return f"{said} ({', '.join(marks)})" if marks else said
+
+
+def lists(text: str) -> bool:
+    """Whether a text holds lines of such a list: “4. button “Close Tab””."""
+    return _A_LINE.search(text) is not None
 
 
 def _ends(text: str, letters: int) -> str:

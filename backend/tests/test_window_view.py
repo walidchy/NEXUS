@@ -518,10 +518,66 @@ def test_the_model_is_told_to_write_it_out_when_it_is_left_to_it(asked: str, lef
 def test_a_list_that_is_only_named_is_said_to_have_lines(asked: str, only_named: bool) -> None:
     told = ahead.after_a_look(OLDER, HOME, asked)
     assert ("A list has at least five lines." in told) is only_named
-    assert told.endswith("Your next call: window_write(field: 1, lines: […])")
+    assert "Your next call: window_write(field: 1, lines: [" in told
 
 
 # -- texts and files -----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("asked", "exact"),
+    [
+        ("add the line 'call the plumber' to the note that is open in Notepad and save it", "call the plumber"),
+        ("Écris « Réunion à 14h » dans le bloc-notes", "Réunion à 14h"),
+        ('add to my note: "it\'s at 5"', "it's at 5"),
+        ("ajoute à ma note « l'eau »", "l'eau"),
+        ("write what's missing in Notepad, it's urgent", ""),
+        ("write milk in Notepad and save it as 'list.txt'", ""),
+        ("write a list and put it in 'Documents'", ""),
+        ("write a note called 'Groceries' in Notepad", ""),
+        ("write 'milk' and 'bread' in Notepad", ""),
+        ("turn on 'Word wrap' in Notepad", ""),
+    ],
+)
+def test_what_is_in_quotes_is_written_word_for_word(asked: str, exact: str) -> None:
+    assert texts.word_for_word(asked) == exact
+    lines = f'["{exact}"]' if exact else "[…]"
+    if "Word wrap" not in asked:
+        assert ahead.after_a_look(OLDER, HOME, asked).endswith(f"window_write(field: 1, lines: {lines})")
+
+
+def test_the_verb_of_an_order_is_not_written() -> None:
+    asked = "ouvre le bloc-notes et ajoute du lait et du pain à ma note"
+    assert texts.without_the_order("Ajoute du lait et du pain", asked) == "du lait et du pain"
+    assert texts.without_the_order("du lait et du pain", asked) == "du lait et du pain"
+    assert texts.without_the_order("ajoute aussi des œufs", asked) == "ajoute aussi des œufs"
+    assert texts.without_the_order("add the milk", "write in my list: add the milk") == "add the milk"
+    assert texts.without_the_order("add milk", "add 'add milk' to my list") == "add milk"
+    assert texts.without_the_order("écris à Sara", "Écris à Sara dans ma note") == "à Sara"
+
+
+def test_the_list_of_a_window_is_no_text_for_a_note() -> None:
+    """Told to add bread and eggs, the model wrote this below the note, and saved it."""
+    shown = view.written(Window(1, "a - Notepad", "notepad"), "Notepad", OLDER, view.in_numbers(OLDER))
+    assert view.lists(shown) and view.lists("bread\n 6. menu “File”") and view.lists("3. button without a name")
+    assert not view.lists("1. bread\n2. eggs\n3. button for the coat\n10. page 5 of the book")
+
+
+def test_a_window_that_speaks_of_itself_is_no_text_for_a_note() -> None:
+    """Next to two tabs, the model wrote all of this into a note, and said that the line of the user was there."""
+    names = [
+        "shopping_list.txt",
+        "monday.txt",
+        "Line 3,\nColumn 1",
+        "21 characters",
+        "Zoom",
+        " Windows (CRLF)",
+        " UTF-8",
+    ]
+    sent = "shopping_list.txt\nmonday.txt\nLine 3, Column 1\n21 characters\nZoom\nWindows (CRLF)\nUTF-8"
+    assert texts.says_of_itself(sent, names)
+    assert not texts.says_of_itself("Zoom with Sara\nZoom\nmilk", names)
+    assert not texts.says_of_itself("Zoom", names), "one line may be what was asked for"
 
 
 @pytest.mark.parametrize(
