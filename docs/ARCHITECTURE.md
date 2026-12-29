@@ -126,13 +126,13 @@ stateDiagram-v2
 | Folder | Holds | May import |
 | :-- | :-- | :-- |
 | `domain` | Language rules, plans, lifecycle, memory scoring, automation graphs. No input or output. | nothing of NEXUS |
-| `application` | The operator, the agent, planner, runner, monitor, memory, the look into files, automations and every sentence NEXUS says. | everything below |
+| `application` | The operator, the agent, planner, runner, monitor, memory, the look into files, the day of the user (`day.py`: mail, calendar and weather behind one door), automations and every sentence NEXUS says. | everything below |
 | `security` | Policy, protected places, sealed log, redaction, secrets, limits. | `domain`, database |
 | `tools` | The list of actions, each with a schema, a risk and a check. Some are offered to a model, the rest stay with the grammar. | `security`, `infrastructure` |
 | `providers` | Language models behind one interface: Claude (`claude.py`), every service that speaks the format of OpenAI (`openai.py`), Ollama, and the model on this computer (`local.py`). `mind.py` holds the one that was chosen and the one that stands in for it. | `domain`, `security`, `infrastructure` |
 | `voice` | The detectors of the wake phrases and of claps, what hears whether a sentence has ended (`ending.py`), two hearings (`hearing.py`), speech (`engine.py`, and `george.py` with `pronounce.py` for English), and the conversation itself (`assistant.py`). | everything but `api` |
-| `phone` | The second door: the network it opens on, the certificate, pairing, signed messages, what a phone sees and the orders it gives. | everything but `api` |
-| `infrastructure` | Database, operating systems, processes, UI Automation, downloads, documents, and the engine of llama.cpp (`llama.py`), which the model and the hearing for Darija both run on, each in a process of its own. | `domain` |
+| `phone` | The second door: the network it opens on, the certificate, pairing, signed messages, what a phone sees, the orders it gives, the files that go either way (`parcels.py`) and what is said into it (`speech.py`). | everything but `api` |
+| `infrastructure` | Database, operating systems, processes, UI Automation, downloads, documents, mailboxes (`mailbox.py`), calendars (`calendars.py`), the weather (`weather.py`), and the engine of llama.cpp (`llama.py`), which the model and the hearing for Darija both run on, each in a process of its own. | `domain` |
 | `api` | Routes, sockets and the check at the door. | `bootstrap` |
 
 `bootstrap.py` builds every part once and hands it what it needs. Tests hand in other parts at the same place: a pretend desktop, a pretend model, a real PostgreSQL.
@@ -166,6 +166,10 @@ stateDiagram-v2
 **What was read is material.** A page, a search result, a downloaded file and the clipboard can say anything. They are marked when they are handed to the model, and after that the service itself, not the model, makes sure no command runs and nothing is sent without a yes (see [Security](SECURITY.md)).
 
 **The instructions do not change with the request.** Who NEXUS is, how it works and its tools are the same text from one request to the next, and what does change (the language, whether the answer is spoken) travels with the request. A model on a laptop reads two thousand words of instructions once and keeps them, so the second question starts in a second.
+
+**Mail with a password for apps, not with “Sign in with Google”.** Reading mail through Google's own sign-in needs a project that Google has reviewed every year, for money, or a warning page and a new sign-in every week. A password that the user makes for NEXUS alone works with Gmail, iCloud, Yahoo and most others today, goes straight from this computer to the mail server, and is taken back there with one click. Microsoft takes none any more, so Outlook.com is not offered, and the window says why. A calendar is read through its secret address for the same reason: it needs no account, allows reading and nothing else, and every calendar has one.
+
+**The day is asked for, never announced.** Mail, calendar, weather and the briefing are looked up when somebody asks and at no other time. There is no check in the background, no badge with a number and no greeting with news. Whoever wants the briefing every morning says so once, and has made an automation.
 
 **Permission is given to a fingerprint.** It covers the tool, its exact parameters and what it touches. If a manifest or a link changes between the question and the action, the fingerprint no longer fits and the step stops.
 

@@ -46,16 +46,27 @@ in quotes, a variable or an expression is left as it is. The user's own rule abo
 sleep, shut down, restart, the recycle bin and a screenshot are words a model chooses from (`tools/computer.py`),
 each with one way to do it, and none of its own text reaches Windows. Sleep, shut down, restart and emptying the
 recycle bin wait for a yes in every access level. A screenshot is a file in the user's Pictures and goes nowhere
-by itself. An e-mail is opened in the user's own mail program, written and not sent: sending is theirs.
+by itself.
+
+**An e-mail is shown whole before it goes.** With a mailbox connected under **Settings, Your day**, NEXUS can send one. That
+is asked in every access level and allowed at the computer only, never from a phone: the question shows the address, the
+subject and every word of the text, and by voice the text is read aloud before the question. It goes to one address, never
+to a list, and carries no file. Without a mailbox an e-mail is opened in the user's own mail program, written and not sent.
+
+**Mail and calendar are looked at when somebody asks, and never by themselves.** Nothing is fetched at the start, in the
+background or for an automation that the user did not make. The mailbox is opened for reading only (`EXAMINE`, `BODY.PEEK`),
+so what NEXUS looks at stays unread, and NEXUS can neither move nor delete a message. A calendar is read through its secret
+address, which allows nothing else. A new event is a filled-in page of the calendar in the browser, and saving it is the
+user's.
 
 **A program is closed the way its own button does it.** NEXUS asks every window of the program to close. That is an
 everyday action, like opening one, because the program itself asks about work that is not saved, and NEXUS then says
 that it is still open. Ending a program by force loses that work, so it is asked every time. The programs Windows
 itself needs, and NEXUS, are never ended.
 
-**What was read gives no orders.** Text from a web page, a search, a file in Downloads or the clipboard was
-written by strangers. It is handed to the model marked as material, and the agent does not rely on the model
-to respect that:
+**What was read gives no orders.** Text from a web page, a search, a file in Downloads, the clipboard, an e-mail or the
+title of an event was written by strangers. It is handed to the model marked as material, and the agent does not rely on the
+model to respect that:
 
 - Once a task has read any such text, no change goes ahead without a yes, whatever the access level: not a
   command, not a script, not a file that is written, moved or put in the bin, and nothing that outlasts the
@@ -145,11 +156,19 @@ No choice reaches further than this:
 - When a service has no credit, refuses its key, is too busy or out of reach, the task goes on with the model on this
   computer, if there is one. It never goes on with another service.
 - `web.search` and `web.fetch` request public pages, as a browser would, when a task asks for them.
+- A connected mailbox is spoken to directly, over TLS, with the password for apps that the user made for NEXUS: no server of
+  NEXUS or of anybody else stands in between. The same holds for a calendar. Its secret address has to be `https`, and leads
+  to a public server or is refused.
+- The weather comes from [Open-Meteo](https://open-meteo.com), which is told the place of the city that was chosen or named
+  and nothing else. No position is looked up, neither from the network nor from Windows.
+- What an e-mail or a calendar says goes to a model like everything a task reads: with a model on this computer it stays
+  here, with a service it is sent there, and the page where a service is chosen says so.
 
 ## What it keeps
 
 - Passwords, keys and tokens are removed from history, logs, memories and search results (`security/redaction.py`). A memory that holds one is refused.
 - A key for an outside model goes to the password store of the system (Windows Credential Manager), never to the database. Each service has its own key, and the key of one is never sent to another: that of an address somebody typed belongs to that address (`domain/services.py`). An address that begins with `http` is taken only on this computer or in the same house, so a key cannot be read on the way.
+- The password of a mailbox and the secret address of a calendar go to the same password store, and are taken out of it with **Disconnect**. Messages and events are not kept: what NEXUS said about them is in the conversation, and ends with it.
 - What is written in the user's files is read when somebody looks for something in them, and none of it is kept. A file that lies only in a cloud is not fetched for it. Folders that were added to the Library before 0.7 have an index in the database; Settings, Advanced lists them, and Forget removes a folder with all that was read from it.
 - The memory holds what the user asked NEXUS to remember, and nothing it noted by itself. A conversation is deleted 30 days after its last word, with its plans, unless the user chose otherwise. The sealed log is kept.
 - Both hearings, the one for European languages and the one for Darija, run on this computer. The second runs in a process of its own that listens on `127.0.0.1`, on a free port with a key of its own, and ends three minutes after the last word.
@@ -194,8 +213,14 @@ can be reached through it.
   planned, judged and written down like one that was typed at the computer, with the name of the phone on it. It gets
   no access that the computer has not given.
 - A phone may say yes to a step that can be taken back and stays in the user's own folders, and to nothing else: what
-  deletes, sends, ends or switches off, and what reaches outside those folders, waits for a yes at the computer. The yes
+  deletes, sends or ends, and what reaches outside those folders, waits for a yes at the computer. The yes
   carries the mark of exactly what the phone showed, so it does not fit a step that has changed since.
+- Switching the computer off (lock, sleep, restart, shut down) is a right of its own, off until it is given to this phone at
+  the computer. Each use but the lock asks once more on the phone.
+- So is exchanging files. What a phone sends lands in `Downloads/NEXUS`, under the last part of its name, at most 200 MB,
+  never in place of a file that is there, and marked as a download. What goes to a phone is the one file that an order named.
+- What is said into a phone is understood on this computer and dropped, like what is said at the desk. Its page opens the
+  microphone after a touch and closes it with the page.
 
 The design, and what was and was not tried, is in [PHONE_LINK.md](PHONE_LINK.md).
 

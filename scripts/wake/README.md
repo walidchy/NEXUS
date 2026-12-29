@@ -198,7 +198,7 @@ About five hours on two processor cores, and 40 GB of disk.
 python gather.py DATA voices speech sounds music rooms devices
 python speak.py DATA/voices DATA/said-over 0/2 over       # its name and short words such as “stop”, in three languages
 python speak.py DATA/voices DATA/said-over 1/2 over
-python apart.py own <models> DATA/own                     # what NEXUS says, in six of its voices
+python apart.py own <models> DATA/own                     # what NEXUS says, in its voices but George
 python apart.py scenes DATA DATA/scenes 0/2               # 53 hours in which NEXUS speaks, and often somebody else
 python apart.py scenes DATA DATA/scenes 1/2
 python apart.py teach DATA/scenes DATA/out/apart.npz
@@ -274,29 +274,29 @@ that takes the voice of NEXUS out of its microphone:
 | Half as loud as it was played | 2 | 29 | 47 | 47 | 48 |
 | Half as loud as it was played | 4 | 40 | 48 | 48 | 48 |
 
-It does not only fall silent: in 39 to 48 of 48 it also knew that it was called. In the others it is silent and listens. The
-line in bold was measured on the code as it is now. The others, and the same line with 47, 48 and 48, are from before the
-last rule for short words, which does not touch them.
+It does not only fall silent: in 39 to 47 of 48 it also knew that it was called. In the others it is silent and listens. The
+line in bold was measured on the code as it is now. The other lines are older: from before NEXUS had a new detector of
+speech, and before the last rule for short words.
 
 **A short word, said over its voice**, which comes back half as loud. The person is as loud as that. The seconds count from
 the first sound of the word to silence:
 
 | Of 48 | Silent | Within 0.6 s | Half of them within | The slowest | Stays silent |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| “Stop” | 48 | 48 | 0.24 s | 0.48 s | 48 |
-| “7bess” | 47 | 46 | 0.24 s | 0.72 s | 43 |
-| “Safi” | 47 | 47 | 0.24 s | 0.32 s | 46 |
+| “Stop” | 48 | 48 | 0.24 s | 0.48 s | 47 |
+| “7bess” | 48 | 46 | 0.24 s | 0.64 s | 45 |
+| “Safi” | 48 | 48 | 0.24 s | 0.32 s | 47 |
 | “Wait” | 48 | 48 | 0.24 s | 0.32 s | 48 |
 
 Before, none of these words stopped it. Where it does not stay silent, the hearing made something else of the word, and
 NEXUS goes on with its sentence.
 
 **Ten minutes of its own voice** in each of the four rooms, as loud in the microphone as a person: it never stopped itself and
-never woke itself. Taking its voice out of its microphone cost 1.9 to 2.4% of one core (Intel Xeon, 2.1 GHz) while the
+never woke itself. Taking its voice out of its microphone cost 1.9 to 2.2% of one core (Intel Xeon, 2.1 GHz) while the
 room held it, and 0.02 to 0.03% in the minute after that. Twelve seconds after its last word the line to the loudspeaker
 closes, and from then on nothing of this runs.
 
-**Its name right after its last word**, when it was deaf for half a second before: understood 44 times of 48 at once, 44
+**Its name right after its last word**, when it was deaf for half a second before: understood 47 times of 48 at once, 47
 times 0.2 seconds later, and 48 times 0.4 seconds later. The hearing had to read some of these calls.
 
 ### What these numbers do not say

@@ -10,7 +10,9 @@ import asyncio
 import logging
 import re
 import time
+from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pydantic import BaseModel, PrivateAttr
@@ -30,10 +32,11 @@ from nexus.domain.language.closest import closest
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.instant import ASKED_BACK, PLAIN
 from nexus.domain.language.instant import plain as read_whole
+from nexus.domain.language.instant import strangers as unread
 from nexus.domain.language.known import program_of
 from nexus.domain.language.names import Named, Names, service_names
 from nexus.domain.language.request import said_to_an_assistant
-from nexus.domain.language.text import brief, plain
+from nexus.domain.language.text import asks_back, brief, plain
 from nexus.domain.language.things import Context, is_address, is_path
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Understanding, Verb
 from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
@@ -43,7 +46,7 @@ from nexus.infrastructure.database.repositories import Conversations, Plans
 from nexus.providers import Mind
 from nexus.providers.base import Turn
 from nexus.security.audit import AuditTrail
-from nexus.security.policy import Approval, AtTheDesk, Mismatch
+from nexus.security.policy import Approval, AtTheDesk, Mismatch, NeedsAHand
 from nexus.security.redaction import redact
 from nexus.tools.base import Toolbox, ToolError
 from nexus.voice.commands import command_of
@@ -84,6 +87,8 @@ _QUESTION_SECONDS = 180.0
 _LOOK_AGAIN_SECONDS = 20.0
 # What the rules say when a sentence is about a project they do not know.
 _NO_PROJECT = frozenset({"unknown_target", "no_project"})
+# Questions that “and tomorrow?” or “read the first one” can go on with.
+_OF_THE_DAY = frozenset({Verb.MAIL, Verb.AGENDA, Verb.WEATHER})
 _ENDS_ONE = re.compile(r"(?i)^\W*(?:please\s+)?(?:stop\s+\w+ing\b|arr[êe]te\s+(?:de|d')\s*)")
 _IT_IS = re.compile(r"(?i)^(?:it is|it's|its|that is|that's|c'est|hiya|hia|huwa|howa|rah|ra)?\s*(\S+?)[.!]?$")
 
@@ -191,16 +196,33 @@ class Operator:
         reading = Grammar(self.catalogue()).read(text)
         return bool(reading.goals) and not reading.unclear
 
-    def meant(self, text: str) -> Literal["an order", "a question", ""]:
-        """What a sentence without its name is to NEXUS: an order that the grammar reads, a question or a request that
-        only a model can take, or nothing at all."""
+    def begun(self, text: str) -> bool:
+        """Whether it is an order that lacks what it is about: “create a folder”, “play”. Whoever pauses there goes on."""
         reading = Grammar(self.catalogue()).read(text)
-        read = bool(reading.goals) and not reading.unclear
-        if read and any(goal.verb is not Verb.ASK for goal in reading.goals):
-            return "an order"
-        return "a question" if read or (self._mind.model is not None and said_to_an_assistant(text)) else ""
+        return not reading.goals and {item.reason for item in reading.unclear} in ({"no_target"}, {"no_song"})
 
-    def catalogue(self, conversation: str | None = None) -> Catalogue:
+    def meant(self, text: str, conversation: str | None = None) -> Literal["an order", "a question", ""]:
+        """What a sentence without its name is to NEXUS: an order that the grammar reads, a question or a request that
+        only a model can take, or nothing at all. In a `conversation`, “and tomorrow” may go on with what was asked."""
+        grammar, by_form = Grammar(self.catalogue()), said_to_an_assistant(text)
+        reading = grammar.read(text)
+        goals = reading.goals if not reading.unclear else ()
+        if not goals and self._context.get(conversation or "", Context()).day:
+            following = Grammar(self.catalogue(conversation)).read(text)
+            if following.goals and all(goal.verb in _OF_THE_DAY for goal in following.goals):
+                return "an order"
+        if any(goal.verb is not Verb.ASK for goal in goals):
+            if all(goal.verb is Verb.WEATHER for goal in goals) and not by_form:
+                return ""  # “And now, the weather for tomorrow”: a television says that as well
+            if any(goal.verb is Verb.STOP and grammar.things.is_unknown(goal.target) for goal in goals):
+                return ""  # “Close the door”, « arrête de crier »: nothing on this computer has that name
+            if read_whole(grammar, reading) or not unread(grammar, text):
+                return "an order"
+            # “The battery of my phone is dead” holds an order, and says something else.
+            return ("a question" if self._mind.model is not None else "an order") if by_form else ""
+        return "a question" if goals or (self._mind.model is not None and by_form) else ""
+
+    def catalogue(self, conversation: str | None = None, away: bool = False) -> Catalogue:
         projects = self._box.projects.all()
         aliases = self._box.memory.aliases()
         apps = self._box.applications
@@ -226,7 +248,7 @@ class Operator:
             current=self._box.projects.last_used(),
             own=tuple(self._own(self._box.memory.owned())),
             browsers=browsers,
-            context=self._context.get(conversation or "", Context()),
+            context=replace(self._context.get(conversation or "", Context()), on_the_phone=away),
         )
 
     @staticmethod
@@ -270,7 +292,28 @@ class Operator:
         seen: dict[tuple[str, str], Target] = {}
         for target in [*fresh, *before.recent]:
             seen.setdefault((target.kind.value, target.id), target)
-        self._context[chat] = Context(recent=tuple(seen.values())[:8], last=tuple(goals) or before.last)
+        day = goals[-1] if goals and goals[-1].verb in _OF_THE_DAY else None
+        self._context[chat] = Context(
+            recent=tuple(seen.values())[:8],
+            last=tuple(goals) or before.last,
+            # After “any new mail?”, “delete it” is about no file that was opened before.
+            by_model=day is not None or (before.by_model and not fresh),
+            day=day,
+        )
+
+    def received(self, files: list[Path], conversation: str | None, device: str) -> str:
+        """Files have come from a phone. They are a turn of the conversation, so that the next order is about them."""
+        language = self._language(self._latest.language if self._latest else Language.ENGLISH)
+        names = ", ".join(file.name for file in files[:8]) + ("…" if len(files) > 8 else "")
+        chat = self._conversations.open(conversation, title=names)
+        before = self._context.get(chat, Context())
+        came = [Target(kind=Kind.PATH, id=str(file), label=file.name) for file in files[:4]]
+        self._context[chat] = Context(recent=(*came, *before.recent)[:8], last=before.last)
+        self._say("user", chat, names, language, "phone", {**(_from(device) or {}), "files": len(files)})
+        key = "phone.file" if len(files) == 1 else "phone.files"
+        folder = "/".join(files[0].parent.parts[-2:])
+        self._say("nexus", chat, say(key, language, name=names, count=len(files), folder=folder), language)
+        return chat
 
     def expect(self) -> None:
         """NEXUS was called. While the request is still being said, a model on this computer loads, and the project
@@ -286,11 +329,15 @@ class Operator:
         channel: Channel = "typed",
         device: str = "",
         instead_of: Reply | None = None,
+        phone: str = "",
+        aloud: bool = False,
     ) -> Reply:
-        """`device` is the name of the phone it came from. `instead_of` is what the first half of this sentence led to,
-        when it was taken for all of it: that ends, and its line in the conversation gets the whole sentence."""
+        """`phone` is the one it came from, `device` its name, and `aloud` says that it was spoken there. `instead_of` is
+        what the first half of this sentence led to, when it was taken for all of it: that ends, and its line in the
+        conversation gets the whole sentence."""
         text, away = plain(text).strip(), channel == "phone"
-        if channel != "voice" and (answered := self._answered(text, conversation, channel, device)):
+        origin = Origin(channel=channel, phone=phone, aloud=aloud or channel == "voice")
+        if channel != "voice" and (answered := self._answered(text, conversation, origin, device)):
             return answered
         half = await self._take_back(instead_of) if instead_of else None
         chat = self._conversations.open(conversation, title=text)
@@ -301,7 +348,7 @@ class Operator:
         ):
             self.lifecycle = Lifecycle()
         self.enter(Phase.UNDERSTANDING)
-        grammar = Grammar(self.catalogue(chat))
+        grammar = Grammar(self.catalogue(chat, away))
         suggested, self._suggested = self._suggested, None
         meant = suggested is not None and conversation in {None, suggested.chat} and time.monotonic() < suggested.until
         if suggested and meant and command_of(text) == "yes":
@@ -315,7 +362,7 @@ class Operator:
             self._bus.publish("message.added", said)
         else:
             said = self._say("user", chat, line, language, channel, _from(device))
-        reply = await self._answer_to(said, text, grammar, reading, language, channel)
+        reply = await self._answer_to(said, text, grammar, reading, language, origin)
         reply._line = said["id"]
         return reply
 
@@ -326,10 +373,10 @@ class Operator:
         grammar: Grammar,
         reading: Understanding,
         language: Language,
-        channel: Channel,
+        origin: Origin,
     ) -> Reply:
         """`said` is the line in the conversation that holds the request."""
-        chat, spoken, away = str(said["conversation"]), channel == "voice", channel == "phone"
+        chat, spoken, away = str(said["conversation"]), origin.aloud, origin.channel == "phone"
         offered, self._offered = self._offered, None
         if offered and offered.chat == chat and time.monotonic() < offered.until:
             word = command_of(text)
@@ -340,7 +387,6 @@ class Operator:
                 return self._keep_automation(offered, language)
             if word == "no":
                 return self._answer(chat, say("automation.no", language), language)
-        origin = Origin(channel=channel)
         goals, unclear = list(reading.goals), list(reading.unclear)
 
         if reading.trigger and _ends_one(reading):
@@ -353,7 +399,7 @@ class Operator:
             reasons & _NO_PROJECT and await self.look_for_projects()
         ):
             # It came to this computer since the list was read, or NEXUS has only just started.
-            reading = Grammar(self.catalogue(chat)).read(text)
+            reading = Grammar(self.catalogue(chat, away)).read(text)
             goals, unclear = list(reading.goals), list(reading.unclear)
         if (definition := self._defines(chat, text)) and all(item.reason == "no_action" for item in unclear):
             # It is remembered through the same step as "remember that…", and what was asked before is done now.
@@ -365,8 +411,8 @@ class Operator:
             if away:
                 return self._answer(chat, say("phone.screen", language), language, well=False)
             return self._offer_the_screen(chat, text, language)
-        if self._mind.model is not None and not self._for_grammar(chat, grammar, reading, goals, unclear):
-            return await self._work(chat, text, language, channel, said)
+        if self._mind.model is not None and not self._for_grammar(grammar, reading, goals, unclear):
+            return await self._work(chat, text, language, origin, said)
         aside = [goal for goal in goals if goal.verb in _ASIDE]
         if aside and len(goals) == len(aside) and not unclear:
             return await self._aside(chat, aside, text, language, origin)
@@ -381,7 +427,7 @@ class Operator:
             origin,
         )
 
-    def _answered(self, text: str, conversation: str | None, channel: Channel, device: str) -> Reply | None:
+    def _answered(self, text: str, conversation: str | None, origin: Origin, device: str) -> Reply | None:
         """A yes or a no that was typed while a step of this conversation waits for one."""
         word = command_of(text)
         if word not in {"yes", "no"}:
@@ -389,23 +435,29 @@ class Operator:
         waiting = [plan for plan in self._runner.active if plan.waiting and conversation in {None, plan.conversation}]
         if len(waiting) != 1:
             return None
-        plan, at_desk = waiting[0], False
-        said = self._say("user", plan.conversation, text, plan.language, channel, _from(device))
+        plan, missing = waiting[0], ""
+        said = self._say("user", plan.conversation, text, plan.language, origin.channel, _from(device))
         for step in plan.waiting:
             approval = Approval(
                 choice="once" if word == "yes" else "refuse",
                 fingerprint=step.fingerprint,
-                channel="phone" if channel == "phone" else "screen",
+                channel="phone" if origin.channel == "phone" else "screen",
+                phone=origin.phone,
                 device=device,
+                aloud=origin.aloud,
             )
             try:
                 self._runner.answer(plan.id, step.id, approval)
             except AtTheDesk:
-                at_desk = True
+                missing = "phone.at_desk"
+            except NeedsAHand:
+                missing = "phone.touch"
             except Mismatch:
                 log.info("The step was answered on the screen at the same moment")
-        if at_desk:
-            said = self._say("nexus", plan.conversation, say("phone.at_desk", plan.language), plan.language)
+        if missing:
+            # The question is still open. All there is to tell is why this yes did not count.
+            said = self._say("nexus", plan.conversation, say(missing, plan.language), plan.language)
+            return Reply(conversation=plan.conversation, message=said, phase=self.lifecycle.phase)
         return Reply(conversation=plan.conversation, message=said, plan=public(plan), phase=self.lifecycle.phase)
 
     async def _aside(self, chat: str, goals: list[Goal], text: str, language: Language, origin: Origin) -> Reply:
@@ -506,29 +558,33 @@ class Operator:
         return asked[1] if asked and asked[0] == chat and time.monotonic() < asked[2] else None
 
     @property
-    def goes_down(self) -> bool:
-        """Whether the computer was told to shut down or restart, and that moment has not come yet."""
+    def goes_down(self) -> str:
+        """The moment at which the computer shuts down or restarts, if it was told to and that has not come yet."""
         told = (
             step.data["goes_down_at"]
             for plan in self._plans.recent(10)
             for step in reversed(plan.steps)
             if step.state in SATISFIED and "goes_down_at" in step.data
         )
-        return next(told, "") > stamp()
+        moment: str = next(told, "")
+        return moment if moment > stamp() else ""
 
     # -- who takes a sentence -----------------------------------------------------------------
 
-    def _for_grammar(
-        self, chat: str, grammar: Grammar, reading: Understanding, goals: list[Goal], unclear: list[Unclear]
-    ) -> bool:
+    @staticmethod
+    def _for_grammar(grammar: Grammar, reading: Understanding, goals: list[Goal], unclear: list[Unclear]) -> bool:
         """Whether the grammar keeps this sentence although a model is there to think about it."""
+        context = grammar.catalogue.context
         if unclear and all(item.reason in ASKED_BACK for item in unclear):
             # "Which one?": the grammar asks back about what it half understood, and does the rest. Not when the
             # rest is a task ("write a script that says hi, and run it"), and not right after the model has done
             # one: "run it" is then about what it made.
-            last = self._latest
-            follows = last is not None and last.conversation == chat and last.origin.by == "model"
-            return not follows and all(goal.verb in PLAIN for goal in goals)
+            return not context.by_model and all(goal.verb in PLAIN for goal in goals)
+        if context.by_model:
+            # “Open it”, after a model has found something, is about that. The rules would open what they knew last.
+            alone = replace(grammar.catalogue, context=replace(context, recent=(), last=()))
+            if Grammar(alone).read(reading.text).goals != reading.goals:
+                return False
         return read_whole(grammar, reading.model_copy(update={"goals": tuple(goals), "unclear": tuple(unclear)}))
 
     # -- a task for the model -----------------------------------------------------------------
@@ -562,7 +618,7 @@ class Operator:
         self._telling.pop(plan.id, None)
         return True
 
-    async def _work(self, chat: str, text: str, language: Language, channel: Channel, said: dict[str, Any]) -> Reply:
+    async def _work(self, chat: str, text: str, language: Language, origin: Origin, said: dict[str, Any]) -> Reply:
         """Hand the request to the agent. It goes on in the background, and its answer comes when it is done."""
         self.enter(Phase.PLANNING)
         plan = Plan(
@@ -570,14 +626,15 @@ class Operator:
             conversation=chat,
             request=text,
             language=language,
-            origin=Origin(channel=channel, by="model"),
+            origin=origin.model_copy(update={"by": "model"}),
             created_at=stamp(),
         )
         self._audit.write(
-            "plan.created", {"request": text, "steps": [], "read_by": "model", "channel": channel}, plan.id
+            "plan.created", {"request": text, "steps": [], "read_by": "model", "channel": origin.channel}, plan.id
         )
         self._latest = plan
-        self._start(self._think(plan, channel == "voice"), f"task {plan.id}")
+        self._context[chat] = replace(self._context.get(chat, Context()), by_model=True)
+        self._start(self._think(plan, origin.aloud), f"task {plan.id}")
         await asyncio.sleep(0)  # the task is registered before anyone can ask about it
         return Reply(conversation=chat, message=said, plan=public(plan), phase=self.lifecycle.phase)
 
@@ -591,6 +648,8 @@ class Operator:
             return
         well = not (told.problem or told.unfinished or told.stopped) and plan.state is not PlanState.CANCELLED
         plan.reply = self._agent.reply(plan, told, spoken)
+        context = self._context.get(plan.conversation, Context())
+        self._context[plan.conversation] = replace(context, asked=asks_back(plan.reply))
         self._runner.close(plan, PlanState.COMPLETED if well else PlanState.FAILED)
         self._done[plan.id] = plan
         while len(self._done) > _REMEMBERED:
@@ -634,7 +693,7 @@ class Operator:
         self.enter(Phase.PLANNING)
         plan = await asyncio.to_thread(self._planner.plan, text, chat, language, goals, unclear, origin, approved)
         if not plan.steps:
-            return await self._cannot(chat, text, plan.unclear, language, origin.channel == "voice")
+            return await self._cannot(chat, text, plan.unclear, language, origin.aloud)
         waiting = any(step.decision == "ask" for step in plan.steps)
         missed = [self.explain(item, language) for item in plan.unclear]
         # That it begins needs no words: the plan is there to be seen. A question does.
@@ -670,12 +729,17 @@ class Operator:
             return
         plan.reply = self._report(plan)
         self._plans.save(plan)
+        if any(fact["key"] == "fact.weather.which_city" for step in plan.steps for fact in step.data.get("facts", [])):
+            context = self._context.get(plan.conversation, Context())
+            self._context[plan.conversation] = replace(context, asked_for_a_city=True)
+        # A model that reads this answer later has to know when it repeats an e-mail or an invitation.
+        strangers = {"outside": True} if self._planner.quotes_strangers(plan) else {}
         self._say(
             "nexus",
             plan.conversation,
             plan.reply,
             plan.language,
-            data={"plan": plan.id, "result": plan.state.value, "after": message, **_quotes(plan)},
+            data={"plan": plan.id, "result": plan.state.value, "after": message, **_quotes(plan), **strangers},
         )
         self._bus.publish("plan.finished", public(plan))
         if not self._runner.active:
@@ -746,8 +810,10 @@ class Operator:
                 more = "help.model" if self._mind.model else "help.no_model"
                 reply = join([say(key, language) for key in ("help.orders", more, f"help.{trust}")])
             case Verb.BRIEF:
-                data["briefing"] = await self._briefing.collect()
-                reply = self._briefing.tell(data["briefing"], language)
+                facts = data["briefing"] = await self._briefing.collect()
+                reply = self._briefing.tell(facts, language)
+                if facts["day"]["strangers"]:
+                    data["outside"] = True
             case Verb.LIST:
                 reply = self._list(goal.text or "projects", language)
             case Verb.RECALL:

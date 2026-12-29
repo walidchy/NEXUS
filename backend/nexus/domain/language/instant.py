@@ -42,6 +42,10 @@ PLAIN = frozenset(
         Verb.LIST,
         Verb.REVIEW,
         Verb.BRIEF,
+        Verb.SEND,
+        Verb.MAIL,
+        Verb.AGENDA,
+        Verb.WEATHER,
         Verb.UNDO,
         Verb.REPEAT,
         Verb.CANCEL,
@@ -54,7 +58,7 @@ PLAIN = frozenset(
 # These carry the user's own words: the text of a reminder, the name of a song. Unknown words belong there.
 _OWN_WORDS = frozenset({Verb.REMIND, Verb.PLAY, Verb.SEARCH, Verb.REMEMBER, Verb.FORGET, Verb.RECALL})
 # Read only when nothing else is said, so there is nothing left to look for.
-_NOTHING_ELSE = frozenset({Verb.POWER, Verb.ALLOW, Verb.GREET})
+_NOTHING_ELSE = frozenset({Verb.POWER, Verb.ALLOW, Verb.GREET, Verb.SEND, Verb.MAIL, Verb.AGENDA, Verb.WEATHER})
 # What the grammar asks back about by itself, better than a model would, because it is about things that are there:
 # "which of these two?", "what about it?". A name that nothing goes by is no such question. "The last file I
 # downloaded" was taken for File Explorer, and "my portfolio" asked for its address, although a model was there.
@@ -109,7 +113,7 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     if any(goal.verb is Verb.SEARCH and not (goal.target and goal.target.kind is Kind.SITE) for goal in goals):
         return False
     # “Shut down the computer when the download is done” names no program that is called “when download done”.
-    if any(goal.target and goal.target.kind is Kind.PROCESS and not things.spelled(goal.target) for goal in goals):
+    if any(things.is_unknown(goal.target) for goal in goals):
         return False
     # Which automation is meant is no concern of the answer: it names them all, and says where they are changed.
     listed = [goal for goal in goals if goal.verb is Verb.ABOUT and goal.text == "automations"]

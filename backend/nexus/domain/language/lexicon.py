@@ -519,7 +519,9 @@ FILLER = frozenset(
         "le la les l un une des du de d mon ma mes ton ta tes ce cette ces s'il te plaît stp pour sur dans "
         "avec aussi maintenant moi au aux en est si sont please thanks merci chokran "
         "dyal dyali dyalo dyalek dial diali l f fi b 3la m3a liya lia 3afak daba ta hta had dak wach khddam "
-        "kheddama khdama khddama"
+        "kheddama khdama khddama "
+        # “Khdem mezyan”: work well. Without it, a word that sounds like Amazon.
+        "mezyan mzyan mezian mzian"
     )
 )
 

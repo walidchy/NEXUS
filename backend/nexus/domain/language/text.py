@@ -165,3 +165,8 @@ def original(text: str, span: Sequence[Word]) -> str:
     if not span:
         return ""
     return text[span[0].start : span[-1].end].strip(" ,;.!?")
+
+
+def asks_back(answer: str) -> bool:
+    """Whether an answer of NEXUS ends with a question, so that what comes next is the answer to it."""
+    return answer.rstrip(' ”»"*)').endswith(("?", "؟"))

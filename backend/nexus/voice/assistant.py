@@ -28,7 +28,7 @@ from nexus.application.bus import Bus
 from nexus.application.operator import KEEP_ON, Operator, Reply
 from nexus.application.runner import Runner
 from nexus.application.say import say
-from nexus.domain.language.text import fold, sentences_of
+from nexus.domain.language.text import asks_back, brief, fold, sentences_of
 from nexus.domain.language.tongue import language_of
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Plan, Risk, StepState
@@ -308,6 +308,8 @@ class Assistant:
         self._meant_until = self._spoke_at = self._held_until = 0.0
         # A call is the address: what is said first after it is for NEXUS, whatever it is.
         self._invited = False
+        # The last answer ended with a question: what is said next is the answer to it, and needs no name.
+        self._asks = False
         # What is being said right now, the reading of it, and the last sentence that was taken.
         self._sentence: Sentence | None = None
         self._weighing: asyncio.Task[None] | None = None
@@ -405,6 +407,15 @@ class Assistant:
         if self.view.mode in resting and now - self._last_word > _REST:
             self._last_word = float("inf")
             await asyncio.to_thread(self._engine.release)
+
+    def expect(self) -> None:
+        """Somebody is about to speak to NEXUS somewhere else, on a phone. What that needs is read meanwhile."""
+        self.lent()
+        self._warm_soon()
+
+    def lent(self) -> None:
+        """The large models serve a phone. They leave the memory a while after that, as after a conversation here."""
+        self._last_word = self._clock()
 
     # -- the microphone -----------------------------------------------------------------------
 
@@ -977,11 +988,13 @@ class Assistant:
             return Verdict(True, "a word that ends something", order, word)
         soon = over or sentence.began <= self._meant_until
         invited = self._invited and (due or soon)
-        known = "a word it knows" if word is not None else self._operator.meant(order)
+        known = "a word it knows" if word is not None else self._operator.meant(order, self.view.conversation)
         faint = self._level is not None and loudness(sentence.parts[-1]) < self._level - _FAINT
         if named or invited or (sentence.old and not faint):
             why = "its name" if named else "the first thing after a call" if invited else "the other half of a sentence"
             return Verdict(True, why, order, word)
+        if self._asks and not known and self.view.asking is None and soon and not faint and self._by_form < _BY_FORM:
+            return Verdict(True, "an answer to its question", order, by_form=True)
         # Not its name, not the first thing after a call. The emergency stop is obeyed whenever it is heard, however
         # long ago the last word for NEXUS was. Anything else that is neither an order it knows nor a question or a
         # request said while it listens on was said in the room, not to NEXUS.
@@ -1000,7 +1013,8 @@ class Assistant:
         """The silence after which this is finished. A word for NEXUS itself needs none, and neither does its name."""
         if not verdict.order or verdict.word is not None or without_done(text)[1]:
             return AT_ONCE
-        return patience(chance, verdict.order, self._engine.reads(verdict.order))
+        order = verdict.order
+        return patience(chance, order, self._engine.reads(order), self._engine.begun(order))
 
     def _take_turn(self, now: float) -> None:
         """The silence has been long enough: what was said is finished, and NEXUS takes its turn."""
@@ -1137,7 +1151,7 @@ class Assistant:
         self._stop_reading()
         self._drop()
         self._session, self._greet_at, self._greeting_due = None, 0.0, False
-        self._staying, self._watching, self._invited, self._level = False, [], False, None
+        self._staying, self._watching, self._invited, self._asks, self._level = False, [], False, False, None
         self.view.asking = None
         for detector in (self._listener, self._claps):
             if detector:
@@ -1342,7 +1356,7 @@ class Assistant:
             else:
                 self._begin(self._greet())
             return
-        self._invited, self._by_form = False, self._by_form + 1 if verdict.by_form else 0
+        self._invited, self._asks, self._by_form = False, False, self._by_form + 1 if verdict.by_form else 0
         loud = loudness(sentence.parts[-1])
         self._level = loud if self._level is None or not verdict.by_form else max(loud, self._level - 3)
         self._as_heard = loud
@@ -1650,6 +1664,7 @@ class Assistant:
         """What it says, for its own echo, and an answer for “repeat that”."""
         if keep:
             self._said = (text, language)
+        self._asks = asks_back(text)
         self._voiced.append((self._clock(), fold(text)))
 
     async def _play(self, sound: Wave, rate: int, said: str, language: Language) -> None:
@@ -1931,6 +1946,9 @@ def question(steps: list[Any], language: Language, aloud: bool = False) -> str:
         return say("wake.on_screen", language, step=final[0].title)
     if len(steps) == 1 and steps[0].within:
         return say(f"wake.ask_{steps[0].spreads}", language, place=Path(steps[0].within).name)
+    if len(steps) == 1 and steps[0].tool == "mail.send":
+        letter = steps[0].params
+        return say("wake.ask_mail", language, to=letter["to"], text=brief(" ".join(letter["text"].split()), 400))
     titles = [step.title for step in steps[:2]]
     more = len(steps) - len(titles)
     listed = ", ".join(titles) if not more else f"{', '.join(titles)}, +{more}"

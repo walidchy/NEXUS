@@ -28,6 +28,7 @@ def test_the_detectors_work_on_sound_made_here() -> None:
         "Microphone",
         "Phone Link",
         "Tools and time zones",
+        "Calendar and mail",
     ]
     for name in (
         "Speech library",
@@ -48,7 +49,8 @@ def test_the_detectors_work_on_sound_made_here() -> None:
     assert own.fine and own.needed, own.detail
     assert int(own.detail.split(" dB")[0]) >= 20 and "one processor core while it speaks" in own.detail
     assert found["Phone Link"].fine and found["Phone Link"].needed, found["Phone Link"].detail
-    assert "8 files of the page" in found["Phone Link"].detail
+    assert "10 files of the page" in found["Phone Link"].detail
+    assert found["Calendar and mail"].fine and found["Calendar and mail"].needed, found["Calendar and mail"].detail
     # A computer may have no microphone. That is said, and it is not a fault of the program.
     assert not found["Microphone"].needed
     assert found["Sound system"].needed == (sys.platform == "win32")

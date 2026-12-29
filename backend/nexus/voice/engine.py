@@ -26,8 +26,8 @@ from nexus.domain.language.types import Language
 from nexus.infrastructure.downloads import Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice import george
-from nexus.voice.darija import in_arabic_script
-from nexus.voice.ending import Ending
+from nexus.voice.darija import without_quotes
+from nexus.voice.ending import Ending, mended
 from nexus.voice.george import George
 from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
 from nexus.voice.owner import Owner
@@ -76,20 +76,16 @@ class Person:
     accent: str = ""
 
 
-# The ten of Supertonic, in the order of its own table, and then George.
+# Few enough to try them all: George, a deep man and a lively one, a calm woman and a bright one.
 PEOPLE: tuple[Person, ...] = (
+    Person("george", "George", "man", 143, George.pack, "British"),
+    Person("atlas", "Atlas", "man", 89),
+    Person("castor", "Castor", "man", 149),
     Person("vega", "Vega", "woman", 190),
     Person("nova", "Nova", "woman", 176),
-    Person("mira", "Mira", "woman", 170),
-    Person("lyra", "Lyra", "woman", 200),
-    Person("electra", "Electra", "woman", 168),
-    Person("castor", "Castor", "man", 149),
-    Person("atlas", "Atlas", "man", 89),
-    Person("orion", "Orion", "man", 97),
-    Person("altair", "Altair", "man", 124),
-    Person("rigel", "Rigel", "man", 91),
-    Person("george", "George", "man", 143, George.pack, "British"),
 )
+# Where each of them stands in the table of Supertonic, which holds ten.
+_NUMBERS: dict[Speaker, int] = {"vega": 0, "nova": 1, "castor": 5, "atlas": 6}
 # Who says what George does not: French, Darija, and everything until his part is here.
 _OTHERWISE: Speaker = "atlas"
 
@@ -147,6 +143,8 @@ class VoiceEngine:
         self._notices: Any = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
         self.reads: Callable[[str], bool] = lambda text: True
+        # Whether it is one that does not say yet what it is about.
+        self.begun: Callable[[str], bool] = lambda text: False
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
         self._sounds: OrderedDict[tuple[str, str, str, float], tuple[np.ndarray, int]] = OrderedDict()
         self._kept = threading.Lock()
@@ -228,7 +226,7 @@ class VoiceEngine:
     def _transcribe(self, samples: np.ndarray, name: str) -> Heard:
         with self._hearing:
             text = self._load_ears().read(samples, name)
-        text = text if re.search(r"\w", text) else ""
+        text = mended(text, self.begun) if re.search(r"\w", text) else ""
         # One word in Arabic letters is enough: nobody mixes them into a sentence that is French or English.
         language = Language.DARIJA if is_arabic(text) else language_of(text)
         return Heard(text, language.value, round(len(samples) / RATE, 2))
@@ -313,7 +311,7 @@ class VoiceEngine:
         import sherpa_onnx
 
         config = sherpa_onnx.GenerationConfig()
-        config.sid = next(index for index, person in enumerate(PEOPLE) if person.id == speaker)
+        config.sid = _NUMBERS[speaker]
         config.speed, config.num_steps = speed, _STEPS
         config.extra = {"lang": "ar" if language == "ary" else language}
         audio = self._load_voice().generate(text, config)
@@ -608,5 +606,6 @@ def spoken(text: str, language: str) -> str:
     # A port is read in pairs: "fifty-four thirty-two". Round ones such as 3000 stay whole.
     text = re.sub(r"(?i)(\bport\s)(\d\d)(?!00\b)(\d\d)\b", r"\1\2 \3", text)
     text = re.sub(r"(\d)[.,](\d)", r"\1 virgule \2" if french else r"\1 point \2", text)
-    text = re.sub(r"[“”«»*_`#]", "", text).strip()
-    return in_arabic_script(text) if language == "ary" else text
+    if language == "ary":
+        text = without_quotes(text)
+    return re.sub(r"[“”«»*_`#]", "", text).strip()

@@ -126,6 +126,21 @@ async def test_run_it_is_about_what_the_model_has_just_made(desk: Desk) -> None:
     assert states(plan) == [("code.run", "done")] and answer == "It says hi."
 
 
+async def test_a_name_alone_is_the_answer_to_what_a_model_asked(desk: Desk) -> None:
+    desk.plays("In which folder shall I look?", "There is nothing about tea in your documents.")
+    await desk.ask("have a look whether I wrote something about tea")
+    plan, answer = await desk.ask("my documents", go_on=True)
+    assert answer == "There is nothing about tea in your documents."
+    assert plan is not None and plan.steps == [], "it was no order to open them"
+    # An order is one, whatever was asked. And with nothing asked, the name of a folder opens it.
+    desk.plays("Which one do you mean?")
+    await desk.ask("have a look whether I wrote something about tea")
+    plan, _ = await desk.ask("open my documents", go_on=True)
+    assert plan is not None and [step.tool for step in plan.steps] == ["folder.open"]
+    plan, _ = await desk.ask("my documents", go_on=True)
+    assert plan is not None and [step.tool for step in plan.steps] == ["folder.open"]
+
+
 async def test_a_question_leaves_no_plan_behind(desk: Desk) -> None:
     desk.plays("Tokyo.")
     plan, answer = await desk.ask("what is the capital of Japan?")

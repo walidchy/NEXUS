@@ -558,7 +558,7 @@ was behind it:
 He said all the sentences that NEXUS has ready in English, about 300, and the hearing read practically every word back; what
 differed were figures and foreign names (`test_pronounce.py`). An answer now begins with a sentence or a clause of about forty
 letters, and the next piece is made while that one is heard. In the simulated room he began 2.4 and 3.9 seconds after the
-question, where he had taken 4.4 and 6.0, and on a Windows machine of GitHub 2.9 to 4.1 seconds after it.
+question, where he had taken 4.4 and 6.0, and on a Windows machine of GitHub 2.8 to 3.8 seconds after it.
 
 **Whether somebody speaks.** 411 single words by real people, the kind that is hardest to notice: 11% of them near the
 microphone and 26% from far away were never noticed. Now it is 1% and 4%, and noise and music set it off as often as before
@@ -582,16 +582,36 @@ window took 328% of one core while the model wrote, and takes 12%, so the model 
 where it wrote 1.8. With two kinds of cores the engine writes on at most half of the threads. Diagnostics counts all of
 NEXUS. Measured by `cost.yml`, both builds on one machine of GitHub without a graphics card. Not measured on a laptop.
 
-**Talked to on a real Windows.** On a machine of GitHub, through a sound card that plays into its own microphone, while
-somebody writes in Notepad. Two claps wake it 0.2 s after the second one, and its greeting begins after 1.0 s. “What time is
-it?” is answered aloud 2.9 to 3.3 s after its last word, “What is consuming my RAM?” after 4.0 s. What is typed goes on into
-Notepad while the small window is there. These conversations found what no test had: “Open Notepad” was not noticed at all,
-and the whole window, when it was chosen to come, came behind the program somebody works in. Both are fixed.
+**Talked to on a real Windows.** The installed 0.8.0, on a machine of GitHub, through a sound card that plays into its own
+microphone, while somebody writes in Notepad. Two claps wake it 0.2 s after the second one, and its greeting begins after 1.0
+to 1.1 s. “What time is it?” is answered aloud 2.8 to 2.9 s after its last word, “What is consuming my RAM?” after 3.7 to 3.8 s,
+and “Open Notepad” opens it. What is typed goes on into Notepad while the small window is there, and the whole window, where it
+was chosen to come, comes in front. The first of these conversations, with builds before this one, found what no test had:
+“Open Notepad” was not noticed at all, and the whole window came behind the program somebody works in.
 
 **Orders from the phone.** A paired phone that may do so writes to NEXUS, sees the steps and the answer as they come, and
 says yes or no to a step that can be taken back. [Phone Link](docs/PHONE_LINK.md) says how. Tried by a browser of the size
 of an iPhone against the real service, and by .NET against the installed program on Windows. **No real iPhone has tried
 it.**
+
+### What 0.9 brings together
+
+Built after 0.8.0 was out. **Done** means shown by a test or a run; what nobody has tried is said.
+
+| What | State | Shown by |
+| :-- | :-- | :-- |
+| Speaking stops it, with its name or without, and it goes on when that was for somebody else | Done, in simulated rooms and on recordings of real devices. With its own voice half as loud in the microphone and the person as loud as that, its name stops it 48 times in 48, “stop” 48, “safi” 48 and “7bess” 46 within 0.6 s, and forty minutes of its own voice never did. **On a real laptop: not tried** | `test_echo.py`, `test_assistant.py`, `test_room.py`, [the numbers](scripts/wake/README.md) |
+| Five voices to choose from: George, two men, two women | Done. An older choice goes on as the nearest of the five | `test_voice.py`, `test_database.py` |
+| The phone switches the computer off, restarts it, puts it to sleep, locks it | Done, a right of its own for each phone, asked once more there. No test switched a real computer off | `test_phone_orders.py`, `e2e/journeys.spec.ts` |
+| Files between the phone and the computer | Done, up to 200 MB. Sent and fetched byte for byte on the installed program on Windows by .NET, and by a browser of the size of an iPhone | `test_phone_parcels.py`, `check-phone.ps1`, `e2e/journeys.spec.ts` |
+| Speaking into the phone, and hearing the answer there | Done, in a browser with a pretend microphone. **No real iPhone has tried any of this** | `test_phone_speech.py`, `e2e/journeys.spec.ts` |
+| “Any new mail?”, “what does Ahmed want?”, “answer him that Thursday is fine” | Done against a pretend post office, and read, searched and kept unread against a real mail server (Dovecot) on the machine this was written on. **No account at Gmail, iCloud or Yahoo was tried** | `test_mailbox.py`, `test_day.py`, `evals/post.py` |
+| “What do I have tomorrow?”, “put a coffee with Sara in my calendar” | Done with calendars as Google, Outlook and iCloud write them, with what repeats in them. A new event is a filled-in page, and saving it is the user's | `test_calendars.py`, `test_day.py` |
+| “Will it rain tomorrow?” | Done with canned answers of the service. The first city asked for is kept | `test_day.py`, `test_today.py` |
+| “Give me my briefing” | Done: the weather, what is planned, new mail, then the computer and the projects. Only when somebody asks | `test_day.py`, `test_automations.py` |
+| “And tomorrow?”, “read the first one” | Done, after a question about the day, by the rules and at once | `test_today.py`, `test_day.py` |
+| What answers a question of NEXUS needs no name | Done. A name alone, said after a model asked something, is the answer to it and opens nothing | `test_assistant.py`, `test_agent.py` |
+| “Close the door”, “the battery of my phone is dead” | No order any more. Of 71 sentences that people say to each other about doors, photos and phones, 17 were taken for orders while NEXUS listened on without a model, and 26 with one. Now 3 and 14: what is left asks something, or is about the computer | `test_request.py` |
 
 ### To check on a real computer
 

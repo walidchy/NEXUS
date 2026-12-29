@@ -4,8 +4,8 @@
 # here, the way the window starts it. Phone Link is turned on through the door the window uses, and then everything
 # a phone does is done here over the network card of this machine: the certificate is fetched and compared, the
 # connection is checked by Windows against that certificate and nothing else, a key is made, the phone is paired,
-# it reads the state with signed messages, it gives an order that only reads once it may, it is removed, and the door
-# is closed again.
+# it reads the state with signed messages, it gives an order that only reads once it may, it sends a file and gets it
+# back once it may, it is removed, and the door is closed again.
 #
 # It is not a phone. What iOS does with the certificate, and what the firewall of Windows does with another
 # device, is not tried here.
@@ -99,22 +99,26 @@ function Browser([bool]$Trusting) {
 }
 
 # One message to the door of Phone Link, as a browser on a phone sends it.
-function Door([Net.Http.HttpClient]$Client, [string]$Method, [string]$Path, [string]$Body, [string]$Signed) {
+function Door([Net.Http.HttpClient]$Client, [string]$Method, [string]$Path, $Body, [string]$Signed) {
   $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method), "$script:door$Path")
-  if ($Body) { $request.Content = [Net.Http.StringContent]::new($Body, $utf8, 'application/json') }
+  if ($Body -is [byte[]]) { $request.Content = [Net.Http.ByteArrayContent]::new($Body) }
+  elseif ($Body) { $request.Content = [Net.Http.StringContent]::new($Body, $utf8, 'application/json') }
   if ($Signed) { [void]$request.Headers.TryAddWithoutValidation('Authorization', $Signed) }
   $answer = $Client.SendAsync($request).GetAwaiter().GetResult()
-  $text = $answer.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+  [byte[]]$bytes = $answer.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
   $said = $null
+  $text = if ("$($answer.Content.Headers.ContentType)" -like 'application/octet-stream*') { "$($bytes.Length) bytes" } else { $utf8.GetString($bytes) }
   if ("$($answer.Content.Headers.ContentType)" -like 'application/json*') { $said = $text | ConvertFrom-Json }
-  [pscustomobject]@{ status = [int]$answer.StatusCode; text = $text; said = $said; server = "$($answer.Headers.Server)" }
+  [pscustomobject]@{ status = [int]$answer.StatusCode; text = $text; said = $said; bytes = $bytes; server = "$($answer.Headers.Server)" }
 }
 
 # The header of a signed message: what is asked, the moment, a number that only goes up, and the signature over them.
-function Signed([string]$Method, [string]$Path, [string]$Body) {
+function Signed([string]$Method, [string]$Path, $Body) {
   $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   $script:number = [Math]::Max($at, $script:number + 1)
-  $digest = Base64Url ([Security.Cryptography.SHA256]::HashData($utf8.GetBytes($Body)))
+  [byte[]]$content = [byte[]]::new(0)
+  if ($Body -is [byte[]]) { $content = $Body } elseif ($Body) { $content = $utf8.GetBytes($Body) }
+  $digest = Base64Url ([Security.Cryptography.SHA256]::HashData($content))
   $lines = @('NEXUS-PHONE-1', $script:doorName, $script:phone, $Method, $Path, $at, $script:number, $digest) -join "`n"
   $signature = $script:mine.SignData($utf8.GetBytes($lines), [Security.Cryptography.HashAlgorithmName]::SHA256)
   "NEXUS-PHONE $($script:phone).$at.$($script:number).$(Base64Url $signature)"
@@ -237,7 +241,7 @@ try {
     $body = @{ order = 'windows-played-this-1'; text = 'what time is it?' } | ConvertTo-Json -Compress
     $refused = Door $phoneBrowser POST /order $body (Signed POST /order $body)
     if ($refused.status -ne 403 -or $refused.said.error -ne 'permission') { throw "a phone that may only watch was answered $($refused.status) $($refused.text)" }
-    $null = Ask PATCH "/phone/phones/$($script:phone)" @{ orders = $true }
+    $null = Ask PATCH "/phone/phones/$($script:phone)" @{ may = @('order') }
     # The answer to the first one is lost on its way, so the phone sends the same order again.
     foreach ($try in 1..2) {
       $given = Door $phoneBrowser POST /order $body (Signed POST /order $body)
@@ -250,6 +254,48 @@ try {
     $orders = @((Ask GET '/audit?kind=phone') | Where-Object { $_.kind -eq 'phone.order' })
     if ($orders.Count -ne 1) { throw "the log has $($orders.Count) orders" }
     "403 while it may only watch, then: $(@((& $lines) | Where-Object { $_.by -eq 'nexus' })[-1].text)"
+  }
+
+  Check 'A file goes to this computer and comes back as it was, once the desk allows files' {
+    $most = 4MB
+    [byte[]]$sent = [byte[]]::new($most + 12345)
+    [Random]::new(7).NextBytes($sent)
+    $print = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($sent))
+    $body = @{ file = 'windows-played-this-2'; name = 'from-the-phone.pdf'; size = $sent.Length } | ConvertTo-Json -Compress
+    $refused = Door $phoneBrowser POST /file $body (Signed POST /file $body)
+    if ($refused.status -ne 403) { throw "without the permission it was answered $($refused.status) $($refused.text)" }
+    $null = Ask PATCH "/phone/phones/$($script:phone)" @{ may = @('order', 'files') }
+    $answer = Door $phoneBrowser POST /file $body (Signed POST /file $body)
+    while ($answer.status -eq 200 -and -not $answer.said.name) {
+      $from = $answer.said.next * $most
+      [byte[]]$piece = [byte[]]::new([Math]::Min($most, $sent.Length - $from))
+      [Array]::Copy($sent, $from, $piece, 0, $piece.Length)
+      $path = "/file/windows-played-this-2/$($answer.said.next)"
+      $answer = Door $phoneBrowser POST $path $piece (Signed POST $path $piece)
+    }
+    if ($answer.status -ne 200) { throw "it was answered $($answer.status) $($answer.text)" }
+    $here = Join-Path $HOME (Join-Path Downloads (Join-Path NEXUS $answer.said.name))
+    $script:left = $here
+    if ((Get-FileHash $here).Hash -ne $print) { throw 'what arrived is not what was sent' }
+    if ($IsWindows -and "$(Get-Content $here -Stream Zone.Identifier)" -notmatch 'ZoneId=3') { throw 'Windows was not told that it came from outside' }
+    # The other way round, in the words somebody writes on a phone.
+    $body = @{ order = 'windows-played-this-3'; text = "send me $($answer.said.name)" } | ConvertTo-Json -Compress
+    $given = Door $phoneBrowser POST /order $body (Signed POST /order $body)
+    if ($given.status -ne 200) { throw "the order was answered $($given.status) $($given.text)" }
+    $ready = { @((Door $phoneBrowser GET /state '' (Signed GET /state '')).said.ready)[0] }
+    if (-not (Until { (& $ready).id } 20)) { throw "nothing lies ready: $((Door $phoneBrowser GET /state '' (Signed GET /state '')).said.said | ConvertTo-Json -Compress)" }
+    $offer = & $ready
+    $back = [IO.MemoryStream]::new()
+    for ($n = 0; $n * $most -lt $offer.size; $n++) {
+      $part = Door $phoneBrowser GET "/ready/$($offer.id)/$n" '' (Signed GET "/ready/$($offer.id)/$n" '')
+      if ($part.status -ne 200) { throw "piece $n was answered $($part.status) $($part.text)" }
+      $back.Write($part.bytes, 0, $part.bytes.Length)
+    }
+    if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($back.ToArray())) -ne $print) { throw 'what came back is not what was sent' }
+    $body = @{ file = $offer.id } | ConvertTo-Json -Compress
+    $null = Door $phoneBrowser POST /taken $body (Signed POST /taken $body)
+    if ((& $ready).id) { throw 'it still lies ready after it was taken' }
+    "403 before, then $($sent.Length) bytes in two pieces to Downloads and back, the same every time"
   }
 
   Check 'Removed at the desk, it is a stranger at once' {
@@ -276,6 +322,7 @@ finally {
   # The network is given back to Windows as it was.
   if ($changed) { $changed | ForEach-Object { Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Public -ErrorAction SilentlyContinue } }
   Stop-Process $running -Force -ErrorAction SilentlyContinue
+  if ($script:left) { Remove-Item $script:left -Force -ErrorAction SilentlyContinue }
   Start-Sleep 2
   Remove-Item $env:NEXUS_HOME -Recurse -Force -ErrorAction SilentlyContinue
   $env:NEXUS_HOME = $null

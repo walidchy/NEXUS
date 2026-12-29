@@ -229,7 +229,7 @@ class Room:
             Lines(),
         )
         self.listener, self.claps = Detector(CALL), Detector(CLAPS)
-        self.engine.reads = nexus.operator.reads
+        self.engine.reads, self.engine.begun = nexus.operator.reads, nexus.operator.begun
         self.assistant = Assistant(
             nexus.bus,
             nexus.settings,
@@ -2137,6 +2137,45 @@ async def test_with_a_model_a_request_after_an_answer_needs_no_name(room: Room, 
     assert (asked(room), len(room.engine.spoken)) == (before, spoken), "the room is not NEXUS"
 
 
+async def test_the_answer_to_a_question_of_nexus_needs_no_name(room: Room, talk: Any) -> None:
+    talk.script = ["Which of the two do you mean?", "Then it is the blue one."]
+    await room.ask("which folder should I take, would you say")
+    await room.ask("The one with my photos.")
+    assert asked(room)[-1] == "The one with my photos."
+    assert room.engine.spoken[-1] == "Then it is the blue one."
+    await room.ask("The one with my photos, I told her.")
+    assert len(asked(room)) == 2, "nothing was asked this time"
+
+
+async def test_who_asks_and_asks_does_not_listen_to_a_television_for_ever(room: Room, talk: Any) -> None:
+    talk.script = ["And what else?"] * 20
+    await room.ask("what is an API, would you say")
+    for number in range(8):
+        await room.ask(f"The goal in minute {number} was a beauty.")
+    assert len(asked(room)) == 1 + 5
+
+
+async def test_the_city_is_asked_for_and_then_known(room: Room) -> None:
+    await awake(room)
+    await room.ask("what's the weather like?")
+    assert " ".join(room.engine.spoken[-2:]) == "I do not know your city yet. Which one is it?"
+    web: Any = room.nexus.box.web
+    web.answers["https://geocoding-api.open-meteo.com/"] = '{"results": []}'
+    await room.ask("Rabat.")
+    assert asked(room) == ["what's the weather like?", "Rabat."]
+    assert "No place called “Rabat” was found." in " ".join(room.engine.spoken)
+
+
+async def test_the_weather_on_television_is_no_question(room: Room) -> None:
+    await awake(room)
+    await room.ask("what time is it?")
+    for said in ("And now the weather for tomorrow.", "The weather in Rabat.", "Et maintenant, la météo de demain."):
+        await room.ask(said)
+    assert asked(room) == ["what time is it?"]
+    await room.ask("Jarvis, the weather for tomorrow.")
+    assert len(asked(room)) == 2
+
+
 async def test_a_television_does_not_keep_the_conversation_going_for_ever(room: Room, talk: Any) -> None:
     talk.script = ["Yes."] * 20
     await room.ask("what is an API, would you say")
@@ -2179,7 +2218,7 @@ async def test_the_first_sentence_is_said_before_the_second_is_written(room: Roo
 
 async def test_what_is_said_ahead_and_the_answer_that_is_kept_are_the_same(room: Room, talk: Any) -> None:
     talk.script = ["**Two** things. First, call Mr. Alaoui on Monday. And this is not said aloud. Nor is this."]
-    await room.ask("what do I have to do this week, would you know")
+    await room.ask("what should I think of before the exam, would you know")
     said = [piece for piece in room.engine.spoken if piece != "On it."]
     assert " ".join(said) == "Two things. First, call Mr. Alaoui on Monday."
     assert room.nexus.conversations.messages(room.assistant.view.conversation or "")[-1]["text"] == " ".join(said)
@@ -2268,6 +2307,7 @@ async def test_a_pause_does_not_end_a_sentence(room: Room, slow: Any) -> None:
         ("open Chrome", 0.6, 0.9),
         ("open Chrome", 0.1, 1.3),  # a voice that hangs, though the order is whole
         ("open Chrome and", 0.95, 2.9),  # nobody ends with “and”
+        ("create a folder", 0.95, 2.9),  # an order that does not say yet what it is about
         ("open Chrome, safi", 0.1, 0.6),  # “safi”: I am done
         ("stop", 0.1, 0.6),  # a word for NEXUS itself needs no patience
         ("tell me about the history of", 0.95, 2.9),
@@ -2294,13 +2334,13 @@ async def test_how_long_the_silence_has_to_be(room: Room, slow: Any, text: str, 
 
 
 async def test_who_goes_on_after_nexus_began_to_think_has_asked_one_question(room: Room, slow: Any) -> None:
-    slow.slow, slow.script = 3.0, [lambda turns: "Rain." if "Friday" in turns[-1]["content"] else "Sun."]
-    await says(room, "what is the weather like", 0.95, 1.0)
-    assert (room.mode, asked(room)) == (Mode.THINKING, ["what is the weather like"])
-    await says(room, "what is the weather like in Rabat on Friday", 0.95, 1.0)
+    slow.slow, slow.script = 3.0, [lambda turns: "Toubkal." if "Morocco" in turns[-1]["content"] else "Everest."]
+    await says(room, "what is the highest mountain", 0.95, 1.0)
+    assert (room.mode, asked(room)) == (Mode.THINKING, ["what is the highest mountain"])
+    await says(room, "what is the highest mountain in Morocco", 0.95, 1.0)
     await room.answered()
-    assert asked(room) == ["what is the weather like in Rabat on Friday"], "one line, with all of it"
-    assert room.engine.spoken == ["Rain."], "and one answer"
+    assert asked(room) == ["what is the highest mountain in Morocco"], "one line, with all of it"
+    assert room.engine.spoken == ["Toubkal."], "and one answer"
     lines = room.nexus.conversations.messages(room.assistant.view.conversation or "")
     assert [line["role"] for line in lines] == ["user", "nexus"], "nothing is left of the half that was taken back"
 
@@ -2320,11 +2360,11 @@ async def test_an_answer_to_half_of_a_sentence_leaves_with_it(room: Room, slow: 
 
 
 async def test_what_somebody_else_says_meanwhile_is_not_the_other_half(room: Room, slow: Any) -> None:
-    slow.slow, slow.script = 3.0, ["It is sunny."]
-    await says(room, "what is the weather like", 0.95, 1.0)
-    await says(room, "what is the weather like and now the news", 0.95, 1.0, FAR)
+    slow.slow, slow.script = 3.0, ["Mount Everest."]
+    await says(room, "what is the highest mountain", 0.95, 1.0)
+    await says(room, "what is the highest mountain and now the news", 0.95, 1.0, FAR)
     await room.answered()
-    assert (asked(room), room.engine.spoken) == (["what is the weather like"], ["It is sunny."])
+    assert (asked(room), room.engine.spoken) == (["what is the highest mountain"], ["Mount Everest."])
 
 
 async def test_a_word_for_nexus_itself_has_no_other_half(room: Room, slow: Any) -> None:

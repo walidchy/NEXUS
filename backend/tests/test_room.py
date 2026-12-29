@@ -90,12 +90,13 @@ class Room:
         """The person's sentences, in a voice that is not the one NEXUS speaks with.
 
         The voice that plays the person swallows a word now and then: one time in ten “Switch to French” comes
-        out as “Switch”. A sentence is made again until the hearing writes it as it was meant, so that what is
-        tried in this room is NEXUS, and not the diction of the one who speaks to it.
+        out as “Switch”, and three times in twenty “my RAM” as “my wrath”. A sentence is made again until the
+        hearing writes it as it was meant, by itself and as it sounds in this room, so that what is tried here is
+        NEXUS, and not the diction of the one who speaks to it.
         """
         voice = self.nexus.voice
         own = self.nexus.settings.current.voice.speaker
-        self.nexus.settings.update({"voice": {"speaker": "rigel"}})
+        self.nexus.settings.update({"voice": {"speaker": "castor"}})
         for line in lines:
             for _ in range(8):
                 voice._sounds.clear()  # the same words give the same sound otherwise
@@ -106,11 +107,12 @@ class Room:
                 quiet = quiet[loud[0] : loud[-1] + 1]
                 self.lines[line] = quiet / loudness(quiet) * PERSON
                 still = np.zeros(RATE // 2, np.float32)
-                heard = await voice.transcribe(np.concatenate([still, self.lines[line], still]))
-                if words(heard.text) == words(line):
+                alone = np.concatenate([still, self.lines[line], still])
+                heard = [(await voice.transcribe(sound)).text for sound in (alone, self.air.heard(alone))]
+                if all(words(text) == words(line) for text in heard):
                     break
             else:
-                pytest.fail(f"The voice that plays the person never said “{line}” clearly: “{heard.text}”")
+                pytest.fail(f"The voice that plays the person never said “{line}” clearly: “{heard}”")
         voice._sounds.clear()
         self.nexus.settings.update({"voice": {"speaker": own}})
         # What reading these sentences left in memory is given back: NEXUS starts as it does on a real morning.
@@ -503,17 +505,35 @@ def before_word(nexus: Nexus, line: Wave, word: str) -> tuple[Wave, Wave]:
     pytest.fail(f"“{word}” was not found in “{written}”")
 
 
+async def in_two(room: Room, line: str, word: str, pause: float) -> tuple[Wave, Wave]:
+    """After a normal start, a sentence with a pause before one of its words. It is made again until the hearing writes it as
+    it was meant with that pause as well."""
+    assistant = room.nexus.assistant
+    await made_ahead(room)
+    still = np.zeros(RATE // 2, np.float32)
+    for _ in range(8):
+        first, second = before_word(room.nexus, room.lines[line], word)
+        sound = np.concatenate([still, first, np.zeros(int(pause * RATE), np.float32), second, still])
+        heard = await room.nexus.voice.transcribe(room.air.heard(sound))
+        if words(heard.text) == words(line):
+            return first, second
+        await room.learn(line)
+        assistant._made = ()
+        assistant._make_ready()  # what was made before went with the sentences
+        await made_ahead(room)
+    pytest.fail(f"The voice that plays the person never said “{line}” clearly with a pause in it: “{heard.text}”")
+
+
 async def test_who_looks_for_a_word_is_not_cut_off_and_is_heard_while_it_works(
     room: Room, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """With 0.7 a pause of 0.6 s ended a sentence, and while NEXUS worked it heard nothing but its name."""
-    await made_ahead(room)
+    pause = 1.0
+    first, second = await in_two(room, "What is consuming my RAM?", "my", pause)
     room.say("Hey Jarvis.")
     await room.until("greeting", lambda: room.view.mode is Mode.SPEAKING, 8)
     await room.rests()
 
-    first, second = before_word(room.nexus, room.lines["What is consuming my RAM?"], "my")
-    pause = 1.0
     begin = room.air.at + int(0.1 * RATE)
     room.air.add(room.air.person, first, begin)
     room.air.add(room.air.person, second, begin + len(first) + int(pause * RATE))

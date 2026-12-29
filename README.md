@@ -69,10 +69,14 @@ It also opens and closes applications, finds a file by its name or by what is wr
 
 ### From your phone
 
+<img src="docs/images/phone.webp" width="420" align="right" alt="A phone asks what uses the memory and gets the answer, then has a server started after a yes on the phone">
+
 Write to NEXUS from a phone on your home network, and the computer does it: the steps and the answer come to the phone while
 it works. You can say yes or no there to a step that can be taken back. What deletes, sends or switches off waits for you
 at the computer. You open that door yourself under **Settings, Phone**, pair the phone with a code on the screen, choose
 whether it may give orders or only watch, and take its key back whenever you like. [How it is built](docs/PHONE_LINK.md).
+
+<br clear="right">
 
 ## How it works
 
@@ -105,7 +109,7 @@ flowchart LR
 </tr>
 </table>
 
-<sub>The pictures are real runs of this version on a small project made for them, on a Linux machine without a graphics card, with the motion of the core turned off.</sub>
+<sub>The pictures are real runs of this version on a small project made for them, on a Linux machine without a graphics card. The core was given the time there to be drawn as a graphics card would draw it. The phone is a browser of the size of an iPhone.</sub>
 
 ## Install
 
@@ -158,7 +162,7 @@ $ nexus report
 | Windows shell: tray, shortcut, installer | Tauri, Rust |
 | Hearing and speech | sherpa-onnx, Parakeet, fihrIA-ASR, Supertonic, Kokoro, Smart Turn, Silero |
 | Language model | llama.cpp with Gemma 4 on the computer, or Claude, OpenAI, Gemini, Ollama and any server in the format of OpenAI |
-| How good it is with a model | 55 tasks with a check each, in [`backend/evals`](backend/evals/README.md) |
+| How good it is with a model | 61 tasks with a check each, in [`backend/evals`](backend/evals/README.md) |
 
 Every push runs the tests on Windows and Linux, uses the window as a person would, operates a real Windows program, then builds the installer, installs it and starts it.
 

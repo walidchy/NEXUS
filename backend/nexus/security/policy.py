@@ -49,12 +49,19 @@ class Approval(BaseModel):
     choice: Choice
     fingerprint: str
     channel: Literal["screen", "voice", "phone"] = "screen"
-    # The name of the phone it came from.
+    # The phone it came from, and its name.
+    phone: str = ""
     device: str = ""
+    # It was said into that phone, and nobody touched it.
+    aloud: bool = False
 
 
 class Mismatch(Exception):
     """An approval that does not fit the step it was given for."""
+
+
+class NeedsAHand(Mismatch):
+    """A yes that was only said, for a step that a finger or a mouse has to allow."""
 
 
 class AtTheDesk(Mismatch):
@@ -147,9 +154,11 @@ class Policy:
             return False
         if approval.fingerprint != expected:
             raise Mismatch("The step changed after you saw it. Review it again.")
-        if approval.channel == "voice" and risk is not Risk.LOW and self._trust() == "ask":
-            # Any sound in the room can say yes. Changes need a hand on the keyboard, unless the user chose otherwise.
-            raise Mismatch("Confirm this one on screen.")
+        said = approval.channel == "voice" and self._trust() == "ask"
+        if (said or approval.aloud) and risk is not Risk.LOW:
+            # Any sound in the room can say yes. Changes need a hand on the keyboard, unless the user chose otherwise,
+            # and what a phone allows always needs a touch.
+            raise NeedsAHand("Confirm this one on screen.")
         if approval.choice != "once":
             offered = bool(scope.within) if approval.choice == "task" else rememberable
             if not offered or risk is Risk.DESTRUCTIVE:

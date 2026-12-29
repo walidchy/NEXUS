@@ -1,6 +1,7 @@
 """Services, projects, programs and the machine. Real programs wherever this computer has them."""
 
 import asyncio
+import contextlib
 import json
 import os
 import shutil
@@ -264,9 +265,11 @@ async def test_children_end_with_their_parent(supervisor: Supervisor, tmp_path: 
     child = int(run.log[0])
     assert psutil.pid_exists(child)
     await supervisor.stop(run)
-    async with asyncio.timeout(5):
-        while psutil.pid_exists(child) and psutil.Process(child).status() != psutil.STATUS_ZOMBIE:
-            await asyncio.sleep(0.05)
+    # It may end between two looks at it, and then there is nothing to ask for its state.
+    with contextlib.suppress(psutil.NoSuchProcess):
+        async with asyncio.timeout(5):
+            while psutil.Process(child).status() != psutil.STATUS_ZOMBIE:
+                await asyncio.sleep(0.05)
     assert not run.alive
 
 

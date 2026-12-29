@@ -26,7 +26,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | :-- | :-- | :-- |
 | `GET /api/plans` | Plans, the newest first | `limit` integer<br>`before` string or null<br>`state` string or null |
 | `GET /api/plans/{id}` | One plan with its steps and their evidence |  |
-| `POST /api/plans/{id}/steps/{step}/answer` | Allow or refuse a step. The fingerprint must be the one that was shown | `choice` `once`, `task`, `hour`, `always`, `refuse`<br>`fingerprint` string<br>`channel`? `screen`, `voice`, `phone`<br>`device`? string |
+| `POST /api/plans/{id}/steps/{step}/answer` | Allow or refuse a step. The fingerprint must be the one that was shown | `choice` `once`, `task`, `hour`, `always`, `refuse`<br>`fingerprint` string<br>`channel`? `screen`, `voice`, `phone`<br>`phone`? string<br>`device`? string<br>`aloud`? boolean |
 | `POST /api/plans/{id}/cancel` | Stop a plan. What is done stays done |  |
 | `POST /api/plans/{id}/steps/{step}/undo` | Take back a finished step, when its tool can |  |
 
@@ -120,6 +120,13 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `GET /api/mind/models` | The models of the chosen service that NEXUS can work with |  |
 | `DELETE /api/mind/key` | Delete the key of the chosen service |  |
 | `GET /api/mind/ollama` | Models an Ollama server has | `url` string |
+| `GET /api/day` | The mailbox, the calendars and the city that are connected, without anything secret |  |
+| `PUT /api/day/mail` | Open the mailbox once. The password goes to the keyring of the system when it works, and nowhere when not | `address` string<br>`password` string<br>`server`? string |
+| `DELETE /api/day/mail` | Forget the mailbox and delete its password |  |
+| `POST /api/day/calendars` | Read the calendar behind a secret address, and keep that address in the keyring when there is one | `address` string |
+| `DELETE /api/day/calendars/{id}` | Forget a calendar and delete its address |  |
+| `POST /api/day/page/{which}` | Open the page where an app password is made, or where the secret address of a calendar stands |  |
+| `PUT /api/day/place` | The city whose weather is meant when none is named. An empty name forgets it | `name` string |
 | `GET /api/downloads` | Optional parts and where they stand |  |
 | `POST /api/downloads/{pack}` | Get an optional part. Its digest is checked |  |
 | `DELETE /api/downloads/{pack}` | Stop or remove an optional part |  |
@@ -155,8 +162,8 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `DELETE /api/phone/welcome` | Stop offering the certificate |  |
 | `POST /api/phone/pairing` | A new code for one phone. It counts once, for two minutes |  |
 | `DELETE /api/phone/pairing` | Take the code back |  |
-| `POST /api/phone/pairing/answer` | The answer of the desk to a phone that gave the code. Nothing else pairs a phone | `yes` boolean<br>`orders`? boolean |
-| `PATCH /api/phone/phones/{id}` | Let a paired phone give orders, or only watch. It is asked at every message, so it counts at once | `orders` boolean |
+| `POST /api/phone/pairing/answer` | The answer of the desk to a phone that gave the code. Nothing else pairs a phone | `yes` boolean<br>`may`? list of `order`, `power`, `files` |
+| `PATCH /api/phone/phones/{id}` | Say what a paired phone may do besides watching. It is asked at every message, so it counts at once | `may` list of `order`, `power`, `files` |
 | `DELETE /api/phone/phones/{id}` | Remove a phone. Its key is worth nothing from this moment, and what it had open is closed |  |
 | `POST /api/phone/certificate` | Make a new certificate. Every phone is removed, and has to trust this computer and be paired again | `confirmed` `True` |
 
@@ -211,6 +218,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `voice.said` | How loud the voice of NEXUS will be while it speaks a sentence, in the same bands. |
 | `voice.trial` | What a trial of the wake phrases and the claps has counted so far. |
 | `phone.changed` | Phone Link changed: turned on or off, a phone asked to be paired, was paired or removed, or began or stopped watching. |
+| `phone.offered` | A file was laid ready for a phone, or that phone has it now. Only the phone has use for this. |
 
 ## Microphone
 
