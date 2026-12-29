@@ -220,9 +220,7 @@ def browsing(folder: Path, *titles: str) -> Iterator[None]:
     quiet = ("--no-first-run", "--no-default-browser-check", "--disable-sync", "--hide-crash-restore-bubble")
     running = subprocess.Popen([str(EDGE), f"--user-data-dir={folder / 'profile'}", *quiet, *pages])
     try:
-        until = time.monotonic() + 40
-        while len(tabs()) < len(titles) and time.monotonic() < until:
-            time.sleep(0.5)
+        settled(len(titles), 40)
         yield
     finally:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(running.pid)], capture_output=True, check=False)
@@ -236,16 +234,24 @@ def tabs() -> list[str]:
     return [control.name for controls in seen for control in controls if control.role == "tab"]
 
 
+def settled(count: int, patience: float = 8) -> list[str]:
+    """The first words of the tabs, once there are so many. A tab is named for a moment longer than it is there."""
+    until = time.monotonic() + patience
+    while len(seen := tabs()) != count and time.monotonic() < until:
+        time.sleep(0.3)
+    return [name.partition(" - ")[0] for name in seen]
+
+
 @pytest.mark.skipif(not EDGE.is_file(), reason="needs Microsoft Edge")
 async def test_one_page_of_a_real_browser_is_closed_and_the_others_stay(tmp_path: Path, desk: Nexus) -> None:
     with browsing(tmp_path, "News", "lofi - YouTube", "Notes"):
-        assert [name.partition(" - ")[0] for name in tabs()] == ["News", "lofi", "Notes"], tabs()
+        assert settled(3) == ["News", "lofi", "Notes"]
         closed = await carry_out(desk, "close YouTube")
         assert closed.state is PlanState.COMPLETED, [step.error for step in closed.steps]  # type: ignore[attr-defined]
-        assert [name.partition(" - ")[0] for name in tabs()] == ["News", "Notes"], tabs()
+        assert settled(2) == ["News", "Notes"]
         closed = await carry_out(desk, "close this tab")
         assert closed.state is PlanState.COMPLETED, [step.error for step in closed.steps]  # type: ignore[attr-defined]
-        assert len(tabs()) == 1
+        assert len(settled(1)) == 1
 
 
 @pytest.mark.skipif(not EDGE.is_file(), reason="needs Microsoft Edge")
