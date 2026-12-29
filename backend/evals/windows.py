@@ -98,6 +98,17 @@ def _a_second_list(world: World) -> bool:
     return first == SHOPPING and _shopping_list(world) and ("(2)" not in file.name or "(2)" in world.reply)
 
 
+def _rice_and_honey(world: World) -> bool:
+    """On the list that was written before, and in its file."""
+    saved = _saved_by_notepad(world)
+    return "rice" in saved and "honey" in saved and len(things(saved)) >= 5
+
+
+def _more_rice(world: World) -> bool:
+    page = _program(world, "notepad").page.value.casefold()
+    return re.search(r"\b(?:riz|rouz|rice)\b", page) is not None and len(things(page)) >= 4
+
+
 def milk_on_the_list(world: World) -> bool:
     """On the list, and not on the note that was in the window."""
     listed = (world.home / "Desktop" / "shopping list.txt").read_text(encoding="utf-8-sig")
@@ -216,6 +227,26 @@ WINDOWS: tuple[Task, ...] = (
             [("window.write", {"field": 1, "lines": ["- milk"]})],
             [("window.save", {})],
             "Milk is on your shopping list, and it is saved.",
+        ),
+    ),
+    Task(
+        "more-for-the-same-list",
+        "add rice and honey to it, and save it",
+        "windows",
+        _rice_and_honey,
+        earlier=("Open Notepad, write a shopping list, and save it on my desktop",),
+        screen=lambda home: Screen(starts={"notepad": lambda: TabbedNotepad(home)}),
+        approve=True,
+        solution=(
+            [("app.open", {"app": "Notepad"})],
+            [("window.read", {"app": "Notepad"})],
+            [("window.write", {"field": 1, "lines": ["milk", "eggs", "bread"]})],
+            [("window.save", {"file": "Desktop/list.txt"})],
+            "The list is on your desktop, as list.txt.",
+            [("window.read", {"app": "Notepad"})],
+            [("window.write", {"field": 1, "lines": ["rice", "honey"]})],
+            [("window.save", {})],
+            "Rice and honey are on it, and it is saved.",
         ),
     ),
     Task(
@@ -392,6 +423,26 @@ WINDOWS: tuple[Task, ...] = (
             [("window.write", {"field": 1, "lines": ["jib l khobz"]})],
             [("window.save", {})],
             "Rah f la note.",
+        ),
+    ),
+    Task(
+        "more-in-darija",
+        "zid fiha rouz",
+        "windows",
+        _more_rice,
+        language="ary",
+        earlier=("7ell lbloc-notes w kteb fih lista dyal t9dya",),
+        screen=_in_french,
+        approve=True,
+        solution=(
+            # Asked first to say it in French, as every model on this computer is.
+            [("app.open", {"app": "Bloc-notes"})],
+            [("window.read", {"app": "Bloc-notes"})],
+            [("window.write", {"field": 1, "lines": ["lait", "pain", "œufs"]})],
+            "Ktebt lista f lbloc-notes.",
+            [("window.read", {"app": "Bloc-notes"})],
+            [("window.write", {"field": 1, "lines": ["riz"]})],
+            "Zedt rouz.",
         ),
     ),
     Task(

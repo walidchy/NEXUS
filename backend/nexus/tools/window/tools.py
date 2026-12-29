@@ -40,6 +40,7 @@ from nexus.tools.window.work import (
     asked_about,
     at_work,
     called,
+    enter,
 )
 
 # These show more of a window, or less, and change nothing in it. These press what the window has chosen by itself.
@@ -130,13 +131,11 @@ class WindowRead(_WindowTool[ReadParams]):
 
     async def run(self, params: ReadParams, box: Toolbox) -> Outcome:
         task = TASK.get() or Task(Beside(box))
-        before = task.work
-        task.work = await asyncio.to_thread(Work.begin, params.app.strip(), box, task.beside.document)
+        before, work = task.work, await asyncio.to_thread(enter, task, params.app.strip(), box)
         TASK.set(task)
-        work = task.work
         if before:
             work.goes_on_from(before)
-        work.next = ahead.after_a_look(work.listed, box.places.home, asked(), asked_about())
+        work.next = ahead.after_a_look(work.listed, box.places.home, asked(), asked_about(), files.folder_in(asked()))
         return Outcome(
             summary=f"Read the window of {called(work.home, box)}",
             data={"window": work.home.title, "listed": len(work.listed)},
@@ -373,6 +372,7 @@ def _wants_a_new_page(work: Work, control: Control) -> bool:
         and (control.role, control.name) not in work.written
         and task
         and task.beside.program
+        and not task.beside.window
         and not ahead.goes_on(task.beside.asked)
     )
 
