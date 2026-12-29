@@ -632,9 +632,19 @@ Built after 0.8.0 was out. **Done** means shown by a test or a run; what nobody 
 | What answers a question of NEXUS needs no name | Done. A name alone, said after a model asked something, is the answer to it and opens nothing | `test_assistant.py`, `test_agent.py` |
 | “Close the door”, “the battery of my phone is dead” | No order any more. Of 71 sentences that people say to each other about doors, photos and phones, 17 were taken for orders while NEXUS listened on without a model, and 26 with one. Now 3 and 14: what is left asks something, or is about the computer | `test_request.py` |
 
+### After the first evening with 0.9.0 on the laptop (0.9.1)
+
+| Found | What was behind it, and what was done | Proof |
+| :-- | :-- | :-- |
+| It does not remember what it did a moment ago. “Open YouTube and put The Neighbourhood and play one of their songs” | The model was given the words of the talk, and not what was done. It now reads beside each request the steps of the one before, what came of them, and which window is in front, also at the beginning of a new conversation. “Another one” and “one of their songs” were looked for on YouTube word by word, and « وان اوف سونغز » was a second song. The rules leave such a sentence to the model now. **Not tried with a real key**: what Claude makes of it has to be seen on the laptop | `test_thread.py` |
+| “Close the tab of index form” ended in seven steps and two failures | There was no tool for the tabs of a browser. There is one: which are open, go to one, close one, by words of its title. “Close YouTube” closes every tab of it, and the next song takes away the page of the one before | `test_browsing.py`, `test_windows_desktop.py` |
+| “Built-in · Balanced answers in its place” over and over, although Claude was chosen | Nobody stands in any more unless that is turned on in Settings, Who thinks. A request waits longer for a weak line, and the service is asked again with every request instead of being left alone for a minute | `test_brains.py`, `test_line.py`, `brain.test.tsx` |
+| The core turns into another picture by itself, and stays that way | A window behind another one gets few turns to draw. NEXUS took that for a slow computer, and gave up the 3D picture for the flat one until the next start. One hiccup of the graphics card did the same. It no longer judges while another window is in front or a model works, never leaves the 3D picture for being slow, comes back by itself after a hiccup, keeps what this computer manages, and looks the same on battery. **Found by reading and shown with a pretend graphics card**, not seen on the laptop | `core-steps.test.tsx`, `pace.test.ts` |
+| All permissions, for the whole computer | Full access covers every folder and turns on the hands in other programs and the reading of the screen. What cannot be taken back is still asked once, and so is what a web page may have asked for | `test_guardian.py`, `test_general_tools.py` |
+
 ### To check on a real computer
 
-Install 0.9.0 over the version that is there (Settings, Updates). Then:
+Install the newest version over the one that is there (Settings, Updates). Then:
 
 1. Ask something, and see how long it takes from your last word to the first sound. If it is still late,
    **Settings, Diagnostics, Save a report** holds the time of every stage, without sound and without words.
