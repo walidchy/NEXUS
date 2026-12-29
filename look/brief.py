@@ -26,6 +26,9 @@ async def main() -> None:
     nexus = build(Path(tempfile.mkdtemp()))
     t = time.perf_counter(); nexus.refresh_applications(); print(f"applications {time.perf_counter() - t:.2f} s")
     await nexus.operator._box.day.choose_place("Rabat")
+    t = time.perf_counter(); found = await nexus.operator.look_for_projects(); print(f"looked for projects {time.perf_counter() - t:.2f} s", found)
+    for place in (Path.cwd().parent, Path.cwd()):
+        t = time.perf_counter(); state = B.git_state(place); print(f"git_state {place} {time.perf_counter() - t:.2f} s", state)
     timed(nexus.monitor, "sample"); timed(B, "git_state"); timed(nexus.operator._box.projects, "all", "projects")
     print("projects:", [p.path for p in nexus.operator._box.projects.all()])
     weather = B.Briefing._weather
