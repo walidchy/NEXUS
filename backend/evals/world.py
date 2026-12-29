@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from evals.screen import Screen
 from nexus.bootstrap import Nexus
 from nexus.domain.plan import Plan, Step
 from nexus.infrastructure.web import Page, Result, Web, WebError
@@ -103,6 +104,7 @@ class World:
     web: CannedWeb
     nexus: Nexus
     post: "Post"
+    screen: Screen | None = None
     reply: str = ""
     plan: Plan | None = None
     # The steps that waited for a yes, and were answered as the task says.
