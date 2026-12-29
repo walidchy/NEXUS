@@ -72,6 +72,15 @@ class Context:
 
     recent: tuple[Target, ...] = ()
     last: tuple[Goal, ...] = ()
+    # The request is written on the user's phone.
+    on_the_phone: bool = False
+    # A model has done something since. “It” is then what the model found or made, and the lists above know nothing of it.
+    by_model: bool = False
+    # A model has just asked something back: a name alone is then the answer to it, and no order to open that.
+    asked: bool = False
+    # The last request, when it was a question about the user's day, and whether NEXUS asked for the city then.
+    day: Goal | None = None
+    asked_for_a_city: bool = False
 
     @property
     def navigating(self) -> bool:
@@ -147,6 +156,10 @@ class Things:
             lists = (self._mine, self._apps, names_of(SITE_NAMES), names_of(_FOLDERS))
             entry = next((one for names in lists for one in names.entries if one.target == target), None)
         return frozenset(key for name in entry.names for key in name) if entry else frozenset()
+
+    def is_unknown(self, target: Target | None) -> bool:
+        """A program that nobody has heard of: “close the door” reads like “close Chrome”."""
+        return target is not None and target.kind is Kind.PROCESS and not self.spelled(target)
 
     def named(self, said: Sequence[str], kinds: frozenset[Kind] = OPENABLE) -> Found:
         """The one thing these words name, or everything that fits as well."""

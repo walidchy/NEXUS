@@ -3,19 +3,21 @@
 It is for the built program: a detector whose file was left out of the installer passes every test of the
 source, and fails only on the computer of the user. `nexus selftest` runs this in the packaged service.
 The same goes for the page of Phone Link and for the library that makes its certificate, so they are tried too,
-and for the time zones a model asks the clock about, which Windows does not bring along.
+for the time zones a model asks the clock about, which Windows does not bring along, and for what reads a calendar.
 """
 
 import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, date
 
 import numpy as np
 
 from nexus.infrastructure import sound
 from nexus.infrastructure.sound import BLOCK
 from nexus.voice.claps import Claps
+from nexus.voice.echo import Echo
 from nexus.voice.ending import Ending
 from nexus.voice.wake import DETECTORS, MODELS, RATE, Ears, Listener, heads
 
@@ -74,6 +76,17 @@ def _phrases() -> str:
     return f"loaded ({', '.join(names)}), silent in a quiet room"
 
 
+def _somebody() -> str:
+    from nexus.voice.engine import detector
+
+    ear = detector(0.5)
+    for at in range(0, len(_QUIET) - 511, 512):
+        ear.accept_waveform(_QUIET[at : at + 512].astype(np.float32) / 32768)
+        if ear.is_speech_detected():
+            raise ValueError("heard somebody speak in a quiet room")
+    return "loaded, silent in a quiet room"
+
+
 def _ending() -> str:
     ending = Ending(MODELS / "ending.onnx")
     ending.load()
@@ -98,6 +111,26 @@ def _cost() -> str:
         claps.hear(noise[at : at + BLOCK])
     took = time.perf_counter() - began
     return f"30 s of sound in {took:.2f} s, which is {took / 30 * 100:.1f}% of one processor core"
+
+
+def _own_voice() -> str:
+    """What NEXUS plays is taken out of what it hears: six seconds of syllables, back after a tenth of a second."""
+    if not (MODELS / "apart.npz").is_file():
+        raise FileNotFoundError("the network that tells its own voice from others is not part of this build")
+    chance, long = np.random.default_rng(13), RATE * 6 // BLOCK * BLOCK
+    played = (chance.normal(0, 0.1, long) * np.sin(np.arange(long) * np.pi * 4 / RATE) ** 2).astype(np.float32)
+    room = np.concatenate([np.zeros(RATE // 10), chance.normal(0, 1, 800) * np.exp(-np.arange(800) / 160)])
+    heard = np.convolve(played, room / np.sqrt((room**2).sum()) / 2)[:long] + chance.normal(0, 0.0005, long)
+    blocks = np.round(heard * 32768).astype(np.int16).reshape(-1, BLOCK)
+    echo, began = Echo(MODELS), time.perf_counter()
+    left = [echo.clean(block, far).sound for block, far in zip(blocks, played.reshape(-1, BLOCK), strict=True)]
+    took = time.perf_counter() - began
+    half = len(blocks) // 2
+    before, after = (np.mean(np.square(np.stack(rows[half:]), dtype=np.float64)) for rows in (list(blocks), left))
+    less = 10 * np.log10(before / max(after, 1e-3))
+    if not less > 15:
+        raise ValueError(f"its own voice is only {less:.0f} dB softer after it was taken away")
+    return f"{less:.0f} dB softer, for {took / 6 * 100:.1f}% of one processor core while it speaks"
 
 
 def _speech() -> str:
@@ -146,17 +179,51 @@ def _brain() -> str:
     return f"{len(offered)} tools for a model, and the clock knows {zone.key}"
 
 
+# Nine o'clock in Morocco, which went back to the time of Greenwich in September 2026.
+_LESSON = """BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//NEXUS//Selftest//EN
+BEGIN:VEVENT
+UID:lesson
+DTSTAMP:20261228T000000Z
+DTSTART;TZID=Africa/Casablanca:20270111T090000
+DTEND;TZID=Africa/Casablanca:20270111T100000
+RRULE:FREQ=WEEKLY;COUNT=3
+SUMMARY:Algorithms
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def _day() -> str:
+    """What reads a calendar is in this build, with its time zones, and what a mail server is known by."""
+    from nexus.infrastructure import calendars, mailbox
+
+    calendar, _ = calendars.parsed(_LESSON.replace("\n", "\r\n"))
+    lessons = calendars.between(calendar, date(2027, 1, 1), date(2027, 1, 31))
+    hours = {f"{lesson.begins.astimezone(UTC):%H:%M}" for lesson in lessons}
+    if len(lessons) != 3 or hours != {"09:00"}:
+        raise ValueError(f"a lesson of three weeks was read as {len(lessons)}, at {', '.join(sorted(hours))}")
+    known = len(mailbox.verified().get_ca_certs())
+    if not known:
+        raise FileNotFoundError("the authorities that vouch for a mail server are not part of this build")
+    return f"a lesson every week was read, and {known} authorities vouch for a mail server"
+
+
 def run() -> list[Check]:
     return [
         _tried("Speech library", True, _speech),
         _tried("Sound to numbers", True, _embedding),
         _tried("Two claps", True, _claps),
         _tried("Wake phrases", True, _phrases),
+        _tried("Somebody speaks", True, _somebody),
         _tried("End of a sentence", True, _ending),
         _tried("Cost of waiting for a call", False, _cost),
+        _tried("Its own voice taken away", True, _own_voice),
         # On Windows the sound system comes with NEXUS. Elsewhere it belongs to the computer.
         _tried("Sound system", sys.platform == "win32", _system),
         _tried("Microphone", False, _devices),
         _tried("Phone Link", True, _phone),
         _tried("Tools and time zones", True, _brain),
+        _tried("Calendar and mail", True, _day),
     ]

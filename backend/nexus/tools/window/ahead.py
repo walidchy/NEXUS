@@ -25,6 +25,21 @@ _KEEPS = re.compile(
 )
 _OPTIONS = re.compile(r"\b(tools|options|settings|preferences|outils|parametres|reglages)\b|ادوات|خيارات|اعدادات")
 
+# A message of a program that has not done what its button is for. “No further action is required” is none of these.
+_REFUSES = re.compile(
+    r"\b(required|mandatory|missing|must|needed|invalid|not valid|incorrect|wrong|error|fail(?:ed|s|ure)?|cannot|can't|"
+    r"(?:could|did|was|were) ?n[o']t|unable|not found|already (?:exists?|used|taken|in use)|too (?:long|short|many|big|large)|"
+    r"please (?:enter|fill|choose|select)|obligatoires?|requis\w*|manqu\w+|doi(?:t|vent)|ne (?:peut|peuvent|put) |"
+    r"pas (?:pu|ete)|invalides?|non valides?|incorrect\w*|erreur|echec|echoue\w*|impossible|introuvable|existe deja|"
+    r"deja (?:utilise|pris)\w*|"
+    r"veuillez (?:saisir|remplir|choisir|entrer|indiquer))\b|مطلوب|خطا|غير صحيح|يجب|تعذر"
+)
+_NO_NEED = re.compile(r"\b(?:no|aucune?)\b[^.!?]*")
+# A field that finds something, and keeps nothing.
+_FINDS = re.compile(r"\b(search|find|filter|recherche\w*|cherche\w*|filtre\w*)\b|بحث")
+# A number of a telephone, an account, a street: “06 12 34 56 78”.
+_LONG_NUMBER = re.compile(r"\d(?:[ .-]?\d){3,}")
+
 # What a request is about.
 _SAVED = re.compile(r"\b(save|saved|saves|enregistr\w*|sauvegard\w*|sauvgard\w*)\b|حفظ|سجل")
 _AN_OPTION = re.compile(
@@ -33,9 +48,15 @@ _AN_OPTION = re.compile(
 )
 _TURNED_OFF = re.compile(r"\b(off|disable|desactiv\w+|stop|without|hide|sans|cache\w*)\b")
 _TO_WRITE = re.compile(
-    r"\b(write|type|add|put|enter|fill|note|draft|ecris\w*|ecrire|redige\w*|ajoute\w*|mets|mettre|saisis|saisir|remplis|"
-    r"remplir|tape\w*|note[rsz]?|kteb|ktb|nkteb|zid|(?:make|prepare|fais|faire)(?=.{1,30}\b(?:list|liste|letter|lettre)\b))\b|"
-    r"اكتب|كتب|اضف|زيد"
+    r"\b(write|type|add|put|enter|fill|draft|ecris\w*|ecrire|redige\w*|ajoute\w*|mets|mettre|saisis|saisir|remplis|remplir|"
+    r"tape\w*|kteb|ktb|nkteb|zid|(?:make|take|prepare|prends|prendre|fais|faire)(?=.{1,30}\b(?:list|liste|letter|lettre|note)\b)"
+    r")\b|(?:^|\b(?:and|to|please|et|de) )note[rsz]?\b|اكتب|كتب|اضف|زيد"
+)
+# “Start a new empty note” is about a page, and nothing is to be written on it.
+_A_NEW_PAGE = re.compile(
+    r"\b(?:new|empty|blank|clean)\b.{0,20}\b(?:notes?|page|document|file|tab|sheet)\b|"
+    r"\b(?:nouvel\w*|autre)\b.{0,20}\b(?:note|page|document|fichier|onglet|feuille)\b|"
+    r"\b(?:note|page|document|fichier|onglet|feuille|wer9a|wra9)\b.{0,12}\b(?:vide|vierge|jdid\w*|khaw\w*)\b"
 )
 # A list that the request only names: “a shopping list”, and not “a list with milk and bread”, nor one of three things.
 _A_LIST = re.compile(
@@ -45,6 +66,10 @@ _A_LIST = re.compile(
     r"(?: (?:de |des |d')(?!(?:mes|ma|mon|nos|ces|cette|les|la|le|tous|toutes)\b)[\w-]++)?+"
     r"(?! (?:de|des|du|d'|avec|pour|sur|qui|contenant)\b)"
 )
+# “Save” was pressed, nothing moved, and the model said that it is saved. These stand last, because the last words count.
+_CANNOT_SEE = "and that you cannot see whether it has worked."
+PRESSED = f"But nothing in the window shows that this has worked. Say that you have pressed it, {_CANNOT_SEE}"
+SAVED = f"But nothing in the window shows that it is saved. Say that you have tried to save it, {_CANNOT_SEE}"
 _IS_YOURS = "is left to you, so think of usual things. "
 _OF_A_LIST = f"A list has at least five lines. What they say {_IS_YOURS}"
 _A_NUMBER = re.compile(
@@ -83,17 +108,21 @@ def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "
     if for_a_file(listed):
         return _the_file(listed, home)
     if is_a_question(asked):
-        return f"{_reminded(asked)}Answer it from what this window says."
-    fields = [number for number, control in enumerate(listed, start=1) if control.role in WRITABLE]
+        way = _to_an_option(listed, asked, frozenset(), program) if _AN_OPTION.search(fold(asked)) else ""
+        return f"{_reminded(asked)}{way or 'Answer it from what this window says.'}"
+    fields = _to_fill(listed)
     write = (
-        f"window_write(field: {fields[0] if len(fields) == 1 else 'the number of a field'}, lines: […])"
+        f"window_write(field: {_as_said(*fields[0]) if len(fields) > 1 else fields[0][0]}, lines: […])"
         if fields
         else ""
     )
     if _AN_OPTION.search(fold(asked)):
         step = _to_an_option(listed, asked, frozenset(), program)
     elif write and _TO_WRITE.search(fold(asked)):
-        step = f"{_of_a_list(asked)}Your next call: {write}"
+        each = "Every field takes only its own part of it. " if len(fields) > 1 else ""
+        step = f"{each}{_of_a_list(asked)}Your next call: {write}"
+    elif _A_NEW_PAGE.search(fold(asked)):
+        step = 'Your next call: window_press(what: "ctrl+n")'
     else:
         step = f"Take the next step now{f': {write}, or' if write else ':'} window_press(what: a number of this list)"
     return f"Nothing is done yet. {_reminded(asked)}{step}"
@@ -138,8 +167,50 @@ def after_a_press(listed: list[Control], home: Path, asked: str, pressed: frozen
     return f"{_reminded(asked)}If something of it is still to be done, do it now, with this list. If all of it is done, say so."
 
 
+def after_a_question(asked: str) -> str:
+    """The program asks something before it goes on: “Do you want to save changes to Untitled?”"""
+    return (
+        f"{_reminded(asked)}It is not done yet: the program asks something first. If the request says what to answer, press "
+        "that. If it does not, tell the user what the program asks, and let the user choose."
+    )
+
+
+def keeps(control: Control) -> bool:
+    """Whether this is the button that keeps what a form holds."""
+    return control.role in _BUTTONS and _KEEPS.search(fold(control.label)) is not None
+
+
+def refuses(said: str) -> bool:
+    """Whether a message of a program says that something is missing or wrong: “The name and the number are needed.”"""
+    return _REFUSES.search(_NO_NEED.sub("", fold(said))) is not None
+
+
+def after_a_refusal(listed: list[Control], asked: str, held: str) -> str:
+    """`held` is what the fields held when the button was pressed. Told nothing about it, the model pressed “Add”, read
+    that the number is missing, and said that all is added. It said the same when it was reminded of the request here."""
+    fields = [control.value for control in listed if control.role in WRITABLE]
+    written = re.sub(r"\D", "", " ".join(fields) or held)
+    if all(re.sub(r"\D", "", number) in written for number in _LONG_NUMBER.findall(asked)):
+        return (
+            "The program did not do it. Say that it is not done, and why: the message says what is missing or wrong. "
+            "Ask the user for that."
+        )
+    if fields:
+        return (
+            "It is not done yet. Your next call: window_write(field: the number of the one that is empty, lines: […])"
+        )
+    button = _first(listed, _BUTTONS, re.compile("")) or '"esc"'
+    return f"It is not done yet, and this message says what is missing. Your next call: window_press(what: {button})"
+
+
 def after_saving(asked: str) -> str:
     return f"{_reminded(asked)}If something of it is still to be done, do it now. If all of it is done, say so."
+
+
+def in_its_language(said: str, language: str) -> str:
+    """After words in English the model answered a request in French in English, and then it also said that something was
+    done that was not. Where a call comes next, nothing is answered yet, and the call stays the last thing it reads."""
+    return said if language in {"", "English"} or "window_" in said else f"{said} Answer in {language}."
 
 
 def is_a_question(asked: str) -> bool:
@@ -153,6 +224,14 @@ def how_to_write(asked: str) -> str:
     the user what is to stand in it. What is given word for word needs nothing."""
     left = _TO_WRITE.search(fold(asked)) and not _IN_QUOTES.search(asked)
     return " Write out every line of a text yourself." if left else ""
+
+
+def _to_fill(listed: list[Control]) -> list[tuple[int, Control]]:
+    """The fields with their numbers. Where there are others, the list of fonts above a page and the field that finds
+    something are not the ones to begin with."""
+    fields = [(number, control) for number, control in enumerate(listed, start=1) if control.role in WRITABLE]
+    own = [it for it in fields if it[1].role != "combobox" and not _FINDS.search(fold(it[1].label))]
+    return own or fields
 
 
 def _of_a_list(asked: str) -> str:
@@ -172,28 +251,49 @@ def _to_an_option(listed: list[Control], asked: str, pressed: frozenset[str], pr
     """The way to an option: the box that is named like it, the menu or the page it may be behind, and then what keeps it."""
     numbered = [(number, control) for number, control in enumerate(listed, start=1) if _may_be_suggested(control)]
     wanted = _stems(asked) - _stems(f"{' '.join(_LITTLE)} {program}")
-    # Of two with that name, the one that is on or off is the option, and the other one only shows more about it.
-    likeness, _, _, number, control = max(
-        (
-            (len(wanted & _stems(control.label)), control.state in _SWITCHED, -number, number, control)
-            for number, control in numbered
-        ),
-        key=lambda found: found[:3],
-        default=(0, False, 0, 0, None),
-    )
-    if not likeness:
-        # In a window in another language nothing is called like that. Then it is the one that the model has turned.
-        turned = ((at, one) for at, one in numbered if one.state in _SWITCHED and one.label in pressed)
-        number, control = next(turned, (0, None))
-    if control:
-        done = control.state == ("off" if _TURNED_OFF.search(fold(asked)) else "on")
-        if not done and (control.label not in pressed or control.role == "checkbox"):
-            return f"Your next call: window_press(what: {_as_said(number, control)})"
-        if done and (keeps := _first(listed, _BUTTONS, _KEEPS)):
-            return f"{number} is {control.state} now, and not kept yet. Your next call: window_press(what: {keeps})"
-        if done:
-            return f"{number} is {control.state} now. Say that it is done."
-    return _behind(numbered, asked, pressed)
+    aim = "off" if _TURNED_OFF.search(fold(asked)) else "on"
+    number, control = _the_option(numbered, wanted, pressed)
+    if is_a_question(asked):
+        # “Is the spelling check on?” is answered, and nothing is turned for it.
+        if control and control.state in _SWITCHED:
+            return f"{number} is {control.state}. Answer from that."
+        return _behind(numbered, asked, pressed)
+    if control and control.state == aim:
+        # “Turn off autocorrect and spell check” names two, and each of them by its whole name.
+        named = ((at, one) for at, one in numbered if (stems := _stems(one.label)) and stems <= wanted)
+        left = ((at, one) for at, one in named if one.state in _SWITCHED - {aim} and one.label not in pressed)
+        number, control = next(left, (number, control))
+    if control and control.state == aim:
+        if keeps := _first(listed, _BUTTONS, _KEEPS):
+            return f"{number} is {aim} now, and not kept yet. Your next call: window_press(what: {keeps})"
+        return f"{number} is {aim} now. Say that it is done."
+    if control and (control.label not in pressed or control.role == "checkbox"):
+        return f"Your next call: window_press(what: {_as_said(number, control)})"
+    if way := _behind(numbered, asked, pressed):
+        return way
+    if any(one.state in _SWITCHED for _, one in numbered):
+        return (
+            "It may be called otherwise here, or in another language. "
+            "Your next call: window_press(what: the number of the one that is meant)"
+        )
+    return ""
+
+
+def _the_option(
+    numbered: list[tuple[int, Control]], wanted: set[str], pressed: frozenset[str]
+) -> tuple[int, Control | None]:
+    """What is named most like it. Of two with that name, the one that is on or off is the option, and the other one only
+    shows more about it."""
+
+    def likeness(found: tuple[int, Control]) -> tuple[int, bool, int]:
+        number, control = found
+        return len(wanted & _stems(control.label)), control.state in _SWITCHED, -number
+
+    best = max(numbered, key=likeness, default=None)
+    if best and likeness(best)[0]:
+        return best
+    # In a window in another language nothing is called like that. Then it is the one that the model has turned.
+    return next((it for it in numbered if it[1].state in _SWITCHED and it[1].label in pressed), (0, None))
 
 
 def _behind(numbered: list[tuple[int, Control]], asked: str, pressed: frozenset[str]) -> str:
@@ -207,17 +307,17 @@ def _behind(numbered: list[tuple[int, Control]], asked: str, pressed: frozenset[
             control.role == "tab" or (control.role in _BUTTONS | {"menuitem"} and _OPTIONS.search(fold(control.label)))
         )
     ]
-    if ways:
-        said = {word for word in keys(asked) if len(word) > 3}
-        number, control = min(ways, key=lambda way: (*_astray(way[1], said), way[0]))
-        behind = "There is more on the next page." if control.role == "tab" else "Options are behind a menu here."
-        return f"{behind} Your next call: window_press(what: {_as_said(number, control)})"
-    if any(control.state in _SWITCHED for _, control in numbered):
-        return (
-            "It may be called otherwise here, or in another language. "
-            "Your next call: window_press(what: the number of the one that is meant)"
-        )
-    return ""
+    if not ways:
+        return ""
+    said = {word for word in keys(asked) if len(word) > 3}
+    number, control = min(ways, key=lambda way: (*_astray(way[1], said), way[0]))
+    a_page = control.role == "tab"
+    if is_a_question(asked):
+        where = "on the next page" if a_page else "behind a menu"
+        behind = f"Nothing is found yet. The answer is {where} here. Do not send the user there: press it yourself."
+    else:
+        behind = "There is more on the next page." if a_page else "Options are behind a menu here."
+    return f"{behind} Your next call: window_press(what: {_as_said(number, control)})"
 
 
 def _astray(control: Control, said: set[str]) -> tuple[bool, bool, int]:

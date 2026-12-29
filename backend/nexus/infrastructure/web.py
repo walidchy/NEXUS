@@ -108,7 +108,7 @@ class Web:
             raise WebError("This address belongs to this computer or to its own network.")
         return parts.geturl()
 
-    async def _get(self, url: str, **request: object) -> tuple[str, httpx.Headers, bytes]:
+    async def _get(self, url: str, most: int = MAX_BYTES, **request: object) -> tuple[str, httpx.Headers, bytes]:
         """The body behind an address, following its redirections one checked step at a time."""
         method = "POST" if "data" in request else "GET"
         for _ in range(_REDIRECTS + 1):
@@ -124,9 +124,9 @@ class Web:
                     body = b""
                     async for chunk in answer.aiter_bytes():
                         body += chunk
-                        if len(body) >= MAX_BYTES:
+                        if len(body) >= most:
                             break
-                    return url, answer.headers, body[:MAX_BYTES]
+                    return url, answer.headers, body[:most]
             except httpx.TimeoutException:
                 raise WebError(f"{urlsplit(url).hostname} took too long to answer.") from None
             except httpx.HTTPError:
@@ -139,6 +139,13 @@ class Web:
         peer = stream.get_extra_info("server_addr") if stream is not None and not self._proxied else None
         if peer and not _public(str(peer[0])):
             raise WebError("This address belongs to this computer or to its own network.")
+
+    async def data(self, url: str, most: int = MAX_BYTES) -> str:
+        """What a program reads and not a person: the answer of a service, or a calendar. All of it, or nothing."""
+        url, headers, body = await self._get(url, most)
+        if len(body) >= most:
+            raise WebError(f"What {urlsplit(url).hostname} sends is too large.")
+        return _decoded(body, headers)
 
     async def fetch(self, url: str) -> Page:
         url, headers, body = await self._get(url)

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from rapidfuzz import fuzz
 
-from nexus.domain.language import arabic, frame, things, topics, when
+from nexus.domain.language import arabic, frame, things, today, topics, when
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language.sounds import bones as sound
 from nexus.domain.language.text import Word, words
@@ -61,7 +61,7 @@ _ENDS = {
 }
 _ENDS |= {"li": "liya", "lina": "liya"}
 _HAS_DIGIT = re.compile(r"[379]")
-LISTED = lex.VOCABULARY | topics.VOCABULARY | when.VOCABULARY | things.VOCABULARY | frame.SMALL
+LISTED = lex.VOCABULARY | topics.VOCABULARY | when.VOCABULARY | today.VOCABULARY | things.VOCABULARY | frame.SMALL
 
 
 def _one_spelling(listed: frozenset[str]) -> dict[str, str]:
@@ -80,7 +80,7 @@ _WRITTEN = _one_spelling(LISTED)
 _SPELLING = {kept: word for kept, word in _WRITTEN.items() if _HAS_DIGIT.search(word)}
 # The names of things are written by their sound: `الباكاند`, `السيرفور`, `الداتاباز`.
 _NOUNS: dict[str, list[str]] = {}
-for _noun in sorted((lex.NOUNS | topics.NOUNS) - frame.SMALL):
+for _noun in sorted((lex.NOUNS | topics.NOUNS | today.NOUNS) - frame.SMALL):
     if len(_kept := sound(_noun)) >= 4 or (len(_kept) == 3 and len(_noun) <= 7):
         _NOUNS.setdefault(_kept, []).append(_noun)
 

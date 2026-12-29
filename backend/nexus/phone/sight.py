@@ -19,6 +19,7 @@ from nexus.domain.language import Language
 from nexus.domain.language.text import unmarked
 from nexus.domain.plan import Plan
 from nexus.infrastructure.database.repositories import Conversations
+from nexus.phone.parcels import Offer
 from nexus.security.redaction import redact
 from nexus.voice.assistant import Assistant
 
@@ -65,9 +66,12 @@ class Sight:
         assistant: Assistant,
         conversations: Conversations,
         thread: Callable[[str], str | None] = lambda _phone: None,
+        offers: Callable[[str], list[Offer]] = lambda _phone: [],
+        hears: Callable[[], bool] = lambda: False,
     ) -> None:
         self._monitor, self._runner, self._operator = monitor, runner, operator
         self._assistant, self._conversations, self._thread = assistant, conversations, thread
+        self._offers, self._hears = offers, hears
         # A line hardly ever changes once it is written, so it is made ready for a phone once.
         self._ready: OrderedDict[tuple[str, bool, int], str] = OrderedDict()
 
@@ -100,7 +104,7 @@ class Sight:
         text = self._operator.writing(chat) if chat else ""
         return _whole(text[: max(text.rfind(" "), text.rfind("\n")) + 1])
 
-    def _plan(self, plan: Plan, orders: bool) -> dict[str, Any]:
+    def _plan(self, plan: Plan, orders: bool, phone: str) -> dict[str, Any]:
         shown: dict[str, Any] = {
             "request": _short(plan.request, 200),
             "state": plan.state.value,
@@ -118,15 +122,15 @@ class Sight:
                     "covers": _short(Path(step.within).name, 60) if step.spreads == "files" else "",
                     "seal": step.fingerprint,
                     # Otherwise this one waits for a yes at the computer, and the phone says so.
-                    "here": self._runner.from_afar(step),
+                    "here": self._runner.from_afar(step, phone),
                 }
                 for step in plan.waiting[:_STEPS]
             ]
         return shown
 
-    def now(self, phone: str = "", orders: bool = False) -> dict[str, Any]:
-        """The picture for this phone. `orders` is whether it may give any."""
-        vitals, view = self._monitor.latest, self._assistant.view
+    def now(self, phone: str = "", may: frozenset[str] = frozenset()) -> dict[str, Any]:
+        """The picture for this phone, by what it may do."""
+        vitals, view, orders = self._monitor.latest, self._assistant.view, "order" in may
         latest = self._conversations.last()
         chat = (self._thread(phone) if phone else None) or (latest[0] if latest else None)
         picture: dict[str, Any] = {
@@ -141,9 +145,17 @@ class Sight:
                 "battery": None if vitals.battery is None else round(vitals.battery),
                 "charging": vitals.charging,
             },
-            "plans": [self._plan(plan, orders) for plan in self._runner.active[:_PLANS]],
+            "plans": [self._plan(plan, orders, phone) for plan in self._runner.active[:_PLANS]],
             "said": self._said(chat, orders),
         }
         if orders:
+            picture["may"] = sorted(may - {"see", "order"})
             picture["writing"] = self._writing(chat)
+            # Told to switch itself off, it can be told until then that it should not.
+            picture["ends"] = self._operator.goes_down
+            picture["hears"] = self._hears()
+        if "files" in may:
+            # Its name and nothing of where it lies.
+            offers = self._offers(phone)
+            picture["ready"] = [{"id": one.id, "name": one.path.name, "size": one.size} for one in offers]
         return picture

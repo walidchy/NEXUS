@@ -28,8 +28,10 @@ jobs:
       - name: End the first questions of a new Windows
         if: matrix.on == 'windows-11-arm'
         run: |
-          Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
-          Start-Sleep 20
+          1..6 | ForEach-Object {
+            Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 5
+          }
           Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName, MainWindowTitle | Format-Table -AutoSize
       - name: Fetch the model the way the program does
         run: python ../scripts/as_x64.py ../scripts/packs.py home/models mind-quick

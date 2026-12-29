@@ -5,6 +5,7 @@ import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -216,6 +217,8 @@ class FakeWeb(Web):
         self.searched: list[str] = []
         self.watched: list[str] = []
         self.found: list[Video] | None = None
+        # What services answer, by how their address begins.
+        self.answers: dict[str, str] = {}
 
     async def close(self) -> None:
         return None
@@ -225,6 +228,13 @@ class FakeWeb(Web):
         if url not in self.pages:
             raise WebError("example.org answered with an error (404).")
         return Page(url, "A page", self.pages[url])
+
+    async def data(self, url: str, most: int = 0) -> str:
+        self.fetched.append(url)
+        found = next((text for begins, text in self.answers.items() if url.startswith(begins)), None)
+        if found is None:
+            raise WebError(f"{urlsplit(url).hostname} cannot be reached.")
+        return found
 
     async def search(self, query: str, limit: int = 6) -> list[Result]:
         self.searched.append(query)

@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 
-from nexus.domain.language import arabic, control, topics
+from nexus.domain.language import arabic, control, sending, today, topics
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language.frame import SMALL, Frame, frame, without_tail
 from nexus.domain.language.known import PLAYERS
@@ -246,8 +246,13 @@ class Grammar:
         project = mentioned or self.catalogue.current
         if _is_greeting(whole):
             return _Read.goal(Verb.GREET, source)
+        file = sending.for_the_phone(clause.whole[clause.frame.end :], self.catalogue.context.on_the_phone)
+        if file is not None:
+            return self._send(file, source, recent)
         if verb is None and _is_thanks(whole):
             return _Read.goal(Verb.GREET, source, text="thanks")
+        if asked := self._of_the_day(clause):
+            return _Read([_asks_of_the_day(one, source) for one in asked])
         if verb in _TAKES_REST:
             return self._dictation(text, verb, clause, source)
         if about := self._about(clause, whole, source, mentioned):
@@ -274,6 +279,26 @@ class Grammar:
         if verb is None:
             return self._without_verb(text, clause, source, recent)
         return self._with_verb(text, verb, clause, source, project, recent)
+
+    def _of_the_day(self, clause: _Clause) -> list[today.Asked]:
+        """“Check my mail”, “show me my meetings”: such a question may begin like an order. And “and tomorrow?”, “read the
+        first one”, which go on with the one that was answered just now."""
+        if clause.verb not in _TAKES_REST - {Verb.ASK} and not today.tells(clause.whole):
+            asked = today.questions(clause.whole) or today.questions(clause.whole[clause.frame.end :])
+            if asked:
+                return asked
+        last = self.catalogue.context.day
+        match last:
+            case Goal(verb=Verb.MAIL):
+                before = today.Asked("mail")
+            case Goal(verb=Verb.AGENDA):
+                before = today.Asked("agenda", last.text or "")
+            case Goal(verb=Verb.WEATHER):
+                before = today.Asked("weather", last.destination or "", last.text or "")
+            case _:
+                return []
+        following = today.goes_on(clause.whole, before, self.catalogue.context.asked_for_a_city)
+        return [following] if following else []
 
     def _about(self, clause: _Clause, whole: list[str], source: str, mentioned: str | None) -> _Read | None:
         """The sound, the machine, the time and NEXUS itself: their words may stand in any order."""
@@ -363,6 +388,8 @@ class Grammar:
             return _Read.goal(verb, source, text=rest or None)
         if not rest or verb is None:
             return _Read.why(source, "no_target")
+        if verb is Verb.REMEMBER and _MEMORY_LANE.match(source):
+            return _Read.why(source, "no_action")
         return _Read.goal(verb, source, text=rest)
 
     # -- without a verb -----------------------------------------------------------------------
@@ -373,6 +400,8 @@ class Grammar:
         after = self._verb_after_name(text, clause, source, recent)
         if after:
             return after
+        if self.catalogue.context.asked:
+            return _Read.why(source, "no_action")
         if len(said) == 1 and (written := self.things.written(said, [word.text for word in clause.body])):
             # An address or a path, written out and nothing else: there is one thing to do with it.
             return _Read.goal(Verb.OPEN, source, target=written[0])
@@ -840,6 +869,13 @@ class Grammar:
         note = quoted(source) or _strip_filler(text, clause.body, extra={"note", "called", "that", "que", ":"})
         return _Read.goal(Verb.CREATE, source, text=note) if note else _Read.why(source, "no_target")
 
+    @staticmethod
+    def _send(file: str, source: str, recent: list[Target]) -> _Read:
+        """`file` is empty for “it”: the last file that was spoken about."""
+        it = (thing for thing in recent if thing.kind is Kind.PATH and sending.is_file(thing.id))
+        target = Target(kind=Kind.PATH, id=file, label=file) if file else next(it, None)
+        return _Read.goal(Verb.SEND, source, target=target) if target else _Read.why(source, "no_target")
+
     def _files(self, text: str, verb: Verb, clause: _Clause, source: str, recent: list[Target]) -> _Read:
         paths = [word.text for word in clause.body if is_path(word.text)]
         said = [word.key for word in clause.body]
@@ -1207,6 +1243,20 @@ def _asked_program(said: Sequence[str]) -> str:
     return " ".join(named) if 1 <= len(named) <= 3 else ""
 
 
+def _asks_of_the_day(asked: today.Asked, source: str) -> Goal:
+    """In the goal, `text` is what is asked for and `destination` whose it is or when."""
+    match asked.about:
+        case "mail":
+            what = "last" if asked.last else "today" if asked.day == "today" else "new"
+            return Goal(verb=Verb.MAIL, source=source, text=what, destination=asked.name or None)
+        case "letter":
+            return Goal(verb=Verb.MAIL, source=source, text="read", destination=asked.name)
+        case "agenda":
+            return Goal(verb=Verb.AGENDA, source=source, text=asked.day)
+        case _:
+            return Goal(verb=Verb.WEATHER, source=source, text=asked.name or None, destination=asked.day)
+
+
 def _is_greeting(said: Sequence[str]) -> bool:
     """`good morning nexus` with nothing else to do."""
     left = [
@@ -1238,7 +1288,11 @@ _THANKS = frozenset(
 _THANKS |= frozenset(
     ["job", "work", "genial", "tbarkellah", "tbarklah", "mezyan", "zwin", "lah", "llah", "y3tik", "sse7a", "ssa7a"]
 )
-_THANKS |= frozenset(["tbark", "3lik"])
+_THANKS |= frozenset(
+    ["tbark", "3lik", "mzyan", "mezian", "mzian", "nadi", "wa3er", "wa3ra", "amazing", "brilliant", "wow"]
+)
+# “Remember when we went to Paris?” is said to a friend, and is nothing to keep.
+_MEMORY_LANE = re.compile(r"(?i)(?:do you )?remember when (?:i|you|he|she|it|we|they)\b(?! (?:say|write|ask|type)\b)")
 
 
 def _is_thanks(said: Sequence[str]) -> bool:

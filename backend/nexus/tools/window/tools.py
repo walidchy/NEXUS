@@ -28,7 +28,18 @@ from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
 from nexus.tools.desktop import FINAL, mark
 from nexus.tools.window import ahead, files, limits, texts, view
 from nexus.tools.window.beside import Beside
-from nexus.tools.window.work import ANSWERS, FIRST_DIALOG, TASK, Task, Work, asked, asked_about, at_work, called
+from nexus.tools.window.work import (
+    ANSWERS,
+    FIRST_DIALOG,
+    NOTHING_NEW,
+    TASK,
+    Task,
+    Work,
+    asked,
+    asked_about,
+    at_work,
+    called,
+)
 
 # These show more of a window, or less, and change nothing in it. These press what the window has chosen by itself.
 _HARMLESS = frozenset({"esc", "tab", "shift+tab", "pageup", "pagedown", "ctrl+n"})
@@ -49,6 +60,8 @@ _LOSES = re.compile(
     r"irreversible)\b|"
     r"استبدال|حذف|فقدان"
 )
+# So many new lines in a window are an answer to a button. More of them are another page.
+_FEW = 3
 _IS_A_NO = re.compile(r"^\W*(no|non|cancel|annuler|keep|back|retour|لا|الغاء)\b")
 # A small model sends the number as a number, and sometimes the whole line of the list.
 Named = Annotated[str, BeforeValidator(lambda said: str(said) if isinstance(said, int) else said)]
@@ -59,7 +72,7 @@ class _Next:
 
     def __get__(self, tool: object, owner: type) -> str:
         task = TASK.get()
-        return task.work.next if task and task.work else ""
+        return ahead.in_its_language(task.work.next, task.beside.language) if task and task.work else ""
 
 
 class _WindowTool[P: Params](Tool[P]):
@@ -160,6 +173,11 @@ def _question(work: Work) -> str:
     return " ".join(" ".join(one.name.split()) for one in work.seen if one.role == "text")
 
 
+def _lines(work: Work) -> set[str]:
+    """What the window says by itself, and not in a field or on a button."""
+    return {one.name for one in work.seen if one.role == "text"}
+
+
 def _again(control: Control, seen: Iterable[Control]) -> Control:
     """The same control in the window as it is now."""
     same = [one for one in seen if (one.role, one.name, one.key) == (control.role, control.name, control.key)]
@@ -220,20 +238,29 @@ class WindowWrite(_Change[WriteParams]):
     params = WriteParams
 
     def _field(self, params: WriteParams, box: Toolbox) -> Control:
-        control = _numbered(params.field, at_work(box), WRITABLE)
+        work = at_work(box)
+        fields = {number: one for number, one in enumerate(work.listed, start=1) if one.role in WRITABLE}
+        page = next(iter(fields.values()), None) if len(fields) == 1 else None
+        if page and page.long and re.match(r"\[?#?\d{1,3}\b", params.field.strip()):
+            # Asked for five lines, the model may count the lines where the number of the field belongs.
+            return page
+        control = _numbered(params.field, work, WRITABLE)
         if control.role not in WRITABLE:
-            raise ToolError("That is no field to write in. Press it with window_press.", absent=True)
+            here = f"The fields are {', '.join(map(str, fields))}." if fields else "There is none in this window."
+            raise ToolError(f"Nothing was written, because {params.field} is no field to write in. {here}", absent=True)
         return control
 
     @staticmethod
     def _text(params: WriteParams, control: Control, box: Toolbox) -> str:
         """What is typed. The field for a file takes a place on this computer: “Desktop/list.txt” is one, with its folder."""
+        work = at_work(box)
+        if not params.text.strip():
+            raise ToolError(f"Nothing was written, because there is nothing to write. {work.next}", absent=True)
         if control.key in view.FILE_FIELD:
             return str(files.place(params.text, asked(), box))
         if not control.long:
             return " ".join(params.text.split())  # Enter in a line of a form would press its button
-        work, new = at_work(box), texts.what_is_new(params.text, control.value).strip()
-        if params.text.strip() and not new and not _wants_a_new_page(work, control):
+        if not texts.what_is_new(params.text, control.value).strip() and not _wants_a_new_page(work, control):
             raise ToolError(f"Nothing was written, because it stands there already. {work.next}", absent=True)
         return params.text
 
@@ -261,8 +288,6 @@ class WindowWrite(_Change[WriteParams]):
     async def run(self, params: WriteParams, box: Toolbox) -> Outcome:
         work, control = at_work(box), self._field(params, box)
         text = self._text(params, control, box)
-        if not text.strip():
-            raise ToolError("There is nothing to write.")
         if holds_secret(text):
             raise ToolError("This looks like a password or a key. The user types it.")
         work.count()
@@ -418,6 +443,8 @@ class WindowPress(_Change[PressParams]):
                 box.hands.press(window.id, _again(meant, seen))
 
         file = work.file if view.for_a_file(work.seen) else None
+        held = " ".join(one.value for one in work.listed if one.role in WRITABLE)
+        answers, lines = _question(work), _lines(work)
         began = time.time()
         news = await work.act(box, press)
         if isinstance(meant, Control):
@@ -429,7 +456,22 @@ class WindowPress(_Change[PressParams]):
             if saved := await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace):
                 news = f"{news}, and {saved} is there"
         work.pressed.add(name)
-        work.next = ahead.after_a_press(work.listed, box.places.home, asked(), frozenset(work.pressed), asked_about())
+        if said := _question(work):
+            work.refused = ahead.refuses(said)
+        elif not answers:
+            # Many programs write it into the window itself, beside the field.
+            new, keeps = _lines(work) - lines, isinstance(meant, Control) and ahead.keeps(meant)
+            work.refused = keeps and len(new) <= _FEW and ahead.refuses(". ".join(new))
+        if work.refused:
+            work.next = ahead.after_a_refusal(work.listed, asked(), held)
+        elif said and len(work.listed) > 1:
+            work.next = ahead.after_a_question(asked())
+        else:
+            work.next = ahead.after_a_press(
+                work.listed, box.places.home, asked(), frozenset(work.pressed), asked_about()
+            )
+        if news == NOTHING_NEW:
+            work.next = f"{work.next} {ahead.PRESSED}"
         return Outcome(
             summary=f"Pressed “{brief(name, 60)}”",
             data={"window": work.home.title, "pressed": name, "news": news},
@@ -442,6 +484,9 @@ class WindowPress(_Change[PressParams]):
 
 
 # -- saving ----------------------------------------------------------------------------------------
+
+
+_NOT_SHOWN = "Nothing in the window shows whether it was saved"
 
 
 class SaveParams(Params):
@@ -457,7 +502,14 @@ class WindowSave(_Change[SaveParams]):
     params = SaveParams
 
     @staticmethod
-    def _file(params: SaveParams, box: Toolbox) -> Path | None:
+    def _named(params: SaveParams, work: Work, box: Toolbox) -> str:
+        """What the model calls the file. In “Notepad/monday” it takes the program for a folder."""
+        said = params.file.strip().strip("\"'“”")
+        folder, _, name = said.replace("\\", "/").partition("/")
+        is_the_program = fold(folder) == fold(called(work.home, box)) and not (box.places.home / folder).is_dir()
+        return name if is_the_program and name else said
+
+    def _file(self, params: SaveParams, box: Toolbox) -> Path | None:
         """Where it goes. Nothing is written over, so a name that is taken is refused, unless it is that of what is open."""
         work = at_work(box)
         pages = [number for number, one in enumerate(work.listed, start=1) if one.long]
@@ -468,9 +520,9 @@ class WindowSave(_Change[SaveParams]):
                 f"Your next call: window_write(field: {pages[0]}, lines: […])",
                 absent=True,
             )
-        if not params.file.strip():
+        if not (named := self._named(params, work, box)):
             return None
-        file, title = files.place(params.file, asked(), box), fold(work.home.title)
+        file, title = files.place(named, asked(), box), fold(work.home.title)
         if not file.parent.is_dir():
             raise ToolError(f"There is no folder {file.parent.name} there. Choose another folder, like Desktop.")
         if files.there(file) and fold(file.stem) not in title:
@@ -483,11 +535,10 @@ class WindowSave(_Change[SaveParams]):
             )
         return file
 
-    @staticmethod
-    def _is_its_name(params: SaveParams, work: Work) -> bool:
+    def _is_its_name(self, params: SaveParams, work: Work, box: Toolbox) -> bool:
         """Whether a small model gave the name that is in the title already: “monday”, or “monday - Notepad”."""
-        said = params.file.strip().strip("\"'“”")
-        return not re.search(r"[\\/]", said) and fold(Path(said).stem) in fold(work.home.title)
+        named = self._named(params, work, box)
+        return not re.search(r"[\\/]", named) and fold(Path(named).stem) in fold(work.home.title)
 
     def title(self, params: SaveParams, box: Toolbox, language: Language) -> str:
         app = called(at_work(box).home, box)
@@ -512,9 +563,9 @@ class WindowSave(_Change[SaveParams]):
         work, file = at_work(box), self._file(params, box)
         work.count()
         began, before, saved = time.time(), work.now, None
-        news = "Nothing in the window shows whether it was saved"
+        news = _NOT_SHOWN
         if not view.for_a_file(work.seen):
-            patience = FIRST_DIALOG if file and not self._is_its_name(params, work) else ANSWERS
+            patience = FIRST_DIALOG if file and not self._is_its_name(params, work, box) else ANSWERS
             await work.act(box, lambda window, _: box.hands.keys(window.id, "ctrl+s"), patience)
         if view.saves(work.seen):
             if file is None:
@@ -528,12 +579,14 @@ class WindowSave(_Change[SaveParams]):
         else:
             if before and work.now and before.title.startswith("*") and not work.now.title.startswith("*"):
                 news = "The window shows it as saved, under the name that it has"
-            if file and not self._is_its_name(params, work):
+            if file and not self._is_its_name(params, work, box):
                 saved = await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace)
                 if saved is None:
                     raise ToolError(f"There is no {file.name}. {news}.")
                 news = f"{saved} is there, {saved.stat().st_size} bytes"
         work.next = ahead.after_saving(asked())
+        if news == _NOT_SHOWN:
+            work.next = f"{work.next} {ahead.SAVED}"
         return Outcome(
             summary=f"Saved {saved.name}" if saved else "Pressed Ctrl + S",
             data={"window": work.home.title, "news": news, **({"path": str(saved)} if saved else {})},

@@ -104,7 +104,7 @@ def test_a_running_program_is_named_without_a_catalogue(nexus: Nexus, said: str,
     assert (goal.target.kind, goal.target.id) == (Kind.PROCESS, program)
 
 
-@pytest.mark.parametrize("said", ["what is open source?", "are you alive?", "is it going to rain?"])
+@pytest.mark.parametrize("said", ["what is open source?", "are you alive?", "is it going to be long?"])
 def test_a_question_is_not_taken_for_a_program(nexus: Nexus, said: str) -> None:
     assert [goal.verb for goal in Grammar(nexus.operator.catalogue()).read(said).goals] == ["ask"]
 

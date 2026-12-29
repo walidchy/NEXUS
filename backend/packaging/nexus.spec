@@ -6,7 +6,7 @@ import sys
 from importlib.util import find_spec
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 here = Path(SPECPATH)
 # The detectors of the voice are small files beside the code. Without them NEXUS cannot be called by voice.
@@ -22,6 +22,8 @@ hidden = [
     "keyring.backends.macOS",
     "keyring.backends.SecretService",
 ]
+# It asks for its own version when it is loaded, and that is written in these files.
+datas += copy_metadata("ical")
 for package in ("sherpa_onnx", "rapidocr"):
     found = collect_all(package)
     datas += found[0]

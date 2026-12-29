@@ -221,9 +221,94 @@ def test_after_a_page_was_written_comes_what_the_request_says(asked: str, end: s
     assert ahead.after_writing(TABBED, HOME, asked, folder, None).endswith(end)
 
 
+@pytest.mark.parametrize(
+    ("asked", "call"),
+    [
+        ("start a new empty note in Notepad", 'window_press(what: "ctrl+n")'),
+        ("commence une nouvelle note vide dans le bloc-notes", 'window_press(what: "ctrl+n")'),
+        ("open a blank page in Notepad", 'window_press(what: "ctrl+n")'),
+        ("7ell wahed note jdida f notepad", 'window_press(what: "ctrl+n")'),
+        ("write hello in a new note in Notepad", "window_write(field: 1, lines: […])"),
+        ("make a note in Notepad: call the plumber", "window_write(field: 1, lines: […])"),
+        ("prends une note dans le bloc-notes : appeler le plombier", "window_write(field: 1, lines: […])"),
+        ("note the number of the plumber in Notepad, 0612345678", "window_write(field: 1, lines: […])"),
+    ],
+)
+def test_a_new_page_is_opened_and_a_note_is_written(asked: str, call: str) -> None:
+    """Told to write where nothing was to be written, the model wrote nothing, and said that the new note is there."""
+    page = row(("document", "Text editor", {"long": True}), ("menuitem", "File", {"state": "closed"}))
+    assert ahead.after_a_look(page, HOME, asked, "Notepad").endswith(f"Your next call: {call}")
+
+
 def test_after_a_field_comes_the_next_one_and_then_the_button_that_keeps_it() -> None:
     told = ahead.after_writing(FORM, HOME, "ajoute Sara", "", None)
     assert told.endswith('Write what is still missing of it. When nothing is: window_press(what: "4. Ajouter")')
+
+
+def test_a_form_begins_with_its_first_field() -> None:
+    """Told to give “the number of a field”, the model wrote name and number into one, or said that it knows no number."""
+    told = ahead.after_a_look(FORM, HOME, "ajoute Hamza au 0677889900 dans la fenêtre Contacts")
+    assert told.endswith(
+        'Every field takes only its own part of it. Your next call: window_write(field: "1. Nom", lines: […])'
+    )
+
+
+def test_a_text_goes_on_the_page_and_not_into_the_list_of_fonts_above_it() -> None:
+    window = row(
+        ("edit", "Search (Alt+Q)"),
+        ("combobox", "Font", {"value": "Aptos"}),
+        ("combobox", "Font Size", {"value": "12"}),
+        ("document", "Page 1", {"long": True}),
+    )
+    told = ahead.after_a_look(window, HOME, "write a letter to the landlord in Writer")
+    assert told.endswith("Your next call: window_write(field: 4, lines: […])") and "Every field" not in told
+
+
+@pytest.mark.parametrize(
+    ("said", "refused"),
+    [
+        ("Le nom et le téléphone sont obligatoires.", True),
+        ("Veuillez saisir un numéro.", True),
+        ("Ce contact existe déjà.", True),
+        ("Please enter a name", True),
+        ("This number is not valid.", True),
+        ("Could not reach the server", True),
+        ("Le nom ne peut pas être vide.", True),
+        ("Le fichier n'a pas pu être enregistré.", True),
+        ("The file was not saved", True),
+        ("الاسم مطلوب", True),
+        ("Le contact a été ajouté.", False),
+        ("Your changes were saved.", False),
+        ("Sara Alami is in the list now.", False),
+        ("Done. No further action is required.", False),
+        ("Aucune autre action n'est requise.", False),
+        ("Everything is saved already.", False),
+    ],
+)
+def test_a_program_that_refuses_is_told_from_one_that_only_says_something(said: str, refused: bool) -> None:
+    assert ahead.refuses(said) is refused
+
+
+def test_what_a_program_asks_is_passed_on() -> None:
+    told = ahead.after_a_question("start a new empty note in Notepad")
+    assert "It is not done yet" in told and told.endswith("let the user choose.")
+
+
+def test_after_a_refusal_it_asks_for_what_the_user_has_not_said() -> None:
+    message, asked = row(("button", "OK")), "ajoute Hamza dans Contacts"
+    with_a_number = "ajoute Hamza, 06 77 88 99 00, dans Contacts"
+    assert ahead.after_a_refusal(message, asked, "Hamza").endswith("Ask the user for that.")
+    assert ahead.after_a_refusal(message, with_a_number, "Hamza").endswith('window_press(what: "1. OK")')
+    assert "the number of the one that is empty" in ahead.after_a_refusal(FORM, with_a_number, "")
+    held = "Hamza 0677889900"
+    assert ahead.after_a_refusal(message, with_a_number, held).endswith("Ask the user for that.")
+
+
+def test_the_language_is_named_where_an_answer_comes_next() -> None:
+    call = 'It is written, and not kept yet. When nothing is missing: window_press(what: "4. Ajouter")'
+    assert ahead.in_its_language("Say that it is done.", "French") == "Say that it is done. Answer in French."
+    assert ahead.in_its_language("Say that it is done.", "English") == "Say that it is done."
+    assert ahead.in_its_language(call, "French") == call
 
 
 def test_a_button_that_opens_a_tab_keeps_nothing() -> None:
@@ -324,6 +409,33 @@ def test_an_option_may_have_its_name_in_another_language() -> None:
     off = [*FRENCH[:3], control("button", FRENCH[3].name, 3, state="off"), *FRENCH[4:]]
     pressed = frozenset({"Paramètres", FRENCH[3].name})
     assert ahead.after_a_press(off, HOME, asked, pressed, "Notepad").endswith("4 is off now. Say that it is done.")
+
+
+def test_two_options_in_one_request_are_both_turned() -> None:
+    asked = "turn off autocorrect and spell check in the settings of Notepad"
+    switches = {"Word wrap": "on", "Spell check": "on", "Autocorrect": "on"}
+    pressed: set[str] = set()
+    told = []
+    for _ in range(3):
+        listed = [control("button", name, at, state=state) for at, (name, state) in enumerate(switches.items())]
+        told.append(ahead.after_a_press(listed, HOME, asked, frozenset(pressed), "Notepad").split("”. ")[-1])
+        if named := re.search(r"\d\. ([\w ]+)\"", told[-1]):
+            pressed.add(named[1])
+            switches[named[1]] = "off"
+    assert told == [
+        'Your next call: window_press(what: "2. Spell check")',
+        'Your next call: window_press(what: "3. Autocorrect")',
+        "2 is off now. Say that it is done.",
+    ]
+
+
+def test_a_question_about_an_option_turns_nothing() -> None:
+    asked = "Is the spelling check on in the options of Paper?"
+    menus = row(("document", "Letter", {"long": True}), ("menuitem", "Tools", {"state": "closed"}))
+    assert ahead.after_a_look(menus, HOME, asked, "Paper").endswith('Your next call: window_press(what: "2. Tools")')
+    assert ahead.after_a_press(WRITING, HOME, asked, frozenset({"Tools"}), "Paper").endswith(
+        "3 is off. Answer from that."
+    )
 
 
 def test_turning_something_off_ends_when_it_is_off() -> None:
@@ -595,6 +707,13 @@ def test_the_line_says_once_what_it_says(with_notepad: Nexus, hands: FakeHands) 
     assert first and beside(turn) == first
     assert beside({"role": "user", "content": "The task is not done. Put it right."}) == ""
     assert (beside.asked, beside.program) == ("open Notepad and write hello", "Notepad")
+
+
+def test_the_language_of_the_answer_is_the_one_that_the_model_was_told(with_notepad: Nexus) -> None:
+    beside = Beside(with_notepad.box)
+    manner = "Answer in simple French, in one or two short sentences that will be read aloud."
+    beside({"role": "user", "content": f"{manner} {FIRST}\n\nopen Notepad and write hello"})
+    assert beside.language == "simple French"
 
 
 @pytest.mark.parametrize("name", ["bloc-notes", "lbloc-notes", "Notepad"])

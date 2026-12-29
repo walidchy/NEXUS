@@ -213,6 +213,11 @@ _TO_LOOK_AT = frozenset(
 )
 
 
+def to_look_at(path: Path) -> bool:
+    """Whether a file only shows something when it is opened. Any other could be a program."""
+    return path.is_file() and path.suffix.casefold() in _TO_LOOK_AT
+
+
 class FilesOpen(FolderOpen):
     """The same for a file: what can only be looked at opens in its own program."""
 
@@ -223,11 +228,15 @@ class FilesOpen(FolderOpen):
     )
     offered = True
 
+    def title(self, params: FolderParams, box: Toolbox, language: Language) -> str:
+        known = box.places.known(params.path)
+        return say(self.name, language, name=known.name if known else Path(params.path).name or params.path)
+
     async def run(self, params: FolderParams, box: Toolbox) -> Outcome:
         path = box.places.locate(params.path)
         if not path.is_file():
             return await super().run(params, box)
-        if path.suffix.casefold() not in _TO_LOOK_AT:
+        if not to_look_at(path):
             raise ToolError(
                 f"{path.name} is not something to look at, so NEXUS does not open it. Show its folder with this tool, "
                 "and the user decides."

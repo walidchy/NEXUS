@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from nexus.phone import door as door_module
+from nexus.phone.link import May
 from nexus.phone.pairing import digits
 from nexus.security.policy import AtTheDesk, Mismatch
 from tests.fakes import FakePhone
@@ -29,7 +30,7 @@ class Visit:
             transport=httpx.ASGITransport(app=self.app, client=("127.0.0.1", 40001)), base_url=f"https://{HOST}"
         )
 
-    async def pair(self, phone: FakePhone, yes: bool = True, orders: bool = False) -> httpx.Response:
+    async def pair(self, phone: FakePhone, yes: bool = True, may: tuple[May, ...] = ()) -> httpx.Response:
         """What the page does, step by step, with the click at the desk in the middle."""
         link = self.desk.link
         link.open_pairing()
@@ -39,7 +40,7 @@ class Visit:
         phone.door = asked.json()["door"]
         waiting = {"waiting": asked.json()["waiting"]}
         assert (await self.client.post("/pair/wait", json=waiting)).json() == {"state": "waiting"}
-        link.answer(yes, orders)
+        link.answer(yes, may)
         answer = await self.client.post("/pair/wait", json=waiting)
         if yes:
             phone.id = answer.json()["phone"]
@@ -59,8 +60,7 @@ async def visit() -> AsyncIterator[Visit]:
     found = Visit(desk)
     yield found
     await found.client.aclose()
-    await desk.link.close()
-    desk.database.close()
+    await desk.close()
 
 
 @pytest.fixture
@@ -74,7 +74,7 @@ async def phone(visit: Visit) -> FakePhone:
 async def giving(visit: Visit) -> FakePhone:
     """A phone that may give orders."""
     found = FakePhone()
-    assert (await visit.pair(found, orders=True)).json()["state"] == "paired"
+    assert (await visit.pair(found, may=("order",))).json()["state"] == "paired"
     return found
 
 
@@ -87,6 +87,8 @@ async def giving(visit: Visit) -> FakePhone:
         ("/", "text/html; charset=utf-8"),
         ("/app.js", "text/javascript; charset=utf-8"),
         ("/core.js", "text/javascript; charset=utf-8"),
+        ("/talk.js", "text/javascript; charset=utf-8"),
+        ("/ear.js", "text/javascript; charset=utf-8"),
         ("/app.css", "text/css; charset=utf-8"),
         ("/manifest.webmanifest", "application/manifest+json"),
         ("/icon.svg", "image/svg+xml"),
@@ -107,16 +109,17 @@ async def test_the_page_is_served_with_strict_headers(visit: Visit, path: str, k
 
 
 async def test_the_page_says_nothing_about_the_computer_or_its_user(visit: Visit) -> None:
-    for path in ("/", "/app.js", "/core.js", "/app.css", "/manifest.webmanifest"):
+    for path in ("/", "/app.js", "/core.js", "/talk.js", "/app.css", "/manifest.webmanifest"):
         body = (await visit.client.get(path)).text
         assert "DESKTOP-Walid" not in body and visit.desk.link.door not in body
 
 
 async def test_the_page_has_no_code_in_it_that_the_policy_would_have_to_allow(visit: Visit) -> None:
     page = (await visit.client.get("/")).text
-    assert '<script src="/core.js" defer></script>\n<script src="/app.js" defer></script>' in page
-    assert page.count("<script") == 2 and "onclick" not in page and "style=" not in page and "<style" not in page
-    script = (await visit.client.get("/app.js")).text + (await visit.client.get("/core.js")).text
+    names = ("core", "talk", "app")
+    assert "\n".join(f'<script src="/{name}.js" defer></script>' for name in names) in page
+    assert page.count("<script") == 3 and "onclick" not in page and "style=" not in page and "<style" not in page
+    script = "".join([(await visit.client.get(f"/{name}.js")).text for name in (*names, "ear")])
     assert "innerHTML" not in script and "eval(" not in script and "document.write" not in script
     assert "extractable: false" in script or ", false, ['sign']" in script
 
@@ -739,10 +742,10 @@ async def test_what_cannot_be_answered_is_said_in_one_word(visit: Visit, giving:
 async def test_the_desk_says_what_a_phone_may_do_while_it_watches(visit: Visit, phone: FakePhone) -> None:
     watching = Watching(visit, phone)
     assert json.loads(await watching.line())["orders"] is False
-    assert visit.desk.link.allow(phone.id, True)
+    assert visit.desk.link.allow(phone.id, ["order"])
     assert json.loads(await watching.line()) == {"orders": True}
     assert (await visit.send(phone, "/order", ORDER)).status_code == 200
-    assert visit.desk.link.allow(phone.id, False)
+    assert visit.desk.link.allow(phone.id, [])
     assert json.loads(await watching.line()) == {"orders": False}
     assert (await visit.send(phone, "/order", ORDER)).status_code == 403
     await watching.leave()

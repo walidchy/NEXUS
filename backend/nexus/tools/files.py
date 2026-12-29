@@ -126,6 +126,21 @@ def _within(box: Toolbox, *paths: Path) -> str:
     return str(*grounds) if len(grounds) == 1 and box.places.home not in grounds else ""
 
 
+def the_file(box: Toolbox, said: str) -> Path:
+    """The file that is meant, also when only its name was said and there is exactly one such file."""
+    path = box.places.locate(said)
+    if not path.exists() and len(near := [found for found in box.places.named(said) if found.is_file()]) == 1:
+        path = near[0]
+    if not path.is_file():
+        raise ToolError(f"{path} is a folder. Use files.list.") if path.is_dir() else _missing(box, said, path)
+    return path
+
+
+def looked_at(box: Toolbox, said: str) -> Scope:
+    """What is touched when a file is only read."""
+    return _scope(box, said, change=False)
+
+
 def _downloaded(box: Toolbox, path: Path) -> bool:
     """Whether a file came from outside: it lies where the browser puts what it fetches."""
     downloads = box.places.home / "Downloads"
@@ -849,7 +864,7 @@ class FilesRead(Tool[ReadParams]):
         return say(self.name, language, name=Path(params.path).name)
 
     def scope(self, params: ReadParams, box: Toolbox) -> Scope:
-        return _scope(box, params.path, change=False)
+        return looked_at(box, params.path)
 
     @staticmethod
     def _text(path: Path) -> str:
@@ -872,17 +887,7 @@ class FilesRead(Tool[ReadParams]):
         return raw.decode("utf-8-sig", errors="replace")
 
     async def run(self, params: ReadParams, box: Toolbox) -> Outcome:
-        path = box.places.locate(params.path)
-        if (
-            not path.exists()
-            and len(near := [found for found in box.places.named(params.path) if found.is_file()]) == 1
-        ):
-            # "notes.txt", said without its folder, when there is exactly one such file.
-            path = near[0]
-        if not path.is_file():
-            raise (
-                ToolError(f"{path} is a folder. Use files.list.") if path.is_dir() else _missing(box, params.path, path)
-            )
+        path = the_file(box, params.path)
         try:
             lines = (await asyncio.to_thread(self._text, path)).splitlines()
         except OSError as error:
