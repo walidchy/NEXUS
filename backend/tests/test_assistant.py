@@ -1539,7 +1539,7 @@ async def test_what_sounds_like_a_call_in_the_middle_of_a_sentence_is_read_first
     assert room.mode is Mode.SLEEPING and room.engine.next == [read], "the name may not be over yet"
     await room.hear(0, 0, 0)
     await room.settle()
-    assert room.engine.next == []
+    assert room.engine.next == [] and room.engine.named[0] == "Jarvis", "and it is told what the detector heard"
     assert (room.mode is not Mode.SLEEPING) is wakes
 
 
