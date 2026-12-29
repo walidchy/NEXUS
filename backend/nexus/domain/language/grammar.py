@@ -58,6 +58,28 @@ _TAKES_REST = {Verb.REMEMBER, Verb.FORGET, Verb.RECALL, Verb.REMIND, Verb.ASK, V
 _DICTATED = {Verb.SEARCH, Verb.FIND, Verb.PLAY, Verb.CREATE}
 _BELONGS = frozenset({"of", "for", "de", "du", "pour", "dyal", "in", "dans", "l", "f"})
 _ON = frozenset(["on", "in", "sur", "dans", "f", "fi", "3la", "at", "with", "using", "via", "avec", "b"])
+# With these a place is said, and with those what is to be written there.
+_WHERE = frozenset(["in", "inside", "on", "dans", "sur", "f", "fi"])
+_WRITES = frozenset(
+    [
+        *(
+            "write",
+            "type",
+            "add",
+            "put",
+            "enter",
+            "fill",
+            "draft",
+            "note",
+            "ecris",
+            "ecrire",
+            "ecrivez",
+            "tape",
+            "saisis",
+        ),
+        *("ajoute", "ajouter", "rajoute", "mets", "remplis", "redige", "kteb", "ktb", "zid"),
+    ]
+)
 _WEB = tuple(
     keys(phrase)
     for phrase in (
@@ -519,6 +541,9 @@ class Grammar:
         after = self._verb_after_name(text, clause, source, recent)
         if after:
             return after
+        if said and said[0] in _WHERE and _WRITES & set(said):
+            # “In Notepad, write a list”, « dans le bloc-notes, écris bonjour »: a place, and then something for a model.
+            return _Read.why(source, "no_action")
         if self.catalogue.context.asked or (_tells_of_himself(clause.whole) and not clause.frame.wants):
             return _Read.why(source, "no_action")
         if len(said) == 1 and (written := self.things.written(said, [word.text for word in clause.body])):
