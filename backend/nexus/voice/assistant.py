@@ -1646,7 +1646,11 @@ class Assistant:
 
     def _in_pieces(self, text: str, language: str, first: bool) -> list[tuple[str, int]]:
         """What is made at a time. Nobody hears anything before the first piece is there, so where the voice is slow that is a
-        short one. When a sentence such as “Done.” is there as sound already, it is heard while the rest is made."""
+        short one. When a sentence such as “Done.” is there as sound already, it is heard while the rest is made. What was made
+        ahead, a greeting, is taken as it was cut then."""
+        usual = pieces(text)
+        if first and usual and self._engine.ready(usual[0][0], language):
+            return usual
         pace = self._engine.pace
         room = _FIRST if pace is None or pace < 0.3 else _FIRST * 2 // 3 if pace < 0.6 else _FIRST // 2
         if not first:

@@ -1285,6 +1285,17 @@ async def test_a_slow_voice_begins_with_less(room: Room, pace: float | None, fir
     assert room.engine.spoken[0] == first
 
 
+async def test_a_slow_voice_greets_with_what_was_made_ahead(room: Room) -> None:
+    """Cut into shorter pieces, none of the greeting was there as sound, and all of it was made while somebody waited."""
+    await awake(room)
+    greeting = "Good evening, Walid. NEXUS is ready."
+    await room.engine.prepare(greeting, "en")
+    room.engine.pace = 0.7
+    room.engine.spoken.clear()
+    await room.assistant._speak(greeting, Language.ENGLISH)
+    assert room.engine.spoken == [greeting]
+
+
 async def test_the_files_are_read_through_once_when_the_computer_has_started(
     room: Room, monkeypatch: pytest.MonkeyPatch
 ) -> None:
