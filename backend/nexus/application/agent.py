@@ -26,6 +26,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,8 +34,9 @@ from typing import Any
 from pydantic import ValidationError
 from rapidfuzz import fuzz
 
-from nexus.application import instructions
+from nexus.application import instructions, letters
 from nexus.application.bus import Bus
+from nexus.application.day import NotConnected
 from nexus.application.instructions import A_SENTENCE, FIRST, IN_FRENCH, SAY_IT, in_darija
 from nexus.application.planner import Planner
 from nexus.application.runner import Runner
@@ -56,6 +58,7 @@ from nexus.domain.language.days import counted
 from nexus.domain.language.text import aloud, complete, fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import SATISFIED, Plan, PlanState, Risk, Step, StepState
+from nexus.infrastructure.mailbox import MailboxError
 from nexus.providers import Mind, ModelError
 from nexus.providers.base import (
     Call,
@@ -347,7 +350,7 @@ class Agent:
                 told.nothing, told.text = claims, text
                 return
             if small:
-                calls = [await self._without_pandas(call) for call in calls]
+                calls = [await self._about_somebody(await self._without_pandas(call), plan.request) for call in calls]
             work.append({"role": "assistant", "content": text, "calls": calls})
             for call in calls:
                 told.calls += 1
@@ -585,6 +588,8 @@ class Agent:
                 # A real model gave a script of twenty lines to the shell, and read that `if` is a syntax error.
                 folder = self._box.places.locate(str(arguments.get("folder") or "~"))
                 name, arguments = "code.run", {"code": f"import os\nos.chdir({str(folder)!r})\n{code}"}
+            if name == "mail.send":
+                arguments = await letters.addressed(self._box.day, arguments, plan.request)
             arguments = _what_was_quoted(name, arguments, plan.request)
             if (
                 name == "files.write"
@@ -597,7 +602,7 @@ class Agent:
             step = await asyncio.to_thread(
                 self._planner.step, plan, f"s{len(plan.steps) + 1}", name, arguments, [], frozenset(), read
             )
-        except (ToolError, Forbidden, ValidationError) as error:
+        except (ToolError, Forbidden, ValidationError, NotConnected, MailboxError) as error:
             return None, f"FAILED: {_first_line(error)}"
         await self._runner.perform(plan, step)
         return step, result_of(step)
@@ -611,6 +616,14 @@ class Agent:
         code = str(call["arguments"].get("code", "")) if call["name"] == "code.run" and "unread" not in call else ""
         table = await table_it_cannot_read(code, self._box) if code else ""
         return {**call, "name": "files.read", "arguments": {"path": table}} if table else call
+
+    async def _about_somebody(self, call: Call, request: str) -> Call:
+        """A look for new e-mails, where the user asked about those of somebody, looks for theirs."""
+        if call["name"] != "mail.look" or "unread" in call:
+            return call
+        with suppress(NotConnected, MailboxError):
+            call = {**call, "arguments": await letters.about_somebody(self._box.day, call["arguments"], request)}
+        return call
 
     def _placed(self, plan: Plan, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """The same request, with the place of a file that was named without one.

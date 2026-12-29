@@ -31,8 +31,9 @@ class Desk:
         said = self.nexus.conversations.messages(reply.conversation)[-1]
         return plan, said["text"]
 
-    async def begin(self, text: str) -> str:
-        reply = await self.nexus.operator.submit(text)
+    async def begin(self, text: str, go_on: bool = False) -> str:
+        reply = await self.nexus.operator.submit(text, self.chat if go_on else None)
+        self.chat = reply.conversation
         assert reply.plan is not None
         return str(reply.plan["id"])
 
