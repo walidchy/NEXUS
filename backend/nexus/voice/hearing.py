@@ -92,8 +92,8 @@ class Parakeet:
 
 # English words of the trade, as they are written when they are said with a French accent.
 _ACCENT = re.compile(r"(?i)\bfront(?:ant|an|on|and)s?\b")
-# “Stop”, said alone, is sometimes written as in Russian, where the word is the same.
-_STOP = re.compile(r"(?i)\bст[оа][пб]\b")
+# “Stop”, said alone, is sometimes written as in Russian, where the word is the same, and without its end when that was soft.
+_STOP = re.compile(r"(?i)\bст(?:[оа][пб]|о)\b")
 # What this one writes when it hears breathing or music.
 _NOISE = re.compile(
     r"(?i)^\W*(?:thank you(?: for watching)?|thanks for watching|you|bye|okay|oh|hm+|merci d'avoir regardé.*|\[.*\]|\(.*\)|♪.*)\W*$"

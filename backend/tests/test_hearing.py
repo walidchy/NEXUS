@@ -12,6 +12,7 @@ import time
 import wave
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -22,6 +23,7 @@ from nexus.application.bus import Bus
 from nexus.bootstrap import Nexus
 from nexus.infrastructure.downloads import PACKS, PARTS, Downloads
 from nexus.voice.engine import RATE, VoiceError, after_wake_word, is_call
+from nexus.voice.hearing import Parakeet
 
 ENGINE = """#!{python}
 import http.server, json, os, sys
@@ -207,6 +209,23 @@ def test_the_pack_holds_all_it_takes_to_hear_darija(tmp_path: Path) -> None:
 )
 def test_the_name_is_known_the_way_this_hearing_writes_it(heard: str, order: str, called: str) -> None:
     assert after_wake_word(heard) == (order, called)
+
+
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        ("Стоп.", "Stop."),
+        ("сто", "Stop"),  # over the voice of NEXUS its end is lost now and then
+        ("Stop it.", "Stop it."),
+        ("Restart the fronton.", "Restart the frontend."),
+        ("Hm.", ""),
+    ],
+)
+def test_what_the_other_hearing_writes_is_put_right(tmp_path: Path, written: str, read: str) -> None:
+    hearing, sound = Parakeet(Downloads(tmp_path, Bus())), np.zeros(RATE, np.float32)
+    stream = SimpleNamespace(accept_waveform=lambda rate, samples: None, result=SimpleNamespace(text=written))
+    hearing._recogniser = SimpleNamespace(create_stream=lambda names: stream, decode_stream=lambda stream: None)
+    assert hearing.read(sound, "") == read
 
 
 @pytest.mark.parametrize(
