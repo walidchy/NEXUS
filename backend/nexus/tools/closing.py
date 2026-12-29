@@ -152,6 +152,7 @@ class AppClose(Tool[CloseParams]):
             window = await asyncio.to_thread(_page_of, where, box) or await self._brought_forward(where, box)
             if window is None:
                 raise ToolError(f"{where.name} is not open.")
+            await asyncio.to_thread(box.hands.show, window.id, "focus")  # it may lie small at the bottom of the screen
             await asyncio.to_thread(box.hands.keys, window.id, "ctrl+w")
             open_still, until = True, time.monotonic() + _PATIENCE
             while open_still and time.monotonic() < until:

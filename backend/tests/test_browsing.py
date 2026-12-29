@@ -10,6 +10,7 @@ from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.instant import plain
 from nexus.domain.language.types import Kind, Verb
 from nexus.infrastructure.hands import Control, Window
+from nexus.infrastructure.hosts import Application
 from nexus.tools.pages import is_browser, site_of
 from tests.desk import Desk, states
 from tests.fakes import FakeHands
@@ -256,6 +257,15 @@ async def test_the_search_bar_is_that_of_the_page_in_front(desk: Desk, app: str,
     assert desk.host.opened == [opened] and desk.hands.done == [] and desk.model.asked == []
 
 
+async def test_what_is_found_comes_in_the_browser_that_is_in_front(desk: Desk) -> None:
+    """Another one may be the browser that Windows uses for everything."""
+    edge = Application("microsoft edge", "Microsoft Edge", "msedge", "msedge.exe")
+    desk.nexus.box.applications[:] = [*desk.host.applications(), edge]
+    desk.hands.open = [Window(3, "Home - YouTube - Microsoft Edge", "msedge"), *desk.hands.open]
+    await desk.ask("type lofi in the search bar")
+    assert desk.host.browsers == ["Microsoft Edge"]
+
+
 async def test_the_field_of_another_program_is_written_into_when_that_is_allowed(desk: Desk) -> None:
     desk.nexus.settings.update({"desktop_control": True})
     desk.hands.open = [Window(3, "Downloads - File Explorer", "explorer")]
@@ -305,7 +315,7 @@ async def test_a_page_behind_another_one_is_found_by_its_tab(desk: Desk) -> None
     hands = desk.nexus.box.hands = Browser(["Inbox - Gmail", "News", "lofi - YouTube"])
     await desk.ask("سد يوتيوب")
     assert hands.pages == [["Inbox - Gmail", "News"]]
-    assert hands.done == [("press", "lofi - YouTube - Audio playing"), ("keys", "ctrl+w")]
+    assert hands.done == [("press", "lofi - YouTube - Audio playing"), ("focus", "0"), ("keys", "ctrl+w")]
 
 
 async def test_a_page_that_is_not_open_is_said_to_be_so(desk: Desk) -> None:
