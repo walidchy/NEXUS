@@ -45,6 +45,10 @@ class Parakeet:
 
     pack: ClassVar[str] = "ears"
     called: ClassVar[str] = "Parakeet"
+    # Its two names, in the pieces it writes them in, and how much sooner it writes them when it is told to expect them.
+    # What an Arabic accent makes of “Hey Jarvis” is “Hi jar fees” otherwise. In 500 sentences in which nobody said a
+    # name, it wrote none, at 5 as at 3.
+    _NAMES, _SOONER = "▁J ar vis/▁Ne x us", 4.0
 
     def __init__(self, downloads: Downloads) -> None:
         self._downloads = downloads
@@ -67,11 +71,16 @@ class Parakeet:
             tokens=str(folder / "tokens.txt"),
             num_threads=2,
             model_type="nemo_transducer",
+            # It keeps four readings of a sentence until its end. Only so can it be told what to expect.
+            decoding_method="modified_beam_search",
+            max_active_paths=4,
+            hotwords_score=self._SOONER,
+            modeling_unit="",
         )
 
     def read(self, samples: np.ndarray, name: str) -> str:
         self.load()
-        stream = self._recogniser.create_stream()
+        stream = self._recogniser.create_stream(self._NAMES)
         stream.accept_waveform(RATE, np.concatenate([samples, np.zeros(RATE // 2, np.float32)]))  # room for the end
         self._recogniser.decode_stream(stream)
         text = " ".join(_STOP.sub("Stop", _ACCENT.sub("frontend", stream.result.text)).split())
@@ -83,8 +92,8 @@ class Parakeet:
 
 # English words of the trade, as they are written when they are said with a French accent.
 _ACCENT = re.compile(r"(?i)\bfront(?:ant|an|on|and)s?\b")
-# “Stop”, said alone, is sometimes written as in Russian, where the word is the same.
-_STOP = re.compile(r"(?i)\bст[оа][пб]\b")
+# “Stop”, said alone, is sometimes written as in Russian, where the word is the same, and without its end when that was soft.
+_STOP = re.compile(r"(?i)\bст(?:[оа][пб]|о)\b")
 # What this one writes when it hears breathing or music.
 _NOISE = re.compile(
     r"(?i)^\W*(?:thank you(?: for watching)?|thanks for watching|you|bye|okay|oh|hm+|merci d'avoir regardé.*|\[.*\]|\(.*\)|♪.*)\W*$"

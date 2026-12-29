@@ -100,7 +100,10 @@ _TAPER = np.pad(np.hanning(401)[:-1], (_FRAME - 400) // 2)
 
 @dataclass(frozen=True, slots=True)
 class Head:
-    """Says how much a look resembles each phrase it was trained for, from 0 to 1."""
+    """Says how much a look resembles each phrase it was trained for, from 0 to 1.
+
+    It may be several that learned apart from each other, one behind the other in each table. Then it is their mean: what
+    only one of them takes for a call is rarely one."""
 
     names: tuple[str, ...]
     mean: Array
@@ -113,7 +116,8 @@ class Head:
         for weights, bias in self.layers[:-1]:
             value = np.maximum(value @ weights + bias, 0)
         weights, bias = self.layers[-1]
-        return np.asarray(1 / (1 + np.exp(-np.clip(value @ weights + bias, -30, 30))), np.float32)
+        told = 1 / (1 + np.exp(-np.clip(value @ weights + bias, -30, 30)))
+        return np.asarray(told if told.ndim == 2 else told.mean(axis=0), np.float32)
 
     def save(self, path: Path) -> None:
         parts = {
@@ -144,6 +148,10 @@ class Heard:
     score: float
     sure: bool = True
     """Below the score that wakes NEXUS at once. What was said has to be read before it counts."""
+    known: bool = False
+    """There is more to it than its sound: it is read however often there was something to read."""
+    early: bool = False
+    """The detector was sure before the name was over, and it is read all the same. That has to wait for the end."""
 
 
 class Listener:
@@ -151,8 +159,9 @@ class Listener:
 
     # A phrase shows in several looks in a row. A door or a cough rarely does.
     _LOOKS, _NEEDED, _REST = 4, 2, 20
-    # What may have been a phrase is given a quarter of a second to become one, and then rests for a shorter time.
-    _WAIT, _PERHAPS_REST = 3, 10
+    # What may have been a phrase is given 0.4 seconds to become one, and then rests for a shorter time. With less, one clear
+    # call in ten was told as a doubtful one, because its beginning had been.
+    _WAIT, _PERHAPS_REST = 5, 10
 
     def __init__(
         self, ears: Ears, heads: list[Head], thresholds: dict[str, float], perhaps: dict[str, float] | None = None
@@ -198,9 +207,12 @@ class Listener:
             return None
         if heard := self._best(self._thresholds, True):
             return self._told(heard, self._REST)
+        doubtful = self._best(self._perhaps, False)
         if self._near is None:
-            self._near, self._waiting = self._best(self._perhaps, False), self._WAIT
+            self._near, self._waiting = doubtful, self._WAIT
             return None
+        if doubtful and doubtful.score > self._near.score:
+            self._near = doubtful
         self._waiting -= 1
         return None if self._waiting else self._told(self._near, self._PERHAPS_REST)
 

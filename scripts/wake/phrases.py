@@ -182,6 +182,25 @@ C'est unique, j'avoue.|Quel service !|Un trafic arrivé hier.|Une clinique à F�
     }
 }
 
+# What is read aloud once, so that NEXUS knows a voice (`nexus.voice.owner`). The Arabic voices need Arabic letters.
+READ = {
+    "read_1": {
+        "en": ["Hey Jarvis, what is the weather like today?"],
+        "fr": ["Hey Jarvisse, quel temps fait-il aujourd'hui ?"],
+        "ar": ["هاي جارفيس، كيداير الجو اليوم؟"],
+    },
+    "read_2": {
+        "en": ["Wake up Jarvis, open my downloads folder."],
+        "fr": ["Wake up Jarvisse, ouvre mon dossier de téléchargements."],
+        "ar": ["فيق جارفيس، حل ليا الدوسي ديال التيليشارجمون."],
+    },
+    "read_3": {
+        "en": ["Hey Jarvis, remind me to call my brother tonight."],
+        "fr": ["Hey Jarvisse, rappelle-moi d'appeler mon frère ce soir."],
+        "ar": ["هاي جارفيس، فكرني نعيط لخويا هاد الليل."],
+    },
+}
+
 # What NEXUS says while somebody speaks over it: answers as a model writes them, in the three languages of its voice.
 ANSWERS: dict[str, list[str]] = {
     "en": """Your computer is using eleven gigabytes of memory out of sixteen. Chrome takes the largest part, with four gigabytes, and Visual Studio Code comes second. Nothing looks unusual.

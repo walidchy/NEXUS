@@ -21,6 +21,7 @@ import os
 import re
 import time
 from collections.abc import AsyncIterator, Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -90,8 +91,9 @@ class Room:
         """The person's sentences, in a voice that is not the one NEXUS speaks with.
 
         The voice that plays the person swallows a word now and then: one time in ten “Switch to French” comes
-        out as “Switch”. A sentence is made again until the hearing writes it as it was meant, so that what is
-        tried in this room is NEXUS, and not the diction of the one who speaks to it.
+        out as “Switch”, and three times in twenty “my RAM” as “my wrath”. A sentence is made again until the
+        hearing writes it as it was meant, by itself and as it sounds in this room, so that what is tried here is
+        NEXUS, and not the diction of the one who speaks to it.
         """
         voice = self.nexus.voice
         own = self.nexus.settings.current.voice.speaker
@@ -106,11 +108,12 @@ class Room:
                 quiet = quiet[loud[0] : loud[-1] + 1]
                 self.lines[line] = quiet / loudness(quiet) * PERSON
                 still = np.zeros(RATE // 2, np.float32)
-                heard = await voice.transcribe(np.concatenate([still, self.lines[line], still]))
-                if words(heard.text) == words(line):
+                alone = np.concatenate([still, self.lines[line], still])
+                heard = [(await voice.transcribe(sound)).text for sound in (alone, self.air.heard(alone))]
+                if all(words(text) == words(line) for text in heard):
                     break
             else:
-                pytest.fail(f"The voice that plays the person never said “{line}” clearly: “{heard.text}”")
+                pytest.fail(f"The voice that plays the person never said “{line}” clearly: “{heard}”")
         voice._sounds.clear()
         self.nexus.settings.update({"voice": {"speaker": own}})
         # What reading these sentences left in memory is given back: NEXUS starts as it does on a real morning.
@@ -503,17 +506,35 @@ def before_word(nexus: Nexus, line: Wave, word: str) -> tuple[Wave, Wave]:
     pytest.fail(f"“{word}” was not found in “{written}”")
 
 
+async def in_two(room: Room, line: str, word: str, pause: float) -> tuple[Wave, Wave]:
+    """After a normal start, a sentence with a pause before one of its words. It is made again until the hearing writes it as
+    it was meant with that pause as well."""
+    assistant = room.nexus.assistant
+    await made_ahead(room)
+    still = np.zeros(RATE // 2, np.float32)
+    for _ in range(8):
+        first, second = before_word(room.nexus, room.lines[line], word)
+        sound = np.concatenate([still, first, np.zeros(int(pause * RATE), np.float32), second, still])
+        heard = await room.nexus.voice.transcribe(room.air.heard(sound))
+        if words(heard.text) == words(line):
+            return first, second
+        await room.learn(line)
+        assistant._made = ()
+        assistant._make_ready()  # what was made before went with the sentences
+        await made_ahead(room)
+    pytest.fail(f"The voice that plays the person never said “{line}” clearly with a pause in it: “{heard.text}”")
+
+
 async def test_who_looks_for_a_word_is_not_cut_off_and_is_heard_while_it_works(
     room: Room, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """With 0.7 a pause of 0.6 s ended a sentence, and while NEXUS worked it heard nothing but its name."""
-    await made_ahead(room)
+    pause = 1.0
+    first, second = await in_two(room, "What is consuming my RAM?", "my", pause)
     room.say("Hey Jarvis.")
     await room.until("greeting", lambda: room.view.mode is Mode.SPEAKING, 8)
     await room.rests()
 
-    first, second = before_word(room.nexus, room.lines["What is consuming my RAM?"], "my")
-    pause = 1.0
     begin = room.air.at + int(0.1 * RATE)
     room.air.add(room.air.person, first, begin)
     room.air.add(room.air.person, second, begin + len(first) + int(pause * RATE))
@@ -554,3 +575,53 @@ async def test_a_word_said_in_one_breath_with_the_name_is_obeyed(room: Room) -> 
     await room.until("speaking louder", lambda: room.nexus.settings.current.voice.volume > before, 20)
     await room.rests()
     assert "louder" in room.said[-1]
+
+
+async def test_it_learns_a_voice_from_three_sentences_and_forgets_it(
+    room: Room, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With the real network that compares voices, which NEXUS fetches when somebody asks for the lesson."""
+    assistant, owner = room.nexus.assistant, room.nexus.voice.owner
+    if not room.nexus.downloads.has("voice-print"):
+        pytest.skip("The network that compares voices is not in this folder")
+    sentences = owner.sentences("en")
+    await room.learn(*sentences)
+    await room.until(
+        "resting with the microphone open", lambda: room.view.mode is Mode.SLEEPING and room.view.microphone
+    )
+
+    def asks_for(step: int) -> bool:
+        lesson = room.view.lesson
+        return lesson is not None and lesson.step == step and lesson.state == "listening"
+
+    await assistant.learn()
+    for step, sentence in enumerate(sentences, 1):
+        await room.until(f"asking for sentence {step}", partial(asks_for, step), 30)
+        assert room.view.lesson and room.view.lesson.sentence == sentence
+        await asyncio.sleep(0.4)
+        room.say(sentence)
+    await room.until("knowing the voice", lambda: room.view.knows_you and room.view.lesson is None, 30)
+    assert not room.view.problem
+    assert all(mode == "sleeping" for mode, _ in room.modes), (
+        "what is read aloud wakes nothing, although a call is in it"
+    )
+    assert owner._file.is_file()
+
+    # A call is compared with what was learned, and this one is by the same person.
+    await asyncio.sleep(1.0)
+    room.say("Hey Jarvis.")
+    await room.until("waking to its owner", lambda: room.view.mode in AWAKE, 8)
+    file = assistant._recorder.file
+    assert file is not None
+    lines = [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()]
+    like = [line["like"] for line in lines if line["kind"] == "voice"][-1]
+    room.nexus.settings.update({"voice": {"speaker": "vega"}})
+    hers, rate = await room.nexus.voice.sound("Hey Jarvis, what can you do?", "en")
+    another = owner.alike(room.air.heard(at_16k(hers, rate)))
+    with capsys.disabled():
+        print(f"\n      a call by the owner is like the lesson by {like:.2f}, the voice of a woman by {another:.2f}")
+    assert another is not None and like > another + 0.2
+
+    await assistant.unlearn()
+    assert not room.view.knows_you and not owner.known
+    assert not owner._file.exists()

@@ -1,7 +1,10 @@
 """Turns sound into what the detector sees: one embedding of 96 numbers every 80 ms.
 
-    python hear.py calls <said/voices-0> <noise> <people> <out.npz>   the wake phrases, in rooms and noise
-    python hear.py people <folder with .wav> <out.npy> [hours] ordinary speech or noise, as it is
+    python hear.py calls <said/voices-0> DATA <out.npz> [copies]      the wake phrases, in rooms and noise
+    python hear.py people <folder with .wav> <out.npy> [hours]        ordinary speech or noise, as it is
+    python hear.py people <folder with .wav> <out.npy> <hours> DATA   the same in rooms and noise, as the calls are heard
+
+The last one is needed as much as the others: a detector that hears only its calls through walls takes the walls for a call.
 """
 
 import json
@@ -23,10 +26,22 @@ def recording(path: Path) -> np.ndarray:
 
 
 class Room:
-    """Puts a clean voice in a room, at a distance, in front of an ordinary microphone, next to noise."""
+    """Puts a clean voice in a room, at a distance, in front of an ordinary microphone, next to noise.
 
-    def __init__(self, noises: list[np.ndarray], people: list[np.ndarray], seed: int) -> None:
+    With `played`, music and televisions, and measured `rooms` it is harder: something may run in the background, the
+    room answers as a real one does, and the microphone may hear next to nothing. That is what the detectors learn in.
+    How well they do is measured without them, in the same rooms as ever."""
+
+    def __init__(
+        self,
+        noises: list[np.ndarray],
+        people: list[np.ndarray],
+        seed: int,
+        played: list[np.ndarray] | None = None,
+        rooms: list[np.ndarray] | None = None,
+    ) -> None:
         self.random, self._noises, self._people = np.random.default_rng(seed), noises, people
+        self._played, self._rooms = played or [], rooms or []
 
     def place(self, voice: np.ndarray, clean: bool) -> tuple[np.ndarray, int]:
         """The sound, and the sample at which the voice ends."""
@@ -42,15 +57,30 @@ class Room:
         level = float(np.sqrt((voice**2).mean())) + 1e-6
         if not clean:
             if random.random() < 0.85:
-                sound += self._some(self._noises, len(sound), level * 10 ** (-random.uniform(0, 26) / 20))
+                around = self._played if self._played and random.random() < 0.3 else self._noises
+                sound += self._some(around, len(sound), level * 10 ** (-random.uniform(0, 26) / 20))
             if random.random() < 0.3:  # someone was speaking just before
                 other = self._some(self._people, before, level * 10 ** (-random.uniform(-2, 14) / 20))
                 other[-int(random.uniform(0.05, 0.4) * RATE) :] = 0
                 sound[:before] += other
-        loudness = 10 ** (random.uniform(-32, -3) / 20) if not clean else 0.4
+        loudness = 10 ** (random.uniform(-46 if self._rooms else -32, -3) / 20) if not clean else 0.4
         sound = sound / max(1e-4, float(np.abs(sound).max())) * loudness
         sound += random.normal(0, 10 ** (random.uniform(-85, -62) / 20), len(sound)).astype(np.float32)
         return np.clip(sound * 32768, -32768, 32767).astype(np.int16), before + len(voice)
+
+    def ordinary(self, sound: np.ndarray) -> np.ndarray:
+        """Anything that is no call, the way `place` treats a call."""
+        random, sound = self.random, self._speed(sound.astype(np.float32) / 32768)
+        if random.random() < 0.7:
+            sound = self._echo(sound)
+        if random.random() < 0.6:
+            sound = self._microphone(sound)
+        if random.random() < 0.6:
+            around = self._played if self._played and random.random() < 0.5 else self._noises
+            sound = sound + self._some(around, len(sound), (float(np.sqrt((sound**2).mean())) + 1e-6) * 10 ** (-random.uniform(0, 26) / 20))
+        sound = sound / max(1e-4, float(np.abs(sound).max())) * 10 ** (random.uniform(-46, -3) / 20)
+        sound += random.normal(0, 10 ** (random.uniform(-85, -62) / 20), len(sound)).astype(np.float32)
+        return np.clip(sound * 32768, -32768, 32767).astype(np.int16)
 
     def _some(self, sounds: list[np.ndarray], length: int, level: float) -> np.ndarray:
         sound = sounds[self.random.integers(len(sounds))]
@@ -65,10 +95,13 @@ class Room:
         return np.interp(places, np.arange(len(voice)), voice).astype(np.float32)
 
     def _echo(self, voice: np.ndarray) -> np.ndarray:
-        seconds = self.random.uniform(0.08, 0.6)
-        tail = self.random.normal(size=int(seconds * RATE)) * np.exp(-6.9 * np.arange(int(seconds * RATE)) / (seconds * RATE))
-        tail *= self.random.uniform(0.03, 0.35)
-        tail[0] = 1
+        if self._rooms and self.random.random() < 0.5:
+            tail = self._rooms[self.random.integers(len(self._rooms))]
+        else:
+            seconds = self.random.uniform(0.08, 0.6)
+            tail = self.random.normal(size=int(seconds * RATE)) * np.exp(-6.9 * np.arange(int(seconds * RATE)) / (seconds * RATE))
+            tail *= self.random.uniform(0.03, 0.35)
+            tail[0] = 1
         size = 1 << int(np.ceil(np.log2(len(voice) + len(tail))))
         full = np.fft.irfft(np.fft.rfft(voice, size) * np.fft.rfft(tail, size), size)[: len(voice)]
         return (full / max(1e-4, np.abs(full).max()) * np.abs(voice).max()).astype(np.float32)
@@ -81,9 +114,8 @@ class Room:
         return np.fft.irfft(spectrum * shape, len(voice)).astype(np.float32)
 
 
-def calls(part: Path, noise: Path, people: Path, target: Path, copies: int = 2) -> None:
-    ears, noises = Ears(), [recording(path) for path in sorted(noise.glob("*.wav"))]
-    room = Room(noises, [recording(path) for path in sorted(people.glob("*.wav"))[:400]], seed=11)
+def calls(part: Path, data: Path, target: Path, copies: int = 4) -> None:
+    ears, room = Ears(), harder(data, sum(part.name.encode()))
     kept: dict[str, list] = {"x": [], "row": [], "clean": []}
     streams: dict[str, list] = {"x": [], "row": []}
     rows, store = json.loads(part.with_suffix(".json").read_text()), np.load(part.with_suffix(".npz"))
@@ -117,12 +149,35 @@ def calls(part: Path, noise: Path, people: Path, target: Path, copies: int = 2) 
     target.with_suffix(".json").write_text(json.dumps(rows, ensure_ascii=False))
 
 
-def people(folder: Path, target: Path, hours: float) -> None:
-    ears, seen, total = Ears(), [], 0
+def harder(data: Path, seed: int) -> Room:
+    """The rooms the detectors learn in."""
+    noise, people = sorted((data / "noise").glob("*.wav")), sorted((data / "people").glob("*.wav"))[:400]
+    some = np.random.default_rng(7).permutation(sorted([*(data / "music").glob("*.wav"), *(data / "television").glob("*.wav")]))[:160]
+    lists = [[recording(path) for path in paths] for paths in (noise, people, some)]
+    return Room(lists[0], lists[1], seed, lists[2], responses(data / "rooms"))
+
+
+def responses(folder: Path) -> list[np.ndarray]:
+    """What measured rooms make of a click. The four rooms NEXUS itself is tested in are left out."""
+    import soundfile
+
+    found = []
+    for path in sorted(folder.glob("*.wav")):
+        if "air_phone" not in path.name:
+            sound = soundfile.read(path, dtype="float32", always_2d=True)[0][:, 0]
+            begin = max(0, int(np.abs(sound).argmax()) - 8)
+            found.append(sound[begin : begin + RATE] / float(np.abs(sound).max()))
+    return found
+
+
+def people(folder: Path, target: Path, hours: float, data: Path | None = None) -> None:
+    ears, seen, total, room = Ears(), [], 0, harder(data, sum(target.name.encode())) if data else None
     paths = sorted(folder.rglob("*.wav"))
     np.random.default_rng(3).shuffle(paths)
     for path in paths:
         sound = recording(path)
+        if room:
+            sound = room.ordinary(sound)
         seen.append(ears.embeddings(sound).astype(np.float16))
         total += len(sound)
         if total / RATE / 3600 >= hours:
@@ -133,6 +188,6 @@ def people(folder: Path, target: Path, hours: float) -> None:
 
 if __name__ == "__main__":
     if sys.argv[1] == "calls":
-        calls(*(Path(name) for name in sys.argv[2:6]))
+        calls(*(Path(name) for name in sys.argv[2:5]), *(int(number) for number in sys.argv[5:]))
     else:
-        people(Path(sys.argv[2]), Path(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 99)
+        people(Path(sys.argv[2]), Path(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 99, *(Path(name) for name in sys.argv[5:]))
