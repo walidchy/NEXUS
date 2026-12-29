@@ -159,8 +159,9 @@ class Listener:
 
     # A phrase shows in several looks in a row. A door or a cough rarely does.
     _LOOKS, _NEEDED, _REST = 4, 2, 20
-    # What may have been a phrase is given a quarter of a second to become one, and then rests for a shorter time.
-    _WAIT, _PERHAPS_REST = 3, 10
+    # What may have been a phrase is given 0.4 seconds to become one, and then rests for a shorter time. With less, one clear
+    # call in ten was told as a doubtful one, because its beginning had been.
+    _WAIT, _PERHAPS_REST = 5, 10
 
     def __init__(
         self, ears: Ears, heads: list[Head], thresholds: dict[str, float], perhaps: dict[str, float] | None = None
@@ -206,9 +207,12 @@ class Listener:
             return None
         if heard := self._best(self._thresholds, True):
             return self._told(heard, self._REST)
+        doubtful = self._best(self._perhaps, False)
         if self._near is None:
-            self._near, self._waiting = self._best(self._perhaps, False), self._WAIT
+            self._near, self._waiting = doubtful, self._WAIT
             return None
+        if doubtful and doubtful.score > self._near.score:
+            self._near = doubtful
         self._waiting -= 1
         return None if self._waiting else self._told(self._near, self._PERHAPS_REST)
 
