@@ -158,6 +158,23 @@ class Mailbox:
             raise MailboxError("This message is not in the mailbox any more.")
         return found[0]
 
+    def writers(self, most: int = 200) -> list[tuple[str, str]]:
+        """Who has written lately, the last one first: the name and the address of each, once."""
+        with self._open() as box:
+            count = _enter(box, "INBOX")
+            if not count:
+                return []
+            newest = f"{max(1, count - most + 1)}:{count}"
+            answer, parts = box.fetch(newest, "(BODY.PEEK[HEADER.FIELDS (FROM)])")
+            if answer != "OK":
+                raise MailboxError("The messages could not be read.")
+        found: dict[str, tuple[str, str]] = {}
+        for part in reversed(parts):
+            if isinstance(part, tuple):
+                for name, address in _people(_header(_message(part[1]), "From")):
+                    found.setdefault(address.casefold(), (name or address, address))
+        return list(found.values())
+
     def check(self) -> int:
         """Whether the address and the password open it. Returns how many messages of the last week are unread."""
         return self.look(Wanted(unread=True, since=date.today() - timedelta(days=7)), 1)[0]
@@ -276,11 +293,12 @@ def _quoted(text: str) -> str:
     return '"' + re.sub(r"[\r\n\0]", " ", text).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _enter(box: imaplib.IMAP4_SSL, folder: str) -> None:
-    """Open a folder to look into it. Nothing in it can be changed this way."""
-    answer, _ = box.select(folder, readonly=True)
+def _enter(box: imaplib.IMAP4_SSL, folder: str) -> int:
+    """Open a folder to look into it. Nothing in it can be changed this way. Returns how many messages it holds."""
+    answer, count = box.select(folder, readonly=True)
     if answer != "OK":
         raise MailboxError("This folder cannot be opened.")
+    return int(count[0] or 0) if count and isinstance(count[0], bytes) else 0
 
 
 _LISTED = re.compile(rb'^\((?P<flags>[^)]*)\) (?:"[^"]*"|NIL) (?P<name>.+)$')
@@ -361,8 +379,7 @@ def _letter(folder: str, about: str, raw: bytes) -> Letter | None:
     if uid is None:
         return None
     flags = re.search(r"FLAGS \(([^)]*)\)", about)
-    message = message_from_bytes(raw, policy=policy.default)
-    assert isinstance(message, EmailMessage)
+    message = _message(raw)
     names = _people(_header(message, "From"))
     sender, address = names[0] if names else ("", "")
     arrived = re.search(r'INTERNALDATE "([^"]+)"', about)
@@ -383,6 +400,12 @@ def _letter(folder: str, about: str, raw: bytes) -> Letter | None:
         ),
         message_id=_header(message, "Message-ID"),
     )
+
+
+def _message(raw: bytes) -> EmailMessage:
+    message = message_from_bytes(raw, policy=policy.default)
+    assert isinstance(message, EmailMessage)
+    return message
 
 
 def _header(message: EmailMessage, name: str) -> str:

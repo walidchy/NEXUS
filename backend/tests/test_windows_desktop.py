@@ -27,6 +27,19 @@ pytestmark = pytest.mark.skipif(
     reason="needs a Windows desktop and NEXUS_DESKTOP_TESTS=1",
 )
 
+
+def test_windows_knows_where_the_desktop_is(tmp_path: Path) -> None:
+    """With OneDrive it is not the folder of that name. The machines of GitHub have none, so only the question is tried."""
+    asked = "[Environment]::GetFolderPath('Desktop'); [Environment]::GetFolderPath('MyDocuments')"
+    said = subprocess.run(["powershell", "-NoProfile", "-Command", asked], capture_output=True, text=True, check=True)
+    desktop, documents = said.stdout.split("\n")[:2]
+    home, hands = Path(os.path.realpath(Path.home())), current_hands()
+    assert hands.folder("Desktop", home) == Path(desktop.strip())
+    assert hands.folder("Documents", home) == Path(documents.strip())
+    assert hands.folder("Desktop", tmp_path) is None, "a pretend user has pretend folders"
+    assert hands.folder("Music", home) is None
+
+
 FORMS = r"""
 using System; using System.IO; using System.Windows.Forms;
 public class Registration : Form {

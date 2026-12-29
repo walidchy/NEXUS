@@ -10,6 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Collection
 from contextvars import ContextVar
 from dataclasses import dataclass
+from pathlib import Path
 from typing import ClassVar
 
 from rapidfuzz import fuzz
@@ -137,6 +138,11 @@ class Hands(ABC):
     @abstractmethod
     def pointer(self) -> tuple[int, int]:
         """Where the mouse is. If the user moves it, NEXUS lets go."""
+
+    def folder(self, name: str, home: Path) -> Path | None:
+        """Where the system has the `Desktop` of the user whose folder this is, when it knows better than the name. With
+        OneDrive, the desktop on the screen is another folder than the one in the folder of the user."""
+        return None
 
     def interrupted(self) -> bool:
         """Whether to let go at once: the task was stopped, or the user holds Escape down."""

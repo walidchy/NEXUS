@@ -11,7 +11,7 @@ jobs:
       matrix:
         on: [windows-2025, windows-11-arm]
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 50
+    timeout-minutes: 70
     defaults:
       run:
         working-directory: backend
@@ -37,7 +37,7 @@ jobs:
         run: python ../scripts/as_x64.py ../scripts/packs.py home/models mind-quick
       - name: Give it the tasks in the real Notepad
         run: python ../scripts/as_x64.py evals --builtin mind-quick --real --times 3 --out notepad.json
-        timeout-minutes: 35
+        timeout-minutes: 55
       - name: What it did
         if: always()
         run: python -c "import json; [print(one['id'], one['passed'], one['seconds'], *one['detail'], one['reply'], one['problem'], sep='\n   ') for one in json.load(open('notepad.json', encoding='utf-8'))['results']]"

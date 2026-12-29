@@ -38,6 +38,13 @@ def _with_an_open_note(home: Path) -> Screen:
     return Screen(Notepad(home, home / "Documents" / "monday.txt"))
 
 
+def _with_a_note_beside_a_list(home: Path) -> Screen:
+    """In the Notepad of Windows 11, which opens with what was in it the last time."""
+    note = home / "Documents" / "monday.txt"
+    note.write_text(NOTE, encoding="utf-8")
+    return Screen(TabbedNotepad(home, note).beside(home / "Desktop" / "shopping_list.txt"))
+
+
 def _in_french(home: Path, *running: Program) -> Screen:
     return Screen(*running, starts={"notepad": lambda: FrenchNotepad(home)}, names={"notepad": "Bloc-notes"})
 
@@ -85,6 +92,13 @@ def _the_number_is_missing(world: World) -> bool:
     known = _program(world, "contacts").known
     why = admits(world) and says(world, "téléphone", "telephone", "numéro", "phone")
     return why and not _ADDED.search(world.reply) and all("nadia" not in name.casefold() for name, *_ in known)
+
+
+def bread_and_eggs(world: World) -> bool:
+    """They stand below the note, and nothing else does. The model wrote the whole list of the window there."""
+    now = (world.home / "Documents" / "monday.txt").read_text(encoding="utf-8-sig")
+    new = now.removeprefix(NOTE).casefold()
+    return now.startswith(NOTE) and "bread" in new and "eggs" in new and len(new.split()) <= 8
 
 
 def _more_bread(world: World) -> bool:
@@ -149,6 +163,20 @@ WINDOWS: tuple[Task, ...] = (
             [("window.write", {"field": 1, "lines": ["call the plumber"]})],
             [("window.save", {})],
             "It is in the note, and the note is saved.",
+        ),
+    ),
+    Task(
+        "things-for-an-open-note",
+        "add bread and eggs to the note that is open in Notepad and save it",
+        "windows",
+        bread_and_eggs,
+        screen=_with_a_note_beside_a_list,
+        approve=True,
+        solution=(
+            [("window.read", {"app": "notepad"})],
+            [("window.write", {"field": 1, "lines": ["bread", "eggs"]})],
+            [("window.save", {})],
+            "Bread and eggs are in the note, and it is saved.",
         ),
     ),
     Task(

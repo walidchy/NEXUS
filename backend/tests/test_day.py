@@ -13,6 +13,7 @@ from nexus.api.app import create_app
 from nexus.application import briefing
 from nexus.application import say as words
 from nexus.application.day import Day
+from nexus.application.letters import named
 from nexus.bootstrap import build
 from nexus.domain.language import Language
 from nexus.domain.plan import Risk
@@ -544,3 +545,93 @@ def test_what_is_no_calendar_says_so() -> None:
         parsed("Not found")
     with pytest.raises(CalendarError, match="cannot read"):
         parsed("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n")
+
+
+# -- a model that knows a name -----------------------------------------------------------------
+
+
+async def test_a_name_stands_for_the_address_somebody_wrote_from(desk: Desk, office: PostOffice) -> None:
+    office.receive("Ahmed Alami <ahmed.alami@example.com>", "Interview", "Is Thursday at 10 fine?", seen=True)
+    await connect(desk)
+    text = "Hello Ahmed,\n\nThursday at 10 is fine.\n\nWalid"
+    desk.plays([("mail.send", {"to": "Ahmed", "subject": "Thursday", "text": text})], "Sent.")
+    plan = await desk.begin("answer Ahmed's e-mail that Thursday at 10 is fine")
+    await desk.until_asked(plan)
+    step = desk.nexus.runner.find(plan).waiting[0]  # type: ignore[union-attr]
+    # The question shows where it goes, and an answer keeps the subject of what it answers.
+    assert (step.params["to"], step.params["subject"]) == ("ahmed.alami@example.com", "Re: Interview")
+    desk.answer(plan)
+    await desk.nexus.operator.wait()
+    to, raw = office.posted[0]
+    assert to == "ahmed.alami@example.com"
+    assert b"In-Reply-To: <" in raw and b"Subject: Re: Interview" in raw
+
+
+async def test_something_new_to_somebody_is_no_answer(desk: Desk, office: PostOffice) -> None:
+    office.receive("Sara Bennani <sara@example.com>", "Slides", "They are done.")
+    await connect(desk)
+    desk.plays([("mail.send", {"to": "Sara Bennani", "subject": "Coffee", "text": "Coffee at 3?"})], "Sent.")
+    plan = await desk.begin("write to Sara and propose a coffee at 3")
+    await desk.until_asked(plan)
+    step = desk.nexus.runner.find(plan).waiting[0]  # type: ignore[union-attr]
+    assert (step.params["to"], step.params["subject"], step.params["answers"]) == ("sara@example.com", "Coffee", 0)
+
+
+async def test_him_is_whoever_wrote_what_was_read_last(desk: Desk, office: PostOffice) -> None:
+    office.receive("Sara Bennani <sara@example.com>", "Slides", "They are done.")
+    office.receive("Ahmed Alami <ahmed@example.com>", "Interview", "Is Thursday at 10 fine?")
+    await connect(desk)
+    await desk.ask("any new mail?")
+    await desk.ask("read the second one", go_on=True)
+    desk.plays([("mail.send", {"to": "her", "subject": "Thanks", "text": "Thank you, Sara."})], "Sent.")
+    plan = await desk.begin("answer her: thank you", go_on=True)
+    await desk.until_asked(plan)
+    step = desk.nexus.runner.find(plan).waiting[0]  # type: ignore[union-attr]
+    assert (step.params["to"], step.params["subject"]) == ("sara@example.com", "Re: Slides")
+
+
+async def test_two_people_of_one_name_are_not_mixed_up(desk: Desk, office: PostOffice) -> None:
+    office.receive("Ahmed Alami <ahmed@example.com>", "Interview", "Is Thursday at 10 fine?")
+    office.receive("Ahmed Tazi <tazi@example.com>", "Football", "Tonight at 8?")
+    await connect(desk)
+    desk.plays([("mail.send", {"to": "Ahmed", "subject": "Hi", "text": "Yes."})], "Which Ahmed do you mean?")
+    _, said = await desk.ask("answer Ahmed: yes")
+    assert said == "Which Ahmed do you mean?" and office.posted == []
+    told = desk.model.asked[-1][-1]["content"]
+    assert "More than one person is called “Ahmed”" in told and "Ahmed Alami <ahmed@example.com>" in told
+
+
+async def test_a_small_model_looks_for_whoever_was_named(desk: Desk, office: PostOffice) -> None:
+    office.receive("Sara Bennani <sara@example.com>", "Slides", "Write the part about the database.", seen=True)
+    office.receive("Ahmed Alami <ahmed@example.com>", "Interview", "Is Thursday at 10 fine?")
+    await connect(desk)
+    desk.model.needs_help = True
+    desk.plays([("mail.look", {"what": "new"})], "She asks for the part about the database.")
+    plan, _ = await desk.ask("did sara want something from me in her e-mail, and what?")
+    assert plan is not None and plan.steps[0].params["who"] == "Sara"
+    # A strong model means what it says.
+    desk.model.needs_help = False
+    desk.plays([("mail.look", {"what": "new"})], "Ahmed has written.")
+    plan, _ = await desk.ask("did sara want something from me in her e-mail, or has anybody else written?")
+    assert plan is not None and plan.steps[0].params["who"] == ""
+
+
+@pytest.mark.parametrize(
+    ("request_", "who"),
+    [
+        ("est-ce que Sara m'a demandé quelque chose par mail ?", "Sara"),
+        ("chno bgha ahmed alami f l-mail dyalo", "Ahmed Alami"),
+        ("what did github write?", ""),
+        ("any news about the project in my mail?", ""),
+        ("read my mail", ""),
+    ],
+)
+def test_a_name_in_the_request_is_a_writer_s(request_: str, who: str) -> None:
+    writers = [
+        ("Sara Bennani", "sara@example.com"),
+        ("Ahmed Alami", "ahmed@example.com"),
+        ("GitHub", "noreply@github.com"),
+        ("Project Updates", "updates@example.com"),
+        ("somebody@example.com", "somebody@example.com"),
+    ]
+    assert named(request_, writers) == who

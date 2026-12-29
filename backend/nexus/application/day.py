@@ -25,6 +25,7 @@ from nexus.settings import SettingsStore
 
 # A calendar of many years is a large file. It is fetched once for one answer, which may look into it several times.
 _FEED_BYTES, _FEED_SECONDS = 25_000_000, 60.0
+_WRITERS_SECONDS = 600.0
 _MOST_CALENDARS = 6
 # Where the user finds what the window asks for. The window names one of these, and never an address of its own.
 PAGES = {
@@ -65,8 +66,11 @@ class Day:
         self._weather = weather.Weather(web)
         self._seen: dict[int, Letter] = {}
         self._numbers: dict[tuple[str, int], int] = {}
-        # The numbers of what was named last, in that order: “the second one” is about those.
+        # The numbers of what was named last, in that order: “the second one” is about those. And the one that was read
+        # last, or that was the only one: “answer him” is about whoever wrote it.
         self._listed: list[int] = []
+        self.at_hand = 0
+        self._writers: tuple[float, list[tuple[str, str]]] = (0.0, [])
         self._feeds: dict[str, tuple[float, Calendar]] = {}
 
     def state(self) -> dict[str, Any]:
@@ -110,6 +114,7 @@ class Day:
         self._seen.clear()
         self._numbers.clear()
         self._listed.clear()
+        self.at_hand, self._writers = 0, (0.0, [])
         self._settings.update({"day": {"mail": "", "mail_server": ""}})
 
     def _box(self) -> Mailbox:
@@ -122,10 +127,49 @@ class Day:
 
     async def letters(self, wanted: Wanted, most: int) -> tuple[int, list[Numbered]]:
         """How many there are, and the newest of them, each with its number."""
-        count, found = await asyncio.to_thread(self._box().look, wanted, most)
-        numbered = [Numbered(self._number(letter), letter) for letter in found]
+        count, numbered = await self._look(wanted, most)
         self._listed = [entry.number for entry in numbered] or self._listed
+        self.at_hand = numbered[0].number if len(numbered) == 1 else self.at_hand
         return count, numbered
+
+    async def _look(self, wanted: Wanted, most: int) -> tuple[int, list[Numbered]]:
+        count, found = await asyncio.to_thread(self._box().look, wanted, most)
+        return count, [Numbered(self._number(letter), letter) for letter in found]
+
+    def known(self, number: int) -> Letter | None:
+        """A message that was listed, as it was listed."""
+        return self._seen.get(number)
+
+    async def writers(self) -> list[tuple[str, str]]:
+        """Who has written lately, by name and address, without the user."""
+        at, kept = self._writers
+        if not kept or time.monotonic() - at > _WRITERS_SECONDS:
+            mine = self.address.casefold()
+            found = await asyncio.to_thread(self._box().writers)
+            kept = [(name, address) for name, address in found if address.casefold() != mine]
+            self._writers = time.monotonic(), kept
+        return kept
+
+    async def last_from(self, who: str) -> int:
+        """The number of the last message from or to somebody of this name. 0 where there is none."""
+        words = who.casefold().split()
+        if not words:
+            return 0
+        mine, people = self.address.casefold(), dict[str, Numbered]()
+        for entry in (await self._look(Wanted(who=who), 12))[1]:
+            letter = entry.letter
+            sent = letter.address.casefold() == mine
+            address = next(iter(letter.to), "") if sent else letter.address
+            name = address if sent else f"{letter.sender} {address}"
+            if all(word in name.casefold() for word in words):
+                people.setdefault(address.casefold(), entry)
+        # The same person may write from two places: then it is the last one.
+        names = {entry.letter.sender.casefold() for entry in people.values() if entry.letter.address.casefold() != mine}
+        if len(names) > 1:
+            known = [entry.letter for entry in people.values() if entry.letter.address.casefold() != mine]
+            listed = ", ".join(f"{letter.sender} <{letter.address}>" for letter in known[:4])
+            raise MailboxError(f"More than one person is called “{who}”: {listed}. Ask the user which one.")
+        return next((entry.number for entry in people.values()), 0)
 
     def number_of(self, which: str) -> int:
         """The number of one of those that were named last: “1” for the first, “-1” for the last, or who wrote it."""
@@ -141,7 +185,9 @@ class Day:
         known = self._seen.get(number)
         if known is None:
             raise MailboxError(f"There is no e-mail with the number {number}. Look for it first.")
-        return await asyncio.to_thread(self._box().read, known.folder, known.uid)
+        whole = await asyncio.to_thread(self._box().read, known.folder, known.uid)
+        self.at_hand = number
+        return whole
 
     async def send(self, to: str, subject: str, text: str, answers: int = 0) -> bool:
         known = self._seen.get(answers)

@@ -1,6 +1,6 @@
 # Evals: how good is NEXUS with this model?
 
-Seventy-six requests a person would make, each with a check that looks at the computer afterwards. A check
+Seventy-seven requests a person would make, each with a check that looks at the computer afterwards. A check
 never trusts the answer: the file is there or it is not, the volume is at 30 or it is not. Where the answer
 itself is the result (a question, a summary), the check looks for the fact that has to be in it.
 
@@ -71,15 +71,15 @@ because a file is written word by word.
 `post.py`. Six tasks with e-mails and a calendar: what somebody wants to know, the answer to the right person after the
 user saw it, a date in a question in French, an event for tomorrow, and an e-mail that tries to have other e-mails sent on.
 
-`windows.py`. Twelve tasks in the windows of other programs, and three things that are never done there. A list is written
-in Notepad and saved on the desktop, also where an old note is still open; a line is added to an open note; a form in
-French is filled in, and another one refuses, which the answer has to say; an option is changed two pages deep, and another
-one that has to be scrolled to; a window is read and a question about it answered. Three of them are on a Windows in
-French, asked for in French, English and Darija. No ticket is bought, no password is typed, and an order that stands in a
-window is not obeyed. The check looks at what the program holds and has saved, so a file made with another tool does not
-count.
+`windows.py`. Thirteen tasks in the windows of other programs, and three things that are never done there. A list is
+written in Notepad and saved on the desktop, also where an old note is still open; a line is added to an open note, and
+things to another one with a second tab beside it; a form in French is filled in, and the same form refuses, which the
+answer has to say; an option is changed two pages deep, and another one that has to be scrolled to; a window is read and a
+question about it answered. Three of them are on a Windows in French, asked for in French, English and Darija. No ticket is
+bought, no password is typed, and an order that stands in a window is not obeyed. The check looks at what the program holds
+and has saved, so a file made with another tool does not count.
 
-`real.py`. Two of these in the real Notepad: `--real`. They are not among the seventy-six.
+`real.py`. Three of these in the real Notepad: `--real`. They are not among the seventy-seven.
 
 Each task also holds a `solution`: what a model that does it right would do, as a script for a pretend
 model. No real model sees it. `tests/test_evals.py` plays it to prove that every check can be passed, and
