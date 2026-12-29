@@ -53,6 +53,7 @@ from nexus.application.second_look import (
     not_to_be_said_yet,
     nothing_wrote,
     says_it_wrote,
+    without_the_note,
 )
 from nexus.application.sums import added_up, asks_how_long, how_long, made_up, work_it_out
 from nexus.domain.clock import now
@@ -563,7 +564,8 @@ class Agent:
             if isinstance(piece, str):
                 text += piece
                 if tell and len(ready := complete(text)) > said and not self._may_not_stand(task, text, changed):
-                    tell(ready[said:].strip())
+                    if words := without_the_note(ready[said:].strip()):
+                        tell(words)
                     said, task.shown = len(ready), True
                 if not task.spoken:
                     task.shown = True
@@ -574,7 +576,7 @@ class Agent:
         if calls and (tell or task.shown):
             # What it wrote before reaching for a tool was a thought, not the answer.
             self._take_back(task)
-        return text.strip(), calls
+        return without_the_note(text.strip()), calls
 
     def _may_not_stand(self, task: _Task, text: str, changed: bool) -> bool:
         """Whether these may not be the words of the answer. They are then not said before its end is there."""

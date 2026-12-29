@@ -538,6 +538,28 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     ),
     "fact.stays_on": ("The computer stays on.", "L'ordinateur reste allumé.", "L-PC ghadi yb9a cha3el."),
     "fact.locked": ("The computer is locked.", "L'ordinateur est verrouillé.", "L-PC me9foul."),
+    "fact.dark_mode": ("Dark mode is on.", "Le mode sombre est activé.", "Ch3elt dark mode."),
+    "fact.light_mode": ("Light mode is on.", "Le mode clair est activé.", "Ch3elt light mode."),
+    "fact.wifi_on": ("Wi-Fi is on.", "Le Wi-Fi est activé.", "Ch3elt l-wifi."),
+    "fact.wifi_off": ("Wi-Fi is off.", "Le Wi-Fi est coupé.", "9te3t l-wifi."),
+    "fact.bluetooth_on": ("Bluetooth is on.", "Le Bluetooth est activé.", "Ch3elt l-bluetooth."),
+    "fact.bluetooth_off": ("Bluetooth is off.", "Le Bluetooth est coupé.", "9te3t l-bluetooth."),
+    "fact.brightness": (
+        "The brightness is {value}%.",
+        "La luminosité est à {value} %.",
+        "Daba dow d l'écran f {value}%.",
+    ),
+    "fact.wallpaper": (
+        "{name} is the wallpaper now.",
+        "{name} est maintenant le fond d'écran.",
+        "{name} wella howa l-fond d'écran.",
+    ),
+    "fact.bin_empty": ("The recycle bin is empty.", "La corbeille est vide.", "7iyedt li kan f la corbeille."),
+    "fact.screenshot": (
+        "The screenshot is in {folder}.",
+        "La capture d'écran est dans {folder}.",
+        "7ettit la capture f {folder}.",
+    ),
     "fact.reminder": ("I will remind you at {time}.", "Je te le rappelle à {time}.", "Ghadi nfekkrek m3a {time}."),
     "fact.reminder_on": ("I will remind you {when}.", "Je te le rappelle {when}.", "Ghadi nfekkrek {when}."),
     "fact.reminder_before": (

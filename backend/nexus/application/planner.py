@@ -237,6 +237,8 @@ class Planner:
             case Verb.POWER if goal.text:
                 wait = f"{goal.minutes:.0f}" if goal.minutes else ""
                 return [_Draft("computer.do", {"action": goal.text, "value": wait})]
+            case Verb.SWITCH if goal.text:
+                return [_Draft("computer.do", {"action": goal.text, "value": goal.destination or ""})]
             case Verb.REMEMBER if goal.text:
                 return [_Draft("memory.remember", {"text": goal.text})]
             case Verb.FORGET if goal.text:

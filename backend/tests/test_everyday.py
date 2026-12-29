@@ -106,7 +106,7 @@ async def test_a_song_is_found_and_played_at_once(here: Desk, said: str, song: s
         ("7el YouTube w sir l github", ["YouTube", "GitHub"]),
         ("ouvre YouTube et mets le son plus fort", ["YouTube", "change"]),
         ("7el YouTube w khdem l-backend", ["YouTube", "?"]),
-        ("7el YouTube w ch3el l-WiFi", ["YouTube", "?"]),
+        ("7el YouTube w ch3el l-WiFi", ["YouTube", "wifi on"]),
         ("open YouTube and show me how to cook rice", ["YouTube", "?"]),
     ],
 )

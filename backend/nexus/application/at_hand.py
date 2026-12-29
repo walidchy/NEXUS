@@ -48,6 +48,18 @@ _THAT_ONE = re.compile(
     r"\b(?:my|our|mon|ma|mes|notre|nos|dyali|dyalna)\b|\b(?:in|from|of|dans|de|f) (?:the|le|la|les|l['’])|ديالي|ديالنا",
     re.IGNORECASE,
 )
+# “Add laundry”, « ajoute du pain », `zid l7lib`: to the list that was written a moment ago.
+_ADDS = re.compile(
+    r"^\W*(?:(?:and|also|et|aussi|w|please|now) )*(?:add|append|put|include|r?ajoutez?|mets|met|zid(?:i|ou)?|dif)\b"
+    r"|^\W*(?:و ?)?(?:زيد|زيدي|ضيف)(?!\w)",
+    re.IGNORECASE,
+)
+_READS = re.compile(
+    r"^\W*(?:(?:and|now|et|w|please) )*(?:read|show me|tell me|lis|relis|montre|9ra|9ray|werrini|wrini)\b"
+    r"|^\W*(?:و ?)?(?:قرا|قرى|اقرا|وريني)(?!\w)",
+    re.IGNORECASE,
+)
+_A_LIST = frozenset({".txt", ".md", ".csv"})
 _READABLE = frozenset(
     {
         *(".txt", ".md", ".csv", ".tsv", ".json", ".docx", ".xlsx", ".pdf", ".pptx", ".rtf", ".log", ".html", ".xml"),
@@ -121,6 +133,18 @@ def at_hand(
     named = _named(places, request, name)
     # The one that was spoken of a moment ago is meant, when there is another of that name.
     named = [path for path in named if any(path == one.path for one in known)] or named
+    # “It” is what was just worked on, unless something else has been spoken of since.
+    just = bool(before) and bool(answered) and before[0].reply.strip()[:60] == answered.strip()[:60]
+    if not named and known and not known[0].is_folder and known[0].path.suffix.lower() in _A_LIST:
+        last, about_it = _shown(known[0].path, places), _INSIDE.search(request) or _IT.search(request)
+        if any(map(_ADDS.search, said)) and (just or about_it):
+            # A model of two billion numbers said that it had added the bread, and had added nothing.
+            begins = (
+                f'Begin with files_edit, path: "{last}", old: "", new: only what is to be added, on a line of its own.'
+            )
+            return Beginning("files.edit", f'[It is about the file "{last}". {begins}]')
+        if any(map(_READS.search, said)) and about_it:
+            return Beginning("files.read", f'[It is the file "{last}". Begin with files_read, path: "{last}".]')
     if _INSIDE.search(request) and (it := next(iter(known), None)):
         shown = _shown(it.path, places)
         also = [_is_in(path, places) for path in named if path != it.path and it.path not in path.parents]
@@ -134,8 +158,6 @@ def at_hand(
             begins = f'Begin with files_read, path: "{_shown(named[0], places)}".'
             return Beginning("files.read", f"[{_is_in(named[0], places)} {begins}]", open=True)
         return Beginning(line=f"[{' '.join(_is_in(path, places) for path in named)}]")
-    # “It” is what was just worked on, unless something else has been spoken of since.
-    just = bool(before) and bool(answered) and before[0].reply.strip()[:60] == answered.strip()[:60]
     if just and known and _IT.search(request):
         return Beginning(line=f'[The last one was "{_shown(known[0].path, places)}".]')
     return Beginning()

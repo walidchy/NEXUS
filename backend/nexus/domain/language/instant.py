@@ -48,6 +48,7 @@ PLAIN = frozenset(
         Verb.AGENDA,
         Verb.WEATHER,
         Verb.RECKON,
+        Verb.SWITCH,
         Verb.UNDO,
         Verb.REPEAT,
         Verb.CANCEL,
@@ -63,7 +64,7 @@ _OWN_WORDS = frozenset({Verb.REMIND, Verb.PLAY, Verb.SEARCH, Verb.REMEMBER, Verb
 _NOTHING_ELSE = frozenset(
     {
         *(Verb.POWER, Verb.ALLOW, Verb.GREET, Verb.SEND, Verb.MAIL, Verb.AGENDA, Verb.WEATHER, Verb.UNREMIND),
-        Verb.RECKON,
+        *(Verb.RECKON, Verb.SWITCH),
     }
 )
 # What the grammar asks back about by itself, better than a model would, because it is about things that are there:
@@ -138,6 +139,7 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     # An address that is spelled out is its own name.
     named |= {goal.target.label.casefold() for goal in goals if goal.target and goal.target.kind is Kind.ADDRESS}
     named |= lex.CALLED if folders else frozenset()
+    named |= {key for goal in goals if goal.verb is Verb.SWITCH for key in keys(goal.source)}
     return own or not set(strangers(grammar, reading.text)) - named
 
 

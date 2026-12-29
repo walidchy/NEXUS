@@ -47,6 +47,7 @@ class Verb(StrEnum):
     MEDIA = "media"  # what plays right now: pause it, skip it
     VOLUME = "volume"
     POWER = "power"  # the computer itself: shut down, restart, sleep, lock
+    SWITCH = "switch"  # its colours, its radios, how bright the screen is
     LOOK = "look"  # what is on the screen
     MAIL = "mail"  # what came by e-mail
     AGENDA = "agenda"  # what is planned

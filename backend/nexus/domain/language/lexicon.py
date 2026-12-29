@@ -197,7 +197,14 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
         ARY: ("chno 3refti 3la", "chno kate3ref 3la", "chno kat3ref 3la", "chno kat3ref"),
     },
     Verb.REVIEW: {
-        EN: ("what did you do", "what have you done", "show the journal", "show me the journal"),
+        EN: (
+            "what did you do",
+            "what did you just do",
+            "what have you done",
+            "what have you just done",
+            "show the journal",
+            "show me the journal",
+        ),
         FR: ("qu'as-tu fait", "qu'est-ce que tu as fait", "montre le journal", "ouvre le journal"),
         ARY: ("chno derti", "ach derti", "werrini l-journal", "werrini journal"),
     },

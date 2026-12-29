@@ -76,6 +76,14 @@ def doubt_a_small_model(
     return Doubt(_YOU_CAN if well and _HELPLESS.search(text) else "")
 
 
+# What a small model reads last is the language it is to answer in, and now and then it writes that down as well.
+_NOTE = re.compile(r"\s*[(\[](?:answer|répond(?:re|s|ez)?|réponse) (?:in|en) (?:french|français)\.?[)\]]\.?\s*", re.I)
+
+
+def without_the_note(text: str) -> str:
+    return _NOTE.sub(" ", text).strip() if _NOTE.search(text) else text
+
+
 def says_it_wrote(text: str) -> list[str]:
     """The files that an answer says were made: “the sum is 1385, and I have written it to total.txt”."""
     return list(dict.fromkeys(name for said in _WROTE.finditer(text) for name in _A_FILE.findall(said[0])))
@@ -169,6 +177,10 @@ _PROMISES = (
 )
 
 
+# “Dark mode has been turned off”, and no switch was touched.
+_SWITCHES = r"(?:dark mode|light mode|wi-?fi|bluetooth|(?:screen )?brightness|mode (?:sombre|clair)|luminosité)"
+_TURNED = r"turned|switched|set|enabled|disabled|activated|deactivated|activé|désactivé|coupé|allumé|éteint|réglé"
+
 _POLITELY = r"(?:ok\W+|okay\W+|sure\W+|done\W+|d'accord\W+|voilà\W+|c'est fait\W+)?"
 
 
@@ -183,7 +195,9 @@ _CLAIMS = re.compile(
     rf"^\W*{_POLITELY}(?:{_i_have(f'{_CHANGED}|opened|started', f'{_CHANGÉ}|fait|ouvert|lancé')}|{_PROMISES}|{_SENT}"
     rf"|(?:the|your|le|la|l'|votre|ton) ?(?:{_THINGS}|e-?mail\b|message\b)[^\n]{{0,60}}? (?:has been|have been|a été|a bien été) \w+\b"
     r"(?! (?:par|by) | (?:en|in) \d)"
-    rf"|(?:the|your|le|la|l'|votre|ton) ?{_THINGS} (?:is|est) (?:now |bien |maintenant )?(?:{_CHANGED}|{_CHANGÉ})e?\b)",
+    rf"|(?:the|your|le|la|l'|votre|ton) ?{_THINGS} (?:is|est) (?:now |bien |maintenant )?(?:{_CHANGED}|{_CHANGÉ})e?\b"
+    rf"|(?:(?:the|le|la) )?{_SWITCHES} (?:has been|is now|a été|est (?:maintenant|bien)) (?:{_TURNED})e?\b"
+    rf"|(?:i(?:'ve| have)? (?:just |now )?|j'ai )(?:{_TURNED}) (?:(?:on|off|the|le|la) ?)*{_SWITCHES})",
     re.I,
 )
 # After a look at something, in any of its sentences. "I have opened the file" is then no lie, and "the project has been

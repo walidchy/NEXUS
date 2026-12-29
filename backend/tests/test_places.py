@@ -71,6 +71,8 @@ def test_somebody_elses_folder_has_the_plain_ones(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform != "win32", reason="only Windows knows where they are")
 def test_windows_knows_where_they_are() -> None:
-    found = usual_folders(Path.home().resolve())
+    # The tests have a home of their own, so Windows is asked where the one of its user is.
+    home = folders._place_of(folders._THE_USER)
+    assert home is not None and (home / "AppData").is_dir()
+    found = usual_folders(home)
     assert found["desktop"].is_dir() and found["documents"].is_dir() and found["downloads"].name
-    assert folders._place_of(folders._THE_USER) == Path.home().resolve()

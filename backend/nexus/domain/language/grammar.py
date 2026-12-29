@@ -20,7 +20,9 @@ from nexus.domain.language.known import PLAYERS
 from nexus.domain.language.moment import moment_in, when_it_is_to_be
 from nexus.domain.language.names import Match, Named
 from nexus.domain.language.numbers import with_digits
+from nexus.domain.language.request import only_asks
 from nexus.domain.language.sounds import bones
+from nexus.domain.language.switches import switch_in
 from nexus.domain.language.text import Word, find_phrase, keys, original, quoted
 from nexus.domain.language.things import (
     ABSENT,
@@ -317,6 +319,9 @@ class Grammar:
         file = sending.for_the_phone(clause.whole[clause.frame.end :], self.catalogue.context.on_the_phone)
         if file is not None:
             return self._send(file, source, recent)
+        # “Is the Wi-Fi on?” turns nothing.
+        if not only_asks(source) and (switch := switch_in(whole, self.catalogue.context.switched)):
+            return _Read.goal(Verb.SWITCH, source, text=switch.action, destination=switch.value)
         if verb is None and _is_thanks(whole):
             return _Read.goal(Verb.GREET, source, text="thanks")
         if asked := self._of_the_day(clause):
@@ -1056,9 +1061,12 @@ def _can_wait(goal: Goal, when: str) -> bool:
     Midnight” is a song."""
     if goal.verb is Verb.POWER:
         return goal.text in {"lock", "sleep"}
+    clear = bool(re.search(r"\d ?(?:[:h]|[ap]\.?m\b)|[^\W\d_]{4}|\bm3a\b|مع", when))
+    if goal.verb is Verb.SWITCH:
+        # “Increase the brightness by 10” is no hour.
+        return goal.text != "empty recycle bin" and (clear or goal.text != "brightness")
     if goal.verb is Verb.VOLUME:
-        clear = re.search(r"\d ?(?:[:h]|[ap]\.?m\b)|[^\W\d_]{4}|\bm3a\b|مع", when)
-        return goal.text in {"mute", "unmute"} or bool(clear)
+        return clear or goal.text in {"mute", "unmute"}
     return goal.verb in _WAITS and (goal.verb is not Verb.PLAY or any(sign.isdigit() for sign in when))
 
 

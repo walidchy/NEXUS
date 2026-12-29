@@ -312,6 +312,7 @@ class Operator:
             last=tuple(goals) or before.last,
             # After “any new mail?”, “delete it” is about no file that was opened before.
             by_model=day is not None or (before.by_model and not fresh),
+            switched=_switched(goals, before.switched),
             day=day,
         )
 
@@ -667,6 +668,12 @@ class Operator:
         well = not (told.problem or told.unfinished or told.stopped) and plan.state is not PlanState.CANCELLED
         plan.reply = self._agent.reply(plan, told, spoken)
         context = self._context.get(plan.conversation, Context())
+        done = [step for step in plan.steps if step.state in SATISFIED]
+        if done:
+            last = done[-1]
+            context = replace(
+                context, switched=str(last.params.get("action", "")) if last.tool == "computer.do" else ""
+            )
         self._context[plan.conversation] = replace(context, asked=asks_back(plan.reply))
         self._runner.close(plan, PlanState.COMPLETED if well else PlanState.FAILED)
         self._done[plan.id] = plan
@@ -900,7 +907,9 @@ class Operator:
             except ToolError as error:
                 return self._answer(chat, say("failed", language, problem=str(error)), language)
             # What a tool sums up is in English. The step was named in the language of the request.
-            facts = f"{outcome.summary}." if language is Language.ENGLISH else ""
+            facts = join([say(fact.key, language, **fact.values) for fact in outcome.facts])
+            if not facts and language is Language.ENGLISH:
+                facts = f"{outcome.summary}."
             return self._answer(chat, say("undone", language, facts=facts).strip(), language)
         return self._answer(chat, say("nothing_to_undo", language), language)
 
@@ -1179,6 +1188,13 @@ class Operator:
 def _from(device: str) -> dict[str, Any] | None:
     """What a line of the conversation keeps about the phone it was written on."""
     return {"device": device} if device else None
+
+
+def _switched(goals: list[Goal], before: str) -> str:
+    """The switch that “it” is in the next “turn it off again”. Another order in between makes it something else."""
+    if not goals or goals[-1].verb in {Verb.UNDO, Verb.GREET, Verb.REPEAT}:
+        return before
+    return goals[-1].text or "" if goals[-1].verb is Verb.SWITCH else ""
 
 
 def _changed_something(step: Step) -> bool:

@@ -61,7 +61,26 @@ def test_what_was_moved_is_found_where_it_is_now(places: Places) -> None:
 def test_what_was_written_is_read_again(places: Places) -> None:
     wrote = done(places, "files.write", path="Desktop/list.txt")
     assert at_hand(places, [wrote], ["ch7al mn 7aja fih?"]).tool == "files.read"
-    assert at_hand(places, [wrote], ["zid fih zebda"]).line == '[It is the file "Desktop/list.txt".]'
+
+
+@pytest.mark.parametrize("said", ["add laundry to it", "and add bread", "ajoute du pain", "zid fih zebda", "زيد الخبز"])
+def test_what_is_added_goes_into_the_list_that_was_just_written(places: Places, said: str) -> None:
+    """A real model answered “I have added the bread to your list”, and had added nothing."""
+    wrote = done(places, "files.write", path="Desktop/list.txt")
+    begins = at_hand(places, [wrote], [said], answered="Done.")
+    assert begins.tool == "files.edit" and 'path: "Desktop/list.txt", old: ""' in begins.line
+
+
+def test_the_list_is_read_out_and_a_folder_takes_no_lines(places: Places) -> None:
+    wrote, made = (
+        done(places, "files.write", path="Desktop/list.txt"),
+        done(places, "files.folder", path="Desktop/Taxes"),
+    )
+    assert at_hand(places, [wrote], ["read it to me"], answered="Done.").tool == "files.read"
+    assert at_hand(places, [wrote], ["9raha liya"], answered="Done.").tool in {"", "files.read"}
+    assert at_hand(places, [made], ["add bread"], answered="Done.").tool == ""
+    # Something else was spoken of since, and the list was not named.
+    assert at_hand(places, [wrote], ["add a pinch of salt"], answered="Boil the water first.").tool == ""
 
 
 def test_it_is_no_file_when_something_else_was_said_since(places: Places) -> None:

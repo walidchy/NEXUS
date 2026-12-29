@@ -106,7 +106,7 @@ async def test_an_order_for_the_window_in_front_is_carried_out_at_once(
         "write a poem about the sea",
         "kteb liya risala l l'ostad",
         "select the best three photos and put them in a folder",
-        "switch to dark mode",
+        "switch to a darker theme in my editor",
         "click on the first result and summarize it",
     ],
 )
@@ -1245,6 +1245,13 @@ async def test_after_a_search_nexus_itself_asks_for_the_page_to_be_read(desk: De
     assert found.index("<<<end of the text from outside>>>") < found.index("Read the best one with web_fetch")
 
 
+async def test_the_note_about_the_language_is_no_part_of_the_answer(desk: Desk) -> None:
+    """What a small model reads last is “(Answer in French.)”, and a real one ended its answer with it."""
+    desk.plays([("files.list", {"path": "Documents"})], "Il y a deux fichiers. (Répondre en français.)")
+    _, said = await desk.ask("qu'est-ce qu'il y a dans mes documents, en gros ?")
+    assert said == "Il y a deux fichiers."
+
+
 async def test_a_step_that_failed_is_a_reason_to_say_that_it_cannot(desk: Desk) -> None:
     desk.plays([("files.read", {"path": "Documents/none.txt"})], "I cannot open the file: it is not there.")
     _, said = await desk.ask("what does none.txt in my documents say, in one word?")
@@ -1268,6 +1275,9 @@ async def test_a_step_that_failed_is_a_reason_to_say_that_it_cannot(desk: Desk) 
         "L'événement a été ajouté à votre agenda.",
         "I've sent the e-mail to Sara.",
         "I have sent a message to your landlord about the rent being two days late.",
+        "Dark mode has been turned off.",
+        "I've turned off the Wi-Fi.",
+        "Le mode sombre a été désactivé.",
     ],
 )
 async def test_what_it_says_it_did_without_a_tool_did_not_happen(desk: Desk, said: str) -> None:
