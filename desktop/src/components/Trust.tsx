@@ -7,10 +7,13 @@ type Level = Settings['trust']
 
 /** How much NEXUS does without asking first. The rules themselves are in the service: `nexus.security.policy`. */
 export const LEVELS: { id: Level; name: string; detail: string }[] = [
-  { id: 'full', name: 'Full access', detail: 'NEXUS does what you ask at once. It asks one time before what cannot be undone: deleting for good, closing a program, sending something out, or a change outside your own folders.' },
+  { id: 'full', name: 'Full access', detail: 'NEXUS does what you ask at once, anywhere on this computer and in the windows of other programs, and may read the screen for it. It asks one time only before what cannot be taken back, such as deleting for good or sending something in your name, and before a change that a web page may have asked for.' },
   { id: 'ask', name: 'Ask before changes', detail: 'NEXUS shows each change and waits for your yes. Looking, searching, opening something and playing music need no answer.' },
   { id: 'read', name: 'Look only', detail: 'NEXUS reads, searches and answers. It changes nothing on this computer.' },
 ]
+
+/** What a level brings with it. Full access is no such thing while the hands and the eyes are off. */
+export const chosen = (level: Level) => ({ trust: level, trust_chosen: true, ...(level === 'full' ? { desktop_control: true, vision: true } : {}) })
 
 /** One choice out of three. Each says in a sentence what will no longer be asked. */
 export function Trust({ level, onChange }: { level: Level; onChange: (level: Level) => void }) {
@@ -52,7 +55,7 @@ export function TrustOffer({ plan, step, className }: { plan: Plan; step: Step; 
   const settings = useStore((state) => state.settings)
   if (!settings || settings.trust !== 'ask' || settings.trust_chosen) return null
   const choose = async (level: Level): Promise<void> => {
-    if (!(await change({ trust: level, trust_chosen: true }))) return
+    if (!(await change(chosen(level)))) return
     if (level === 'full' && step.risk !== 'destructive') await answer(plan, step, 'once')
   }
   const [full] = LEVELS

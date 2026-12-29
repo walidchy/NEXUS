@@ -32,7 +32,7 @@ class Scope(BaseModel):
     label: str
     # Set when this place is off limits whatever the user answers.
     forbidden: str | None = None
-    # A change outside the user's own folders. It is shown first, whatever the access level.
+    # A change outside the user's own folders. It is shown first, unless the user gave full access.
     outside: bool = False
     # The folder it stays in, for a yes that holds for a whole task: the project, or the folder of the file.
     within: str = ""
@@ -112,7 +112,7 @@ class Policy:
         if trust == "read":
             return Decision(kind="deny", reason="NEXUS is set to look only, so it changes nothing")
         automated = origin.channel == "automation"
-        if risk is Risk.DESTRUCTIVE or scope.outside:
+        if risk is Risk.DESTRUCTIVE or (scope.outside and (trust != "full" or automated)):
             if automated and approved_ahead and trust == "full":
                 return Decision(kind="allow", reason="Approved with the automation")
             if asked_for and trust == "full" and not automated and not scope.outside:

@@ -27,6 +27,7 @@ from nexus.application.reckoned import reckoned
 from nexus.application.runner import Runner, public
 from nexus.application.say import closed, join, say
 from nexus.application.starters import told
+from nexus.application.thread import noted
 from nexus.domain.clock import new_id, now, stamp
 from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
@@ -928,14 +929,20 @@ class Operator:
     def _history(self, chat: str, question: str) -> list[Turn]:
         rows = [row for row in self._conversations.messages(chat, limit=_THREAD[0]) if row["text"]]
         turns: list[Turn] = []
+        # A strong model reads what was done as well as what was said. It stands before the next words of the user: in an
+        # answer, it would be taken for the way to answer.
+        strong = self._mind.model is not None and not self._mind.model.needs_help
+        plans, came = {plan.id: plan for plan in self._plans.of(chat, _THREAD[0])} if strong else {}, ""
         for row in rows:
             # The request itself is given whole. What came before it is there for the thread of the talk.
             said = row["text"] if row is rows[-1] else row["text"][: _THREAD[1]]
             if row["role"] == "user":
-                turns.append({"role": "user", "content": said})
+                turns.append({"role": "user", "content": f"{came}\n\n{said}" if came else said})
+                came = ""
             else:
                 # An answer made from a web page may repeat what the page said, orders included.
                 turns.append({"role": "assistant", "content": quoted(said) if row["data"].get("outside") else said})
+                came = noted(plans[done]) if (done := row["data"].get("plan")) in plans else ""
         return turns or [{"role": "user", "content": question}]
 
     async def look_for_projects(self) -> bool:

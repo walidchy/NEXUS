@@ -454,7 +454,7 @@ def test_in_darija_it_is_said_the_way_he_wrote_it() -> None:
 
 async def test_with_nobody_to_stand_in_the_reason_is_told_and_the_service_is_asked_each_time(alone: House) -> None:
     """Whoever chose a service wants that one to think. No other model is offered, and it is not left alone for an hour."""
-    alone.plays(CREDIT)
+    alone.plays(CREDIT, CREDIT, CREDIT)
     said = await alone.ask("What is the capital of Japan?")
     assert said["text"].startswith("Claude has no credit left. Plain orders still work")
     assert "credit balance is too low" in said["text"], "with the reason of the service"
@@ -539,7 +539,10 @@ async def test_a_strong_model_is_told_little_and_asked_plainly(house: House) -> 
     assert len(brief) < 2600 and "You are NEXUS" in brief and "REFUSED" in brief
     for crutch in ("Never say that you cannot answer", "Do not do it in your head", "shell_run", "files_folder"):
         assert crutch not in brief
-    assert turns[-1]["content"].endswith("unless a long text is asked for.\n\nWhat is the capital of Japan?")
+    assert turns[-1]["content"].endswith(
+        "unless a long text is asked for.\n\n[In front on my screen: mail, “Draft - Mail”. Behind it: chrome.]\n\n"
+        "What is the capital of Japan?"
+    )
     assert "call the right tool now" not in turns[-1]["content"]
 
 

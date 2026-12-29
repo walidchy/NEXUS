@@ -129,7 +129,7 @@ class BrowserTab(Tool[TabParams]):
     params = TabParams
     limit = 30.0
     offered = True
-    brings = frozenset({"outside", "private"})
+    brings = frozenset({"private"})
 
     def available(self, box: Toolbox) -> bool:
         return box.hands.reach

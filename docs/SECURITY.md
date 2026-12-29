@@ -108,7 +108,7 @@ One switch, chosen on the first day and found on the first screen of Settings. I
 
 | Choice | Runs without a question | Asked |
 | :-- | :-- | :-- |
-| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending something out, switching the computer off, and any change outside the user's own folders. A spoken yes is enough. "Commit and push" said at the computer is itself the yes to a plain `git push`, and to no other |
+| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending or paying something, and switching the computer off. After text by strangers was read, every change. A spoken yes is enough. Until 0.9 any change outside the user's own folders was asked as well. Choosing it turns on the hands in other programs and the reading of the screen, and says so "Commit and push" said at the computer is itself the yes to a plain `git push`, and to no other |
 | Ask before changes | looking, reading, searching, and everyday actions: opening a page, a program or a project, playing music, the volume | every change, with a permission that can be given once, for an hour or for good. A model's change is asked every time, or once for all files or all commands of its task in one place |
 | Look only | looking, reading, searching | nothing: every change is refused |
 

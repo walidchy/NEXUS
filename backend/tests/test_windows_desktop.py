@@ -237,7 +237,7 @@ def tabs() -> list[str]:
 def settled(count: int, patience: float = 8) -> list[str]:
     """The first words of the tabs, once there are so many. A tab is named for a moment longer than it is there."""
     until = time.monotonic() + patience
-    while len(seen := tabs()) != count and time.monotonic() < until:
+    while (len(seen := tabs()) != count or "Untitled" in seen) and time.monotonic() < until:
         time.sleep(0.3)
     return [name.partition(" - ")[0] for name in seen]
 

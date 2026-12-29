@@ -56,6 +56,7 @@ from nexus.application.second_look import (
     without_the_note,
 )
 from nexus.application.sums import added_up, asks_how_long, how_long, made_up, work_it_out
+from nexus.application.thread import beside
 from nexus.domain.clock import now
 from nexus.domain.language.days import counted
 from nexus.domain.language.glossary import unknown
@@ -202,6 +203,7 @@ class Agent:
         spoken: bool,
         away: bool = False,
         earlier: Sequence[Plan] = (),
+        elsewhere: Sequence[Plan] = (),
     ) -> tuple[Turn, Beginning]:
         """The request, the way this model is given it, and the tool it is told to begin with.
 
@@ -211,7 +213,8 @@ class Agent:
         """
         manner = instructions.manner(language, spoken, model.needs_help, asked, away)
         if not model.needs_help:
-            return {"role": "user", "content": f"{manner}\n\n{asked}"}, Beginning()
+            there = await asyncio.to_thread(beside, self._box, elsewhere)
+            return {"role": "user", "content": "\n\n".join(filter(None, (manner, there, asked)))}, Beginning()
         said = [asked]
         if language is Language.DARIJA:
             on_a_laptop = isinstance(model, LocalModel) and len(asked.split()) <= A_SENTENCE
@@ -324,9 +327,10 @@ class Agent:
             before = [{**turn, "content": _in_short(turn["content"])} for turn in before[-_BEFORE[0] :]]
         before = [*self.opening(model), *before]
         language, away = task.plan.language, task.plan.origin.channel == "phone"
-        earlier = self._runner.earlier(task.plan) if model.needs_help else []
+        earlier = self._runner.earlier(task.plan)
+        elsewhere = [] if earlier or model.needs_help else self._runner.lately(task.plan)
         request, task.begins = await self._as_asked(
-            model, language, before, asked, task.tools, task.spoken, away, earlier
+            model, language, before, asked, task.tools, task.spoken, away, earlier, elsewhere
         )
         task.talk = [*before, request]
 

@@ -33,8 +33,9 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "folder.open": ("Open the folder {name}", "Ouvrir le dossier {name}", "N7ell dossier {name}"),
     "process.check": ("Check whether {name} is running", "Vérifier si {name} tourne", "Nchouf wach {name} khddam"),
     "app.close": ("Close {name}", "Fermer {name}", "Nsedd {name}"),
+    "browser.tab": ("Look after the open tabs", "S'occuper des onglets ouverts", "Nchouf les onglets"),
     "tab.list": ("Look at the open tabs", "Regarder les onglets ouverts", "Nchouf les onglets li me7loulin"),
-    "tab.show": ("Go to the tab “{name}”", "Aller à l'onglet « {name} »", "Nemchi l onglet “{name}”"),
+    "tab.show": ("Go to the tab “{name}”", "Aller à l'onglet « {name} »", "N7ell onglet “{name}”"),
     "tab.close": ("Close the tab “{name}”", "Fermer l'onglet « {name} »", "Nsedd onglet “{name}”"),
     "tab.front": ("in front", "affiché", "li 9eddamek"),
     "app.end": (

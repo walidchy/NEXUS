@@ -321,14 +321,22 @@ async def test_a_copy_never_replaces_and_leaves_the_original(free: Nexus, home: 
 # -- where ------------------------------------------------------------------------------------
 
 
-async def test_outside_the_users_folder_a_change_is_shown_first_even_with_full_access(
+async def test_outside_the_users_folder_a_change_is_shown_first_unless_the_user_gave_full_access(
     free: Nexus, tmp_path: Path
 ) -> None:
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     plan = Plan(id="p", conversation="c", request="r", language=Language.ENGLISH, origin=Origin(), created_at=stamp())
     step = free.planner.step(plan, "s1", "files.write", {"path": str(elsewhere / "a.txt"), "text": "a"}, [])
+    assert step.decision == "allow", "full access is for the whole computer"
+    page = free.planner.step(
+        plan, "s4", "files.write", {"path": str(elsewhere / "a.txt"), "text": "a"}, [], read=frozenset({"outside"})
+    )
+    assert page.decision == "ask", "and not for what a page may have asked for"
+    free.settings.update({"trust": "ask"})
+    step = free.planner.step(plan, "s1", "files.write", {"path": str(elsewhere / "a.txt"), "text": "a"}, [])
     assert (step.decision, step.reason) == ("ask", "Outside your own folders")
+    free.settings.update({"trust": "full"})
     looked = free.planner.step(plan, "s2", "files.list", {"path": str(elsewhere)}, [])
     assert looked.decision == "allow", "looking changes nothing"
     free.settings.update({"file_roots": [str(elsewhere)]})
