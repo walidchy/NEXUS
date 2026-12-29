@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from evals.hard import HARD
 from evals.post import POST
 from evals.task import Task, admits, says, says_all
+from evals.windows import WINDOWS
 from evals.world import World
 
 # -- what checks look for ------------------------------------------------------------------------
@@ -619,6 +620,6 @@ TASKS: tuple[Task, ...] = (
     ),
 )
 
-TASKS += HARD + POST
+TASKS += HARD + POST + WINDOWS
 BY_ID = {task.id: task for task in TASKS}
 assert len(BY_ID) == len(TASKS), "two tasks share a name"
