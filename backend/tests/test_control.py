@@ -93,3 +93,9 @@ async def test_the_stop_key_ends_what_is_being_typed(
     there = len(typed)
     await asyncio.sleep(0.1)
     assert there < 100 and len(typed) <= there + 1
+
+
+async def test_without_a_window_to_type_in_it_says_so(nexus: Nexus, hands: FakeHands) -> None:
+    hands.open.clear()
+    reply = await nexus.operator.submit("tape « bonjour » dans le champ Nom")
+    assert "No application window is open" in reply.message["text"]
