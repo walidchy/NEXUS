@@ -106,7 +106,9 @@ _NAMELESS = tuple(
         ),
         (
             "alt+left",
-            r"(?:reviens|retourne|va) (?:à|a) la page (?:précédente|precedente|d'avant)|rje3 (?:lour|l-?page li 9bel)",
+            r"(?:reviens|retourne|va) (?:à|a) la page (?:précédente|precedente|d'avant)|(?:page )?retour|"
+            r"(?:go|take me) to the (?:previous|last) page|"
+            r"r[ae]?j[ae]?3(?: (?:l[- ]?)?(?:our|ouwer|or|wra|page)(?: li 9bel)?)?",
         ),
         ("alt+right", rf"(?:go|move) forward{_PAGE}?|(?:reviens|va) (?:à|a) la page d'après"),
         ("f5", r"(?:refresh|reload)(?: (?:the |this )?(?:page|tab|site|website|it))?"),
@@ -116,7 +118,13 @@ _NAMELESS = tuple(
         ),
         (
             "ctrl+t",
-            r"(?:open )?(?:a |another )?new tab|(?:ouvre )?(?:un )?nouvel onglet|(?:7el |7el liya )(?:chi )?(?:tab|onglet) jdid[a]?",
+            r"(?:open )?(?:a |another )?new tab|(?:ouvre )?(?:un )?nouvel onglet|"
+            r"(?:(?:7ell?|fte7)(?: liya)? )(?:chi )?(?:tab|onglet) jdid[a]?",
+        ),
+        (
+            "f11",
+            r"(?:go |make it |put it in |enter |exit |leave )?(?:the )?full[ -]?screen(?: mode)?|"
+            r"(?:(?:mets|passe|quitte)(?:-(?:le|la|toi))? )?(?:en |le )?plein [ée]cran",
         ),
         (
             "ctrl+tab",
@@ -134,7 +142,7 @@ _SPOKEN: tuple[tuple[Motion, str], ...] = (
         "read",
         r"^(?:read|describe|what(?:'s| is) (?:on|in)) (?:the |my |this )?window$|^(?:lis|décris|decris) (?:la|cette) (?:fenêtre|fenetre)$",
     ),
-    ("scroll", r"^(?:scroll|défile|defile|descends|monte|hbet|tle3)\b(?P<text>.*)$"),
+    ("scroll", r"^(?:scroll|scrolli|défile|defile|descends|monte|remonte|hbet|nzel|tle3)\b(?P<text>.*)$"),
     ("click", rf"^{_CLICK}\s+(?P<text>.+)$"),
     ("type", rf"^{_TYPE}\s+(?P<text>.+)$"),
     ("press", rf"^{_PRESS}\s+(?P<text>.+)$"),
@@ -143,10 +151,13 @@ _SPOKEN: tuple[tuple[Motion, str], ...] = (
         r"^(?:switch to|go back to|focus(?: on)?|bring up|passe (?:à|a|sur)|reviens (?:à|a|sur)|bascule sur|douz l|rje3 l)\s+(?P<text>.+)$",
     ),
     ("minimise", r"^(?:minimi[sz]e|réduis|reduis|sgher)\b(?P<text>.*)$"),
+    ("maximise", r"^make (?:the|this|my) window (?:big|bigger|large|larger|full)$"),
     ("maximise", r"^(?:maximi[sz]e|agrandis|kebber)\b(?P<text>.*)$"),
     (
         "close",
-        r"^(?:close|ferme|sedd)\s+(?P<text>(?:this|the|la|cette|had)\s+(?:window|tab|fenêtre|fenetre|l-fenetre|fenetra))$",
+        r"^(?:close|ferme|sedd?)(?: liya)?\s+(?P<text>(?:(?:this|the|la|le|l'|l|cette|cet|had|current|my)\s*)*l?-?"
+        r"(?:window|tab|onglet|page|fenêtre|fenetre|fenetra|video|vidéo|film)(?: (?:actuelle?|courante?|hadi|hada))?|"
+        r"this|that|it|ça|ca|cela|hadchi|hada|hadi)$",
     ),
 )
 _PATTERNS = tuple((motion, re.compile(pattern, re.IGNORECASE | re.DOTALL)) for motion, pattern in _SPOKEN)
@@ -156,12 +167,34 @@ _TYPES = frozenset({"kteb", "tapi"})
 _DARIJA = {
     bones(word): word
     for word in (
-        *("kliki", "brek", "werrek", "hbet", "tle3", "sgher", "kebber", "sedd", "9ra", "douz", "rje3", "7el"),
-        *("3la", "l", "liya", "had", "fenetra", "ecran", "bezzaf", "tab", "onglet", "jdid", "jdida", "lour", *_TYPES),
+        *("kliki", "brek", "werrek", "hbet", "nzel", "tle3", "sgher", "kebber", "sedd", "9ra", "douz", "rje3", "7el"),
+        *(
+            "3la",
+            "l",
+            "liya",
+            "had",
+            "fenetra",
+            "ecran",
+            "bezzaf",
+            "tab",
+            "onglet",
+            "page",
+            "video",
+            "hadchi",
+            "li",
+            "9bel",
+            "jdid",
+            "jdida",
+            "lour",
+            *_TYPES,
+        ),
     )
 }
 _ARTICLE = re.compile(r"(?i)^(?:the|on|le|la|les|l'|l-|un|une|a)\s*")
-_THIS = re.compile(r"(?i)^(?:(?:this|the|cette|la|had)\s+)?(?:window|it|fenêtre|fenetre|l-?fenetre|tab)?$")
+_THIS = re.compile(
+    r"(?i)^(?:(?:this|the|cette|la|had|my)\s+)?"
+    r"(?:window|it|fenêtre|fenetre|(?:l-?)?fenetra|l-?fenetre|tab|screen|ال?نافذة|ال?فنيترة|ال?فينيترة)?$"
+)
 
 
 def read(text: str) -> Order | None:
@@ -182,7 +215,11 @@ def read(text: str) -> Order | None:
             up = any(word in plain for word in ("up", "monte", "haut", "tle3", "top"))
             much = any(word in plain for word in ("page", "a lot", "beaucoup", "bezzaf", "bottom", "top", "bas de"))
             return Order(motion="scroll", amount=(-1 if up else 1) * (3 if much else 1))
-        if motion in {"minimise", "maximise", "close"}:
+        if motion == "close":
+            # A browser shows many pages in one window, and only one of them is meant.
+            named = re.search(r"(?i)(?P<tab>tab|onglet|page)|window|fen[êe]tr", said)
+            return Order(motion="close", text="this" if named is None else "tab" if named["tab"] else "")
+        if motion in {"minimise", "maximise"}:
             return Order(motion=motion, text="" if _THIS.match(said) else said)
         if motion == "press":
             key = _KEYS.get(fold(_ARTICLE.sub("", said))) or _combination(said)

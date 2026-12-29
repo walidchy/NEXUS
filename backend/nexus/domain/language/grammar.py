@@ -12,11 +12,11 @@ from datetime import datetime
 from itertools import pairwise
 
 from nexus.domain.clock import now
-from nexus.domain.language import arabic, control, reckoning, reminding, sending, today, topics
+from nexus.domain.language import arabic, control, known, reckoning, reminding, searching, sending, today, topics
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language.forgetting import turned_round
 from nexus.domain.language.frame import SMALL, Frame, frame, without_tail
-from nexus.domain.language.known import PLAYERS
+from nexus.domain.language.known import PLAYERS, STARTS
 from nexus.domain.language.moment import moment_in, when_it_is_to_be
 from nexus.domain.language.names import Match, Named
 from nexus.domain.language.numbers import with_digits
@@ -206,10 +206,12 @@ class Grammar:
                 continue
             whole.add(part)
             recent = [goal.target for goal in reversed(part.goals) if goal.target] + recent
+        goals = _joined(asked := list(dict.fromkeys(whole.goals)), self.things.is_browser)
         return Understanding(
             text=said,
             language=language_in(read.words, fallback=language),
-            goals=tuple(_joined(list(dict.fromkeys(whole.goals)), self.things.is_browser)),
+            goals=tuple(goals),
+            merged=len(asked) - len(goals),
             unclear=tuple(_answered(whole.unclear, whole.goals)),
             doubt=tuple(dict.fromkeys(whole.doubt)),
             refused=tuple(refused),
@@ -217,8 +219,12 @@ class Grammar:
         )
 
     def without_the_other(self, tokens: list[Word]) -> list[Word]:
-        """`open YouTube in Chrome, not in Edge`: the program that is not wanted is no part of the order."""
+        """`open YouTube in Chrome, not in Edge`: the program that is not wanted is no part of the order. Neither is “in a new
+        tab”, where every page opens."""
         said = [word.key for word in tokens]
+        for phrase in _IN_A_TAB:
+            if (at := find_phrase(said, phrase)) > 1:
+                return self.without_the_other([*tokens[:at], *tokens[at + len(phrase) :]])
         for index in range(1, len(said)):
             if said[index] not in _NOT:
                 continue
@@ -255,6 +261,16 @@ class Grammar:
         return around, opening_at(plain, around.end, self._darija)
 
     def _clauses(self, tokens: Sequence[Word]) -> list[_Clause]:
+        breaks = [after for index in range(len(tokens)) if (after := _after_break(tokens, index))]
+        for at in (0, *breaks):
+            # “Open YouTube, type lofi in the search bar and press Enter”: what is typed is no word of the lists.
+            begins = self._opening(tokens, at)[0].end
+            if typed := searching.typed(tokens[begins:], self._site_at):
+                end = begins + typed.size
+                around = (self._clauses(_trim(part)) if _trim(part) else [] for part in (tokens[:at], tokens[end:]))
+                return [*next(around), self._clause(tokens[at:end]), *next(around)]
+            if at and searching.typed_there(tokens[begins:]) and self._names_a_search(tokens[:at]):
+                return [*self._clauses(_trim(tokens[:at])), *self._clauses(tokens[at:])]
         clauses: list[_Clause] = []
         start = index = 0
         _, opening = self._opening(tokens, 0)
@@ -319,6 +335,12 @@ class Grammar:
         file = sending.for_the_phone(clause.whole[clause.frame.end :], self.catalogue.context.on_the_phone)
         if file is not None:
             return self._send(file, source, recent)
+        typed = searching.typed(clause.whole[clause.frame.end :], self._site_at)
+        if typed and (looked := self._typed_there(text, typed, source, recent)):
+            return looked
+        opened = recent[: len(recent) - len(self.catalogue.context.recent)]
+        if opened and opened[0].id in _LOOKS and (words := searching.typed_there(clause.whole[clause.frame.end :])):
+            return _Read.goal(Verb.SEARCH, source, target=opened[0], text=quoted(source) or original(text, words))
         # “Is the Wi-Fi on?” turns nothing.
         if not only_asks(source) and (switch := switch_in(whole, self.catalogue.context.switched)):
             return _Read.goal(Verb.SWITCH, source, text=switch.action, destination=switch.value)
@@ -346,10 +368,16 @@ class Grammar:
             return _Read.goal(Verb.CHECK, source, target=target)
         if verb is Verb.STOP and not meaningful([word.key for word in clause.body]) and not clause.body:
             return _Read.goal(Verb.CANCEL, source)
-        if verb is None or verb in {Verb.CREATE, Verb.STOP, Verb.OPEN, Verb.MOVE}:
-            spoken = original(text, clause.whole[clause.frame.end :]) or source
-            order = control.read(spoken)
-            if order and not (verb is Verb.CREATE and "note" in whole):
+        if verb is None or verb in {Verb.CREATE, Verb.STOP, Verb.OPEN, Verb.MOVE, Verb.RESTART}:
+            words = clause.whole[clause.frame.end :]
+            order = control.read(spoken := original(text, words) or source)
+            if order is None or order.motion != "type":  # what is typed is kept to its last word
+                spoken = original(text, words[: without_tail([word.key for word in words])]) or source
+                order = control.read(spoken)
+            # “Close this” is about what was just opened, if anything was.
+            named = order and order.motion == "close" and order.text == "this"
+            before = named and self.things.meant([word.key for word in clause.body], Verb.STOP, recent)
+            if order and not before and not (verb is Verb.CREATE and "note" in whole):
                 return _Read.goal(Verb.CONTROL, source, text=self._window(order, spoken))
         if verb is None:
             return self._without_verb(text, clause, source, recent)
@@ -390,6 +418,11 @@ class Grammar:
             return _Read.goal(Verb.EXPLAIN, source, text="screen" if on_screen else "logs", project=mentioned)
         if topics.looks_at_the_screen(whole):
             return _Read.goal(Verb.LOOK, source)
+        last = self.catalogue.context.last
+        if last and last[-1].verb in {Verb.PLAY, Verb.MEDIA} and topics.next_one(whole):
+            return _Read.goal(Verb.MEDIA, source, text="next")
+        if on := topics.music_on(whole):
+            return self._music_on(source, on == "again", bool(lex.SOME & set(whole)))
         # “Play some music tomorrow at 9” names no loudness, and neither does “in 20 minutes”.
         timed = duration(clause.whole) or today.names_a_day(" ".join(word.text for word in clause.whole))
         if (
@@ -440,6 +473,8 @@ class Grammar:
         self, text: str, verb: Verb, clause: _Clause, source: str, project: str | None, recent: list[Target]
     ) -> _Read:
         said = [word.key for word in clause.body]
+        if verb in {Verb.START, Verb.OPEN} and (played := self._put_on(text, clause, source)):
+            return played
         match verb:
             case Verb.PREPARE:
                 return self._prepare(clause, said, source, project, recent)
@@ -566,7 +601,9 @@ class Grammar:
     ) -> _Read:
         said, phrase = [word.key for word in segment], original(text, segment)
         wanted = Goal(verb=Verb.OPEN, text=phrase or None, source=source)
-        if lex.MUSIC_WORDS & set(said):
+        if lex.MUSIC_WORDS & set(said) and not lex.FOLDER_WORDS & set(said):
+            if (lex.PROGRAM_WORDS | {"player"}) & set(said) and not self.things.named(said, _PLACES).target:
+                return self._music_app(phrase, wanted)
             return self._play(text, list(segment), source)
         written = self.things.written(said, [word.text for word in segment])
         if written and not self.things.projects.matches(said):
@@ -613,6 +650,13 @@ class Grammar:
             return _Read.why(phrase, "undefined", wanted, detail=name)
         return _Read.why(phrase, "unknown_target", wanted)
 
+    def _music_app(self, phrase: str, wanted: Goal) -> _Read:
+        """“My music app”: the one that is here. NEXUS asks once when it knows none."""
+        for name in ("spotify", "deezer", "youtube music", "apple music"):
+            if (found := self.things.named(keys(name), frozenset({Kind.APP}))).target:
+                return _Read.goal(Verb.OPEN, wanted.source, target=found.target)
+        return _Read.why(phrase, "undefined", wanted, detail="music app")
+
     def _in_a_project(self, said: list[str]) -> tuple[Target, Target] | None:
         """`VS Code in my Canzi project`: the program comes first, and the project is what it opens."""
         for at in range(1, len(said) - 1):
@@ -645,27 +689,91 @@ class Grammar:
 
     def _play(self, text: str, body: list[Word], source: str) -> _Read:
         """`play Imagine on YouTube`, `tle9 liya chi musique`."""
-        place, used, words = self._where([word for word in body if word.key not in lex.TO_LISTEN])
+        colon = next((at for at, word in enumerate(body) if at and word.key == ":"), len(body))
+        place, used, words = self._where([word for word in body[:colon] if word.key not in lex.TO_LISTEN])
         if place and place.kind is Kind.APP:
             place, used = None, place
         said = [word.key for word in words]
-        if (place or used) and not self.things.left(said):
+        if (name := original(text, body[colon + 1 :])) and not self._names_something(said):
+            # “Play this song on YouTube: Lm3allem”
+            return _Read.goal(Verb.PLAY, source, target=place, using=used, text=name)
+        # « Mets la musique » and `khdem liya musique` are verbs with their object in them. In “YouTube Music” it is a name.
+        music = lex.MUSIC_WORDS & {*said, *(set(keys(source)) - {word.key for word in body})}
+        if (place or used) and not self.things.left(said) and not music:
             return _Read.goal(Verb.OPEN, source, target=place or used, using=used if place else None)
         # “Play some music tomorrow at 9” names no song either.
         when = moment_in(words, self._now)
         named = [key for at, key in enumerate(said) if not (when and when.exact and at in when.words)]
-        if not self.things.left([key for key in named if key not in lex.MUSIC_WORDS | {"chi", "some", "something"}]):
-            before = next(
-                (goal.text for goal in reversed(self.catalogue.context.last) if goal.verb is Verb.SEARCH), None
-            )
-            if before:
-                return _Read.goal(Verb.PLAY, source, target=place, using=used, text=before)
+        if not self._names_something(named):
+            if _VIDEO & set(named) and not music:
+                there = place or self.things.named(["youtube"], frozenset({Kind.SITE})).target
+                return _Read.goal(Verb.OPEN, source, target=there, using=used)
+            return self._play_whatever(source, place, used, bool(music), bool(lex.SOME & set(named)))
+        if music and _FAVOURITE & set(named):
+            # What the user likes most stands in no rule. A model may have been told.
             return _Read.why(source, "no_song", Goal(verb=Verb.PLAY, target=place, using=used, source=source))
         found = self.things.named(said)
         if found.target and found.target.kind in {Kind.SITE, Kind.APP} and not self.things.left(said, found.spent):
             return _Read.goal(Verb.OPEN, source, target=found.target)
-        wanted = quoted(source) or _strip_filler(text, words, extra=lex.MUSIC_WORDS | _MADE_BY)
+        if found.missing and not self.things.left(said, found.spent):
+            return _Read.why(
+                original(text, words), "missing", Goal(verb=Verb.OPEN, source=source), detail=found.missing
+            )
+        wanted = quoted(source) or _strip_filler(text, words, extra=lex.MUSIC_WORDS | _MADE_BY | _A_THING)
         return _Read.goal(Verb.PLAY, source, target=place, using=used, text=wanted)
+
+    def _names_something(self, said: Sequence[str]) -> bool:
+        """Whether more is said than “some music” or “this video”."""
+        return bool(self.things.left([key for key in said if key not in lex.MUSIC_WORDS | lex.SOME | _VIDEO]))
+
+    def _play_whatever(self, source: str, place: Target | None, used: Target | None, music: bool, some: bool) -> _Read:
+        """No song was named. “Play the music” goes on with what was paused, “play it” with what was looked for, and “play
+        some music” leaves it to NEXUS. Where it cannot start anything itself, it asks which."""
+        if music and not some and self._was_paused():
+            return _Read.goal(Verb.MEDIA, source, text="resume")
+        before = next((goal.text for goal in reversed(self.catalogue.context.last) if goal.verb is Verb.SEARCH), None)
+        if before and not some:
+            return _Read.goal(Verb.PLAY, source, target=place, using=used, text=before)
+        starts = (place is None or place.id in STARTS) and (used is None or self.things.is_browser(used))
+        if starts and (music or some):
+            return _Read.goal(Verb.PLAY, source, target=place, using=used, text=_WHATEVER)
+        return _Read.why(source, "no_song", Goal(verb=Verb.PLAY, target=place, using=used, source=source))
+
+    @staticmethod
+    def _is_a_video(said: Sequence[str]) -> bool:
+        """« Lance une vidéo de MrBeast », `dir liya chi video dyal MrBeast`."""
+        at = next((at for at, key in enumerate(said) if key in _VIDEO), len(said))
+        return at + 2 < len(said) and said[at + 1] in _MADE_BY and all(key in SMALL | lex.SOME for key in said[:at])
+
+    def _was_paused(self) -> bool:
+        last = self.catalogue.context.last
+        return bool(last) and last[-1].verb is Verb.MEDIA and last[-1].text == "pause"
+
+    def _music_on(self, source: str, again: bool, some: bool) -> _Read:
+        """“Turn the music on”: the sound again after it was muted, the song again after it was paused, or else some music."""
+        last = self.catalogue.context.last
+        if last and last[-1].verb is Verb.VOLUME and last[-1].text == "mute":
+            return _Read.goal(Verb.VOLUME, source, text="unmute", minutes=0.0)
+        if again and not some:
+            return _Read.goal(Verb.MEDIA, source, text="resume")
+        return self._play_whatever(source, None, None, music=True, some=some)
+
+    def _put_on(self, text: str, clause: _Clause, source: str) -> _Read | None:
+        """« Mets du Coran sur YouTube », `dir liya Saad Lamjarred f YouTube`: a verb that opens anything, and there what it
+        names is to be played. “Start Chrome on YouTube” names a program."""
+        first = next((bones(word.key) for word in clause.whole[clause.frame.end :]), "")
+        if first not in _PUTS_ON:
+            return None
+        place, _, words = self._where(list(clause.body))
+        said = [word.key for word in words]
+        if place is None and self._is_a_video(said):
+            return self._play(text, list(clause.body), source)
+        if place is None or place.id not in PLAYERS or not self.things.left(said):
+            return None
+        found = self.things.named(said)
+        if found.target and found.score >= 100 and not self.things.left(said, found.spent):
+            return None
+        return self._play(text, list(clause.body), source)
 
     def _played_there(self, text: str, segment: Sequence[Word], source: str) -> _Read | None:
         """« Mets Drake sur Spotify », when nothing here goes by that name: it is to be played, whatever the verb."""
@@ -695,7 +803,16 @@ class Grammar:
     def _look(self, text: str, verb: Verb, clause: _Clause, source: str, recent: list[Target]) -> _Read:
         """On the web, on one website, in the user's files, or for a project."""
         body = list(clause.body)
+        typed = searching.typed(body, self._site_at, verb=False)
+        if typed and (looked := self._typed_there(text, typed, source, recent)):
+            return looked
+        asked = clause.whole[clause.frame.end : len(clause.whole) - len(body)]
         place, used, words = self._where(body)
+        if place is None and asked and asked[-1].key in _ON and (site := self._site_at(words)):
+            # « Fais une recherche sur Google restaurants »: the verb ends where the place begins.
+            place, words = site[0], words[site[1] :]
+        if place is None and used is None and asked and asked[0].key.startswith("googl"):
+            place = self.things.named(["google"], frozenset({Kind.SITE})).target
         said = [word.key for word in words]
         in_files = next((phrase for phrase in _OWN_FILES if find_phrase(said, phrase) >= 0), None)
         on_web = next((phrase for phrase in _WEB if find_phrase(said, phrase) >= 0), None)
@@ -719,6 +836,9 @@ class Grammar:
             if place:
                 return _Read.goal(Verb.OPEN, source, target=place)
             return _Read.why(source, "no_target", Goal(verb=verb, source=source))
+        opened = recent[: len(recent) - len(self.catalogue.context.recent)]
+        if verb is Verb.FIND and not in_files and not mine and opened and opened[0].kind is Kind.SITE:
+            verb = Verb.SEARCH  # “Go to YouTube and look for cats”
         if in_files or (verb is Verb.FIND and not place and not used and not on_web):
             return _Read.goal(Verb.FIND, source, text=wanted)
         if place or used or on_web:
@@ -726,18 +846,49 @@ class Grammar:
         if mine:
             return _Read.goal(Verb.FIND, source, text=wanted)
         # On the way through a website, a search is meant for that website.
-        here = (
-            recent[0]
-            if (recent and self.catalogue.context.navigating)
-            or recent[: len(recent) - len(self.catalogue.context.recent)]
-            else None
-        )
+        here = recent[0] if (recent and self.catalogue.context.navigating) or opened else None
         if here and self._can_search(here):
             is_site = here.kind is Kind.SITE
             return _Read.goal(
                 Verb.SEARCH, source, target=here if is_site else None, using=None if is_site else here, text=wanted
             )
         return _Read.goal(Verb.SEARCH, source, text=wanted)
+
+    def _names_a_search(self, words: Sequence[Word]) -> bool:
+        named = (self._site_at(words[at:]) for at in range(len(words)))
+        return any(found and found[0].id in _LOOKS for found in named)
+
+    def _site_at(self, words: Sequence[Word]) -> tuple[Target, int] | None:
+        """The website that is named by the first of these words, and by how many of them."""
+        for size in range(min(3, len(words)), 0, -1):
+            found = self.things.named([word.key for word in words[:size]], frozenset({Kind.SITE}))
+            if found.target and found.score >= 85 and found.spent == frozenset(range(size)):
+                return found.target, size
+        return None
+
+    def _typed_there(self, text: str, typed: searching.Typed, source: str, recent: list[Target]) -> _Read | None:
+        """The search of the site that was named, or of the one that was opened right before. Otherwise the window in front
+        says which, and the planner looks at it."""
+        wanted = quoted(source) or original(text, typed.words)
+        if not wanted:
+            return _Read.why(source, "no_target", Goal(verb=Verb.SEARCH, target=typed.site, source=source))
+        opened = recent[: len(recent) - len(self.catalogue.context.recent)]
+        before = opened or (recent if self.catalogue.context.navigating else [])
+        place = typed.site or (before[0] if before else None)
+        if place is None:
+            return _Read.goal(Verb.SEARCH, source, text=wanted, destination="here")
+        if place.kind is Kind.APP and not self.things.is_browser(place):
+            # Spotify is a program and a site, and only the site has an address for what is looked for.
+            page = self.things.named(keys(place.label), frozenset({Kind.SITE}))
+            if not page.target or page.score < 95:
+                return None
+            place = page.target
+        if place.kind not in {Kind.SITE, Kind.APP}:
+            return _Read.goal(Verb.SEARCH, source, text=wanted, destination="here")
+        is_site = place.kind is Kind.SITE
+        return _Read.goal(
+            Verb.SEARCH, source, target=place if is_site else None, using=None if is_site else place, text=wanted
+        )
 
     def _can_search(self, target: Target) -> bool:
         return target.kind is Kind.SITE or self.things.is_browser(target)
@@ -826,8 +977,9 @@ class Grammar:
         if verb is Verb.START and is_environment(said) and not meaningful(said):
             return self._prepare(clause, said, source, project, recent)
         named = self.things.projects.matches(said)
-        if not meaningful(said) and not named:
-            return self._what_is_meant(verb, said, source, project, recent)
+        closes = verb is Verb.STOP and bones(clause.whole[clause.frame.end].key) in _CLOSES
+        if not named and (not meaningful(said) or (closes and not self.things.left(said))):
+            return self._what_is_meant(verb, said, source, project, recent, closes)
         if len(named) > 1:
             return _Read.why(source, "ambiguous", Goal(verb=verb, source=source), options=_targets(named))
         owner = named[0].named.id if named else project
@@ -846,7 +998,7 @@ class Grammar:
         return read
 
     def _what_is_meant(
-        self, verb: Verb, said: list[str], source: str, project: str | None, recent: list[Target]
+        self, verb: Verb, said: list[str], source: str, project: str | None, recent: list[Target], closes: bool = False
     ) -> _Read:
         """`start it`, `stop that`, `restart`: the thing is the one that was just talked about."""
         goal = Goal(verb=verb, source=source)
@@ -857,6 +1009,9 @@ class Grammar:
         known = self.things.project(project)
         if known and verb is not Verb.STOP:
             return _Read([goal.model_copy(update={"target": known.target})])
+        if closes and said and not set(said) & lex.PROJECT_WORDS:
+            # “Close this”, « ferme ça », when nothing was opened: what the user is looking at.
+            return _Read.goal(Verb.CONTROL, source, text="close this")
         if verb is Verb.STOP and not set(said) & lex.PROJECT_WORDS:
             return _Read.goal(Verb.CANCEL, source)
         return self._which_project(source, goal)
@@ -898,8 +1053,10 @@ class Grammar:
             known = self.things.project(owner)
             if known:
                 return _Read.goal(verb, phrase, target=known.target)
-        if verb is Verb.STOP and (site := self.things.named(said, frozenset({Kind.SITE}))).target in recent:
-            return _Read.goal(verb, phrase, self.things.left(said, site.spent), target=site.target)
+        if verb is Verb.STOP and (closed := self._closed_site(segment, phrase, recent)):
+            return closed
+        if verb is Verb.STOP and (role := next((id for id, called in _BY_ROLE if set(named) <= called), "")):
+            return _Read.goal(verb, phrase, target=Target(kind=Kind.PROCESS, id=role, label=role))
         # “Chrome on my computer” is Chrome.
         around = topics.COMPUTER | (_RUNNING | _IS if verb is Verb.CHECK else _BY_FORCE)
         named = [key for key in named if key not in around]
@@ -908,6 +1065,21 @@ class Grammar:
             wanted = self._program(segment, " ".join(named))
             return _Read.goal(verb, phrase, target=Target(kind=Kind.PROCESS, id=wanted, label=wanted))
         return _Read.why(phrase, "unknown_target", goal)
+
+    def _closed_site(self, segment: Sequence[Word], phrase: str, recent: list[Target]) -> _Read | None:
+        """“Close YouTube”, `sedd l-onglet dyal YouTube`: a website is closed like a program. Where a program has the name as
+        well, such as Discord, the program is meant, unless the website was just opened."""
+        said = [word.key for word in segment]
+        site = self.things.named(said, frozenset({Kind.SITE}))
+        # In Arabic letters a name is only a sound, and never more certain than this.
+        sure = 85 if any(arabic.is_arabic(word.text) for word in segment) else 90
+        if site.target is None or {said[at] for at in site.spent} <= OF_A_SITE:
+            return None  # “Turn off the video” is not about Prime Video.
+        a_program = any(match.score >= site.score for match in self.things.programs(said))
+        if site.target not in recent and (site.score < sure or a_program):
+            return None
+        left = tuple(key for key in self.things.left(said, site.spent) if key not in OF_A_SITE)
+        return _Read.goal(Verb.STOP, phrase, left, target=site.target)
 
     def _window(self, order: control.Order, spoken: str) -> str:
         """The order as it was said. A window named in Arabic letters is named again the way its title writes it."""
@@ -1108,15 +1280,51 @@ def _segments(body: Sequence[Word]) -> list[list[Word]]:
 _PUTS_ON = frozenset(
     bones(verb)
     for verb in (
-        *("start", "run", "launch", "put", "lance", "lancer", "démarre", "mets", "mets-moi"),
+        *("start", "run", "launch", "put", "lance", "lancer", "démarre", "mets", "mets-moi", "mettre"),
         *("khdem", "demarri", "lansi", "chghel", "dir", "7ot", "jib"),
     )
 )
+# Where something is looked for as soon as the page is open.
+_LOOKS = frozenset(
+    [
+        *("google", "bing", "duckduckgo", "youtube", "youtube-music", "spotify", "soundcloud", "deezer", "netflix"),
+        *("wikipedia", "amazon", "maps", "tiktok", "twitch", "pinterest", "reddit", "jumia"),
+    ]
+)
+# “The browser”, « l'éditeur »: a program by what it is for.
+_BY_ROLE = tuple(
+    (
+        role,
+        frozenset(key.removeprefix("l-") for name in names for key in keys(name))
+        - {"internet", "le", "l", "de", "code"},
+    )
+    for role, names in known.ROLES.items()
+)
+_PLACES = frozenset({Kind.SITE, Kind.APP})
+_VIDEO = frozenset(["video", "videos", "lvideo", "l-video", "clip", "clips"])
+# What is looked for when somebody only wants music.
+_WHATEVER = "music mix"
+_A_THING = frozenset(["something", "anything", "chi", "7aja", "haja"])
+_FAVOURITE = frozenset(
+    ["favourite", "favorite", "favourites", "favorites", "prefere", "preferee", "preferees", "liked"]
+)
+# What is said besides the name of a website that is to be closed.
+OF_A_SITE = frozenset(["tab", "tabs", "onglet", "onglets", "window", "fenetre", "fenetra", "video", "lvideo"])
+_CLOSES = frozenset(bones(verb) for verb in ("close", "ferme", "fermer", "fermez", "sedd", "seddi", "exit", "quitte"))
 _WAIT = frozenset(["no", "non", "lla", "nope", "wait", "actually", "rather", "plutot"])
 # “…, not in Edge”, « pas dans Edge », “machi f Edge”, and what may stand before the name.
 _NOT = frozenset(["not", "pas", "machi", "mashi", "mchi"])
 _BUT = frozenset(["but", "mais", "walakin", "wlakin", "instead"])
 _BEFORE_A_NAME = frozenset(["in", "on", "with", "using", "the", "dans", "sur", "avec", "le", "la", "l", "f", "fi", "b"])
+
+
+_IN_A_TAB = tuple(
+    keys(phrase)
+    for phrase in (
+        *("in a new tab", "in another tab", "in a new window", "dans un nouvel onglet", "dans un autre onglet"),
+        *("f tab jdid", "f chi tab jdid", "f onglet jdid", "f chi onglet jdid", "f tab jdida"),
+    )
+)
 
 
 def _after_correction(body: Sequence[Word]) -> tuple[Word, ...]:
@@ -1138,14 +1346,32 @@ def _joined(goals: list[Goal], is_browser: Callable[[Target | None], bool]) -> l
             # “Open YouTube in Chrome and play this song”: there, and in that browser.
             there = Target(kind=Kind.SITE, id=opened.id, label=opened.label)
             kept[-1] = goal.model_copy(update={"target": there, "using": goal.using or before.using})
-        elif opened and goal.verb is Verb.PLAY and is_browser(opened):
-            # “Open Chrome and play this song” opens it with the page.
+        elif opened and is_browser(opened) and (goal.verb is Verb.PLAY or _is_a_page(goal)):
+            # “Open Chrome and play this song”, “open Chrome and go to YouTube”: it opens with the page.
             kept[-1] = goal.model_copy(update={"using": goal.using or opened})
-        elif goal.verb is Verb.OPEN and before and before.verb is Verb.FIND and before.target == goal.target:
+        elif before and goal.verb is Verb.OPEN and _is_replaced(before, goal):
             kept[-1] = goal
         else:
             kept.append(goal)
     return kept
+
+
+def _is_replaced(before: Goal, goal: Goal) -> bool:
+    """“Find and open my project”, “open a new tab and go to YouTube”: the second says all of it."""
+    found = before.verb is Verb.FIND and before.target == goal.target
+    player = goal.target is not None and goal.target.id in PLAYERS
+    if before.verb is Verb.PLAY and before.text == _WHATEVER and player:
+        return True  # “I want to hear some music, open Spotify”
+    return found or (_is_a_page(goal) and before.verb is Verb.CONTROL and _opens_a_tab(before.text or ""))
+
+
+def _is_a_page(goal: Goal) -> bool:
+    return goal.verb is Verb.OPEN and goal.target is not None and goal.target.kind in {Kind.SITE, Kind.ADDRESS}
+
+
+def _opens_a_tab(said: str) -> bool:
+    order = control.read(said)
+    return order is not None and (order.motion, order.text) == ("press", "ctrl+t")
 
 
 def _plays_there(place: Target, goal: Goal) -> bool:
@@ -1198,6 +1424,8 @@ def _unknown_owner(said: Sequence[str], role: Sequence[str]) -> bool:
 
 
 def _is_everything(said: Sequence[str]) -> bool:
+    if set(said) & (OF_A_SITE | lex.PROGRAM_WORDS | {"windows"}):
+        return False  # “Close all the tabs” is not about what NEXUS has started.
     spoken = [keys(phrase) for phrase in lex.EVERYTHING]
     return any(find_phrase(said, phrase) == 0 for phrase in spoken) and len(said) <= 7
 

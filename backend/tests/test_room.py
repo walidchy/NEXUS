@@ -29,7 +29,7 @@ import numpy as np
 import pytest
 
 from nexus.bootstrap import Nexus, build
-from nexus.infrastructure.sound import RATE, Wave, at_16k
+from nexus.infrastructure.sound import BLOCK, RATE, Wave, at_16k
 from nexus.voice.assistant import Mode
 from nexus.voice.wake import MODELS as DETECTORS
 from tests.air import Air, RoomLoudspeaker, RoomMicrophone, loudness
@@ -359,6 +359,45 @@ async def test_the_order_may_follow_the_name_in_one_breath(room: Room, capsys: p
     assert -0.5 < (room.woke - room.ends) / RATE < 1.0
 
 
+async def test_an_order_is_not_lost_behind_a_call_that_has_to_be_read(
+    room: Room, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With an accent, or in a loud room, the detector is not certain, and the hearing reads what may have been a call. A
+    short order is over by then. Here the detector is never certain."""
+    await room.until(
+        "resting with the microphone open", lambda: room.view.mode is Mode.SLEEPING and room.view.microphone
+    )
+    listener = room.nexus.assistant._listener
+    assert listener
+    listener._thresholds[:] = 2.0
+    loud = room.nexus.settings.current.voice.volume
+    room.say("Hey Jarvis, speak louder.")
+    await room.until("speaking louder", lambda: room.nexus.settings.current.voice.volume > loud, 15)
+    await room.rests()
+    await asyncio.sleep(1.2)
+    room.say("Go to sleep.")
+    await room.until("going back to rest", lambda: room.view.mode is Mode.SLEEPING, 20)
+    await asyncio.sleep(2.5)
+
+    room.say("Hey Jarvis, open my downloads folder.")
+    await room.until("opening the folder", lambda: any(path.endswith("Downloads") for path in room.host.opened), 25)
+    await room.rests()
+    assert "jarvis" not in room.view.heard.lower(), "its name is not part of the order"
+    assert not any("Walid" in said for said in room.said), f"an order was answered with a greeting: {room.said}"
+    await asyncio.sleep(1.2)
+    room.say("Go to sleep.")
+    await room.until("going back to rest", lambda: room.view.mode is Mode.SLEEPING, 20)
+    await asyncio.sleep(2.5)
+
+    # Its name alone is still answered soon: the time it took to read it is part of the time in which an order may follow.
+    room.say("Hey Jarvis.")
+    ended = room.ended
+    await room.until("greeting", lambda: room.view.mode is Mode.SPEAKING and "Walid" in room.view.said, 8)
+    with capsys.disabled():
+        print(f"\n      greeted {room.first_sound_after(ended):.2f} s after a “Hey Jarvis” that had to be read")
+    assert room.first_sound_after(ended) < 2.5
+
+
 async def test_what_is_said_to_nexus_itself_is_understood_when_it_is_spoken(room: Room) -> None:
     """The words for NEXUS itself, through the real hearing: stay, say it again, speak another way, stop everything."""
     await room.until(
@@ -506,23 +545,34 @@ def before_word(nexus: Nexus, line: Wave, word: str) -> tuple[Wave, Wave]:
     pytest.fail(f"“{word}” was not found in “{written}”")
 
 
+def pieces(nexus: Nexus, sound: Wave) -> Wave:
+    """What NEXUS reads of a sound: the pieces in which somebody spoke, one right after the other."""
+    session = nexus.voice.session("talk")
+    blocks = np.clip(np.round(sound * 32768), -32768, 32767).astype(np.int16)
+    found = [part for at in range(0, len(blocks), BLOCK) for part in session.feed(blocks[at : at + BLOCK].tobytes())[1]]
+    return np.concatenate([*found, *session.flush()])
+
+
 async def in_two(room: Room, line: str, word: str, pause: float) -> tuple[Wave, Wave]:
     """After a normal start, a sentence with a pause before one of its words. It is made again until the hearing writes it as
-    it was meant with that pause as well."""
+    it was meant with that pause as well, wherever in the blocks of the microphone it begins."""
     assistant = room.nexus.assistant
     await made_ahead(room)
     still = np.zeros(RATE // 2, np.float32)
     for _ in range(8):
         first, second = before_word(room.nexus, room.lines[line], word)
         sound = np.concatenate([still, first, np.zeros(int(pause * RATE), np.float32), second, still])
-        heard = await room.nexus.voice.transcribe(room.air.heard(sound))
-        if words(heard.text) == words(line):
+        heard = [
+            (await room.nexus.voice.transcribe(pieces(room.nexus, room.air.heard(sound[later:])))).text
+            for later in range(0, BLOCK, BLOCK // 4)
+        ]
+        if all(words(text) == words(line) for text in heard):
             return first, second
         await room.learn(line)
         assistant._made = ()
         assistant._make_ready()  # what was made before went with the sentences
         await made_ahead(room)
-    pytest.fail(f"The voice that plays the person never said “{line}” clearly with a pause in it: “{heard.text}”")
+    pytest.fail(f"The voice that plays the person never said “{line}” clearly with a pause in it: “{heard}”")
 
 
 async def test_who_looks_for_a_word_is_not_cut_off_and_is_heard_while_it_works(
@@ -544,7 +594,8 @@ async def test_who_looks_for_a_word_is_not_cut_off_and_is_heard_while_it_works(
     await room.rests()
     chat = room.nexus.conversations.messages(room.view.conversation)
     asked = [line["text"] for line in chat if line["role"] == "user"]
-    assert len(asked) == 1 and "consuming my ram" in asked[0].lower(), asked
+    # With that pause the hearing sometimes writes a mark in the middle of it: “What is consuming? My RAM.”
+    assert len(asked) == 1 and words(asked[0])[-3:] == ["consuming", "my", "ram"], asked
 
     # A task that takes a while. The next order needs no name, and is carried out before the task is over.
     from tests.fakes import ScriptedModel

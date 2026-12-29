@@ -6,16 +6,18 @@ from typing import Any
 
 from nexus.domain.clock import new_id, stamp
 from nexus.domain.language import control
-from nexus.domain.language.known import program_of, site
+from nexus.domain.language.known import ROLES, SITES, Site, program_of, site
 from nexus.domain.language.request import wants_a_document
 from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, Verb
 from nexus.domain.plan import SATISFIED, Origin, Plan, Risk, Step, order
 from nexus.infrastructure.detect import Project
+from nexus.infrastructure.hands import HandsError
 from nexus.security.commands import Rating, rate_file
 from nexus.security.places import Forbidden
 from nexus.security.policy import Policy, Scope, fingerprint
 from nexus.tools.apps import to_look_at
 from nexus.tools.base import Params, Registry, Tool, Toolbox, ToolError
+from nexus.tools.pages import is_browser, site_of
 from nexus.tools.playing import found_on
 
 # Why a step that would otherwise just run is shown first. Both are said to the user as they are.
@@ -292,11 +294,46 @@ class Planner:
         """On one website if it has a search box, otherwise on the web."""
         where = site(goal.target.id) if goal.target and goal.target.kind is Kind.SITE else None
         words, using = (goal.text or "").strip(), self._browser(goal.using)
+        if goal.destination == "here":
+            where, in_it, field = self._search_in_front(words)
+            if field:
+                return field
+            using = using or in_it
         if not words:
             address, label = (where.address, where.name) if where else ("https://www.google.com/", "Google")
         else:
             address, label = found_on(where, words, self._box), f"{where.name}: {words}" if where else words
         return [_Draft("web.open", {"address": address, "label": label[:80], **using})]
+
+    def _in_front(self, role: str) -> str:
+        """“Close the browser”: the first one the user would find, by its name."""
+        try:
+            windows = self._box.hands.windows()
+        except HandsError:
+            windows = []
+        known = (program_of(f"{window.app}.exe".casefold(), "", window.app) for window in windows)
+        if found := next((one for one in known if one and one.role == role), None):
+            return found.name
+        raise ToolError(f"No {role} is open.")
+
+    def _search_in_front(self, words: str) -> tuple[Site | None, dict[str, str], list[_Draft]]:
+        """Whose search is meant by “the search bar”: that of the website or the program that the user is looking at, and in
+        that browser. Where nothing is known of it, the words are typed into the field, if NEXUS may use other programs."""
+        try:
+            window = self._box.hands.target()
+        except HandsError:
+            return None, {}, []
+        known = program_of(f"{window.app}.exe".casefold(), "", window.app)
+        if is_browser(window):
+            here = (app for app in self._box.applications if program_of(app.file, app.package, app.name) == known)
+            app = next(here, None)
+            return site_of(window.title), {"browser": app.id} if app else {}, []
+        if where := next((one for one in SITES if known and known.search and one.name == known.name), None):
+            return where, {}, []
+        if not self._box.settings.current.desktop_control:
+            return None, {}, []
+        params = {"window": window.id, "app": window.app, "title": window.title, "text": words, "field": "search"}
+        return None, {}, [_Draft("desktop.type", params)]
 
     def _play(self, goal: Goal) -> list[_Draft]:
         """Music or a video, on the site named or on YouTube by default."""
@@ -381,9 +418,13 @@ class Planner:
         if kind is Kind.PROCESS:
             if verb is Verb.CHECK:
                 return [_Draft("process.check", {"name": id})]
+            if id in ROLES:
+                id = self._in_front(id)
             # Where NEXUS reaches no windows, a program can only be ended, and that is asked first.
             by_force = goal.text == "force" or not self._box.hands.reach
             return [_Draft("app.close", {"app": id, "force": by_force})]
+        if kind is Kind.SITE and verb is Verb.STOP and goal.target:
+            return [_Draft("app.close", {"app": goal.target.label, "force": False})]
         raise ToolError(f"I cannot do that yet: “{goal.source}”.")
 
     def _part(self, verb: Verb, project: Project, role: str) -> list[_Draft]:
@@ -467,6 +508,8 @@ class Planner:
             case "read":
                 return [_Draft("desktop.read", params)]
             case "close":
-                return [_Draft("desktop.close", params)]
+                # “Close this” over a browser is about the page that is seen, and not about all the others behind it.
+                tab = order.text == "tab" or (order.text == "this" and is_browser(window))
+                return [_Draft("desktop.close", {**params, "tab": True} if tab else params)]
             case _:
                 return [_Draft("desktop.window", {**params, "motion": order.motion})]

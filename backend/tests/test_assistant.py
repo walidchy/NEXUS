@@ -1609,6 +1609,40 @@ async def test_an_order_in_the_same_breath_is_not_lost_while_the_call_is_read(ro
     assert asked == ["how much RAM is free?"]
 
 
+async def test_a_short_order_that_was_over_before_the_call_had_been_read_is_carried_out(room: Room) -> None:
+    """“Hey Jarvis, open Chrome.” takes less time than finding out that this was a call. It is no reason to greet."""
+    await room.set(microphone=True, wake_word=True)
+    room.engine.patience = 6  # a real detector takes half a second to say that a sentence is over
+    room.engine.may_end.clear()
+    room.engine.next += ["Hey Jarvis, open", "Jarvis, open Chrome."]
+    await room.hear(0, 0, PERHAPS, *[SPEECH] * 9, 0)
+    assert room.mode is Mode.SLEEPING, "still being read"
+    room.engine.may_end.set()
+    async with asyncio.timeout(5):
+        while room.mode is Mode.SLEEPING:
+            await asyncio.sleep(0.005)
+    room.engine.may_end.clear()
+    await room.quiet(1)  # the order takes its time to be read as well, longer than NEXUS waits before it greets
+    room.engine.may_end.set()
+    await room.answered()
+    assert room.nexus.box.host.opened == ["google chrome"]
+    assert not any("need" in text for text in room.engine.spoken), room.engine.spoken
+
+
+async def test_who_waited_for_the_call_to_be_read_is_greeted_without_waiting_again(room: Room) -> None:
+    await room.set(microphone=True, wake_word=True)
+    room.engine.may_end.clear()
+    room.engine.next.append("Hey Jarvis.")
+    await room.hear(0, 0, PERHAPS, *[0] * 10)
+    room.engine.may_end.set()
+    async with asyncio.timeout(5):
+        while room.mode is Mode.SLEEPING:
+            await asyncio.sleep(0.005)
+    await room.hear(0)
+    await room.answered()
+    assert first_greeting(room.engine.spoken), room.engine.spoken
+
+
 async def test_a_television_does_not_keep_the_hearing_busy_all_day(room: Room) -> None:
     await room.set(microphone=True, wake_word=True)
     for _ in range(12):

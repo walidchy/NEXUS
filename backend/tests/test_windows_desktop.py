@@ -20,6 +20,7 @@ from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import PlanState, Risk, StepState
 from nexus.infrastructure.hands import current_hands
 from nexus.providers.base import Turn
+from nexus.tools.pages import is_browser
 from tests.fakes import FakeHost, ScriptedModel, Use
 
 pytestmark = pytest.mark.skipif(
@@ -185,6 +186,56 @@ async def test_the_controls_of_the_window_are_read(form: Path, desk: Nexus) -> N
     names = {control.name: control.role for control in desk.box.hands.controls(window.id)}
     assert names["Full name"] == "edit"
     assert names["Keep"] == names["Send"] == "button"
+
+
+# -- the pages of a real browser ------------------------------------------------------------------
+
+EDGE = Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+
+
+@contextlib.contextmanager
+def browsing(folder: Path, *titles: str) -> Iterator[None]:
+    """The browser of Windows with a page for each title, and with nothing of a first start."""
+    pages = []
+    for at, title in enumerate(titles):
+        (page := folder / f"{at}.html").write_text(f"<title>{title}</title><h1>{title}</h1>", encoding="utf-8")
+        pages.append(page.as_uri())
+    quiet = ("--no-first-run", "--no-default-browser-check", "--disable-sync", "--hide-crash-restore-bubble")
+    running = subprocess.Popen([str(EDGE), f"--user-data-dir={folder / 'profile'}", *quiet, *pages])
+    try:
+        until = time.monotonic() + 40
+        while len(tabs()) < len(titles) and time.monotonic() < until:
+            time.sleep(0.5)
+        yield
+    finally:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(running.pid)], capture_output=True, check=False)
+        time.sleep(1)
+
+
+def tabs() -> list[str]:
+    """What the tabs of the browsers are called, from left to right."""
+    hands = current_hands()
+    seen = [hands.controls(window.id) for window in hands.windows() if is_browser(window)]
+    return [control.name for controls in seen for control in controls if control.role == "tab"]
+
+
+@pytest.mark.skipif(not EDGE.is_file(), reason="needs Microsoft Edge")
+async def test_one_page_of_a_real_browser_is_closed_and_the_others_stay(tmp_path: Path, desk: Nexus) -> None:
+    with browsing(tmp_path, "News", "lofi - YouTube", "Notes"):
+        assert [name.partition(" - ")[0] for name in tabs()] == ["News", "lofi", "Notes"], tabs()
+        closed = await carry_out(desk, "close YouTube")
+        assert closed.state is PlanState.COMPLETED, [step.error for step in closed.steps]  # type: ignore[attr-defined]
+        assert [name.partition(" - ")[0] for name in tabs()] == ["News", "Notes"], tabs()
+        closed = await carry_out(desk, "close this tab")
+        assert closed.state is PlanState.COMPLETED, [step.error for step in closed.steps]  # type: ignore[attr-defined]
+        assert len(tabs()) == 1
+
+
+@pytest.mark.skipif(not EDGE.is_file(), reason="needs Microsoft Edge")
+async def test_the_search_bar_is_that_of_the_page_in_a_real_browser(tmp_path: Path, desk: Nexus) -> None:
+    with browsing(tmp_path, "cats - YouTube"):
+        await carry_out(desk, "type lofi in the search bar")
+    assert desk.box.host.opened == ["https://www.youtube.com/results?search_query=lofi"]  # type: ignore[attr-defined]
 
 
 # -- a model at work in a real window --------------------------------------------------------------

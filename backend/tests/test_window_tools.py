@@ -5,6 +5,7 @@ The real ones are in `test_windows_desktop.py`.
 """
 
 import asyncio
+import dataclasses
 import time
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -871,7 +872,9 @@ async def test_another_note_is_not_written_into(at: Desks, home: Path) -> None:
     assert all(goes_on in told for told in desk.model.results()) and len(desk.model.results()) == 2
 
 
-async def test_of_two_windows_the_one_with_the_list_is_read(at: Desks, home: Path) -> None:
+@pytest.mark.parametrize("file", ["notepad.exe", ""])
+async def test_of_two_windows_the_one_with_the_list_is_read(at: Desks, home: Path, file: str) -> None:
+    """The Notepad of the Store has no file that Windows would tell."""
     monday, listed = home / "Documents" / "monday.txt", home / "Desktop" / "shopping list.txt"
     monday.write_text("Monday")
     listed.write_text("Shopping list")
@@ -879,6 +882,8 @@ async def test_of_two_windows_the_one_with_the_list_is_read(at: Desks, home: Pat
         at(Notepad(home, monday), Notepad(home, listed)),
         "add milk to my shopping list in Notepad and save it",
     )
+    apps = desk.nexus.box.applications
+    apps[:] = [dataclasses.replace(app, file=file) if app.id == "notepad" else app for app in apps]
     beside(desk, request)
     await through(desk, request, write(1, "milk"), save())
     assert (monday.read_text(), listed.read_text()) == ("Monday", "Shopping list\nmilk")

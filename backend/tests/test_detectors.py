@@ -122,7 +122,9 @@ def test_a_clear_phrase_is_heard_at_its_second_look() -> None:
 
 
 def test_a_phrase_that_only_comes_near_is_reported_as_perhaps_when_it_has_ended() -> None:
-    assert follow(0.1, 0.3, 0.4, 0.5, 0.2, 0.0) == [(7, Heard("hey_jarvis", 0.5, sure=False))], "and by its best score"
+    assert follow(0.1, 0.3, 0.4, 0.5, 0.2, 0.0) == [(7, Heard("hey_jarvis", 0.5, sure=False, ago=0.4))], (
+        "and by its best score"
+    )
 
 
 def test_a_phrase_that_becomes_clear_in_time_is_not_reported_twice() -> None:

@@ -166,7 +166,7 @@ DARIJA = [
     ("7bes l-musique", "media"),
     ("tfi l-musique", "media"),
     ("sedd lmusique", "media"),
-    ("ch3el l-musique", "volume"),
+    ("ch3el l-musique", "play"),
     # A greeting is no part of the order.
     ("salam, 7ell Chrome", "open app:google chrome"),
     ("salam 3likom 7ell Chrome", "open app:google chrome"),

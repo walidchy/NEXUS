@@ -240,7 +240,9 @@ def _by_name(name: str, windows: list[Window], box: Toolbox) -> Window | None:
     """By what stands in its title, or by one word of what was said: “Paper options” is about Paper."""
     try:
         found = box.hands.target(name)
-        return found if any(window.id == found.id for window in windows) else None
+        # Of the windows of this program, some may show something else than what is meant.
+        same = [window for window in windows if window.app == found.app]
+        return next((window for window in same if window.id == found.id), next(iter(same), None))
     except HandsError:
         said = {word for word in keys(name) if len(word) > 3}
         return next((window for window in windows if said & {*keys(window.title), window.app.casefold()}), None)

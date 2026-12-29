@@ -73,7 +73,7 @@ _GOES_ON = re.compile(
 _ELSEWHERE = re.compile(
     r"\b(?:calend\w+|agenda|remind\w*|rappel\w*|e-?mails?|messages?|whatsapp|alarm\w*|timer|minuteur|proje\w+|sites?|"
     r"websites?|folders?|dossiers?|files?|fichiers?|repo\w*|git\w*|volume|musi\w+|browser|youtube|memory|memoire)\b|"
-    r"\w\.[a-z]\w{1,3}\b"
+    r"\b(?:to|in|into|from|a|dans|f|l) \S+\.[a-z]\w{1,3}\b"
 )
 # After these the window of the program comes up. A file is only opened for one that shows it.
 _OPENED_BY = frozenset({"app.open", "files.open"})

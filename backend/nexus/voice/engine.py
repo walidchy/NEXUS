@@ -570,20 +570,31 @@ def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
 def is_call(text: str, sure: float) -> bool:
     """Whether the hearing found the name in a sound of which the small detector was only so `sure`, from 0 to 1.
 
-    The sound ends where the detector thought that it was called, and there the name has to be, once or twice: a hearing
-    that expects a name makes a row of them of some noises. What stands before it is a television, or what an accent makes of
+    The sound ends where the detector thought that it was called, and there the name is, once or twice: a hearing that
+    expects a name makes a row of them of some noises. What stands before it is a television, or what an accent makes of
     “hey”, and does not matter, unless it is a word with which people talk about somebody: “Do you know Jarvis?” calls
     nobody, as long as the detector was not nearly sure. A name with nothing before it may be a noise as well, so the
     detector has to be half sure of it.
+
+    Or the order has begun in the same breath: “Hey Jarvis, what is the”. Then the name begins a sentence, or follows a word
+    such as “hey”.
     """
     words = [fold(word) for word in re.findall(r"[^\W_]+", text)]
     names = [_is_name(word, 80) for word in words]
-    if not names or not names[-1] or sum(names) > 2:
+    if sum(names) > 2:
         return False
-    before = words[: len(words) - (2 if names[-2:] == [True, True] else 1)]
-    if before:
-        return sure >= NEARLY_SURE or before[-1] not in _ABOUT
-    return sure >= HALF_SURE
+    if names and names[-1]:
+        before = words[: len(words) - (2 if names[-2:] == [True, True] else 1)]
+        return sure >= NEARLY_SURE or before[-1] not in _ABOUT if before else sure >= HALF_SURE
+    return any(_begins_with_a_call(sentence, sure) for sentence in re.split(r"[.!?…]+", text))
+
+
+def _begins_with_a_call(sentence: str, sure: float) -> bool:
+    words = [fold(word) for word in re.findall(r"[^\W_]+", sentence)]
+    name = _name_at(words)
+    if name is None or not all(word in _CALLING for word in words[: name[0]]):
+        return False
+    return name[0] > 0 or sure >= HALF_SURE
 
 
 def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:
