@@ -41,6 +41,11 @@ jobs:
         run: |
           $setup = Get-ChildItem desktop\src-tauri\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList "/S" -Wait
+      - name: No first questions of the browser
+        shell: pwsh
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
       - name: A sound card that plays into its own microphone
         uses: LABSN/sound-ci-helpers@v1
       - name: A conversation
