@@ -1,0 +1,37 @@
+name: A real browser
+on:
+  push:
+    branches: ['look/edge']
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[windows,dev]"
+      - name: End what a new Windows asks first
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          1..6 | ForEach-Object {
+            Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 5
+          }
+      - run: pytest tests/test_windows_desktop.py -v -k browser
+        env:
+          NEXUS_DESKTOP_TESTS: '1'
+          PYTHONUTF8: '1'
