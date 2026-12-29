@@ -199,7 +199,7 @@ test('every action is in the sealed log', async ({ page }) => {
   await expect(page.getByText('What cannot be undone still asks every single time.')).toBeVisible()
   await accessible(page)
   await page.getByRole('radio', { name: 'What it can do' }).click()
-  await expect(page.getByText(/^Close a program that is running, like chrome or word, the way its own button does\./)).toBeVisible()
+  await expect(page.getByText(/^Close a program that is running, like chrome or word, the way its own button does, or a website/)).toBeVisible()
   await accessible(page)
   await page.getByRole('radio', { name: 'Audit log' }).click()
   await expect(page.getByRole('cell', { name: 'You allowed' }).first()).toBeVisible()
