@@ -470,6 +470,10 @@ async def test_the_keys_that_every_browser_knows(desk: Desk, said: str, keys: st
     [
         ("lofi hip hop - YouTube - Google Chrome", "youtube"),
         ("YouTube — Mozilla Firefox", "youtube"),
+        ("lofi - YouTube and 2 more pages - Profile 1 - Microsoft\u200b Edge", "youtube"),
+        ("lofi - YouTube et 2 pages de plus - Profil 1 – Microsoft\u200b Edge", "youtube"),
+        ("(4) YouTube and 11 more pages - Personal - Microsoft\u200b Edge", "youtube"),
+        ("The 3 best sites and 2 more pages - Personal - Microsoft\u200b Edge", None),
         ("(1) WhatsApp - Google Chrome", "whatsapp"),
         ("Amazon - Wikipedia - Google Chrome", "wikipedia"),
         ("weather - Google Search - Google Chrome", "google"),
