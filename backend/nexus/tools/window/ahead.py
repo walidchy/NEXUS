@@ -72,6 +72,8 @@ _A_LIST = re.compile(
 _CANNOT_SEE = "and that you cannot see whether it has worked."
 PRESSED = f"But nothing in the window shows that this has worked. Say that you have pressed it, {_CANNOT_SEE}"
 SAVED = f"But nothing in the window shows that it is saved. Say that you have tried to save it, {_CANNOT_SEE}"
+# Notepad comes up with the list of the last time. Asked for a list, the model wrote the same one again.
+_OLDER = "What stands there is older and stays as it is, so write something else. "
 _IS_YOURS = "is left to you, so think of usual things. "
 _OF_A_LIST = f"A list has at least five lines. What they say {_IS_YOURS}"
 _A_NUMBER = re.compile(
@@ -126,7 +128,8 @@ def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "
         begin = "Nothing is done yet, and it can be done in this window."
         step = f"Every field takes only its own part of it. Your next call: {write}"
     elif write and _TO_WRITE.search(fold(asked)):
-        step = f"{_of_a_list(asked)}Your next call: {write}"
+        older = _OLDER if fields[0][1].long and fields[0][1].value.strip() and not goes_on(asked) else ""
+        step = f"{older}{_of_a_list(asked)}Your next call: {write}"
     elif _A_NEW_PAGE.search(fold(asked)):
         step = 'Your next call: window_press(what: "ctrl+n")'
     else:
@@ -209,8 +212,10 @@ def after_a_refusal(listed: list[Control], asked: str, held: str) -> str:
     return f"It is not done yet, and this message says what is missing. Your next call: window_press(what: {button})"
 
 
-def after_saving(asked: str) -> str:
-    return f"{_reminded(asked)}If something of it is still to be done, do it now. If all of it is done, say so."
+def after_saving(asked: str, instead: str = "") -> str:
+    """`instead` is the name it got because the one that was asked for is taken. Told it further up, the model said the other."""
+    said = f", and that the file is called “{instead}”, because there was one with the other name" if instead else ""
+    return f"{_reminded(asked)}If something of it is still to be done, do it now. If all of it is done, say so{said}."
 
 
 def in_its_language(said: str, language: str) -> str:

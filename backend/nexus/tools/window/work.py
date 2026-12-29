@@ -89,6 +89,10 @@ class Work:
             raise Forbidden(reason)
         seen = view.in_front(box.hands.look(window.id))
         self.now, self.seen, self.listed = window, seen, view.in_numbers(seen)
+        pages = [one for one in seen if one.long]
+        if pages and window.id == self.home.id and not any(page.value.strip() for page in pages):
+            # Its title is no longer the name of what was open before. Once something is written it may be the first line.
+            self.home = window
 
     def _place(self, box: Toolbox) -> Window:
         """Where the task goes on: in what has come up over the window, or where it was, while that is still there."""
