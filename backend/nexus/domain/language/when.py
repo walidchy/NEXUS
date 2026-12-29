@@ -12,7 +12,7 @@ EVERY_DAY = (0, 1, 2, 3, 4, 5, 6)
 WEEKDAYS = (0, 1, 2, 3, 4)
 WEEKEND = (5, 6)
 
-_DAYS: dict[str, tuple[int, ...]] = {
+DAY_NAMES: dict[str, tuple[int, ...]] = {
     **dict.fromkeys(("day", "days", "jour", "jours", "nhar", "youm", "morning", "matin", "matins", "sba7"), EVERY_DAY),
     **dict.fromkeys(("weekday", "weekdays", "workday", "workdays"), WEEKDAYS),
     **dict.fromkeys(("weekend", "weekends", "week-end", "week-ends"), WEEKEND),
@@ -79,7 +79,7 @@ _BELOW = frozenset(
 
 # Every word of the lists above, for the module that brings a word to the spelling of the lists.
 VOCABULARY = (
-    frozenset(_DAYS)
+    frozenset(DAY_NAMES)
     | (_MINUTES | _HOURS | _SECONDS | _AT | _WHEN | _BELOW)
     | (_HALF | _QUARTER | frozenset(_PAIRS))
     | frozenset(key for phrase in _EVERY for key in phrase)
@@ -246,12 +246,12 @@ def _schedule_at(
             if after < len(tokens) and (said := spoken_span(tokens, after)) and 1 <= round(said[0]) <= 24 * 60:
                 return Found(Schedule(every_minutes=round(said[0])), start, said[1])
         named = [plain[after]] if after < len(plain) else []
-        days = _DAYS.get(named[0]) if named else None
+        days = DAY_NAMES.get(named[0]) if named else None
         if days is None:
             return None
         after += 1
-        while after + 1 < len(plain) and plain[after] in {"and", "et", "w", ","} and plain[after + 1] in _DAYS:
-            days = tuple(sorted({*days, *_DAYS[plain[after + 1]]}))
+        while after + 1 < len(plain) and plain[after] in {"and", "et", "w", ","} and plain[after + 1] in DAY_NAMES:
+            days = tuple(sorted({*days, *DAY_NAMES[plain[after + 1]]}))
             after += 2
     morning = any(key in _MORNING for key in plain[start:after])
     if after < len(plain) and plain[after] in _AT:

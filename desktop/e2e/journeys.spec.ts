@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { devices, expect, type Page, test, webkit } from '@playwright/test'
-import { createHash, X509Certificate } from 'node:crypto'
+import { createHash, randomBytes, X509Certificate } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { get } from 'node:https'
 import { networkInterfaces as cards } from 'node:os'
@@ -489,7 +490,7 @@ test('a phone is added at the desk, gives orders, asks before a change, and is r
   await expect(question.getByRole('switch', { name: 'It may give orders' })).toBeChecked()
   await accessible(page)
   await question.getByRole('button', { name: 'They are the same: pair it' }).click()
-  await expect(page.getByText('Walid’s iPhone is paired. It can see what NEXUS is doing, and give it orders.')).toBeVisible()
+  await expect(page.getByText('Walid’s iPhone is paired. It sees what NEXUS is doing, and may give orders.')).toBeVisible()
   await page.getByRole('button', { name: 'Done' }).click()
 
   // The phone is connected, live, and the desk shows that it is watched.
@@ -552,10 +553,43 @@ test('a phone is added at the desk, gives orders, asks before a change, and is r
   await ask.getByRole('button', { name: 'Yes, do it' }).click()
   await expect.poll(shop).toBe('nothing')
 
+  // Switching the computer off is a right of its own. With it the buttons are on the phone, and it asks once more there.
+  await phone.getByRole('button', { name: 'More' }).click()
+  await expect(phone.getByText('This phone may not switch the computer off.')).toBeVisible()
+  await page.getByRole('switch', { name: 'Walid’s iPhone may switch this computer off' }).click()
+  await expect(phone.getByRole('group', { name: 'The computer' }).getByRole('button')).toHaveText(['Lock', 'Sleep', 'Restart', 'Shut down'])
+  await accessible(phone)
+  await phone.getByRole('button', { name: 'Shut down' }).click()
+  await expect(ask.getByRole('heading')).toHaveText('Shut down the computer in 30 seconds')
+  await expect(ask).toContainText('what is not saved is lost')
+  await expect(ask.getByRole('button', { name: 'Yes, do it' })).toBeVisible()
+  await phone.waitForTimeout(700)
+  await ask.getByRole('button', { name: 'No' }).click()
+  await expect(ask).toHaveCount(0)
+
+  // So are files. What the phone sends lands in one folder, and NEXUS says that it is there.
+  const add = phone.getByRole('button', { name: 'Add files' })
+  await expect(add).toBeHidden()
+  await page.getByRole('button', { name: 'Walid’s iPhone is watching' }).click()
+  await page.getByRole('switch', { name: 'Walid’s iPhone may exchange files' }).click()
+  await expect(add).toBeVisible()
+  const photo = randomBytes(5 * 1024 ** 2)
+  await phone.locator('#files').setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: photo })
+  await expect(last('nexus')).toHaveText('photo.jpg is here, in Downloads/NEXUS.')
+  expect(readFileSync(`${home}/Downloads/NEXUS/photo.jpg`).equals(photo)).toBe(true)
+  // The other way goes only what was asked for, and one touch saves it.
+  await write('send me tea.md')
+  const given = phone.locator('.ask.file')
+  await expect(given.getByRole('heading')).toHaveText('tea.md')
+  await accessible(phone)
+  const [saved] = await Promise.all([phone.waitForEvent('download'), given.getByRole('button', { name: 'Save' }).click()])
+  expect(readFileSync(await saved.path(), 'utf8')).toContain('Green tea is brewed')
+  await expect(given).toHaveCount(0)
+
   // The key stays in the phone: after the page is opened again it is still known, without a code.
   await phone.reload()
   await expect(phone.locator('#link')).toHaveText('Live')
-  await expect(last('user')).toHaveText('stop the backend of shop')
+  await expect(last('user')).toHaveText('send me tea.md')
 
   // Removed at the desk: from that moment the phone is a stranger.
   await page.getByRole('button', { name: 'Walid’s iPhone is watching' }).click()
@@ -572,8 +606,92 @@ test('a phone is added at the desk, gives orders, asks before a change, and is r
   const written = (await (await request.get('/api/audit?kind=phone', { headers: key })).json()) as { kind: string }[]
   expect(written.map((entry) => entry.kind).reverse()).toEqual([
     'phone.certificate', 'phone.on', 'phone.welcome.opened', 'phone.pairing.opened', 'phone.pairing.asked', 'phone.paired', 'phone.connected',
-    'phone.order', 'phone.order', 'phone.order', 'phone.order', 'phone.allowed', 'phone.allowed', 'phone.order', 'phone.removed', 'phone.off',
+    'phone.order', 'phone.order', 'phone.order', 'phone.order', 'phone.allowed', 'phone.allowed', 'phone.order', 'phone.allowed', 'phone.order',
+    'phone.allowed', 'phone.file', 'phone.order', 'phone.offered', 'phone.removed', 'phone.off',
   ])
   await pocket.close()
   await safari?.close()
+})
+
+test('somebody talks with NEXUS on the phone: it listens, waits for the end, speaks, and listens again', async ({ request, browser }) => {
+  // No hearing and no voice are installed here, so what the computer hears and says is written into this test, and the
+  // microphone is a tone. What is tried is the page: when it listens, how a sentence ends, and when it stops.
+  test.skip(!networkInterfaces().some((card) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(card)), 'This machine has no address of a private network')
+  const headers = { authorization: `Bearer ${TOKEN}` }
+  const on = async (path: string, data?: object): Promise<PhoneLink> => (await (await request.post(`/api/phone${path}`, { headers, data })).json()) as PhoneLink
+  await on('/on')
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 15']
+  const pocket = await browser.newContext({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, ignoreHTTPSErrors: true })
+  const phone = await pocket.newPage()
+  await phone.goto((await on('/pairing')).pairing!.page)
+  await phone.getByLabel('A name for this phone').fill('Pocket')
+  await phone.getByRole('button', { name: 'Pair' }).click()
+  await expect(phone.getByRole('heading', { name: 'Look at your computer' })).toBeVisible()
+  await on('/pairing/answer', { yes: true, may: ['order'] })
+  const mic = phone.getByRole('button', { name: 'Talk to NEXUS' })
+  await expect(phone.getByLabel('Write to NEXUS')).toBeVisible()
+  await expect(mic).toBeHidden()
+
+  // Half a second of a tone, as the answer.
+  const sound = Buffer.alloc(44 + 24000)
+  sound.write('RIFF', 0)
+  sound.writeUInt32LE(sound.length - 8, 4)
+  sound.write('WAVEfmt ', 8)
+  sound.writeUInt32LE(16, 16)
+  sound.writeUInt16LE(1, 20)
+  sound.writeUInt16LE(1, 22)
+  sound.writeUInt32LE(24000, 24)
+  sound.writeUInt32LE(48000, 28)
+  sound.writeUInt16LE(2, 32)
+  sound.writeUInt16LE(16, 34)
+  sound.write('data', 36)
+  sound.writeUInt32LE(24000, 40)
+  for (let at = 0; at < 12000; at += 1) sound.writeInt16LE(Math.round(9000 * Math.sin(at / 9)), 44 + at * 2)
+  const asked: string[] = []
+  await pocket.route(/\/(listen|pause|speak|sound)(\/|$)/, async (route) => {
+    const [, way, , last] = new URL(route.request().url()).pathname.split('/')
+    asked.push(way === 'speak' ? `speak ${route.request().postDataBuffer()?.length ?? 0} bytes` : way === 'sound' ? `sound ${last}` : String(way))
+    if (way === 'sound' && last === '0') return route.fulfill({ body: sound, contentType: 'application/octet-stream' })
+    const said = { listen: { state: 'ready' }, pause: { heard: 'What is using my memory?', wait: 0.9 }, speak: { state: 'taken', heard: 'What is using my memory?' }, sound: { state: 'over' } }
+    return route.fulfill({ json: said[way as keyof typeof said] })
+  })
+  await phone.evaluate(() => {
+    const page = window as unknown as { microphones: MediaStream[]; take: (news: object, whole: boolean) => void }
+    page.microphones = []
+    navigator.mediaDevices.getUserMedia = async () => {
+      const room = new AudioContext()
+      const [way, voice, height] = [room.createMediaStreamDestination(), room.createOscillator(), room.createGain()]
+      voice.frequency.value = 300
+      height.gain.value = 0
+      if (!page.microphones.length) height.gain.setValueAtTime(0.3, room.currentTime + 0.4).setValueAtTime(0, room.currentTime + 1.6)
+      voice.connect(height).connect(way)
+      voice.start()
+      page.microphones.push(way.stream)
+      return Promise.resolve(way.stream)
+    }
+    page.take({ hears: true }, false)
+  })
+  const open = (): Promise<boolean[]> => phone.evaluate(() => (window as unknown as { microphones: MediaStream[] }).microphones.map((stream) => stream.getTracks().some((track) => track.readyState === 'live')))
+
+  const talk = phone.getByRole('region', { name: 'Talking with NEXUS' })
+  await mic.click()
+  await expect(talk.getByText('Listening')).toBeVisible()
+  await expect(phone.getByLabel('Write to NEXUS')).toBeHidden()
+  await accessible(phone)
+  // The words are on the screen as soon as somebody pauses. The sound goes to the computer once: nothing was said since.
+  await expect(talk.getByText('What is using my memory?')).toBeVisible()
+  await expect(talk.getByText('Speaking')).toBeVisible()
+  expect(await open()).toEqual([false])
+  // It listens again by itself. Nobody says anything, so the talk is over, and the microphone is closed.
+  await expect(talk.getByText('Listening')).toBeVisible()
+  expect(await open()).toEqual([false, true])
+  await expect(talk).toBeHidden({ timeout: 12_000 })
+  expect(await open()).toEqual([false, false])
+  expect(asked).toEqual(['listen', 'pause', 'speak 0 bytes', 'sound 0', 'sound 1'])
+  // Where something is written, the same button sends it.
+  await phone.getByLabel('Write to NEXUS').fill('hello')
+  await expect(mic).toBeHidden()
+  await expect(phone.getByRole('button', { name: 'Send' })).toBeVisible()
+  await pocket.close()
+  for (const { id } of (await on('/off')).phones) await request.delete(`/api/phone/phones/${id}`, { headers })
 })

@@ -19,6 +19,7 @@ from nexus.providers.base import Turn
 from nexus.tools.base import Toolbox
 from nexus.tools.window import ahead, limits
 
+_ANSWER_IN = re.compile(r"Answer in ([\w ]+),")
 # “How do I print in Notepad?” wants to be told, and not to be shown.
 _HOW = re.compile(r"(?i)^\W*(?:how|comment|kif|kifach|kifash|kifach|كيف|كيفاش)\b")
 # What is said right before the name of a program in which something is to be done, and what may stand in between.
@@ -62,6 +63,8 @@ class Beside:
         # The request in the words the model was given, and the program it is about. A step reminds the model of the one,
         # and begins with the other when it is asked to write before it has read.
         self.asked = self.program = ""
+        # What the answer is to be in: “French”, or “simple French” for a request in Darija.
+        self.language = ""
         # What was said in Darija. The model is given it in French, and the name of a program may be lost on the way.
         self._in_darija = ""
 
@@ -71,12 +74,13 @@ class Beside:
             opened = turn.get("call", {}).get("name") == "app.open" and turn["content"].startswith("OK")
             return f'\nYour next call: window_read(app: "{self.program}")' if opened and self.program else ""
         content = turn["content"]
-        _, begins, asked = content.partition(FIRST)
+        manner, begins, asked = content.partition(FIRST)
         if not begins:
             self._in_darija = content.partition(SAY_IT)[2] or self._in_darija
             return ""
         if content not in self._said:
             self.asked = asked.strip().split("\n\n")[0]
+            self.language = named[1] if (named := _ANSWER_IN.match(manner)) else ""
             self._said[content] = self._line(self.asked)
         return self._said[content]
 

@@ -1,12 +1,13 @@
 import { Download, Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
-import { type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Automations } from '@/components/Automations'
 import { Memories } from '@/components/Memories'
 import { PackRow, usePacks } from '@/components/Packs'
 import { ALWAYS, Trust } from '@/components/Trust'
-import { Button, Card, Choices, cx, FIELD, Loading, Screen, Switch } from '@/components/ui'
+import { Button, Card, Choices, cx, FIELD, Loading, Row, Screen, Switch } from '@/components/ui'
 import { PHRASES, Wave } from '@/components/Voice'
 import { WhoThinks } from '@/components/WhoThinks'
+import { YourDay } from '@/components/YourDay'
 import { api } from '@/lib/api'
 import { bytes, percent, place, when } from '@/lib/format'
 import { levels } from '@/lib/levels'
@@ -23,15 +24,6 @@ const PAGES = { general: 'Settings', advanced: 'Advanced', phone: 'Phone', diagn
 type Page = keyof typeof PAGES
 /** Where the links of older versions lead: what they pointed at is on one of the two pages of settings now. */
 const MOVED: Record<string, Page> = { model: 'general', voice: 'general', control: 'general', alerts: 'advanced', data: 'advanced' }
-
-function Row({ label, detail, children }: { label: string; detail?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-2.5 py-3.5">
-      <div className="min-w-0 max-w-brief flex-1 basis-64"><p className="text-body font-medium">{label}</p>{detail && <p className="mt-1 text-note text-pretty text-soft">{detail}</p>}</div>
-      {children}
-    </div>
-  )
-}
 
 function Slider({ label, value, min, max, step, show, onChange }: { label: string; value: number; min: number; max: number; step: number; show: (value: number) => string; onChange: (value: number) => void }) {
   const [now, setNow] = useState(value)
@@ -190,6 +182,7 @@ function Essentials() {
       </Card>
       <WhoThinks />
       <Hearing />
+      <YourDay />
       <Memories />
       <Automations />
       <Kept />
@@ -255,7 +248,7 @@ function Voices() {
           <div className="py-3.5">
             <p className="text-body font-medium">What you can say to NEXUS itself</p>
             <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Sentences NEXUS answers by itself">{SAID.map((line) => <li key={line} className="rounded-tag border border-line-strong px-2 py-0.5 text-note text-soft">{line}</li>)}</ul>
-            <p className="mt-3 max-w-read text-note text-pretty text-soft">While it speaks, say its name first: that is what stops it. While it thinks or works, it hears you: go on with your sentence, ask for the next thing, or say “stop”. A short pause ends nothing, “safi” does. Say “keep listening” and it stays for five minutes of silence. “Mute your microphone” closes the microphone until you open it again from the icon near the clock.</p>
+            <p className="mt-3 max-w-read text-note text-pretty text-soft">While it speaks, just speak: it stops and hears you, and goes on if that was for somebody else. While it thinks or works, it hears you too: go on with your sentence, ask for the next thing, or say “stop”. A short pause ends nothing, “safi” does. Say “keep listening” and it stays for five minutes of silence. “Mute your microphone” closes the microphone until you open it again from the icon near the clock.</p>
           </div>
         </div>
       </Card>

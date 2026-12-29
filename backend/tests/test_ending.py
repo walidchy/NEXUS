@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from nexus.voice.ending import AT_ONCE, MODEL, Ending, hangs, patience, picture, without_done
+from nexus.voice.ending import AT_ONCE, MODEL, Ending, hangs, mended, patience, picture, without_done
 from nexus.voice.engine import Addressed, addressed
 
 
@@ -71,6 +71,22 @@ def test_a_last_word_may_ask_for_another_one(text: str, asks: str) -> None:
     assert hangs(text) == asks
 
 
+@pytest.mark.parametrize(
+    ("heard", "whole"),
+    [
+        ("Create a folder. Called Work on my desktop.", "Create a folder called Work on my desktop."),
+        ("Play. Bohemian Rhapsody.", "Play Bohemian Rhapsody."),
+        ("Hello. Create a folder. Named Tea.", "Hello. Create a folder named Tea."),
+        ("Open Chrome. Close Spotify.", "Open Chrome. Close Spotify."),
+        ("Create a folder.", "Create a folder."),
+        ("What time is it?", "What time is it?"),
+        ("", ""),
+    ],
+)
+def test_a_pause_in_the_middle_of_an_order_is_no_full_stop(heard: str, whole: str) -> None:
+    assert mended(heard, lambda text: text in {"Create a folder.", "Play."}) == whole
+
+
 def test_the_less_a_sentence_sounds_finished_the_longer_nexus_waits() -> None:
     waits = [
         patience(0.95, "open Chrome", True),
@@ -79,6 +95,7 @@ def test_the_less_a_sentence_sounds_finished_the_longer_nexus_waits() -> None:
         patience(0.95, "tell me a story and", False),
     ]
     assert all(short < long for short, long in pairwise(waits))
+    assert patience(0.95, "create a folder", False, begun=True) == waits[-1], "however finished it sounds"
     assert waits[0] >= 0.7, "nobody is answered in the middle of a breath"
     assert waits[-1] <= 3.0, "and nobody waits for ever"
 

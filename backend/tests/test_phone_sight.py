@@ -9,6 +9,7 @@ from nexus.security.policy import Approval
 from tests.desk import Desk
 
 PHONE = {"id": "phone_0123456789ab", "name": "Walid's iPhone"}
+MAY = frozenset({"see", "order"})
 
 
 def _sight(nexus: Nexus) -> Sight:
@@ -107,7 +108,7 @@ async def test_a_line_is_made_ready_for_a_phone_once(nexus: Nexus, monkeypatch: 
     nexus.conversations.add(chat, "nexus", "The answer.")
     for _ in range(5):
         sight.now()
-        sight.now("phone_0123456789ab", True)
+        sight.now("phone_0123456789ab", MAY)
     assert read.count("The answer.") == 2, "once as a short line, and once whole"
 
 
@@ -138,8 +139,20 @@ async def test_a_phone_that_gives_orders_reads_whole_answers_with_their_lines(ne
         "**Tea**\n\n\n1. Boil water.\n2. Wait `4` minutes.\n\nThe token is ghp_abcdefghijklmnopqrstuvwxyz0123456789.",
     )
     nexus.conversations.add(chat, "nexus", "word " * 1200)
-    picture = _sight(nexus).now(PHONE["id"], True)
-    assert set(picture) == {"computer", "orders", "voice", "phase", "vitals", "plans", "said", "writing"}
+    picture = _sight(nexus).now(PHONE["id"], MAY)
+    assert set(picture) == {
+        "computer",
+        "orders",
+        "voice",
+        "phase",
+        "vitals",
+        "plans",
+        "said",
+        "may",
+        "writing",
+        "ends",
+        "hears",
+    }
     asked, answer, long = picture["said"]
     assert (asked["by"], asked["text"]) == ("user", "how do I make tea?") and asked["id"].startswith("msg_")
     assert answer["text"].startswith("Tea\n\n1. Boil water.\n2. Wait 4 minutes.\n\nThe token is")
@@ -157,7 +170,7 @@ async def test_a_step_that_waits_is_shown_with_what_it_touches_and_whether_a_pho
         desk.plays([(tool, params)], "Done.")
         plan = await desk.begin("see to my papers, would you?")
         await desk.until_asked(plan)
-        (shown,) = sight.now(PHONE["id"], True)["plans"]
+        (shown,) = sight.now(PHONE["id"], MAY)["plans"]
         found = desk.nexus.runner.find(plan)
         assert found is not None and shown["id"] == plan and shown["state"] == "waiting"
         (question,) = shown["asks"]
@@ -165,7 +178,7 @@ async def test_a_step_that_waits_is_shown_with_what_it_touches_and_whether_a_pho
         assert sight.now()["plans"][0].keys() == {"request", "state", "steps"}
         desk.answer(plan, "refuse")
         await desk.nexus.operator.wait()
-        assert sight.now(PHONE["id"], True)["plans"] == []
+        assert sight.now(PHONE["id"], MAY)["plans"] == []
         return question
 
     trash = await asked("files.trash", {"path": "Documents/old.txt"})
@@ -181,11 +194,11 @@ async def test_an_answer_is_shown_while_it_is_written_up_to_its_last_whole_word(
     chat = desk.nexus.conversations.open()
     desk.nexus.conversations.add(chat, "user", "what is the token?")
     writing = desk.nexus.agent.writing
-    assert sight.now(PHONE["id"], True)["writing"] == ""
+    assert sight.now(PHONE["id"], MAY)["writing"] == ""
     writing[chat] = "The **token** is ghp_abcdefghijklm"
-    assert sight.now(PHONE["id"], True)["writing"] == "The token is"
+    assert sight.now(PHONE["id"], MAY)["writing"] == "The token is"
     writing[chat] = "The **token** is ghp_abcdefghijklmnopqrstuvwxyz0123456789 and"
-    shown = sight.now(PHONE["id"], True)["writing"]
+    shown = sight.now(PHONE["id"], MAY)["writing"]
     assert "ghp_" not in shown and "[hidden]" in shown
     assert "writing" not in sight.now()
 
@@ -200,7 +213,7 @@ async def test_the_words_of_the_model_are_there_while_it_works_and_gone_when_it_
             seen.append(queue.get_nowait().type)
         await asyncio.sleep(0)
     assert "answer.piece" in seen and desk.nexus.agent.writing == {}
-    assert sight.now(PHONE["id"], True)["said"][-1]["text"] == "Tokyo is the capital of Japan. It has been since 1868."
+    assert sight.now(PHONE["id"], MAY)["said"][-1]["text"] == "Tokyo is the capital of Japan. It has been since 1868."
 
 
 async def test_a_question_can_be_answered_with_one_touch(nexus: Nexus, shop: str) -> None:
@@ -208,7 +221,7 @@ async def test_a_question_can_be_answered_with_one_touch(nexus: Nexus, shop: str
 
     async def choices(text: str) -> list[dict[str, str]]:
         await orders.give(PHONE, f"order-{text}", text)
-        return sight.now(PHONE["id"], True)["said"][-1].get("choices", [])  # type: ignore[no-any-return]
+        return sight.now(PHONE["id"], MAY)["said"][-1].get("choices", [])  # type: ignore[no-any-return]
 
     # "Did you mean…?", in the language of the question.
     assert await choices("des Mardoker") == [{"label": "Oui", "say": "Oui"}, {"label": "Non", "say": "Non"}]
@@ -218,7 +231,7 @@ async def test_a_question_can_be_answered_with_one_touch(nexus: Nexus, shop: str
     assert nexus.automations.all() == []
     await choices("Iyeh")
     assert [row["enabled"] for row in nexus.automations.all()] == [True]
-    assert "choices" not in sight.now(PHONE["id"], True)["said"][-1]
+    assert "choices" not in sight.now(PHONE["id"], MAY)["said"][-1]
     # One that changes something each time is turned on at the computer, so no button promises more.
     assert await choices("every day at 10 make a folder called Photos on my desktop") == []
 
@@ -227,7 +240,7 @@ async def test_which_one_is_answered_by_its_name(nexus: Nexus, shop: str) -> Non
     folder = nexus.projects.get("shop")
     assert folder is not None
     await nexus.phone.orders.give(PHONE, "order-start-something", "start the project")
-    last = _sight(nexus).now(PHONE["id"], True)["said"][-1]
+    last = _sight(nexus).now(PHONE["id"], MAY)["said"][-1]
     assert last["by"] == "nexus"
     for choice in last.get("choices", []):
         assert set(choice) == {"label", "say"} and choice["label"] in choice["say"]
@@ -238,5 +251,5 @@ async def test_a_phone_stays_in_its_own_conversation_while_the_desk_begins_anoth
     await orders.give(PHONE, "order-good-morning", "bonjour")
     elsewhere = nexus.conversations.open(None, title="At the desk")
     nexus.conversations.add(elsewhere, "user", "at the desk")
-    assert sight.now(PHONE["id"], True)["said"][0]["text"] == "bonjour"
-    assert sight.now("phone_ffffffffffff", True)["said"][0]["text"] == "at the desk"
+    assert sight.now(PHONE["id"], MAY)["said"][0]["text"] == "bonjour"
+    assert sight.now("phone_ffffffffffff", MAY)["said"][0]["text"] == "at the desk"

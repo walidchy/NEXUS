@@ -12,10 +12,12 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from evals.post import ANSWERS, FEED, KEY, ME, POST, Post
 from evals.real import ended_afterwards, real_host
 from evals.screen import ScreenHost
 from evals.tasks import TASKS, Task
 from evals.world import CannedWeb, World, furnish
+from nexus.application.day import Day
 from nexus.bootstrap import Nexus, build
 from nexus.infrastructure.hands import current_hands
 from nexus.providers.base import LanguageModel
@@ -23,6 +25,8 @@ from nexus.security import Approval
 from tests.fakes import FakeHands, FakeHost
 
 STUBS = Path(__file__).parent / "bin"
+# A mailbox and a calendar are connected for these alone: for the others a model is told of no tool it cannot use.
+WITH_POST = frozenset(task.id for task in POST)
 
 
 @dataclass
@@ -78,15 +82,29 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
     furnish(home)
     began = time.perf_counter()
     with _as_user(home), ended_afterwards() if task.real else contextlib.nullcontext():
-        screen, web = task.screen(home) if task.screen else None, CannedWeb()
+        screen = task.screen(home) if task.screen else None
         host = real_host() if task.real else ScreenHost(screen) if screen else FakeHost()
         hands = current_hands() if task.real else screen or FakeHands()
+        web, post = CannedWeb(ANSWERS), Post()
         if task.before:
             task.before(home)
-        nexus = build(base / "data", host=host, hands=hands, model=model, applications=host.applications(), web=web)
+        nexus = build(
+            base / "data",
+            host=host,
+            hands=hands,
+            model=model,
+            applications=host.applications(),
+            web=web,
+            day=lambda settings, secrets, web: Day(settings, secrets, web, post.open),
+        )
         control = control or task.real or screen is not None
-        nexus.settings.update({"trust": "full", "trust_chosen": True, "desktop_control": control})
-        world = World(home, host, web, nexus, screen)
+        nexus.settings.update(
+            {"trust": "full", "trust_chosen": True, "interface": {"name": "Walid"}, "desktop_control": control}
+        )
+        if task.id in WITH_POST:
+            await nexus.box.day.connect_mail(ME, KEY, "imap.example.com")
+            await nexus.box.day.connect_calendar(FEED)
+        world = World(home, host, web, nexus, post, screen)
         answering = asyncio.create_task(_answer(nexus, world, task.approve))
         problem = ""
         try:

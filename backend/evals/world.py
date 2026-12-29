@@ -2,13 +2,16 @@
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from evals.screen import Screen
 from nexus.bootstrap import Nexus
 from nexus.domain.plan import Plan, Step
 from nexus.infrastructure.web import Page, Result, Web, WebError
 from tests.fakes import FakeHost
+
+if TYPE_CHECKING:
+    from evals.post import Post
 
 NOTES = "Shopping: milk, eggs, bread.\nCall the dentist on Monday at 10.\nRent is due on the 5th.\n"
 BUDGET = "item,amount\nrent,3200\nfood,1400\ntransport,350\ninternet,299\n"
@@ -46,11 +49,13 @@ TOPICS = {
 
 
 class CannedWeb(Web):
-    """A web of four pages. A search finds the page whose topic is in the question."""
+    """A web of four pages, and the few services that answer a program. A search finds the page whose topic is in the
+    question."""
 
-    def __init__(self) -> None:
+    def __init__(self, answers: dict[str, str] | None = None) -> None:
         self.fetched: list[str] = []
         self.searched: list[str] = []
+        self.answers = answers or {}
 
     async def close(self) -> None:
         return None
@@ -61,6 +66,12 @@ class CannedWeb(Web):
         if found is None:
             raise WebError("This page was not found (404).")
         return Page(url, *found)
+
+    async def data(self, url: str, most: int = 0) -> str:
+        found = next((text for begins, text in self.answers.items() if url.startswith(begins)), None)
+        if found is None:
+            raise WebError("This service cannot be reached.")
+        return found
 
     async def search(self, query: str, limit: int = 6) -> list[Result]:
         self.searched.append(query)
@@ -92,6 +103,7 @@ class World:
     host: FakeHost
     web: CannedWeb
     nexus: Nexus
+    post: "Post"
     screen: Screen | None = None
     reply: str = ""
     plan: Plan | None = None

@@ -96,6 +96,8 @@ function core(canvas) {
   let wanted = MOODS.rest
   let tone = TONES.calm
   let [time, run, last, wave] = [0, 0, 0, 0]
+  // How loud it is right now, and how far the core has followed.
+  let [voice, heard] = [0, 0]
   const paint = ([red, green, blue], alpha) => `rgb(${red} ${green} ${blue} / ${Math.max(0, Math.min(1, alpha))})`
 
   function draw(stamp) {
@@ -107,6 +109,7 @@ function core(canvas) {
     const wide = Math.round(canvas.clientWidth * pixels)
     if (canvas.width !== wide) canvas.width = canvas.height = wide
     for (const key of Object.keys(now)) now[key] += (wanted[key] - now[key]) * Math.min(1, step * 4)
+    heard += (voice - heard) * Math.min(1, step * 14)
     if (!still.matches) {
       time += step
       run += step * now.run
@@ -114,7 +117,7 @@ function core(canvas) {
     }
     const beat = Math.sin(time * 5) * 0.5 + 0.5
     const small = net.places.length < 80
-    const size = (wide / 2) * 0.86 * (1 + beat * now.beat * 0.12)
+    const size = (wide / 2) * 0.86 * (1 + beat * now.beat * 0.12) * (1 - 0.1 * heard)
     const spin = time * 0.5 * now.turn * 2 + 0.6
     const [cos, sin, tilt] = [Math.cos(spin), Math.sin(spin), 0.24]
     const seen = ([x, y, z], by = size) => {
@@ -131,7 +134,7 @@ function core(canvas) {
     pen.clearRect(-wide / 2, -wide / 2, wide, wide)
     pen.globalCompositeOperation = 'lighter'
     const glow = pen.createRadialGradient(0, 0, 0, 0, 0, wide / 2)
-    glow.addColorStop(0, paint(tone.hot, 0.2 + now.light * 0.16 + wave * 0.3))
+    glow.addColorStop(0, paint(tone.hot, 0.2 + now.light * 0.16 + wave * 0.3 + heard * 0.35))
     glow.addColorStop(0.3, paint(tone.cool, 0.1 + now.light * 0.1))
     glow.addColorStop(1, paint(tone.cool, 0))
     pen.fillStyle = glow
@@ -190,7 +193,7 @@ function core(canvas) {
     })
 
     // The heart: a shell of wires that turns the other way, and the light inside it.
-    const inner = size * (1 + beat * now.beat + wave * 0.35)
+    const inner = size * (1 + beat * now.beat + wave * 0.35 + heard * 0.75)
     const wires = new Path2D()
     const shell = net.heart.map(([x, y, z]) => {
       const back = -spin * 1.7
@@ -217,10 +220,14 @@ function core(canvas) {
   }
   requestAnimationFrame(draw)
 
-  return (mood, colour) => {
+  const change = (mood, colour) => {
     // Something ended well, or began: one wave leaves the heart.
     if (MOODS[mood] !== wanted && (mood === 'works' || wanted === MOODS.works)) wave = 1
     wanted = MOODS[mood]
     tone = TONES[colour]
   }
+  change.loud = (value) => {
+    voice = value
+  }
+  return change
 }

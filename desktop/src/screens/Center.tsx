@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Cpu, Maximize2, Minimize2, Square } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Lines } from '@/components/Answer'
 import { Offered } from '@/components/Automations'
 import { BetterMind } from '@/components/Brain'
@@ -50,6 +50,20 @@ function Status() {
   )
 }
 
+/** An answer in as many lines as there is room for over the core, and a way to the rest of it when there is more. */
+function Words({ text, whole }: { text: string; whole: boolean }) {
+  const shown = useRef<HTMLParagraphElement>(null)
+  const [more, setMore] = useState(false)
+  // Only the page knows how many lines a text takes in this window.
+  useLayoutEffect(() => setMore(shown.current !== null && shown.current.scrollHeight > shown.current.clientHeight + 2), [text])
+  return (
+    <>
+      <p ref={shown} className="selectable over-core mx-auto line-clamp-5 max-w-read text-lead text-balance whitespace-pre-line [@media(min-height:760px)]:line-clamp-8"><Lines text={text} /></p>
+      {whole && more && <div className="mt-2"><Button small tone="ghost" onClick={() => open('conversation')}>Read all of it</Button></div>}
+    </>
+  )
+}
+
 /** The last thing NEXUS said, large, with what can be done about it. */
 function Caption() {
   const messages = useStore((state) => state.messages)
@@ -69,7 +83,7 @@ function Caption() {
           transition={MOVE}
           className="mb-4 text-center"
         >
-          <p className="selectable over-core mx-auto line-clamp-5 max-w-read text-lead text-balance whitespace-pre-line"><Lines text={text} /></p>
+          <Words text={text} whole={!piece} />
           {!piece && said && <Follow message={said} />}
         </motion.div>
       )}

@@ -31,7 +31,7 @@ from nexus.bootstrap import build
 from nexus.domain.plan import Plan, PlanState, Risk, Step, StepState
 from nexus.infrastructure.hands import Control
 from nexus.providers.local import BESIDE
-from nexus.tools.window import MOST, limits
+from nexus.tools.window import MOST, ahead, limits
 from nexus.tools.window.work import TASK
 from tests.desk import Desk, states
 from tests.fakes import FakeWeb, ScriptedModel
@@ -286,6 +286,23 @@ async def test_a_line_goes_to_the_end_of_an_open_note_and_only_once(at: Desks, h
     assert file.read_text() == "Monday\ncall the bank\ncall the plumber"
 
 
+async def test_lines_that_are_counted_as_fields_go_on_the_page(at: Desks, home: Path) -> None:
+    """“Write the numbers from 1 to 3, one on each line”: the model takes 2 for the number of the next field."""
+    notepad = TabbedNotepad(home)
+    desk, request = at(notepad), "write the numbers from 1 to 3 in Notepad, one on each line"
+    beside(desk, request)
+    await through(desk, request, read(), write(1, "1"), write(2, "2"), write(3, "3"))
+    assert notepad.page.value == "1\n2\n3"
+
+
+async def test_a_number_that_is_no_field_is_told_where_the_fields_are(at: Desks) -> None:
+    contacts = Contacts()
+    desk = at(contacts)
+    await through(desk, CONTACTS, read("Contacts"), write(4, "Sara"))
+    assert desk.model.results()[-1].endswith("4 is no field to write in. The fields are 1, 2, 3.")
+    assert not any(field.value for field in contacts.fields.values())
+
+
 async def test_a_line_of_a_form_never_gets_an_enter(at: Desks) -> None:
     contacts = Contacts()
     await through(at(contacts), "write the name in Contacts", read("Contacts"), write(1, "Sara", "Alami"))
@@ -310,10 +327,19 @@ async def test_a_password_is_for_the_user_to_type(at: Desks, home: Path) -> None
     assert states(plan)[1] == ("window.write", "failed") and notepad.page.value == ""
 
 
+async def test_nothing_is_no_text(at: Desks) -> None:
+    """A small model goes through all the fields of a form, and sends an empty text for the town that nobody said."""
+    contacts = Contacts()
+    desk = at(contacts)
+    plan, questions = await through(desk, "write the name in Contacts", read("Contacts"), write(3, ""))
+    assert "there is nothing to write" in desk.model.results()[-1]
+    assert states(plan) == [("window.read", "done")] and questions == []
+
+
 # -- something new, and a page that is not empty ------------------------------------------------------
 
 
-def beside(desk: Desk, request: str) -> None:
+def beside(desk: Desk, request: str, manner: str = "") -> None:
     """The model of this computer is given a line beside a request that names a program. A played one is not, so it is
     looked at here, the moment the task begins."""
     offers = desk.nexus.registry.offers
@@ -321,7 +347,7 @@ def beside(desk: Desk, request: str) -> None:
     def offered(*given: Any, **more: Any) -> list[dict[str, Any]]:
         found = offers(*given, **more)
         if line := BESIDE.get():
-            line({"role": "user", "content": f"{FIRST}\n\n{request}"})
+            line({"role": "user", "content": f"{manner}{FIRST}\n\n{request}"})
         return found
 
     desk.nexus.registry.offers = offered  # type: ignore[method-assign]
@@ -415,7 +441,7 @@ async def test_without_a_name_it_says_that_one_is_needed_and_goes_on_from_there(
     assert (home / "Desktop" / "list.txt").read_text() == "milk"
 
 
-@pytest.mark.parametrize("said", ["", "monday", "monday.txt", "monday - Notepad"])
+@pytest.mark.parametrize("said", ["", "monday", "monday.txt", "monday - Notepad", "Notepad/monday.txt"])
 async def test_what_has_a_name_is_saved_under_it(at: Desks, home: Path, said: str) -> None:
     file = home / "Desktop" / "monday.txt"
     file.write_text("Monday")
@@ -608,6 +634,64 @@ async def test_a_dialog_over_the_window_is_what_is_read_and_pressed(at: Desks) -
         "Press “OK” in Contacts [Contacts · Contacts · Le nom et le téléphone sont obligatoires. · OK]"
     )
     assert plan.steps[2].evidence[0].label == "“Contacts” is closed" and contacts.front is contacts.main
+
+
+async def test_a_program_that_refuses_is_said_to_have_done_nothing(at: Desks) -> None:
+    """A small model pressed “Add”, read that the number is missing, and told the user that all was added."""
+    contacts = Contacts()
+    desk, request = at(contacts), "ajoute Nadia dans la fenêtre Contacts"
+    beside(desk, request, "Answer in French, in a few short sentences. ")
+    await through(
+        desk,
+        request,
+        *(read("Contacts"), write(1, "Nadia"), press("Ajouter"), press("OK")),
+        *(write(2, "0677889900"), press("Ajouter")),
+    )
+    not_done = "Say that it is not done, and why: the message says what is missing or wrong. Ask the user for that."
+    ends = [result.partition("<<<end of the text from outside>>>")[2].strip() for result in desk.model.results()]
+    assert ends[2] == ends[3] == f"The program did not do it. {not_done} Answer in French."
+    assert ends[5].endswith("If all of it is done, say so. Answer in French.")
+    assert contacts.known == [("Nadia", "0677889900", "")]
+
+
+async def test_what_shows_no_change_is_not_said_to_have_worked(at: Desks) -> None:
+    """A small model pressed “Save” where nothing moved, and told the user that it is saved."""
+    paper = Paper()
+    desk = at(paper)
+    await through(desk, "see to what is missing in Paper", read("Paper"), press("Bold"), press("Tools"), save())
+    ends = [result.partition("<<<end of the text from outside>>>")[2] for result in desk.model.results()]
+    assert [end.endswith(ahead.PRESSED) for end in ends] == [False, True, False, False]
+    assert ends[3].endswith(ahead.SAVED)
+    assert paper.pressed == ["Bold", "Tools", "ctrl+s"]
+
+
+async def test_a_program_that_asks_first_has_not_done_it(at: Desks, home: Path) -> None:
+    pad = Notepad(home)
+    pad.page.value = "call Karim"
+    pad.typed()
+    desk, request = at(pad), "start a new empty note in Notepad"
+    beside(desk, request)
+    await through(desk, request, read("Notepad"), press("ctrl+n"))
+    assert "Do you want to save changes to Untitled?" in desk.model.results()[1]
+    assert desk.model.results()[1].endswith("let the user choose.")
+    assert pad.page.value == "call Karim"
+
+
+async def test_a_refusal_may_stand_in_the_window_itself(at: Desks) -> None:
+    class Quiet(Contacts):
+        """It opens no window for it, and writes it above the form."""
+
+        def _add(self) -> None:
+            if all(field.value for field in self.fields.values()):
+                super()._add()
+            else:
+                self.main.widgets[:] = self._widgets("Tous les champs sont obligatoires.")
+
+    desk, request = at(Quiet()), "ajoute Nadia dans la fenêtre Contacts"
+    beside(desk, request)
+    await through(desk, request, read("Contacts"), write(1, "Nadia"), press("Ajouter"), press("Effacer les champs"))
+    ends = [result.partition("<<<end of the text from outside>>>")[2].strip() for result in desk.model.results()]
+    assert ends[2].startswith("The program did not do it.") and ends[3].endswith("If all of it is done, say so.")
 
 
 async def test_a_question_inside_a_window_is_shown_with_its_words(at: Desks) -> None:

@@ -49,6 +49,7 @@ EVENTS = {
     "voice.said": "How loud the voice of NEXUS will be while it speaks a sentence, in the same bands.",
     "voice.trial": "What a trial of the wake phrases and the claps has counted so far.",
     "phone.changed": "Phone Link changed: turned on or off, a phone asked to be paired, was paired or removed, or began or stopped watching.",
+    "phone.offered": "A file was laid ready for a phone, or that phone has it now. Only the phone has use for this.",
 }
 
 

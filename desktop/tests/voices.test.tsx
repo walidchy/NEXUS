@@ -21,7 +21,7 @@ const settings = {
 } as unknown as Chosen
 
 const show = (page: string, speaker: string, packs: Download[]): void => {
-  vi.spyOn(api, 'get').mockImplementation((path) => Promise.resolve(path === '/downloads' ? packs : []))
+  vi.spyOn(api, 'get').mockImplementation((path) => Promise.resolve(path === '/downloads' ? packs : path === '/day' ? { mail: { address: '', ready: false }, calendars: [], place: '' } : []))
   useStore.setState({ detail: page, voice: status, downloads: {}, settings: { ...settings, voice: { ...settings.voice, speaker } } })
   render(<Settings />)
 }

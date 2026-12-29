@@ -2,6 +2,7 @@
 
 import pytest
 
+from nexus.bootstrap import Nexus
 from nexus.domain.language.request import said_to_an_assistant
 
 
@@ -90,3 +91,46 @@ def test_said_to_an_assistant(sentence: str) -> None:
 )
 def test_said_to_somebody_else(sentence: str) -> None:
     assert not said_to_an_assistant(sentence)
+
+
+# Said in a room, about things whose names NEXUS knows. Twenty of the 71 it was tried with were taken for orders.
+IN_THE_ROOM = [
+    "The one with my photos, I told her.",
+    "I put the photos in my documents yesterday.",
+    "You should stop smoking.",
+    "Close the door please.",
+    "The battery of my phone is dead.",
+    "The internet is slow at my place.",
+    "It's hot today.",
+    "And now the weather for tomorrow.",
+    "I have a meeting tomorrow with the professor.",
+    "I have a meeting tomorrow.",
+    "Remember when we went to Paris.",
+    "Il fait chaud aujourd'hui.",
+    "Ferme la porte s'il te plaît.",
+    "Arrête de crier.",
+    "Éteins la lumière.",
+    "Mets le volume plus bas à la télé.",
+    "J'ai une réunion demain matin.",
+    "Sedd lbab 3afak.",
+    "Jaw skhoun lyoum.",
+    "Khdem mezyan bach tnje7.",
+    "Tfi do.",
+]
+
+
+@pytest.mark.parametrize("said", IN_THE_ROOM)
+async def test_what_people_say_about_doors_and_photos_is_no_order(nexus: Nexus, said: str) -> None:
+    assert nexus.operator.meant(said) == ""
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        *("open Chrome", "close Chrome", "open my documents", "what time is it?", "any new mail?"),
+        *("remind me in ten minutes to call Sara", "will it rain tomorrow?", "remember that my exam is on Monday"),
+        *("ferme Chrome", "7ell liya Chrome", "sedd Chrome", "mets le volume à 30", "wach kayn chi mail jdid?"),
+    ],
+)
+async def test_an_order_needs_no_name_while_it_listens_on(nexus: Nexus, said: str) -> None:
+    assert nexus.operator.meant(said)

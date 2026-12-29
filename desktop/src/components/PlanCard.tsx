@@ -7,6 +7,7 @@ import { took } from '@/lib/format'
 import { QUICK } from '@/lib/motion'
 import type { Plan, Step, StepState } from '@/lib/types'
 import { answer, attempt, cancelPlan, type Choice, toast } from '@/state/store'
+import { Letter, sends } from './Letter'
 import { Covers, TrustOffer } from './Trust'
 import { Button, cx, IconButton, RiskTag } from './ui'
 
@@ -64,14 +65,16 @@ function Approval({ plan, step }: { plan: Plan; step: Step }) {
   return (
     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={QUICK} className="overflow-hidden">
       <div className="mt-2.5 rounded-row border border-amber/35 bg-amber/[0.07] p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-note">
-          <span className="min-w-0 truncate text-ink" title={step.scope_label}>{step.scope_label}</span>
-          <RiskTag risk={step.risk} />
-        </div>
+        {sends(step) ? <Letter step={step} /> : (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-note">
+            <span className="min-w-0 truncate text-ink" title={step.scope_label}>{step.scope_label}</span>
+            <RiskTag risk={step.risk} />
+          </div>
+        )}
         <Covers step={step} />
         <div className="mt-3 flex flex-wrap gap-1.5">
           {step.within && <Button small tone="amber" disabled={sent} onClick={() => give('task')}>Allow in this task</Button>}
-          <Button small tone={step.within ? 'plain' : 'amber'} disabled={sent} onClick={() => give('once')}>{step.within ? 'Only this step' : 'Allow once'}</Button>
+          <Button small tone={step.within ? 'plain' : 'amber'} disabled={sent} onClick={() => give('once')}>{sends(step) ? 'Send it' : step.within ? 'Only this step' : 'Allow once'}</Button>
           {step.rememberable && (
             <>
               <Button small disabled={sent} onClick={() => give('hour')}>For an hour</Button>

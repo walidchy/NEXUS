@@ -65,11 +65,15 @@ _SAID: dict[Word, str] = {
         tfi|tfa|tfi rasek|ttfa|tefi|tefi rasek|sedd rasek|sedd|sedd la fenetre|ghber|khtafi|sir f7alek|sir b7alek""",
     "quiet": """stop talking|stop speaking|be quiet|quiet|silence|shut up|hush|enough talking
         wait|wait a moment|wait a minute|wait a second|hold on|hang on|one moment|one second|let me finish|let me think
+        just a second|just a moment
         tais toi|chut|arrete de parler|attends|attends un peu|attends une seconde|une seconde|un instant|laisse moi finir
-        sket|skout|baraka mn lhedra|baraka mn hedra|tsenna|tsna|sber|blati|blati chwiya|khellini nkemmel""",
+        attend|attendez|attends un instant|deux secondes
+        sket|skout|baraka mn lhedra|baraka mn hedra|tsenna|tsna|sber|blati|blati chwiya|khellini nkemmel
+        stenna|tsenna chwiya|tsenna wa7ed d9i9a|wa7ed d9i9a|sber chwiya""",
     "stop": """stop|stop it|stop there|stop that|enough|that's enough|cancel|cancel that|cancel it|cancel this|abort
         arrete|arrete toi|arrete ca|ca suffit|annule|annule ca
-        7bes|wqef|w9ef|baraka|7bes dakchi|lghi|lghi dakchi|annuli|annuli dakchi""",
+        7bes|wqef|w9ef|baraka|7bes dakchi|lghi|lghi dakchi|annuli|annuli dakchi
+        habas|hab es|habes|habis|habus|hubs|hbes|habess""",
     "halt": """stop everything|stop everything you started|stop all of it|stop it all|emergency stop|abort everything
         cancel everything
         arrete tout|arrete tout ce que tu as lance|stoppe tout|annule tout|arret d'urgence

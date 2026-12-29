@@ -48,7 +48,9 @@ class ModelChoice(_Section):
     embedder: str = ""
 
 
-Speaker = Literal["vega", "nova", "mira", "lyra", "electra", "castor", "atlas", "orion", "altair", "rigel", "george"]
+Speaker = Literal["george", "atlas", "castor", "vega", "nova"]
+# The voices there were until 0.8, and the one that comes nearest to each among those that stayed.
+_NEAREST = {"mira": "vega", "electra": "vega", "lyra": "nova", "orion": "atlas", "rigel": "atlas", "altair": "castor"}
 
 
 Hears = Literal["european", "darija"]
@@ -94,10 +96,34 @@ class Retention(_Section):
     conversations_days: int = Field(default=30, ge=0, le=3650)
 
 
+class Home(_Section):
+    """The place whose weather is meant when none is named."""
+
+    name: str = Field(default="", max_length=80)
+    latitude: float = Field(default=0, ge=-90, le=90)
+    longitude: float = Field(default=0, ge=-180, le=180)
+
+
+class CalendarName(_Section):
+    """A calendar that is connected. Its secret address is in the keyring, under this id."""
+
+    id: str = Field(max_length=16)
+    name: str = Field(max_length=80)
+
+
+class YourDay(_Section):
+    # The address of the mailbox, and its server where the address does not say it. The password is in the keyring.
+    mail: str = Field(default="", max_length=254)
+    mail_server: str = Field(default="", max_length=253)
+    calendars: tuple[CalendarName, ...] = Field(default=(), max_length=6)
+    place: Home = Field(default_factory=Home)
+
+
 class Settings(_Section):
     interface: Interface = Field(default_factory=Interface)
     model: ModelChoice = Field(default_factory=ModelChoice)
     voice: Voice = Field(default_factory=Voice)
+    day: YourDay = Field(default_factory=YourDay)
     alerts: Alerts = Field(default_factory=Alerts)
     retention: Retention = Field(default_factory=Retention)
     editor: str = "auto"
@@ -159,6 +185,8 @@ def readable(saved: dict[str, Any]) -> Settings:
     if isinstance(voice, dict) and before < 9 and voice.get("speaker") == "atlas":
         # The voice of a new installation until 0.7. Where nobody chose another one, George took his place.
         del voice["speaker"]
+    if isinstance(voice, dict) and voice.get("speaker") in _NEAREST:
+        voice["speaker"] = _NEAREST[voice["speaker"]]
     if kept:
         kept["written"] = _WRITTEN
     if isinstance(voice, dict) and voice.get("phrases") == _THREE_PHRASES:

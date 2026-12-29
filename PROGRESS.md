@@ -594,6 +594,25 @@ says yes or no to a step that can be taken back. [Phone Link](docs/PHONE_LINK.md
 of an iPhone against the real service, and by .NET against the installed program on Windows. **No real iPhone has tried
 it.**
 
+### What 0.9 brings together
+
+Built after 0.8.0 was out. **Done** means shown by a test or a run; what nobody has tried is said.
+
+| What | State | Shown by |
+| :-- | :-- | :-- |
+| Speaking stops it, with its name or without, and it goes on when that was for somebody else | Done, in simulated rooms and on recordings of real devices. With its own voice half as loud in the microphone and the person as loud as that, its name stops it 48 times in 48, “stop” 48, “safi” 48 and “7bess” 46 within 0.6 s, and forty minutes of its own voice never did. **On a real laptop: not tried** | `test_echo.py`, `test_assistant.py`, `test_room.py`, [the numbers](scripts/wake/README.md) |
+| Five voices to choose from: George, two men, two women | Done. An older choice goes on as the nearest of the five | `test_voice.py`, `test_database.py` |
+| The phone switches the computer off, restarts it, puts it to sleep, locks it | Done, a right of its own for each phone, asked once more there. No test switched a real computer off | `test_phone_orders.py`, `e2e/journeys.spec.ts` |
+| Files between the phone and the computer | Done, up to 200 MB. Sent and fetched byte for byte on the installed program on Windows by .NET, and by a browser of the size of an iPhone | `test_phone_parcels.py`, `check-phone.ps1`, `e2e/journeys.spec.ts` |
+| Speaking into the phone, and hearing the answer there | Done, in a browser with a pretend microphone. **No real iPhone has tried any of this** | `test_phone_speech.py`, `e2e/journeys.spec.ts` |
+| “Any new mail?”, “what does Ahmed want?”, “answer him that Thursday is fine” | Done against a pretend post office, and read, searched and kept unread against a real mail server (Dovecot) on the machine this was written on. **No account at Gmail, iCloud or Yahoo was tried** | `test_mailbox.py`, `test_day.py`, `evals/post.py` |
+| “What do I have tomorrow?”, “put a coffee with Sara in my calendar” | Done with calendars as Google, Outlook and iCloud write them, with what repeats in them. A new event is a filled-in page, and saving it is the user's | `test_calendars.py`, `test_day.py` |
+| “Will it rain tomorrow?” | Done with canned answers of the service. The first city asked for is kept | `test_day.py`, `test_today.py` |
+| “Give me my briefing” | Done: the weather, what is planned, new mail, then the computer and the projects. Only when somebody asks | `test_day.py`, `test_automations.py` |
+| “And tomorrow?”, “read the first one” | Done, after a question about the day, by the rules and at once | `test_today.py`, `test_day.py` |
+| What answers a question of NEXUS needs no name | Done. A name alone, said after a model asked something, is the answer to it and opens nothing | `test_assistant.py`, `test_agent.py` |
+| “Close the door”, “the battery of my phone is dead” | No order any more. Of 71 sentences that people say to each other about doors, photos and phones, 17 were taken for orders while NEXUS listened on without a model, and 26 with one. Now 3 and 14: what is left asks something, or is about the computer | `test_request.py` |
+
 ### To check on a real computer
 
 Install 0.8.0 over the version that is there (Settings, Updates). Then:

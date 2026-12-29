@@ -24,6 +24,7 @@ MOST = 20
 _COMES, ANSWERS, FIRST_DIALOG = 10.0, 5.0, 12.0
 
 Act = Callable[[Window, list[Control]], None]
+NOTHING_NEW = "Nothing in the window has changed"
 
 
 @dataclass
@@ -45,6 +46,8 @@ class Work:
     written: set[tuple[str, str]] = field(default_factory=set)
     # Where a file goes whose name was written into a dialog.
     file: Path | None = None
+    # Whether the program has answered with what is missing or wrong, and nothing went through since then.
+    refused: bool = False
     # What can come next, in NEXUS's own words. See `ahead.py`.
     next: str = ""
 
@@ -138,7 +141,7 @@ class Work:
         if self.now and before and self.now.id != before.id:
             back = self.now.id == self.home.id
             return f"“{before.title}” is closed" if back else f"“{self.now.title}” has come up"
-        return "The window has changed" if now != was else "Nothing in the window has changed"
+        return "The window has changed" if now != was else NOTHING_NEW
 
     def _state(self) -> tuple[Window | None, list[tuple[str, str, str, str, bool]]]:
         return self.now, [(one.role, one.name, one.value, one.state, one.enabled) for one in self.seen]

@@ -26,8 +26,8 @@ from nexus.domain.language.types import Language
 from nexus.infrastructure.downloads import Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice import george
-from nexus.voice.darija import in_arabic_script
-from nexus.voice.ending import Ending
+from nexus.voice.darija import without_quotes
+from nexus.voice.ending import Ending, mended
 from nexus.voice.george import George
 from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
 from nexus.voice.wake import MODELS, Head, heads
@@ -51,6 +51,9 @@ _PAUSE = 0.25
 # The silence after which what was said so far is read. In a conversation that ends nothing yet: whether the sentence
 # is over is told by `ending`. A window with a button has nobody who tells it, so there the silence is a longer one.
 _STILL = {"talk": 0.5, "push": 1.2, "wake": 0.8}
+# A room answers for a moment after the last word, and the detector of speech takes that for speech. It is over when the
+# last quarter of a second is this much softer than the loudest moment of the words before it.
+_WORDS, _SOFTER = 2.0, 1 / 16
 Mode = Literal["talk", "push", "wake"]
 # Short sentences are said again and again: “Yes?”, “One moment.”, “Done.” Once made, they are kept as sound.
 _SHORT, _SOUNDS = 64, 24
@@ -72,20 +75,16 @@ class Person:
     accent: str = ""
 
 
-# The ten of Supertonic, in the order of its own table, and then George.
+# Few enough to try them all: George, a deep man and a lively one, a calm woman and a bright one.
 PEOPLE: tuple[Person, ...] = (
+    Person("george", "George", "man", 143, George.pack, "British"),
+    Person("atlas", "Atlas", "man", 89),
+    Person("castor", "Castor", "man", 149),
     Person("vega", "Vega", "woman", 190),
     Person("nova", "Nova", "woman", 176),
-    Person("mira", "Mira", "woman", 170),
-    Person("lyra", "Lyra", "woman", 200),
-    Person("electra", "Electra", "woman", 168),
-    Person("castor", "Castor", "man", 149),
-    Person("atlas", "Atlas", "man", 89),
-    Person("orion", "Orion", "man", 97),
-    Person("altair", "Altair", "man", 124),
-    Person("rigel", "Rigel", "man", 91),
-    Person("george", "George", "man", 143, George.pack, "British"),
 )
+# Where each of them stands in the table of Supertonic, which holds ten.
+_NUMBERS: dict[Speaker, int] = {"vega": 0, "nova": 1, "castor": 5, "atlas": 6}
 # Who says what George does not: French, Darija, and everything until his part is here.
 _OTHERWISE: Speaker = "atlas"
 
@@ -129,6 +128,8 @@ class VoiceEngine:
         self._heads: list[Head] | None = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
         self.reads: Callable[[str], bool] = lambda text: True
+        # Whether it is one that does not say yet what it is about.
+        self.begun: Callable[[str], bool] = lambda text: False
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
         self._sounds: OrderedDict[tuple[str, str, str, float], tuple[np.ndarray, int]] = OrderedDict()
         self._kept = threading.Lock()
@@ -204,7 +205,7 @@ class VoiceEngine:
     def _transcribe(self, samples: np.ndarray, name: str) -> Heard:
         with self._hearing:
             text = self._load_ears().read(samples, name)
-        text = text if re.search(r"\w", text) else ""
+        text = mended(text, self.begun) if re.search(r"\w", text) else ""
         # One word in Arabic letters is enough: nobody mixes them into a sentence that is French or English.
         language = Language.DARIJA if is_arabic(text) else language_of(text)
         return Heard(text, language.value, round(len(samples) / RATE, 2))
@@ -289,7 +290,7 @@ class VoiceEngine:
         import sherpa_onnx
 
         config = sherpa_onnx.GenerationConfig()
-        config.sid = next(index for index, person in enumerate(PEOPLE) if person.id == speaker)
+        config.sid = _NUMBERS[speaker]
         config.speed, config.num_steps = speed, _STEPS
         config.extra = {"lang": "ar" if language == "ary" else language}
         audio = self._load_voice().generate(text, config)
@@ -324,6 +325,8 @@ class Session:
         self.quiet = 0.0
         # Seconds in which somebody spoke since `mark`.
         self.after = 0.0
+        # Nobody speaks any more, whatever the detector says: only the room still sounds.
+        self.rings = False
         self._left = np.zeros(0, dtype=np.float32)
         # The last seconds, so an utterance can be taken from just before the detector noticed it.
         self._recent = np.zeros(0, dtype=np.float32)
@@ -340,6 +343,8 @@ class Session:
         self._awake_for = max(0.0, self._awake_for - len(samples) / RATE)
         samples = np.concatenate([self._left, samples])
         whole = len(samples) - len(samples) % _WINDOW
+        self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
+        self.rings = self._fades()
         for start in range(0, whole, _WINDOW):
             window = np.clip(samples[start : start + _WINDOW] * self._louder, -1, 1)
             self._detector.accept_waveform(window)
@@ -349,19 +354,27 @@ class Session:
             while not self._pause.empty():
                 self._pause.pop()
             talked, self.talking = self.talking, bool(self._pause.is_speech_detected())
-            self.after += whole / RATE if self.talking else 0.0
+            self.after += whole / RATE if self.talking and not self.rings else 0.0
             self.quiet = 0.0 if self.talking else max(self.quiet, _PAUSE if talked else 0.0) + whole / RATE
         self._left = samples[whole:]
-        self._recent = np.concatenate([self._recent, samples[:whole]])[-_KEPT:]
         self._heard += whole
         speech = bool(self._detector.is_speech_detected())
         change = speech if speech != self._speech else None
         self._speech = speech
         return change, list(self._finished())
 
+    def _fades(self) -> bool:
+        words = self._recent[-int(_WORDS * RATE) :]
+        loud: np.ndarray = np.sqrt((words[len(words) % _WINDOW :].reshape(-1, _WINDOW) ** 2).mean(axis=1))
+        return len(loud) > 0 and bool(loud[-round(_PAUSE * RATE / _WINDOW) :].max() < loud.max() * _SOFTER)
+
     def mark(self) -> None:
         """From here on, `after` counts the seconds in which somebody speaks."""
         self.after = 0.0
+
+    def lately(self, seconds: float) -> np.ndarray:
+        """The last seconds as they were heard, whether they were taken for speech or not."""
+        return self._recent[-max(1, int(seconds * RATE)) :].copy()
 
     def flush(self) -> list[np.ndarray]:
         """The user let go of the button: what was said so far is the whole order."""
@@ -553,5 +566,6 @@ def spoken(text: str, language: str) -> str:
     # A port is read in pairs: "fifty-four thirty-two". Round ones such as 3000 stay whole.
     text = re.sub(r"(?i)(\bport\s)(\d\d)(?!00\b)(\d\d)\b", r"\1\2 \3", text)
     text = re.sub(r"(\d)[.,](\d)", r"\1 virgule \2" if french else r"\1 point \2", text)
-    text = re.sub(r"[“”«»*_`#]", "", text).strip()
-    return in_arabic_script(text) if language == "ary" else text
+    if language == "ary":
+        text = without_quotes(text)
+    return re.sub(r"[“”«»*_`#]", "", text).strip()

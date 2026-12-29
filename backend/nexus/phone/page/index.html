@@ -58,10 +58,12 @@
 
   <section id="watch" class="view" hidden>
     <div id="drawer" class="drawer" hidden>
+      <div id="power" class="power" role="group" aria-label="The computer"></div>
+      <p id="no-power">This phone may not switch the computer off. It can be allowed there: Settings, Phone.</p>
       <p>This phone keeps a key that only this computer knows. Forgetting the computer throws the key away.</p>
       <button type="button" class="plain" data-forget>Forget this computer</button>
     </div>
-    <p id="lost" class="banner" hidden>The computer does not answer. Is it on and awake, on this Wi-Fi, with Phone Link turned on?</p>
+    <p id="lost" class="banner" hidden></p>
 
     <div class="glance">
       <canvas class="core" data-nodes="190" aria-hidden="true"></canvas>
@@ -76,21 +78,36 @@
       <div id="battery-box"><dt>Battery</dt><dd><span id="battery" class="value">–</span><span class="bar"><i id="battery-bar"></i></span></dd></div>
     </dl>
 
+    <section id="talk" class="talk" aria-label="Talking with NEXUS" hidden>
+      <p id="talk-heard" class="talk-heard"></p>
+      <canvas class="core" data-nodes="190" aria-hidden="true"></canvas>
+      <h2 id="talk-state" role="status"></h2>
+      <p id="talk-words" class="talk-words"></p>
+    </section>
+
     <div id="thread" class="thread" tabindex="0" role="region" aria-label="What was said and what is done">
       <section id="empty" class="empty" hidden>
         <canvas class="core" data-nodes="190" aria-hidden="true"></canvas>
         <h2><span id="where"></span> is ready</h2>
-        <p class="quiet">Write in English, French or Darija. It is done there, and the answer comes here.</p>
+        <p class="quiet"><span id="how">Write</span> in English, French or Darija. It is done there, and the answer comes here.</p>
       </section>
       <section id="said" class="said" role="log" aria-label="The conversation"></section>
       <section id="plans" class="plans" aria-label="What NEXUS is working on"></section>
     </div>
 
+    <div id="ends" class="ends" role="status" hidden>
+      <span id="ends-when"></span><button id="ends-no" type="button" class="chip">Keep it on</button>
+    </div>
     <section id="asks" class="asks" aria-label="What NEXUS asks" aria-live="polite"></section>
+    <section id="ready" class="asks" aria-label="Files for this phone" aria-live="polite"></section>
     <form id="order" class="order" novalidate hidden>
+      <button id="attach" type="button" class="side" aria-label="Add files" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <input id="files" type="file" class="unseen" tabindex="-1" aria-hidden="true" multiple>
       <label for="text" class="unseen">Write to NEXUS</label>
       <textarea id="text" rows="1" maxlength="2000" placeholder="Write to NEXUS" enterkeyhint="send" autocomplete="off"
                 autocorrect="off" autocapitalize="sentences" spellcheck="false"></textarea>
+      <button id="leave" type="button" class="side leave" aria-label="Back to the conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button id="mic" type="button" class="send mic" aria-label="Talk to NEXUS" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a2.75 2.75 0 0 0-2.75 2.75v5a2.75 2.75 0 0 0 5.5 0v-5A2.75 2.75 0 0 0 12 3.5ZM6 11a6 6 0 0 0 12 0M12 17v3.5"/></svg></button>
       <button id="send" type="submit" class="send" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
     </form>
 
@@ -108,6 +125,7 @@
 </main>
 <noscript><p class="problem">This page needs JavaScript to keep a key for this phone.</p></noscript>
 <script src="/core.js" defer></script>
+<script src="/talk.js" defer></script>
 <script src="/app.js" defer></script>
 </body>
 </html>

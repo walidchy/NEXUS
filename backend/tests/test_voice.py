@@ -17,7 +17,18 @@ from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.types import Verb
 from nexus.settings import readable
 from nexus.voice.darija import _LOANS, in_arabic_script
-from nexus.voice.engine import PEOPLE, Heard, Session, VoiceError, after_wake_word, detector, spoken, to_wav, trimmed
+from nexus.voice.engine import (
+    _NUMBERS,
+    PEOPLE,
+    Heard,
+    Session,
+    VoiceError,
+    after_wake_word,
+    detector,
+    spoken,
+    to_wav,
+    trimmed,
+)
 from nexus.voice.hearing import _NOISE
 
 
@@ -68,6 +79,15 @@ def test_darija_is_respelled_so_its_digits_are_not_read_as_numbers() -> None:
     # Names, French words and real numbers stay.
     assert in_arabic_script("Sentinel AI khddam f port 5432") == "Sentinel AI خدام ف port 5432"
     assert in_arabic_script("Nsifet facture l corbeille").endswith("corbeille")
+
+
+def test_a_title_in_quotes_is_read_as_it_was_written() -> None:
+    answer = (
+        "Jak mail jdid men 3nd Sara, lyoum m3a 10:12: “Your internship, next steps”. Goul “7ell Chrome” wla “kemmel”."
+    )
+    assert spoken(answer, "ary") == (
+        "جاك mail جديد من عند Sara، ليوم معا 10:12: Your internship, next steps. ݣول حل Chrome ولا كمل."
+    )
 
 
 def test_no_answer_in_darija_opens_with_a_word_the_voice_would_take_for_a_name() -> None:
@@ -241,6 +261,28 @@ async def test_a_second_detector_says_whether_somebody_is_speaking_right_now() -
     assert len(session._pause.done) == 0, "what it heard is not kept twice"
 
 
+async def test_what_a_room_answers_after_the_last_word_is_nobody_who_speaks() -> None:
+    class Slow(FakeDetector):
+        """Takes everything for speech, as the real one does with the end of a word in a large room."""
+
+        def is_speech_detected(self) -> bool:
+            return True
+
+    session = Session(FakeEngine(), FakeDetector(), "push", Slow())  # type: ignore[arg-type]
+    session.feed(pcm(0.8, 9000))
+    session.mark()
+    assert not session.rings
+    session.feed(pcm(0.16, 400))
+    assert not session.rings, "a word may have a silence of this length in it"
+    session.feed(pcm(0.16, 400))
+    assert session.rings
+    counted = session.after
+    session.feed(pcm(0.48, 400))
+    assert session.talking and session.after == counted, "it is not counted, though the detector says that it is speech"
+    session.feed(pcm(0.16, 2000))
+    assert not session.rings, "somebody at the other end of the room"
+
+
 def voice(before: float, speaking: float, after: float, rate: int = 44_100) -> np.ndarray:
     tone = 0.3 * np.sin(2 * np.pi * 220 * np.arange(int(speaking * rate)) / rate)
     return np.concatenate([np.zeros(int(before * rate)), tone, np.zeros(int(after * rate))]).astype(np.float32)
@@ -302,8 +344,7 @@ async def test_a_short_sentence_is_made_once_and_then_kept_as_sound(nexus: Nexus
 
 async def test_another_voice_or_speed_or_language_is_another_sound(nexus: Nexus, speaking: FakeVoice) -> None:
     await nexus.voice.prepare("Yes?", "en")
-    other = next(person.id for person in PEOPLE if person.id != nexus.settings.current.voice.speaker)
-    nexus.settings.update({"voice": {"speaker": other}})
+    nexus.settings.update({"voice": {"speaker": "vega"}})
     assert not nexus.voice.ready("Yes?", "en")
     await nexus.voice.prepare("Yes?", "en")
     nexus.settings.update({"voice": {"speed": 1.2}})
@@ -394,8 +435,7 @@ async def test_nexus_understands_its_own_voice(nexus: Nexus, said: str, language
 
 
 def test_every_voice_has_its_own_name() -> None:
-    assert len({person.id for person in PEOPLE}) == len(PEOPLE) == 11
-    assert PEOPLE[-1].name == "George", "the ten before him stand in the order of their model"
+    assert {person.id for person in PEOPLE} == {"george", *_NUMBERS}, "each of the others stands in the table of theirs"
 
 
 class FakeGeorge:
@@ -456,6 +496,17 @@ def test_george_takes_the_place_of_a_voice_that_nobody_chose() -> None:
     assert readable({"written": 8, "voice": {"speaker": "atlas"}}).voice.speaker == "george"
     assert readable({"written": 8, "voice": {"speaker": "nova"}}).voice.speaker == "nova"
     assert readable({"written": 9, "voice": {"speaker": "atlas"}}).voice.speaker == "atlas", "that one was chosen"
+
+
+def test_there_are_five_voices_and_whoever_had_another_keeps_one_like_it() -> None:
+    assert [(person.name, person.kind) for person in PEOPLE] == [
+        ("George", "man"), ("Atlas", "man"), ("Castor", "man"), ("Vega", "woman"), ("Nova", "woman"),
+    ]  # fmt: skip
+    kinds = {person.id: person.kind for person in PEOPLE}
+    gone = {"mira": "woman", "lyra": "woman", "electra": "woman", "orion": "man", "altair": "man", "rigel": "man"}
+    for name, kind in gone.items():
+        kept = readable({"written": 9, "voice": {"speaker": name, "speed": 1.2}}).voice
+        assert (kinds[kept.speaker], kept.speed) == (kind, 1.2)
 
 
 def test_a_thousand_with_its_comma_is_no_fraction() -> None:

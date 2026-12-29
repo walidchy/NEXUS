@@ -187,17 +187,6 @@ class Listener:
                 self._sound = self._sound[STEP:]
             return heard
 
-    def where(self, sound: np.ndarray[Any, np.dtype[np.int16]], offset: float = 0.0) -> list[tuple[float, float]]:
-        """The seconds of a recording in which it would come close to hearing a phrase."""
-        seen = self._ears.embeddings(sound)
-        if len(seen) < WINDOW:
-            return []
-        looks = np.lib.stride_tricks.sliding_window_view(seen, WINDOW, axis=0).transpose(0, 2, 1)
-        scores = np.concatenate([head.scores(looks) for head in self._heads], axis=1)
-        close = np.flatnonzero((scores > self._thresholds * 0.4).any(axis=1))
-        first = (SPAN + (_LONG % (STEP // _HOP)) * _HOP + (WINDOW - 1) * STEP) / RATE + offset
-        return [(first + at * STEP / RATE - 1.2, first + at * STEP / RATE) for at in close]
-
     def _look(self, sound: np.ndarray[Any, np.dtype[np.int16]]) -> Heard | None:
         rows = self._ears.pictures(sound)
         self._rows = np.concatenate([self._rows[len(rows) :], rows])
