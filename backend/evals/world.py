@@ -4,9 +4,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from evals.screen import Screen
 from nexus.bootstrap import Nexus
 from nexus.domain.plan import Plan, Step
-from nexus.infrastructure.web import Page, Result, Web, WebError
+from nexus.infrastructure.web import Page, Result, Video, Web, WebError
 from tests.fakes import FakeHost
 
 if TYPE_CHECKING:
@@ -72,6 +73,9 @@ class CannedWeb(Web):
             raise WebError("This service cannot be reached.")
         return found
 
+    async def videos(self, wanted: str) -> list[Video]:
+        return []
+
     async def search(self, query: str, limit: int = 6) -> list[Result]:
         self.searched.append(query)
         asked = query.casefold()
@@ -103,6 +107,7 @@ class World:
     web: CannedWeb
     nexus: Nexus
     post: "Post"
+    screen: Screen | None = None
     reply: str = ""
     plan: Plan | None = None
     # The steps that waited for a yes, and were answered as the task says.

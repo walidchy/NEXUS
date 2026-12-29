@@ -12,6 +12,7 @@ import time
 import wave
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -22,6 +23,7 @@ from nexus.application.bus import Bus
 from nexus.bootstrap import Nexus
 from nexus.infrastructure.downloads import PACKS, PARTS, Downloads
 from nexus.voice.engine import RATE, VoiceError, after_wake_word, is_call
+from nexus.voice.hearing import Parakeet
 
 ENGINE = """#!{python}
 import http.server, json, os, sys
@@ -210,18 +212,57 @@ def test_the_name_is_known_the_way_this_hearing_writes_it(heard: str, order: str
 
 
 @pytest.mark.parametrize(
-    ("heard", "calls"),
+    ("written", "read"),
     [
-        ("هاي جارفيس", True),
-        ("فيق جارفيس", True),
-        ("آ جافيس", True),
-        ("جارفيس", True),
-        ("عجبني جارفيس فالفيلم", False),
-        ("جاري", False),
+        ("Стоп.", "Stop."),
+        ("сто", "Stop"),  # over the voice of NEXUS its end is lost now and then
+        ("Stop it.", "Stop it."),
+        ("Restart the fronton.", "Restart the frontend."),
+        ("Hm.", ""),
     ],
 )
-def test_a_doubtful_call_is_checked_in_arabic_letters_too(heard: str, calls: bool) -> None:
-    assert is_call(heard) is calls
+def test_what_the_other_hearing_writes_is_put_right(tmp_path: Path, written: str, read: str) -> None:
+    hearing, sound = Parakeet(Downloads(tmp_path, Bus())), np.zeros(RATE, np.float32)
+    stream = SimpleNamespace(accept_waveform=lambda rate, samples: None, result=SimpleNamespace(text=written))
+    hearing._recogniser = SimpleNamespace(create_stream=lambda names: stream, decode_stream=lambda stream: None)
+    assert hearing.read(sound, "") == read
+
+
+@pytest.mark.parametrize(
+    ("heard", "sure", "calls"),
+    [
+        ("Hey Jarvis.", 0.2, True),
+        ("Hi Jarvis", 0.2, True),
+        ("Fejok Jarvis.", 0.2, True),  # what an accent makes of “fi9”
+        ("and now the weather. Wake up the Jarvis.", 0.2, True),  # a television was heard before it
+        ("Hey Jarvis. Jarvis.", 0.2, True),
+        ("Do you know Jarvis?", 0.7, False),  # it is talked about
+        ("Tu connais Jarvis ?", 0.7, False),
+        ("C'est Jarvis.", 0.7, False),
+        ("This is Jarvis.", 0.95, True),  # what a clear call became next to a television
+        ("I watched Jarvis yesterday.", 0.9, False),
+        ("Jarvis Jarvis Jarvis Jarvis", 0.9, False),  # what the hearing makes of a noise when it repeats itself
+        ("Jarvis.", 0.6, True),
+        ("Jarvis.", 0.3, False),  # the same, once: the detector has to be half sure too
+        ("Hey Travis.", 0.9, False),
+        ("", 0.9, False),
+        ("Hey Jarvis, what is the", 0.2, True),  # the order began in the same breath
+        ("But the windows. Hey Jarvis, remind me to", 0.2, True),
+        ("Wake up, Jarvis. Open night.", 0.2, True),
+        ("Jarvis, open my", 0.6, True),
+        ("Jarvis, open my", 0.3, False),
+        ("The film has Jarvis in it", 0.8, False),
+        ("هاي جارفيس", 0.2, True),
+        ("فيق جارفيس حل ليا", 0.2, True),
+        ("فيق جارفيس", 0.2, True),
+        ("آ جافيس", 0.2, True),
+        ("جارفيس", 0.6, True),
+        ("عجبني جارفيس فالفيلم", 0.9, False),
+        ("جاري", 0.9, False),
+    ],
+)
+def test_a_doubtful_call_is_one_when_the_name_ends_it_or_begins_an_order(heard: str, sure: float, calls: bool) -> None:
+    assert is_call(heard, sure) is calls
 
 
 MODELS = os.environ.get("NEXUS_TEST_MODELS", "")

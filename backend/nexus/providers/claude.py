@@ -14,6 +14,7 @@ from typing import Any, NamedTuple
 
 import httpx
 
+from nexus.providers import line
 from nexus.providers.base import (
     THINKS,
     Call,
@@ -70,7 +71,8 @@ class Claude(LanguageModel):
         self.label = in_words(self._name)
         # The address is written here and nowhere else, and a redirect is not followed: the key goes to Anthropic.
         self._headers = {"x-api-key": key, "anthropic-version": VERSION}
-        self._client = client or httpx.AsyncClient(timeout=httpx.Timeout(_SILENCE, connect=5))
+        self._client = client or line.client(_SILENCE)
+        self._line = line.Line(self._client, URL.removesuffix("/v1"))
         self._came: Kept[_Came] = Kept()
         # Fields that an older model refused. See `converse`.
         self._without: set[str] = set()
@@ -88,8 +90,19 @@ class Claude(LanguageModel):
             raise self._refusal(answer)
         return [str(model["id"]) for model in answer.json().get("data", [])]
 
-    async def converse(
+    async def prepare(self, opening: list[Turn], tools: list[Offer]) -> None:
+        await self._line.open()
+
+    async def reach(self) -> bool:
+        return await self._line.open(anew=True)
+
+    def converse(
         self, turns: list[Turn], tools: list[Offer], limit: int = 800, *, spoken: bool = False, last: bool = False
+    ) -> AsyncIterator[str | Call]:
+        return line.insisted(lambda: self._converse(turns, tools, limit, spoken, last))
+
+    async def _converse(
+        self, turns: list[Turn], tools: list[Offer], limit: int, spoken: bool, last: bool
     ) -> AsyncIterator[str | Call]:
         body, before = self._body(turns, tools, limit, spoken, last)
         blocks: dict[int, dict[str, Any]] = {}
@@ -97,7 +110,9 @@ class Claude(LanguageModel):
         stopped = ""
         while True:
             try:
-                async with self._client.stream("POST", f"{URL}/messages", json=body, headers=self._headers) as answer:
+                asked = self._client.stream("POST", f"{URL}/messages", json=body, headers=self._headers)
+                async with line.begun(asked) as answer:
+                    self._line.used()
                     if answer.is_error:
                         await answer.aread()
                         if "output_config" in body and answer.status_code == 400 and "effort" in answer.text:
@@ -107,10 +122,10 @@ class Claude(LanguageModel):
                             del body["output_config"]
                             continue
                         raise self._refusal(answer)
-                    async for line in answer.aiter_lines():
-                        if not line.startswith("data:"):
+                    async for row in answer.aiter_lines():
+                        if not row.startswith("data:"):
                             continue
-                        event = json.loads(line[5:])
+                        event = json.loads(row[5:])
                         match event["type"]:
                             case "content_block_start":
                                 blocks[event["index"]] = {

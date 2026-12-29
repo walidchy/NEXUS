@@ -5,12 +5,15 @@ end a name. A sentence with anything else in it is more than a question, and is 
 """
 
 import contextlib
+import functools
+import re
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 from typing import Literal, NamedTuple
 
 from nexus.domain.language import when
-from nexus.domain.language.text import Word, find_phrase, keys
+from nexus.domain.language.text import Word, find_phrase, keys, words
 from nexus.domain.language.verbs import bones
 
 
@@ -39,16 +42,31 @@ _PHRASES = tuple(
     for day, phrases in (
         (_AFTER, ("the day after tomorrow", _AFTER, "après-demain", "après demain", "b3d ghedda", "men b3d ghedda")),
         ("today", ("aujourd'hui", "ce soir", "ce matin", "this morning", "this evening", "this afternoon", "had nhar")),
+        (
+            "today",
+            ("mn daba yl", "mn daba llil", "mn daba lil", "men daba l lil", "d'ici ce soir", "between now and tonight"),
+        ),
         ("week", ("this week", "the week", "coming week", "next days", "next few days", "coming days", "next 7 days")),
+        (
+            "next week",
+            ("next week", "the week after", "la semaine prochaine", "semaine prochaine", "simana jaya", "simana ljaya"),
+        ),
+        ("next week", ("simana majya", "simana lmajya", "asbo3 jay", "asbo3 ljay", "asbo3 tali", "asbo3 lmajy")),
+        (
+            "next month",
+            ("next month", "the next month", "mois prochain", "le mois prochain", "chhar jay", "chhar ljay"),
+        ),
+        ("month", ("this month", "the month", "ce mois", "ce mois-ci", "le mois", "had chhar")),
         (
             "week",
             ("cette semaine", "la semaine", "prochains jours", "had simana", "had ssimana", "simana", "had liyam"),
         ),
+        ("week", ("had asbo3", "asbo3")),
         ("weekend", ("this weekend", "the weekend", "ce week-end", "le week-end", "weekend", "week-end")),
     )
     for phrase in phrases
 )
-_WEEKDAYS = {
+WEEKDAYS = {
     **{word: str(days[0]) for word, days in when.DAY_NAMES.items() if len(days) == 1},
     **{"ltlat": "1", "ljem3a": "4", "ljm3a": "4", "ssebt": "5", "sebt": "5", "l7edd": "6", "l7dd": "6", "l7ad": "6"},
 }
@@ -57,11 +75,22 @@ _PARTS = _set(
 )
 
 
+def _first_of_the_next(day: date) -> date:
+    return (day.replace(day=1) + timedelta(days=32)).replace(day=1)
+
+
 def named_day(said: str, today: date) -> tuple[date, date] | None:
-    """The first and the last day of what was named: “tomorrow”, “week”, “friday”, “4”, “2026-12-31”."""
+    """The first and the last day of what was named: “tomorrow”, “week”, “next week”, “month”, “friday”, “2026-12-31”."""
     with contextlib.suppress(ValueError):
         return (written := date.fromisoformat(said.strip())), written
-    said = " ".join(keys(said.strip().casefold().removeprefix("next ").removeprefix("this ")))
+    said = " ".join(keys(said.strip().casefold().removeprefix("this ")))
+    if said in {"next week", "semaine prochaine", "la semaine prochaine"}:
+        monday = today + timedelta(days=7 - today.weekday())
+        return monday, monday + timedelta(days=6)
+    if said in {"month", "mois", "ce mois", "next month", "mois prochain"}:
+        first = today if "next" not in said and "prochain" not in said else _first_of_the_next(today)
+        return first, _first_of_the_next(first) - timedelta(days=1)
+    said = said.removeprefix("next ")
     if not said or said in _TODAY | {"aujourd hui"}:
         return today, today
     if said in _TOMORROW:
@@ -74,7 +103,7 @@ def named_day(said: str, today: date) -> tuple[date, date] | None:
         # Saturday and Sunday, or what is left of them.
         first = today if today.weekday() == 6 else today + timedelta(days=5 - today.weekday())
         return first, today + timedelta(days=6 - today.weekday())
-    number = said if said in {*"0123456"} else _WEEKDAYS.get(said)
+    number = said if said in {*"0123456"} else WEEKDAYS.get(said)
     if number is None:
         return None
     day = today + timedelta(days=(int(number) - today.weekday()) % 7)
@@ -86,20 +115,23 @@ def named_day(said: str, today: date) -> tuple[date, date] | None:
 _MAIL = _set(
     "mail mails email emails e-mail e-mails emailed inbox mailbox courriel courriels limayl limaylat"
     " lmail lmails lemail lemails"
-    " iimil iimilat iimayl iimaylat aimil aimilat mayl maylat"  # as it is spelled out of Arabic letters
+    # As it is spelled out of Arabic letters: « الإيميل », « الميلات ».
+    " iimil iimilat iimayl iimaylat aimil aimilat mayl maylat mil mils milat lmil lmilat"
 )
 _AGENDA = _set(
     "calendar agenda schedule planning appointment appointments meeting meetings event events calendrier rendez-vous rdv"
-    " rdvs rondifou reunion reunions programme barnamaj lbarnamaj maw3id mawa3id lmawa3id"
+    " rdvs rondifou rondifoyat reunion reunions programme barnamaj lbarnamaj maw3id mawa3id lmawa3id mou3d lmou3d"
+    " ajenda lajenda ajanda lajanda ijtima3 lijtima3"
 )
-_WEATHER = _set("weather forecast forecasts meteo jaw ljaw jo ljo ljow ta9s lta9s tta9s")
+_WEATHER = _set("weather forecast forecasts meteo jaw ljaw jo ljo ljow ta9s lta9s tta9s t9s lt9s")
 _RAIN = _set(
     "rain raining rainy snow snowing sunny cloudy windy umbrella hot cold warm pluie pleuvoir pleut pleuvra neige neiger"
-    " neigera soleil parapluie froid chaud vent chta chtta berd lberd skhoun skhouna chmech chems lmdal mdal"
+    " neigera soleil parapluie froid chaud vent chta chtta berd lberd skhoun skhouna chmech chems lmdal mdal mdalla lmdalla"
+    " bared barda ri7 chtwa mdla lmdla"
 )
 # “What is rain?” is no question about today. “Is it raining?” and “do I need an umbrella?” are.
-_IT_RAINS = _set("will going it need take bring il va ca wach ghadi tsob katsob khassni")
-_DEGREES = _set("temperature degrees degres degre 7arara 7rara l7arara l7rara daraja")
+_IT_RAINS = _set("will going it need take bring il va ca wach ghadi ghada tsob katsob khassni nhezz nddi")
+_DEGREES = _set("temperature degrees degres degre 7arara 7rara l7arara l7rara daraja drja")
 _OUTSIDE = _set("outside dehors exterieur brra berra")
 
 # Words that say that something is asked, and nothing of what.
@@ -111,7 +143,8 @@ _AROUND = _set(
     " le la les l un une des du de d ce cette cet me m j je ai tu t as est es sont suis y il ils elle on nous a-t-il se"
     " est-ce que qu qu'il quel quelle quels quelles quoi quand comment combien c'est c ca fait faire va vais fait-il y-a-t-il"
     " dis moi montre montre-moi donne donne-moi affiche verifie regarde voir dans sur pour avec et stp svp a ici"
-    " wach ach chno chnou achno kifach kidayr kidayra dayr dayra ghadi ghaykoun ykoun ikoun kayn kayna kaynin imta fo9ach"
+    " wach ach chno chnou achno kifach ki kidayr kidayra dayr dayra ghadi ghada ghadya ghaykoun ghatkoun ykoun ikoun tkoun"
+    " kayn kayna kaynin imta fo9ach b dyal dial men mn ana hiya howa"
     " 3ndna f fi had hadchi chi chouf chof goul werri werrini 3tini 3la m3a liya 3afak daba w wa o hna"
 )
 # Whose it is, or that it is new: without one of these, “what is an e-mail?” asks something else.
@@ -120,26 +153,45 @@ _OF_THE_USER = _set(
     " mon ma mes j j'ai nouveau nouveaux nouvel nouvelle nouvelles non lu lus dernier derniers derniere dernieres recu recus"
     " lis lire verifie montre montre-moi reception affiche"
     " emailed anyone anybody kayn"
-    " dyali diali 3ndi jdid jdad jani jaw wsel wselni 9ra chouf chof werrini sift siftli akhir"
+    " dyali diali 3ndi jdid jdad jani jaw wsel wselni 9ra chouf chof werrini sift siftli akhir akhr jawni jatni wselli"
+    " wslat wslatni wslouni jdida"
 )
 _OF_MAIL = _OF_THE_USER | _set(
     "come came arrive box from by wrote written write sent today's boite ecrit ecrits envoye consulte recent recents recois"
-    " unopened jdida akher lekher lakher jawni wselli wslat 9ri 9rali chkoun sifet sifetli ktb kteb ktebli lu lue"
+    " unopened jdida akher lekher lakher 9ri 9rali chkoun sifet sifetli siftat ktb kteb ktebli ktebat lu lue ch7al bezzaf"
+    " 7aja haja anything something chose quelque back many"
 )
 _OF_AGENDA = _set(
     "my mine any anything something nothing planned plan plans next coming upcoming free busy day thing things else left i"
     " mon ma mes prevu prevue prevus prochain prochaine prochains libre occupe pris quelque chose journee autre"
-    " dyali dyal diali 3ndi jay jaya jayin majy lmajy msali msalya mchghoul mchghoula 7aja haja lwel nhar nhari"
+    " dyali dyal diali 3ndi jay jaya jayin majy lmajy msali msalya mchghoul mchghoula 7aja haja lwel nhar nhari ba9i ba9a"
 )
 _OF_WEATHER = _set(
     "going expected expect chance bring take wear jacket coat high low temps ciel fera sera prendre besoin i my any"
-    " risque possible beau mauvais ch7al tsob tsb katsob ktsb tti7 katti7 lbes jaket 7tta daba nhar mn khassni"
+    " risque possible beau mauvais ch7al tsob tsb katsob ktsb tti7 katti7 lbes nlbes jaket 7tta daba nhar mn khassni"
+    " 7ala lhala l7ala 7alat nhezz nhez nddi ndi m3aya"
 )
-_LAST = _set("last latest dernier derniere akhir akher lekher lakher")
-_ONE = _set("mail email e-mail courriel limayl lmail lemail iimil iimayl aimil mayl")
+# “Who wrote to me?” and « شكون صيفط ليا » mean the mailbox.
+_WHO = _set("who anyone anybody somebody someone qui chkoun")
+_WROTE_ME = _set(
+    "wrote written write emailed answered answer replied reply ecrit repondu ktb kteb ktebli ktebat sift siftli sifet"
+    " sifetli siftat jawbni jawbatni jawb"
+)
+_TO_ME = _set("me m liya ktebli siftli sifetli jawbni jawbatni")
+_ANSWER = _set("answer answers reply replies reponse reponses jwab ljawab")
+_SENT = _set("send sent envoye answer answered reply replied repondu jawb jawbni jawbatni jaweb")
+_HOW_TO = _set("comment kifach kifah kifash")
+_HOW_DO = {("how", word) for word in ("do", "to", "can", "could", "should", "does")}
+_BEGINS_A_QUESTION = _set("did has have who any anyone anybody is qui est-ce est-ce-que wach chkoun")
+_WRITES = _set(
+    "send write email mail reply answer envoie envoyer ecris ecrire reponds repond repondre sift sifet kteb ktb jawb jaweb"
+)
+_IN_IT = _set("in on f fi dans sur")
+_LAST = _set("last latest dernier derniere akhir akher akhr lekher lakher")
+_ONE = _set("mail email e-mail courriel limayl lmail lemail iimil iimayl aimil mayl mil lmil")
 _NEXT = _set("next prochain prochaine jay jaya majy lmajy")
 # “What do I have tomorrow?”, « j'ai quoi demain ? », “chno 3ndi ghedda?”, and whether there is time for something else.
-_HAVE = _set("have got ai 3ndi planned prevu")
+_HAVE = _set("have got ai 3ndi planned prevu ba9i")
 _WHAT = _set("what what's whats anything something quoi qu que quelque chno chnou achno ach 7aja haja")
 _FREE = _set("free busy libre occupe pris msali msalya mchghoul mchghoula plans")
 _ON = keys("what's on")
@@ -170,13 +222,13 @@ _ASKING = _set(
 )
 _FROM = _set("from by de d mn men dyal")
 _THERE = _set("in at for a au aux en de d f fi dyal")
-_ARTICLES = _set("the my le la l mon ma")
+_ARTICLES = _set("the my le la l mon ma 3nd 3end 3and chi")
 _AND = _set("and et w o also puis")
 _SIGNS = frozenset({",", ".", "!", "?", ":", ";"})
 
 VOCABULARY = (
     _TODAY | _TOMORROW | _PARTS | _MAIL | _AGENDA | _WEATHER | _RAIN | _DEGREES | _OUTSIDE | _AROUND
-    | _OF_MAIL | _OF_AGENDA | _OF_WEATHER | frozenset(_WEEKDAYS)
+    | _OF_MAIL | _OF_AGENDA | _OF_WEATHER | _WHO | _WROTE_ME | _TO_ME | _SENT | frozenset(WEEKDAYS)
 )  # fmt: skip
 NOUNS = _MAIL | _AGENDA | _set("weather forecast meteo ta9s")
 
@@ -189,7 +241,7 @@ _CITIES = {
         "Marrakesh": "marrakech marrakesh merrakch mrrakch mrakch",
         "Fes": "fes fas",
         "Tangier": "tanger tangier tanja tnja",
-        "Agadir": "agadir",
+        "Agadir": "agadir akadir",
         "Meknes": "meknes mknas meknas",
         "Oujda": "oujda wjda",
         "Kenitra": "kenitra kenitra l9nitra 9nitra",
@@ -225,25 +277,46 @@ _NO_CITY = _set(
     "no nothing never nevermind mind cancel stop forget wait non rien laisse tomber annule attends lla la walo safi khalli"
     " bla blach 7bes ok okay yes oui iyeh"
 )
-_READ = _set(
-    "read lis lis-le lis-la lis-moi lire open ouvre 9ra 9rah 9raha 9rali 9rahli 9rahliya 9ralia 7ell 7ella 7ello"
+
+
+class _Words:
+    """Words of three languages. One of Darija counts however its vowels are written: `lwel`, `lowel`, `loul`, « الأول »."""
+
+    def __init__(self, exact: str, darija: str = "") -> None:
+        self._exact = _set(exact)
+        self._darija = frozenset(bones(key) for key in keys(darija))
+
+    def __contains__(self, key: str) -> bool:
+        return key in self._exact or bones(key) in self._darija
+
+
+_READ = _Words(
+    "read lis lis-le lis-la lis-les lis-moi lis-le-moi lire open ouvre",
+    "9ra 9rah 9raha 9rahom 9rahm 9ralia 9raliha 9ralih 7ell 7ella 7ello 7elha 7elhom",
 )
-_WROTE = _set("say says said write writes wrote want wants dit ecrit veut gal galet kteb ktebat bgha bghat")
-_PLACES = {
-    word: str(place)
-    for place, words in (
-        (1, "first 1st newest premier premiere 1er 1ere lwel lwla lowel loula louwla louwel"),
-        (2, "second 2nd deuxieme 2e 2eme tani ttani tanya ttanya"),
-        (3, "third 3rd troisieme 3e 3eme talet ttalet talta ttalta"),
-        (-1, "last dernier derniere lekher lekhra akher akhir"),
-    )
-    for word in keys(words)
-}
-_THAT_ONE = _set(
-    "it this that whole all full entirely one e-mail email mail message letter the to me for please out aloud loud what does"
-    " did do he she le la l les moi celui celle entier entierement tout en qu est-ce que il elle ce cet message courriel s"
-    " te plait stp liya li lia had hada hadi dak dik kaml kamel kamla chno chnou achno ach a wa fih fiha lmail limayl 3afak"
+# What it says, what he wants, what is in it.
+_WROTE = _Words(
+    "say says said write writes wrote want wants in inside contain contains dit ecrit veut dedans contient",
+    "gal galet galo gallik kaygol kat9ol kay9ol ki9ol kt9ol kaygollik tay9ol taygol kteb ktebat ketbet ktebli bgha bghat baghi"
+    " baghya kaybghi fih fiha fihom",
 )
+_PLACES = (
+    ("1", _Words("first 1st newest premier premiere 1er 1ere", "lwel lwla loula awel")),
+    ("2", _Words("second 2nd other deuxieme 2e 2eme autre", "tani tanya t2nni lakhor lokhra lakhra lokhor")),
+    ("3", _Words("third 3rd troisieme 3e 3eme", "talet talta")),
+    ("-1", _Words("last dernier derniere", "lekher lekhra akher akhir lekhir")),
+    ("all", _Words("them both all tous toutes deux lis-les", "kolhom homa bjouj jouj jojhom 9rahom 9rahm 7elhom")),
+)
+_THAT_ONE = _Words(
+    "it this that whole full entirely one ones e-mail e-mails email emails mail mails message messages letter the to me for of"
+    " please out aloud loud what does did do he she they le la les l moi celui celle entier entierement tout en qu est-ce que"
+    " il elle ils ce cet message courriel s te plait stp a",
+    "liya li lia had hada hadi dak dik hadak hadik kaml kamla chno chnou achno ach wa wach lmail limayl lmsg 3afak 3afakom",
+)
+
+
+def _place(key: str) -> str:
+    return next((place for place, words in _PLACES if key in words), "")
 
 
 def goes_on(words: Sequence[Word], before: Asked, asked_for_a_city: bool = False) -> Asked | None:
@@ -254,6 +327,7 @@ def goes_on(words: Sequence[Word], before: Asked, asked_for_a_city: bool = False
         return None
     if before.about == "mail":
         return _one_of_them(said)
+    said = _in_one_spelling(said)
     day, left = _day(said)
     while left and left[-1].key in _POLITE:
         left = left[:-1]
@@ -272,19 +346,61 @@ def goes_on(words: Sequence[Word], before: Asked, asked_for_a_city: bool = False
 
 
 def _one_of_them(said: list[Word]) -> Asked | None:
-    """“Read it”, “lis le premier”, “what does the second one say?”, “9ra liya dyal Ahmed”."""
-    name, rest = _name(said, _FROM, _MAIL | _READ | _WROTE)
-    named = [_PLACES[key] for key in rest if key in _PLACES]
-    if not set(rest) <= _READ | _WROTE | _THAT_ONE | frozenset(_PLACES) | _ANOTHER:
+    """“Read it”, “lis le premier”, “what does the second one say?”, “9ra liya dyal Ahmed”, “and Ahmed's?”."""
+    said = _without_the_and(said)
+    name, rest = _name(said, _FROM, _MAIL)
+    if said[0].key in _FROM and 1 < len(said) <= 5:
+        name, rest = " ".join(word.text for word in said[1:]), ["one"]
+    if not name and len(rest) > 1 and rest[-1] == "s" and said[-2].text[:1].isupper() and not _of_these(said[-2].key):
+        name, rest = said[-2].text, [*rest[:-2], "one"]
+    if not all(_of_these(key) or key in _ANOTHER for key in rest):
         return None
+    named = [place for key in rest if (place := _place(key))]
     # “And the second one?” says enough. “It” alone does not.
-    if not (named or set(rest) & (_READ | _WROTE) or (name and rest)):
+    if not (named or name or any(key in _READ or key in _WROTE for key in rest)) or (name and not rest):
         return None
     return Asked("letter", name=name or (named[0] if named else "1"))
 
 
+def _of_these(key: str) -> bool:
+    return key in _READ or key in _WROTE or key in _THAT_ONE or bool(_place(key))
+
+
+def _without_the_and(said: list[Word]) -> list[Word]:
+    """« وديال أحمد »: Arabic writes “and” in one with the next word."""
+    first = said[0]
+    tied = first.key[1:] if first.key[:1] == "w" and not _of_these(first.key) else ""
+    return [replace(first, key=tied), *said[1:]] if tied and (tied in _FROM or _of_these(tied)) else said
+
+
+# Arabic writes a small word in one with the next: « فالميل », « وغدا ».
+_TIED = frozenset("fwbld")
+
+
+@functools.cache
+def _spellings() -> dict[str, str]:
+    """Every known word, by what is left of it when its vowels are written another way."""
+    # « ميلادي » is a birthday, and has the letters of “emailed”.
+    return {bones(word): word for word in sorted(VOCABULARY | _TODAY | _TOMORROW) if word != "emailed"}
+
+
+def _in_one_spelling(words: Sequence[Word]) -> list[Word]:
+    """`kain`, `kayen` and « كاين » are one word, and « الميل » is what others write `lmail`."""
+    said = []
+    for word in words:
+        key = word.key
+        if key == "app" and re.search("برنامج", word.text):
+            key = "barnamaj"  # the programme of the day, and no program
+        elif key not in VOCABULARY and len(key) > 2:
+            tied = key[1:] if key[0] in _TIED and len(key) > 3 else ""
+            key = _spellings().get(bones(key)) or (tied in VOCABULARY and tied) or _spellings().get(bones(tied), key)
+        said.append(word if key == word.key else replace(word, key=key))
+    return said
+
+
 def questions(words: Sequence[Word]) -> list[Asked]:
     """One question, or two that “and” joins: “any new mail, and what's the weather tomorrow?”"""
+    words = _in_one_spelling(words)
     if whole := read(words):
         return [whole]
     for index, word in enumerate(words):
@@ -301,13 +417,11 @@ def read(words: Sequence[Word]) -> Asked | None:
     day, said = _day(said)
     plain = [word.key for word in said]
     kept = set(plain)
-    if kept & _MAIL:
-        name, rest = _name(said, _FROM, _MAIL | _OF_MAIL)
-        if not set(rest) <= _MAIL | _AROUND | _OF_MAIL | _PARTS or not (name or kept & _OF_THE_USER):
-            return None
-        return Asked("mail", day, name, last=not name and bool(kept & _LAST and kept & _ONE))
+    if kept & _MAIL or (kept & _WROTE_ME and kept & _TO_ME) or (kept & _ANSWER and kept & _FROM):
+        return _mailbox(words, said, day)
     if kept & _AGENDA:
-        if not kept <= _AGENDA | _AROUND | _OF_AGENDA | _PARTS or not (day or kept & _OF_AGENDA):
+        there = kept & _WHAT and kept & _IN_IT
+        if not kept <= _AGENDA | _AROUND | _OF_AGENDA | _PARTS or not (day or kept & _OF_AGENDA or there):
             return None
         return Asked("agenda", day or ("next" if kept & _NEXT else "today"))
     if (
@@ -316,7 +430,7 @@ def read(words: Sequence[Word]) -> Asked | None:
         and ((kept & _HAVE and kept & _WHAT) or kept & _FREE or find_phrase(plain, _ON) >= 0)
     ):
         return Asked("agenda", day)
-    degrees = kept & _DEGREES and (kept & _OUTSIDE or day)
+    degrees = kept & _DEGREES and (kept & _OUTSIDE or day or kept >= {"drja", "7rara"})
     rains = kept & _RAIN and (day or kept & _IT_RAINS)
     if kept & _WEATHER or rains or degrees or any(find_phrase(plain, phrase) >= 0 for phrase in _WEATHER_IS):
         name, rest = _name(said, _THERE, _WEATHER | _RAIN | _OF_WEATHER | _DEGREES | _OUTSIDE)
@@ -326,11 +440,37 @@ def read(words: Sequence[Word]) -> Asked | None:
     return None
 
 
+def _mailbox(words: Sequence[Word], said: list[Word], day: str) -> Asked | None:
+    """A question about what came: “any new mail?”, “did Ahmed send me an e-mail?”, « شكون صيفط ليا »."""
+    if not said:
+        return None
+    kept = {word.key for word in said}
+    to_the_user = kept & _TO_ME and kept & (_WROTE_ME | _SENT)
+    asked = any(word.key == "?" for word in words) or said[0].key in _BEGINS_A_QUESTION
+    if said[0].key in _WRITES and not kept & _LAST and not (asked and to_the_user):
+        return None  # “send an e-mail to Ahmed” is an order to write one
+    if said[0].key in _HOW_TO or tuple(word.key for word in said[:2]) in _HOW_DO:
+        return None  # “how do I send an e-mail?” wants to be told
+    around = _MAIL | _AROUND | _OF_MAIL | _PARTS | _WHO | _ANSWER | (_SENT if to_the_user else frozenset())
+    name, rest = _name(said, _FROM, _MAIL | _OF_MAIL)
+    if not name and asked and to_the_user:
+        name, rest = _name_within(said, around)
+    if not set(rest) <= around:
+        return None
+    if not (name or (day == "today" or kept & _OF_THE_USER if kept & _MAIL else asked and kept & _WHO)):
+        return None
+    return Asked("mail", day, name, last=not name and bool(kept & _LAST and kept & _ONE))
+
+
 def tells(words: Sequence[Word]) -> bool:
     """“It's hot today”, « j'ai une réunion demain »: somebody says how it is, and asks nothing."""
     keys_ = [word.key for word in words]
     begins = any(tuple(keys_[: len(phrase)]) == phrase for phrase in _TELLING)
     return begins and "?" not in keys_ and not set(keys_) & _ASKING
+
+
+def names_a_day(text: str) -> bool:
+    return bool(_day(_in_one_spelling(words(text)))[0])
 
 
 def _day(said: list[Word]) -> tuple[str, list[Word]]:
@@ -340,10 +480,18 @@ def _day(said: list[Word]) -> tuple[str, list[Word]]:
         if (at := find_phrase(plain, phrase)) >= 0:
             return day, said[:at] + said[at + len(phrase) :]
     for index, key in enumerate(plain):
-        day = "today" if key in _TODAY else "tomorrow" if key in _TOMORROW else _WEEKDAYS.get(key, "")
+        day = "today" if key in _TODAY else "tomorrow" if key in _TOMORROW else WEEKDAYS.get(key, "")
         if day:
             return day, said[:index] + said[index + 1 :]
     return "", said
+
+
+def _name_within(said: list[Word], known: frozenset[str]) -> tuple[str, list[str]]:
+    """“Did Ahmed send me an e-mail?”: the words in the middle that are no part of the question are his name."""
+    strange = [index for index, word in enumerate(said) if word.key not in known]
+    if not strange or len(strange) > 3 or strange != list(range(strange[0], strange[-1] + 1)):
+        return "", [word.key for word in said]
+    return " ".join(said[index].text for index in strange), [word.key for word in said if word.key in known]
 
 
 def _name(said: list[Word], before: frozenset[str], known: frozenset[str]) -> tuple[str, list[str]]:

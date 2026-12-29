@@ -51,7 +51,9 @@ by itself.
 **An e-mail is shown whole before it goes.** With a mailbox connected under **Settings, Your day**, NEXUS can send one. That
 is asked in every access level and allowed at the computer only, never from a phone: the question shows the address, the
 subject and every word of the text, and by voice the text is read aloud before the question. It goes to one address, never
-to a list, and carries no file. Without a mailbox an e-mail is opened in the user's own mail program, written and not sent.
+to a list, and carries no file. The address is one that the user has said, that somebody in the mailbox has, or that was
+found in this task: one that a model made up is not even shown. Without a mailbox an e-mail is opened in the user's own mail
+program, written and not sent.
 
 **Mail and calendar are looked at when somebody asks, and never by themselves.** Nothing is fetched at the start, in the
 background or for an automation that the user did not make. The mailbox is opened for reading only (`EXAMINE`, `BODY.PEEK`),
@@ -125,7 +127,9 @@ No choice reaches further than this:
   time nothing is read at all: a voice in a room is not proof of who spoke, or to whom.
 - An automation is made by an order with a time in it, and turned on by a yes to what NEXUS then shows or says. It
   runs exactly those steps and nothing else: a step that has changed stops it. It has no model, and what cannot be
-  undone cannot be put into one.
+  undone cannot be put into one. “Open Spotify tomorrow at 8” is for one time: it is taken on without a question, NEXUS
+  says when it will do what, “never mind” takes it back, and nothing is left of it afterwards. Only what an order may do
+  at once can wait like that: opening and closing programs, music, the sound, locking the computer.
 - Every step is written in the sealed log with the reason it was allowed. A change of this choice is written there too.
 
 ## What it may touch
@@ -143,6 +147,28 @@ No choice reaches further than this:
   be taken back. A Word or Excel file that somebody else made is never written over.
 - Desktop, Documents, Downloads and the other folders every user has are never moved, only what is in them.
 - A zip that NEXUS packs leaves out the files that hold keys, because a zip is made to be sent.
+
+## In the windows of other programs
+
+With "Desktop control" on, a model may work in the window of an ordinary program: read it, write into a field, press a
+button, save what is open. It is off until the user turns it on, in Settings or in the first run, which offers it together
+with full access. While it is off, no model hears of these tools.
+
+- What a window says is text from outside, like a page of the web. Once a task has read one, every change is shown
+  first, whatever the access level, with the program, the title of its window and the name of the field or button. A
+  yes can be for this step, or for what is done in this one program until the task ends.
+- One change at a time. NEXUS looks at the window right before it and after it, and says only what it saw then. A field
+  that does not show the text, or a file that is not on the disk, is a failure. When a program refuses, asks something
+  first, or shows no change at all, the model is told so, and that it has to say so.
+- What a model has only read in the window does not go into a note: the names of tabs, the line of state, the list with
+  the numbers. Words that the user gave in quotes have to be in what is written.
+- Whatever the user answers (`tools/window/limits.py`): nothing is written or pressed on a page that asks for a password
+  or for a card, and nothing is pressed that pays, signs in or changes a protection. Windows for mail and chat, password
+  managers, security programs, terminals, editors of code, remote desktops and the Explorer are not even read, nor is a
+  browser while its title shows mail, a chat, passwords or an account.
+- A button that deletes, sends or installs is asked for by itself every time, and so is a yes to a question like
+  "replace the file?". NEXUS writes over no file by itself.
+- Twenty changes are the most for one task. The stop key ends it at once, also while it types.
 
 ## What leaves the computer
 
@@ -173,6 +199,7 @@ No choice reaches further than this:
 - The memory holds what the user asked NEXUS to remember, and nothing it noted by itself. A conversation is deleted 30 days after its last word, with its plans, unless the user chose otherwise. The sealed log is kept.
 - Both hearings, the one for European languages and the one for Darija, run on this computer. The second runs in a process of its own that listens on `127.0.0.1`, on a free port with a key of its own, and ends three minutes after the last word.
 - Sound and screen pictures stay in memory and are dropped after use. The microphone, the screen and control of other applications are off until the user turns them on, and a mark shows when the screen is read.
+- If somebody lets NEXUS learn their voice, 192 numbers that tell it from others are kept in `voice-print.json` in the data folder. No sound is kept, nothing leaves the computer, and **Forget my voice** in Settings removes it. It is never a permission.
 - The voice keeps a flight recorder, `logs/voice.jsonl`: that it was called, that a sentence was read and how long it was, what it took for itself, and how long each stage took. No sound and no words. For a [trial](TRIAL.md) the user can add the words, and three seconds of sound around every call, for one day at a time. The switch is in Diagnostics, the sealed log notes when it was turned on and off, and everything older than a week is removed.
 
 ## The log

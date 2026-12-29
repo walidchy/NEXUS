@@ -1,13 +1,13 @@
 """Fetches everything the wake-phrase detector is trained and tested with, into one folder.
 
-    python gather.py <folder> [voices speech talk sounds music television hands rooms devices]
+    python gather.py <folder> [voices speech talk sounds music television hands rooms devices more last]
 
 It leaves these folders there, or only those that were named:
 
     voices/       the voices that say the phrases (speak.py), from one release of sherpa-onnx, and one of Hugging Face
     people/       ordinary speech that holds no wake phrase, to train with   (LibriSpeech dev-clean)
     people-test/  the same, from other people, to test with                  (LibriSpeech test-clean)
-    talk/         people who speak French and Arabic, to train with          (FLEURS dev and train)
+    talk/         people who speak French, Arabic and English, to train with (FLEURS dev and train)
     talk-test/    the same, from other people, to test with                  (FLEURS test)
     darija-test/  Moroccans who mix in French and English, to test with      (DarijaCS-ASR-Eval)
     noise/        sounds of a home and a street, to train with               (ESC-50, folds 1 to 4)
@@ -22,6 +22,8 @@ It leaves these folders there, or only those that were named:
     devices/      what real computers and telephones play, and what their own microphones hear of it, to train with
     devices-dev/  the same, from other devices, to choose with
     devices-test/ the same, from other devices again, to test with           (all three from the AEC Challenge)
+    more-test/    another day of people, music and television, a day and a half long
+    last-test/    a third one, as long, to look at once when everything has been chosen
 
 About 24 GB in all. What cannot be had is said and left out: speak.py skips a voice that is not there.
 It needs `git`, `ffmpeg`, `huggingface_hub`, `soundfile`, `scipy`, `pyarrow` and `onnx`. Nothing of this is part of NEXUS: only the small
@@ -87,7 +89,25 @@ MOROCCAN, SPOKEN_BY = "vits-piper-ary_MA-darija-medium", ("maromoya/piper-darija
 SPEECH = "https://www.openslr.org/resources/12/{}.tar.gz"
 # FLEURS, CC BY 4.0: sentences read aloud by many people, in the languages NEXUS hears most.
 TALK = "https://huggingface.co/datasets/google/fleurs/resolve/main/data/{}/audio/{}.tar.gz"
-DARIJA = "Morocco-MITNRA-Labs/DarijaCS-asr-eval"  # CC BY 4.0
+DARIJA = "Morocco-MITNRA-Labs/DarijaCS-asr-eval"  # CC BY 4.0, most of it as a telephone makes it
+# Two more days of recordings: books read aloud in English and in French (CC BY 4.0), Moroccans (Apache-2.0), and music of
+# the Free Music Archive (CC, each piece its own). The last one is for the end, when everything has been chosen.
+BOOKS, MOROCCANS = "facebook/multilingual_librispeech", "adiren7/darija_speech_to_text"
+SONGS = "benjamin-paine/free-music-archive-small"
+MORE = {
+    "more-test": {
+        "english": "test-other",
+        "french": (BOOKS, "french/test-*.parquet"),
+        "darija": (MOROCCANS, "data/validation-*.parquet"),
+        "music": (SONGS, "data/train-00000-of-00015.parquet"),
+    },
+    "last-test": {
+        "english": "dev-other",
+        "french": (BOOKS, "french/dev-*.parquet"),
+        "darija": (MOROCCANS, "data/train-00000-of-00003.parquet"),
+        "music": (SONGS, "data/train-00001-of-00015.parquet"),
+    },
+}
 SOUNDS = "https://github.com/karolpiczak/ESC-50/archive/master.zip"
 MUSIC = ("marsyas/gtzan", "data/genres.tar.gz")
 ROOMS = "https://www.openslr.org/resources/28/rirs_noises.zip"
@@ -178,23 +198,27 @@ def moroccan(target: Path, sounds: Path) -> None:
 
 def speech(root: Path) -> None:
     for corpus, folder in (("dev-clean", "people"), ("test-clean", "people-test")):
-        if (root / folder).is_dir() or not (
-            packed := fetched(SPEECH.format(corpus), root / "packed" / f"{corpus}.tar.gz")
-        ):
-            continue
-        count = 0
-        with tarfile.open(packed) as archive:
-            for member in archive:
-                if member.name.endswith(".flac") and (file := archive.extractfile(member)):
-                    sound, rate = soundfile.read(io.BytesIO(file.read()), dtype="float32")
-                    write(root / folder / f"{Path(member.name).stem}.wav", sound, rate)
-                    count += 1
-        print(folder, count, "recordings", flush=True)
+        books(corpus, root / folder, root / "packed")
+
+
+def books(corpus: str, target: Path, packed: Path) -> None:
+    """A part of LibriSpeech: people who read books aloud."""
+    if target.is_dir() or not (file_ := fetched(SPEECH.format(corpus), packed / f"{corpus}.tar.gz")):
+        return
+    count = 0
+    with tarfile.open(file_) as archive:
+        for member in archive:
+            if member.name.endswith(".flac") and (file := archive.extractfile(member)):
+                sound, rate = soundfile.read(io.BytesIO(file.read()), dtype="float32")
+                write(target / f"{Path(member.name).stem}.wav", sound, rate)
+                count += 1
+    print(target.name, count, "recordings", flush=True)
 
 
 def talk(root: Path) -> None:
-    for language in ("fr_fr", "ar_eg"):
-        for part, folder, most in (("test", "talk-test", 9999), ("dev", "talk", 9999), ("train", "talk", 1200)):
+    test, learn = [("test", "talk-test", 9999)], [("dev", "talk", 9999), ("train", "talk", 1200)]
+    for language, parts in {"fr_fr": test + learn, "ar_eg": test + learn, "en_us": learn}.items():
+        for part, folder, most in parts:
             target = root / folder / language / part
             if target.is_dir() or not (packed := fetched(TALK.format(language, part), root / "packed" / f"{language}-{part}.tar.gz")):
                 continue
@@ -206,17 +230,17 @@ def talk(root: Path) -> None:
                         count += 1
             print(folder, language, part, count, "recordings", flush=True)
     if not (root / "darija-test").is_dir():
-        darija(root / "darija-test", root / "packed" / "darija")
+        table(DARIJA, "*.parquet", root / "darija-test", root / "packed" / "darija")
 
 
-def darija(target: Path, packed: Path) -> None:
-    """Recordings kept in the rows of a table, most of them as a telephone makes them."""
+def table(name: str, files: str, target: Path, packed: Path) -> None:
+    """Recordings kept in the rows of a table."""
     import pyarrow.parquet
 
     try:
-        folder = Path(snapshot_download(DARIJA, repo_type="dataset", local_dir=packed, allow_patterns="*.parquet"))
+        folder = Path(snapshot_download(name, repo_type="dataset", local_dir=packed, allow_patterns=files))
     except (OSError, ValueError, RuntimeError) as error:
-        print("MISSING", DARIJA, type(error).__name__, str(error)[:120], flush=True)
+        print("MISSING", name, type(error).__name__, str(error)[:120], flush=True)
         return
     count = 0
     for path in sorted(folder.rglob("*.parquet")):
@@ -314,29 +338,44 @@ def hands(root: Path) -> None:
 
 
 def television(root: Path) -> None:
-    """People talking over music: as loud as it, and twice as loud as it. Half a minute each."""
-    for people, songs, target, count in (
-        ("people", "music", "television", 240),
-        ("people-test", "music-test", "television-test", 60),
-    ):
-        said, played = sorted((root / people).glob("*.wav")), sorted((root / songs).glob("*.wav"))
-        if (root / target).is_dir() or not said or not played:
-            continue
-        chance = np.random.default_rng(13)
-        for index in range(count):
-            talk: list[np.ndarray] = []
-            while sum(map(len, talk)) < RATE * 30:
-                sound, _ = soundfile.read(said[chance.integers(len(said))], dtype="float32")
-                talk.append(sound)
-            spoken = np.concatenate(talk)[: RATE * 30]
-            under, _ = soundfile.read(played[chance.integers(len(played))], dtype="float32")
-            under = np.resize(under, len(spoken))
-            level = float(np.sqrt((spoken**2).mean()) / max(1e-5, np.sqrt((under**2).mean()))) * (
-                1.0 if index % 2 else 0.5
-            )
-            mixed = spoken + under * level
-            write(root / target / f"{index:04d}.wav", mixed / max(1.0, float(np.abs(mixed).max())), RATE)
-        print(target, count, "recordings", flush=True)
+    # What it learns from speaks three languages.
+    over_music([root / "people", root / "talk"], root / "music", root / "television", 720)
+    over_music([root / "people-test"], root / "music-test", root / "television-test", 60)
+
+
+def over_music(people: list[Path], songs: Path, target: Path, count: int) -> None:
+    """People talking over music: as loud as it, and twice as loud as it. Half a minute each, one after the other."""
+    said = [path for folder in people for path in sorted(folder.rglob("*.wav"))]
+    played = sorted(songs.glob("*.wav"))
+    if target.is_dir() or not said or not played:
+        return
+    chance = np.random.default_rng(13)
+    for index in range(count):
+        talk: list[np.ndarray] = []
+        while sum(map(len, talk)) < RATE * 30:
+            sound, _ = soundfile.read(said[chance.integers(len(said))], dtype="float32")
+            talk.append(sound)
+        spoken = np.concatenate(talk)[: RATE * 30]
+        under, _ = soundfile.read(played[chance.integers(len(played))], dtype="float32")
+        under = np.resize(under, len(spoken))
+        level = float(np.sqrt((spoken**2).mean()) / max(1e-5, np.sqrt((under**2).mean()))) * (1.0 if index % 2 else 0.5)
+        mixed = spoken + under * level
+        write(target / f"{index:04d}.wav", mixed / max(1.0, float(np.abs(mixed).max())), RATE)
+    print(target.name, count, "recordings", flush=True)
+
+
+def more(root: Path, day: str = "more-test") -> None:
+    for folder, place in MORE[day].items():
+        if isinstance(place, str):
+            books(place, root / day / folder, root / "packed")
+        elif not (root / day / folder).is_dir():
+            table(*place, root / day / folder, root / "packed" / day / folder)
+    people = [root / day / name for name in ("english", "french", "darija")]
+    over_music(people, root / day / "music", root / day / "television", 360)
+
+
+def last(root: Path) -> None:
+    more(root, "last-test")
 
 
 def rooms(root: Path) -> None:
@@ -383,7 +422,7 @@ def devices(root: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         for _ in range(4):
             try:
-                with urllib.request.urlopen(f"https://media.githubusercontent.com/media/{DEVICES}/main/{name}") as answer:
+                with urllib.request.urlopen(f"https://media.githubusercontent.com/media/{DEVICES}/main/{name}") as answer:  # noqa: S310
                     target.write_bytes(answer.read())
                 return True
             except OSError as error:
@@ -396,7 +435,7 @@ def devices(root: Path) -> None:
 
 
 if __name__ == "__main__":
-    all_ = (voices, speech, talk, sounds, music, television, hands, rooms, devices)
+    all_ = (voices, speech, talk, sounds, music, television, hands, rooms, devices, more, last)
     for step in all_:
         if len(sys.argv) < 3 or step.__name__ in sys.argv[2:]:
             step(Path(sys.argv[1]))

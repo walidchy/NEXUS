@@ -69,3 +69,17 @@ async def test_the_summary_counts_by_kind_and_by_language(tmp_path: Path) -> Non
     assert (found["passed"], found["tasks"], found["percent"], found["audit"]) == (3, 3, 100, "1/1")
     assert found["by_kind"] == {"files": "1/1", "question": "2/2"}
     assert found["by_language"] == {"en": "2/2", "fr": "1/1"}
+
+
+async def test_the_tools_for_other_programs_are_offered_where_a_task_needs_them_or_somebody_asks(
+    tmp_path: Path,
+) -> None:
+    """Otherwise a run “with Desktop control” would be one without it, and nobody would notice."""
+
+    async def offered(task: str, control: bool) -> bool:
+        model = ScriptedModel("Of course.")
+        await one(next(one for one in TASKS if one.id == task), model, tmp_path / f"{task}-{control}", control)
+        return "window.read" in model.offered[0]
+
+    assert await offered("todo-file", control=True) and not await offered("todo-file", control=False)
+    assert await offered("notepad-shopping-list", control=False)

@@ -921,7 +921,7 @@ async def export_diagnostics(request: Request) -> dict[str, Any]:
     The lines of the voice's flight recorder are put next to it. They hold words only if the user asked for that.
     """
     app = nexus(request)
-    downloads = Path.home() / "Downloads"
+    downloads = app.box.places.folders["downloads"]
     found = await diagnostics.report(app)
     try:
         target = await asyncio.to_thread(
@@ -1141,6 +1141,21 @@ async def rest(request: Request) -> None:
 async def quiet(request: Request) -> None:
     """Stop speaking, and listen."""
     nexus(request).assistant.hush()
+
+
+@router.post("/voice/learn", tags=["voice"], status_code=204)
+async def learn_voice(request: Request) -> None:
+    """Learn the voice NEXUS belongs to, from three sentences read aloud. What is to be read is in the state of the voice."""
+    try:
+        await nexus(request).assistant.learn()
+    except VoiceError as error:
+        raise HTTPException(409, str(error)) from error
+
+
+@router.delete("/voice/learn", tags=["voice"], status_code=204)
+async def forget_voice(request: Request) -> None:
+    """End the lesson. Without one, remove what NEXUS knows of the voice: nothing of it stays on this computer."""
+    await nexus(request).assistant.unlearn()
 
 
 @router.post("/voice/trial", tags=["voice"], status_code=201)

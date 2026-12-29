@@ -233,6 +233,39 @@ test('the immersive view leaves only the core and the line to write on', async (
   await expect(page.getByRole('navigation', { name: 'Screens' })).toBeVisible()
 })
 
+test('the side bar closes and opens, and stays the way it was left', async ({ page }) => {
+  await open(page)
+  const bar = page.getByRole('navigation', { name: 'Screens' })
+  await page.getByRole('button', { name: 'Close the side bar (Ctrl B)' }).click()
+  await expect(bar).toBeHidden()
+  await expect(page.getByText('NEXUS', { exact: true })).toBeHidden()
+  await page.reload()
+  await expect(page.getByLabel('What should NEXUS do?')).toBeVisible()
+  await expect(bar).toBeHidden()
+  // What is on top is seen by whoever points at it or comes there by keyboard, and by everyone who needs it.
+  await page.mouse.move(500, 400)
+  await accessible(page)
+  await page.mouse.move(60, 20)
+  await page.getByRole('button', { name: 'Open the side bar (Ctrl B)' }).click()
+  await expect(bar).toBeVisible()
+  await page.keyboard.press('Control+b')
+  await expect(bar).toBeHidden()
+  await page.keyboard.press('Control+b')
+  await expect(bar).toBeVisible()
+})
+
+test('the words over the core leave when they have been read, and the conversation keeps them', async ({ page }) => {
+  await open(page)
+  await say(page, 'what is 12 times 8?')
+  const core = page.getByRole('region', { name: 'Command center' })
+  await expect(core.getByText('12 times 8 is 96.')).toBeVisible()
+  // Also under a pointer that only happens to lie there.
+  await core.getByText('12 times 8 is 96.').hover()
+  await expect(core.getByText('12 times 8 is 96.')).toBeHidden({ timeout: 12_000 })
+  await page.getByRole('navigation', { name: 'Screens' }).getByRole('button', { name: 'Conversation' }).click()
+  await expect(page.getByText('12 times 8 is 96.').first()).toBeVisible()
+})
+
 test('without the key there is nothing to see', async ({ page, request }) => {
   await page.goto('/')
   await expect(page.getByText('This window has no key')).toBeVisible()

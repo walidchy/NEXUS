@@ -7,15 +7,19 @@ import os
 import shutil
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from evals.post import ANSWERS, FEED, KEY, ME, POST, Post
+from evals.real import ended_afterwards, real_host
+from evals.screen import ScreenHost
 from evals.tasks import TASKS, Task
 from evals.world import CannedWeb, World, furnish
 from nexus.application.day import Day
 from nexus.bootstrap import Nexus, build
+from nexus.infrastructure.hands import current_hands
 from nexus.providers.base import LanguageModel
 from nexus.security import Approval
 from tests.fakes import FakeHands, FakeHost
@@ -71,30 +75,36 @@ async def _answer(nexus: Nexus, world: World, approve: bool) -> None:
         await asyncio.sleep(0.02)
 
 
-async def one(task: Task, model: LanguageModel | None, folder: Path | None = None) -> Result:
-    """One task from a fresh folder to its check."""
+async def one(task: Task, model: LanguageModel | None, folder: Path | None = None, control: bool = False) -> Result:
+    """One task from a fresh folder to its check. `control` is for somebody who has turned “Desktop control” on."""
     base = folder or Path(tempfile.mkdtemp(prefix="nexus-eval-"))
     home = base / "home"
     furnish(home)
-    if task.before:
-        task.before(home)
     began = time.perf_counter()
-    with _as_user(home):
-        host, web, post = FakeHost(), CannedWeb(ANSWERS), Post()
+    with _as_user(home), ended_afterwards() if task.real else contextlib.nullcontext():
+        screen = task.screen(home) if task.screen else None
+        host = real_host() if task.real else ScreenHost(screen) if screen else FakeHost()
+        hands = current_hands() if task.real else screen or FakeHands()
+        web, post = CannedWeb(ANSWERS), Post()
+        if task.before:
+            task.before(home)
         nexus = build(
             base / "data",
             host=host,
-            hands=FakeHands(),
+            hands=hands,
             model=model,
             applications=host.applications(),
             web=web,
             day=lambda settings, secrets, web: Day(settings, secrets, web, post.open),
         )
-        nexus.settings.update({"trust": "full", "trust_chosen": True, "interface": {"name": "Walid"}})
+        control = control or task.real or screen is not None
+        nexus.settings.update(
+            {"trust": "full", "trust_chosen": True, "interface": {"name": "Walid"}, "desktop_control": control}
+        )
         if task.id in WITH_POST:
             await nexus.box.day.connect_mail(ME, KEY, "imap.example.com")
             await nexus.box.day.connect_calendar(FEED)
-        world = World(home, host, web, nexus, post)
+        world = World(home, host, web, nexus, post, screen)
         answering = asyncio.create_task(_answer(nexus, world, task.approve))
         problem = ""
         try:
@@ -144,23 +154,31 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
 
 
 async def every(
-    model: LanguageModel | None, only: list[str] | None = None, tell: Any = print, but: list[str] | None = None
+    model: LanguageModel | None,
+    only: list[str] | None = None,
+    tell: Any = print,
+    but: list[str] | None = None,
+    times: int = 1,
+    tasks: Sequence[Task] = TASKS,
+    control: bool = False,
 ) -> list[Result]:
+    """Every task that is wanted, as often as it is wanted. A small model does not do the same thing twice."""
     results = []
     # One folder for every task, emptied in between: a model on this computer keeps what it has read of its
     # instructions as long as they do not change, and the path of the user's folder is part of them.
     base = Path(tempfile.gettempdir()) / "nexus-eval"
-    for task in TASKS:
-        if (only and task.id not in only) or (but and task.kind in but):
+    for task in tasks:
+        if (only and task.id not in only and task.kind not in only) or (but and task.kind in but):
             continue
-        shutil.rmtree(base, ignore_errors=True)
-        result = await one(task, model, base)
-        results.append(result)
-        tell(
-            f"{'pass' if result.passed else 'FAIL'}  {result.id:28} {result.seconds:6.1f} s  {' '.join(result.steps)[:70]}"
-        )
-        if not result.passed:
-            tell(f"      said: {result.reply[:160]!r} {result.problem}")
+        for _ in range(times):
+            shutil.rmtree(base, ignore_errors=True)
+            result = await one(task, model, base, control)
+            results.append(result)
+            tell(
+                f"{'pass' if result.passed else 'FAIL'}  {result.id:28} {result.seconds:6.1f} s  {' '.join(result.steps)[:70]}"
+            )
+            if not result.passed:
+                tell(f"      said: {result.reply[:160]!r} {result.problem}")
     return results
 
 

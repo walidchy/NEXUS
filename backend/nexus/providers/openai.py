@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from nexus.providers import line
 from nexus.providers.base import (
     THINKS,
     Call,
@@ -82,9 +83,8 @@ class OpenAICompatible(LanguageModel):
         self.label = label or f"{called or host} · {name}"
         self.called = called or (self.label if self.private else host)
         headers = {"Authorization": f"Bearer {key}"} if key else {}
-        self._client = client or httpx.AsyncClient(
-            timeout=httpx.Timeout(patience(self.private), connect=5), headers=headers, trust_env=not self.private
-        )
+        self._client = client or line.client(patience(self.private), headers, trust_env=not self.private)
+        self._line = line.Line(self._client, f"{urlsplit(self._url).scheme}://{urlsplit(self._url).netloc}/")
         self._learned = _LEARNED.setdefault(
             (self._url, name), _Learned(_LIMITS[1] if host == "api.openai.com" else _LIMITS[0])
         )
@@ -113,8 +113,24 @@ class OpenAICompatible(LanguageModel):
         # Gemini writes the folder of its models before each of them.
         return [str(model["id"]).removeprefix("models/") for model in listed if isinstance(model, dict)]
 
-    async def converse(
+    async def prepare(self, opening: list[Turn], tools: list[Offer]) -> None:
+        if self.private:
+            await super().prepare(opening, tools)
+        else:
+            await self._line.open()
+
+    async def reach(self) -> bool | None:
+        return None if self.private else await self._line.open(anew=True)
+
+    def converse(
         self, turns: list[Turn], tools: list[Offer], limit: int = 800, *, spoken: bool = False, last: bool = False
+    ) -> AsyncIterator[str | Call]:
+        if self.private:
+            return self._converse(turns, tools, limit, last)
+        return line.insisted(lambda: self._converse(turns, tools, limit, last))
+
+    async def _converse(
+        self, turns: list[Turn], tools: list[Offer], limit: int, last: bool
     ) -> AsyncIterator[str | Call]:
         names = names_of(tools)
         # A call arrives in fragments, by its place in the list: the name first, then its arguments.
@@ -124,16 +140,19 @@ class OpenAICompatible(LanguageModel):
         while True:
             body = self._body(turns, tools, limit, last)
             try:
-                async with self._client.stream("POST", f"{self._url}/chat/completions", json=body) as answer:
+                asked = self._client.stream("POST", f"{self._url}/chat/completions", json=body)
+                # A server on this computer reads the whole request before it begins, which takes as long as it takes.
+                async with asked if self.private else line.begun(asked) as answer:
+                    self._line.used()
                     if answer.status_code in {400, 422}:
                         await answer.aread()
                         if self._learn(answer.text, body):
                             continue
                     await refuse_errors(answer, self.called)
-                    async for line in answer.aiter_lines():
-                        data = line.removeprefix("data:").strip()
+                    async for row in answer.aiter_lines():
+                        data = row.removeprefix("data:").strip()
                         whole = whole or data == "[DONE]"
-                        if not line.startswith("data:") or data == "[DONE]":
+                        if not row.startswith("data:") or data == "[DONE]":
                             continue
                         piece = json.loads(data)
                         if piece.get("error"):

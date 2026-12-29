@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 from nexus.infrastructure.hands import Control, Hands, Window
-from nexus.infrastructure.hosts import Application, Host, HostError
+from nexus.infrastructure.hosts import Application, Host, HostError, Turned
 from nexus.infrastructure.web import Page, Result, Video, Web, WebError
 from nexus.phone import messages
 from nexus.phone.network import Card, Network
@@ -29,6 +29,13 @@ class FakeHost(Host):
         self.volume = 50
         self.media: list[str] = []
         self.controlled: list[tuple[str, str]] = []
+        self.switches = {
+            "shade": "light mode",
+            "wifi": "wifi on",
+            "bluetooth": "bluetooth on",
+            "wallpaper": "wallpaper",
+        }
+        self.bright = 60
         # The browser that was named for each address, or nothing.
         self.browsers: list[str] = []
 
@@ -81,11 +88,18 @@ class FakeHost(Host):
     async def open_mail(self, address: str) -> None:
         self.opened.append(address)
 
-    async def control(self, action: str, value: str = "") -> tuple[str, bool | None]:
+    async def control(self, action: str, value: str = "") -> Turned:
         if self.refuse:
             raise HostError(self.refuse)
         self.controlled.append((action, value))
-        return f"{action} {value}".strip(), True
+        said, kind = f"{action} {value}".strip(), "shade" if action.endswith(" mode") else action.partition(" ")[0]
+        if action == "brightness":
+            was, self.bright = self.bright, max(0, min(100, int(value) + (self.bright if value[0] in "+-" else 0)))
+            return Turned(said, True, (action, str(was)), self.bright)
+        if kind not in self.switches:
+            return Turned(said, True)
+        before, self.switches[kind] = self.switches[kind], action
+        return Turned(said, True, (before, ""))
 
 
 class FakeHands(Hands):
@@ -124,6 +138,9 @@ class FakeHands(Hands):
 
     def write(self, window: int, text: str, control: Control | None) -> None:
         self.done.append(("write", text))
+
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
+        self.done.append(("fill", text))
 
     def keys(self, window: int, combination: str) -> None:
         self.done.append(("keys", combination))

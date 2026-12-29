@@ -13,6 +13,7 @@ from pathlib import Path
 
 from nexus.domain.clock import now
 from nexus.domain.language.glossary import meanings
+from nexus.domain.language.numbers import with_digits
 from nexus.domain.language.types import Language
 from nexus.providers.base import Turn
 from nexus.security.redaction import redact
@@ -75,8 +76,8 @@ def brief(box: Toolbox) -> str:
         "read or show keys, saved passwords or tokens, never run hidden or downloaded code, and never wipe a disk.",
         "",
         f"This computer: {system}, shell: {shell_name()}. The user's folder is {box.places.home}; Desktop, Documents, "
-        "Downloads and Pictures are inside it. Write a path from there, like Desktop/todo.txt, or in full. In an answer, "
-        "give paths and commands exactly.",
+        f"Downloads and Pictures are inside it.{_elsewhere(box)} Write a path from there, like Desktop/todo.txt, or in full. "
+        "In an answer, give paths and commands exactly.",
     ]
     return str(redact("\n".join(lines)))
 
@@ -139,10 +140,16 @@ def brief_for_a_small_model(box: Toolbox) -> str:
         "- Ask the user only when you cannot continue without their answer.",
         "",
         f"This computer: {system}, shell: {shell_name()}. The user's folder is {home}; "
-        f"Desktop, Documents, Downloads and Pictures are inside it. Write a path from there, "
+        f"Desktop, Documents, Downloads and Pictures are inside it.{_elsewhere(box)} Write a path from there, "
         f"like Desktop/todo.txt or Documents/notes.txt, or in full. In an answer, give paths and commands exactly.",
     ]
     return str(redact("\n".join(lines)))
+
+
+def _elsewhere(box: Toolbox) -> str:
+    """A command line knows of no other desktop than the one it is told."""
+    moved = [f"{name} is {place}" for name, place in box.places.moved.items()]
+    return f" For a command, {', '.join(moved)}." if moved else ""
 
 
 def _the_mail(box: Toolbox) -> str:
@@ -190,11 +197,21 @@ def manner(language: Language, spoken: bool, small: bool = False, asked: str = "
         named = _darija(spoken, asked) if not small else "simple French"
     if spoken:
         told = f"Answer in {named}, in one or two short sentences that will be read aloud."
-        return told if small else f"{told} {_HEARD}"
+        return told if small else f"{told} {_BEGIN} {_HEARD}"
     told = f"Answer in {named}, in a few short sentences, unless a long text is asked for."
     return f"{told} {_AWAY}" if away else told
 
 
+def in_that_language(language: Language) -> str:
+    """The last thing a small model reads before it answers. What a tool returns is in English, and after it so was the
+    answer, to somebody who had asked in Darija."""
+    return "" if language is Language.ENGLISH else "(Answer in French.)"
+
+
+# The voice is made on the user's computer, and nothing is heard before the whole first sentence is.
+_BEGIN = (
+    "Let the first sentence be a very short one, six words at most: it is heard while the rest is still being made."
+)
 # Somebody with an accent asks for one thing, one word of it is written as another, and something else is done.
 _HEARD = (
     "The request was spoken, and a word of it may be written wrongly: where one makes no sense, take the one that sounds "
@@ -214,7 +231,7 @@ def _darija(spoken: bool, asked: str) -> str:
 
 def in_darija(asked: str) -> str:
     """For a model that was taught little of it: what the letters stand for, and the words one by one."""
-    words = meanings(asked)
+    words = meanings(with_digits(asked))
     return f"{_DARIJA} Word by word: {words}." if words else _DARIJA
 
 

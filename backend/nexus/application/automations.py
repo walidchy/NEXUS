@@ -31,6 +31,7 @@ from nexus.domain.workflow import (
     SystemEvent,
     Workflow,
     next_time,
+    the_once,
 )
 from nexus.infrastructure.database.engine import Database
 from nexus.infrastructure.database.repositories import Notifications
@@ -304,6 +305,9 @@ class Automations:
                 for key, starter in workflow.starters():
                     if isinstance(starter, Schedule):
                         due = self._due.get((row["id"], key))
+                        if once := the_once(starter):
+                            self._once(row["id"], key, workflow.name, once, moment)
+                            continue
                         if due is None:
                             following = next_time(starter, moment)
                             if following:
@@ -318,6 +322,25 @@ class Automations:
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(pause):
                     await self._changed.wait()
+
+    def _once(self, id: str, key: str, name: str, due: datetime, moment: datetime) -> None:
+        """Something for a single time: it runs then, and is gone when it is done."""
+        if due > moment:
+            self._due[(id, key)] = due
+        elif id in self._running:
+            self._due.pop((id, key), None)
+        elif id in self._last_start:
+            self.remove(id)
+        elif moment - due <= GRACE:
+            self._due.pop((id, key), None)
+            self.start(id, f"{due.astimezone():%H:%M}")
+        else:
+            # The computer was off, or asleep. Hours later nobody wants it any more, but they may want to know.
+            self._bus.publish(
+                "notification",
+                self._notifications.add("automation", f"{name}: the computer was not on at {due.astimezone():%H:%M}"),
+            )
+            self.remove(id)
 
     def on_vitals(self, vitals: Vitals) -> None:
         for row, workflow in self._enabled():

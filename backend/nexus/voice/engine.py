@@ -6,10 +6,12 @@ Sound is handled in memory and dropped. Nothing is written to disk and nothing l
 """
 
 import asyncio
+import contextlib
 import gc
 import logging
 import re
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, replace
@@ -23,13 +25,15 @@ from nexus.domain.language.grammar import language_of
 from nexus.domain.language.lexicon import WAKE_WORDS
 from nexus.domain.language.text import fold
 from nexus.domain.language.types import Language
-from nexus.infrastructure.downloads import Downloads
+from nexus.infrastructure import hardware
+from nexus.infrastructure.downloads import PACKS, Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice import george
 from nexus.voice.darija import without_quotes
 from nexus.voice.ending import Ending, mended
 from nexus.voice.george import George
 from nexus.voice.hearing import RATE, Fihria, Hearing, Parakeet, VoiceError, to_wav
+from nexus.voice.owner import Owner
 from nexus.voice.wake import MODELS, Head, heads
 
 log = logging.getLogger(__name__)
@@ -57,6 +61,7 @@ _WORDS, _SOFTER = 2.0, 1 / 16
 Mode = Literal["talk", "push", "wake"]
 # Short sentences are said again and again: “Yes?”, “One moment.”, “Done.” Once made, they are kept as sound.
 _SHORT, _SOUNDS = 64, 24
+_AT_ONCE = 8 << 20
 # The voice puts about half a second of silence before and after everything it says. What is kept of it, in
 # seconds: a moment before the first sound, the pause after a sentence, and the shorter one after a comma.
 _LEAD, _PAUSE_AFTER, _BREATH = 0.03, 0.25, 0.1
@@ -115,6 +120,17 @@ def detector(still: float) -> Any:
     return sherpa_onnx.VoiceActivityDetector(config, buffer_size_in_seconds=40)
 
 
+def voiced(detects: Any, sound: np.ndarray, seconds: float) -> float:
+    """In how much of the last `seconds` of a sound somebody speaks, from 0 to 1."""
+    detects.reset()
+    told = []
+    for at in range(0, len(sound) - _WINDOW + 1, _WINDOW):
+        detects.accept_waveform(sound[at : at + _WINDOW])
+        told.append(bool(detects.is_speech_detected()))
+    last = told[-round(seconds * RATE / _WINDOW) :]
+    return sum(last) / len(last) if last else 0.0
+
+
 class VoiceEngine:
     """Loads each model on first use and keeps it. One lock per model: they are not reentrant."""
 
@@ -125,7 +141,10 @@ class VoiceEngine:
         self._voice: Any = None
         self._george = George(downloads)
         self._ending = Ending()
+        # The voice it belongs to, if it was asked to learn it.
+        self.owner = Owner(downloads)
         self._heads: list[Head] | None = None
+        self._notices: Any = None
         # Whether a sentence is an order NEXUS can read. It settles whether a doubtful name was meant.
         self.reads: Callable[[str], bool] = lambda text: True
         # Whether it is one that does not say yet what it is about.
@@ -133,6 +152,8 @@ class VoiceEngine:
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
         self._sounds: OrderedDict[tuple[str, str, str, float], tuple[np.ndarray, int]] = OrderedDict()
         self._kept = threading.Lock()
+        # How long it takes here to make a second of sound, in seconds, by the sentences that were said so far.
+        self.pace: float | None = None
 
     def status(self) -> dict[str, Any]:
         try:
@@ -155,6 +176,11 @@ class VoiceEngine:
                 log.warning("The wake phrase detector is not part of this build")
         return self._heads
 
+    def voiced(self, sound: np.ndarray, seconds: float) -> float:
+        """In how much of the last `seconds` of a sound somebody speaks, from 0 to 1."""
+        self._notices = self._notices or detector(_PAUSE)
+        return voiced(self._notices, sound, seconds)
+
     @property
     def hearing(self) -> Hearing:
         return self._hearings[self._settings.current.voice.hears]
@@ -170,6 +196,18 @@ class VoiceEngine:
             elif self._downloads.ready("voice"):
                 self._load_voice()
 
+    def fetch(self) -> None:
+        """Reads the files of the large models once, and keeps nothing of them. The system does, as long as it has room,
+        and the first call of the day does not wait for the disk."""
+        packs = [pack for pack in (self.hearing.pack, "voice", George.pack) if self._downloads.ready(pack)]
+        for part in {part for pack in packs for part in PACKS[pack].parts}:
+            where = self._downloads.path(part)
+            for file in sorted(where.rglob("*")) if where.is_dir() else [where]:
+                if file.is_file():
+                    with contextlib.suppress(OSError), file.open("rb") as read:
+                        while read.read(_AT_ONCE):
+                            pass
+
     def release(self) -> None:
         """Gives the memory of the large models back. They are read again when they are needed.
 
@@ -179,6 +217,7 @@ class VoiceEngine:
             for hearing in self._hearings.values():
                 hearing.close()
         self._ending.close()
+        self.owner.release()
         with self._speaking:
             self._voice = None
             self._george.close()
@@ -257,7 +296,7 @@ class VoiceEngine:
                             unicode_indexer=str(folder / "unicode_indexer.bin"),
                             voice_style=str(folder / "voice.bin"),
                         ),
-                        num_threads=2,
+                        num_threads=hardware.hands(),
                     )
                 )
             )
@@ -271,13 +310,21 @@ class VoiceEngine:
                 self._sounds.move_to_end(key)
                 return self._sounds[key]
         with self._speaking:
+            began = time.monotonic()
             if speaker == "george":
+                self._george.load()  # how long that takes says nothing about the voice
+                began = time.monotonic()
                 said, rate = self._george.say(spoken(text, language), speed), george.RATE
             else:
+                self._load_voice()
+                began = time.monotonic()
                 said, rate = self._by_supertonic(spoken(text, language), language, speaker, speed)
+            took = time.monotonic() - began
         if not len(said):
             raise VoiceError("There is nothing to say.")
         made = trimmed(said, rate, text), rate
+        pace = took * rate / max(1, len(made[0]))
+        self.pace = pace if self.pace is None else 0.6 * self.pace + 0.4 * pace
         if len(text) <= _SHORT:
             made[0].setflags(write=False)  # it is played more than once
             with self._kept:
@@ -423,6 +470,8 @@ def _onset(sound: np.ndarray, at: int) -> int:
     return at - (last - begin) * _STEP
 
 
+# How sure the detector of its name is that NEXUS was called, from 0 to 1: more likely than not, and hardly in doubt.
+HALF_SURE, NEARLY_SURE = 0.5, 0.85
 # "Nexus" is often written as another word that sounds like it. These count only before a clear order.
 _MAYBE = ("next", "next is", "nex", "nexa", "nixes", "texas")
 # What may come before the name in a call, in the three languages and as the hearing writes it.
@@ -432,6 +481,18 @@ _CALLING = frozenset(
         """hey hi hello ok okay oh a ah ay eh he hei hay ey ya yo wake up week weak make walk woke now
         bonjour salut dis reveille reveil toi fi9 fik fiq fick fique feek feq fic
         هاي هي ها آ أ ا اه آه يا أيا فيق فيك فايق سلام اوكي أوكي ويك اب نوض""",
+    )
+)
+
+
+# What stands before the name when it is talked about, and nobody is called.
+_ABOUT = frozenset(
+    re.findall(
+        r"\w+",
+        """know knows knew called name named is was about like likes with for of from saw see watched met love ask
+        connais connait appelle est cest vu voir avec pour de du sur comme aime parle chez
+        kan3ref kat3ref chft smito smitou dyal m3a 3la b7al
+        كنعرف كتعرف كيعرف شفت سميتو ديال مع على بحال""",
     )
 )
 
@@ -506,18 +567,34 @@ def after_wake_word(text: str) -> tuple[str, Literal["no", "maybe", "yes"]]:
     return addressed(text)[:2]
 
 
-def is_call(text: str) -> bool:
-    """Whether the hearing found the name in a sound that the small detector was not sure of.
+def is_call(text: str, sure: float) -> bool:
+    """Whether the hearing found the name in a sound of which the small detector was only so `sure`, from 0 to 1.
 
-    It counts at the beginning of a sentence, or after a word such as “hey” or “wake up”. “Do you know Jarvis?” is
-    somebody talking about it.
+    The sound ends where the detector thought that it was called, and there the name is, once or twice: a hearing that
+    expects a name makes a row of them of some noises. What stands before it is a television, or what an accent makes of
+    “hey”, and does not matter, unless it is a word with which people talk about somebody: “Do you know Jarvis?” calls
+    nobody, as long as the detector was not nearly sure. A name with nothing before it may be a noise as well, so the
+    detector has to be half sure of it.
+
+    Or the order has begun in the same breath: “Hey Jarvis, what is the”. Then the name begins a sentence, or follows a word
+    such as “hey”.
     """
-    for sentence in re.split(r"[.!?…]+", text):
-        words = [fold(word) for word in re.findall(r"[^\W_]+", sentence)]
-        name = _name_at(words)
-        if name and all(word in _CALLING for word in words[: name[0]]):
-            return True
-    return False
+    words = [fold(word) for word in re.findall(r"[^\W_]+", text)]
+    names = [_is_name(word, 80) for word in words]
+    if sum(names) > 2:
+        return False
+    if names and names[-1]:
+        before = words[: len(words) - (2 if names[-2:] == [True, True] else 1)]
+        return sure >= NEARLY_SURE or before[-1] not in _ABOUT if before else sure >= HALF_SURE
+    return any(_begins_with_a_call(sentence, sure) for sentence in re.split(r"[.!?…]+", text))
+
+
+def _begins_with_a_call(sentence: str, sure: float) -> bool:
+    words = [fold(word) for word in re.findall(r"[^\W_]+", sentence)]
+    name = _name_at(words)
+    if name is None or not all(word in _CALLING for word in words[: name[0]]):
+        return False
+    return name[0] > 0 or sure >= HALF_SURE
 
 
 def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:

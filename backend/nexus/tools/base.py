@@ -128,6 +128,9 @@ class Tool[P: Params](ABC):
     sends: ClassVar[bool] = False
     # What it does outlasts the task without being rated as a change: something remembered, a reminder.
     lasting: ClassVar[bool] = False
+    # What came of it is said in its own words, whatever a small model makes of them. Of a page that was filled in one said
+    # that the event had been added, and of a reminder it named another hour.
+    says_itself: ClassVar[bool] = False
     # What one yes for a whole task covers: more changes of files in that folder, or more commands there. Empty for a
     # tool whose every step is asked for itself.
     spreads: ClassVar[Literal["", "files", "commands"]] = ""

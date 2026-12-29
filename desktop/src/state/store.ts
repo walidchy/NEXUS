@@ -26,6 +26,10 @@ interface Store {
   screen: Screen
   detail: string
   immersive: boolean
+  /** Whether the bar at the side is open. Closed, the window is the page and nothing else. */
+  bar: boolean
+  /** The answer whose words have left the core, because they were heard or read. */
+  read: string | null
   phase: Phase
   machine: MachineFacts | null
   vitals: Vitals[]
@@ -64,6 +68,8 @@ const EMPTY: Store = {
   screen: 'center',
   detail: '',
   immersive: false,
+  bar: true,
+  read: null,
   phase: 'idle',
   machine: null,
   vitals: [],
@@ -91,7 +97,16 @@ const EMPTY: Store = {
   sending: false,
 }
 
-export const useStore = create<Store>()(() => EMPTY)
+const BAR = 'nexus.bar'
+const barWasOpen = (): boolean => {
+  try {
+    return localStorage.getItem(BAR) !== 'closed'
+  } catch {
+    return true
+  }
+}
+
+export const useStore = create<Store>()(() => ({ ...EMPTY, bar: barWasOpen() }))
 const set = useStore.setState
 const get = useStore.getState
 
@@ -120,7 +135,8 @@ export function followAddress(): () => void {
   const read = (): void => {
     const [, screen = '', detail = ''] = location.hash.split('/')
     const known = SCREENS.find((name) => name === screen) ?? 'center'
-    set({ screen: known, detail: decodeURIComponent(detail), immersive: known === 'center' && get().immersive })
+    if (known !== 'center') enterImmersive(false)
+    set({ screen: known, detail: decodeURIComponent(detail) })
   }
   read()
   addEventListener('hashchange', read)
@@ -420,7 +436,19 @@ export async function change(changes: DeepPartial<Settings>): Promise<boolean> {
 
 export type DeepPartial<T> = { [Key in keyof T]?: T[Key] extends unknown[] ? T[Key] : T[Key] extends object ? DeepPartial<T[Key]> : T[Key] }
 
+/** Only the core and the line to write on, over the whole screen. */
 export const enterImmersive = (immersive: boolean): void => {
+  if (immersive !== get().immersive) void shell.fullScreen(immersive)
   set({ immersive })
   if (immersive) open('center')
+}
+
+/** The bar at the side stays the way it was left, also in the next window. */
+export const showBar = (bar: boolean): void => {
+  set({ bar })
+  try {
+    localStorage.setItem(BAR, bar ? 'open' : 'closed')
+  } catch {
+    // A page that may not keep anything opens with its bar the next time.
+  }
 }

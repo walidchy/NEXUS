@@ -13,7 +13,8 @@ from pydantic import Field, field_validator
 from nexus.application.day import NotConnected, Numbered
 from nexus.application.say import dates, moments, say, spans
 from nexus.domain.clock import now
-from nexus.domain.language.text import brief
+from nexus.domain.language.glossary import meanings
+from nexus.domain.language.text import brief, fold, keys
 from nexus.domain.language.today import city, named_day
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
@@ -31,13 +32,15 @@ _SAID = 3
 # How much of one e-mail is read aloud: about a minute.
 _ALOUD = 1200
 _STRANGERS = frozenset({"private", "outside"})
+# How far ahead “the exam” is looked for.
+_COMING_WEEKS = 60
 
 
 def _today() -> date:
     return now().astimezone().date()
 
 
-def _missing(what: NotConnected) -> Outcome:
+def missing(what: NotConnected) -> Outcome:
     """Nothing went wrong: something is still to be connected, or to be said. The user hears it in their language."""
     return Outcome(summary=str(what), facts=[Fact(key=what.said, values=dict(what.values))], told=str(what))
 
@@ -83,7 +86,7 @@ class MailLook(Tool[LookParams]):
         try:
             count, found = await box.day.letters(wanted, 1 if what == "last" else params.count)
         except NotConnected as what_is_missing:
-            return _missing(what_is_missing)
+            return missing(what_is_missing)
         except MailboxError as error:
             raise ToolError(str(error)) from error
         mine = box.day.address.casefold()
@@ -214,10 +217,11 @@ class SendParams(Params):
 class MailSend(Tool[SendParams]):
     name = "mail.send"
     risk = Risk.DESTRUCTIVE
+    says_itself = True
     summary = (
-        "Send an e-mail from the user's mailbox. They read it first and say yes. `to` is one address, or the name of "
-        "somebody who wrote to them. `answers` is the number of the e-mail that it answers, if any. Write it the way "
-        "the user would, in the language of whoever gets it, and sign it with the user's name."
+        "Send an e-mail, without files, from the user's mailbox. They read it first and say yes. `to` is one address, or "
+        "the name of somebody who wrote to them. `answers` is the number of the e-mail that it answers, if any. Write it "
+        "the way the user would, in the language of whoever gets it, and sign it with the user's name."
     )
     params = SendParams
     offered = True
@@ -288,7 +292,7 @@ class CalendarLook(Tool[AgendaParams]):
         try:
             found = await planned(box, first, last)
         except NotConnected as what_is_missing:
-            return _missing(what_is_missing)
+            return missing(what_is_missing)
         # What is over already is no plan any more.
         ahead = still_ahead(found, moment)
         if following:
@@ -313,6 +317,26 @@ async def planned(box: Toolbox, first: date, last: date) -> list[Event]:
         return sorted([*await box.day.events(first, last), *reminders])
     except (CalendarError, WebError) as error:
         raise ToolError(str(error)) from error
+
+
+async def planned_as(name: str, day: str, box: Toolbox) -> Event | None:
+    """What goes by this name in the calendar: the next one of the coming weeks, or the one on the day that was named.
+    `l-imti7an` is the exam, and the only thing on a day that was named is meant by whatever name."""
+    today = _today()
+    first, last = (named_day(day, today) if day else None) or (today, today + timedelta(days=_COMING_WEEKS))
+    moment = now()
+    if not box.day.has_calendar:
+        await box.day.events(first, last)  # it says where one is connected
+    ahead = [event for event in await box.day.events(first, last) if not event.whole_day and event.begins > moment]
+    said = {fold(word) for word in keys(name) if len(word) > 2}
+    said |= {fold(word) for word in keys(meanings(name).replace(" = ", " ")) if len(word) > 3}
+    called = [event for event in ahead if any(_alike(word, keys(event.title)) for word in said)]
+    return next(iter(called), ahead[0] if day and len(ahead) == 1 else None)
+
+
+def _alike(word: str, title: tuple[str, ...]) -> bool:
+    """“Exam”, « examen » and “exams” are one word."""
+    return any(word == other or (min(len(word), len(other)) >= 4 and word[:4] == other[:4]) for other in title)
 
 
 def still_ahead(events: list[Event], moment: datetime) -> list[Event]:
@@ -394,6 +418,7 @@ class CalendarAdd(Tool[AddParams]):
     name = "calendar.add"
     risk = Risk.LOW
     instant = True
+    says_itself = True
     summary = (
         "Plan something: opens the page of Google Calendar with it filled in, and the user presses Save there. `day` is "
         "tomorrow, a weekday or a date like 2026-12-31, `at` is a time like 15:00, or empty for a whole day."
@@ -426,7 +451,10 @@ class CalendarAdd(Tool[AddParams]):
         return Outcome(
             summary="The page is open, filled in",
             facts=[Fact(key="fact.day.added")],
-            told="The page of Google Calendar is open with everything filled in. Nothing is saved: the user presses Save.",
+            told=(
+                "The page of Google Calendar is open with everything filled in. It is not in the calendar yet: tell the user "
+                "to press Save there. What stood in the calendar before is still where it was."
+            ),
         )
 
 
@@ -465,12 +493,13 @@ class WeatherLook(Tool[WeatherParams]):
         try:
             report = await box.day.report(city(params.place))
         except NotConnected as what_is_missing:
-            return _missing(what_is_missing)
+            return missing(what_is_missing)
         except WebError as error:
             raise ToolError(str(error)) from error
         chosen = [day for day in report.days if named[0] <= day.day <= named[1]]
         if not chosen:
-            raise ToolError("The forecast reaches six days ahead, and no further.")
+            told = "The forecast reaches six days ahead, and no further."
+            return Outcome(summary=told, facts=[Fact(key="fact.weather.too_far")], told=told)
         lines = [
             f"- {dates(day.day)['en']}: {_SKIES[day.sky][0]}, {day.low} to {day.high} °C"
             + (f", {day.rain}% chance of rain" if day.rain is not None else "")

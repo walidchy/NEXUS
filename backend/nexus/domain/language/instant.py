@@ -13,7 +13,7 @@ import re
 from nexus.domain.language import control, topics, verbs
 from nexus.domain.language import lexicon as lex
 from nexus.domain.language import tokens as written
-from nexus.domain.language.grammar import Grammar, without_wake_word
+from nexus.domain.language.grammar import OF_A_SITE, Grammar, without_wake_word
 from nexus.domain.language.names import service_names
 from nexus.domain.language.numbers import with_digits
 from nexus.domain.language.text import keys
@@ -36,6 +36,7 @@ PLAIN = frozenset(
         Verb.PLAY,
         Verb.SEARCH,
         Verb.REMIND,
+        Verb.UNREMIND,
         Verb.REMEMBER,
         Verb.FORGET,
         Verb.RECALL,
@@ -46,6 +47,8 @@ PLAIN = frozenset(
         Verb.MAIL,
         Verb.AGENDA,
         Verb.WEATHER,
+        Verb.RECKON,
+        Verb.SWITCH,
         Verb.UNDO,
         Verb.REPEAT,
         Verb.CANCEL,
@@ -58,15 +61,20 @@ PLAIN = frozenset(
 # These carry the user's own words: the text of a reminder, the name of a song. Unknown words belong there.
 _OWN_WORDS = frozenset({Verb.REMIND, Verb.PLAY, Verb.SEARCH, Verb.REMEMBER, Verb.FORGET, Verb.RECALL})
 # Read only when nothing else is said, so there is nothing left to look for.
-_NOTHING_ELSE = frozenset({Verb.POWER, Verb.ALLOW, Verb.GREET, Verb.SEND, Verb.MAIL, Verb.AGENDA, Verb.WEATHER})
+_NOTHING_ELSE = frozenset(
+    {
+        *(Verb.POWER, Verb.ALLOW, Verb.GREET, Verb.SEND, Verb.MAIL, Verb.AGENDA, Verb.WEATHER, Verb.UNREMIND),
+        *(Verb.RECKON, Verb.SWITCH),
+    }
+)
 # What the grammar asks back about by itself, better than a model would, because it is about things that are there:
 # "which of these two?", "what about it?". A name that nothing goes by is no such question. "The last file I
 # downloaded" was taken for File Explorer, and "my portfolio" asked for its address, although a model was there.
 ASKED_BACK = frozenset({"ambiguous", "bare", "unsure"})
+_TAB = frozenset({"new", "tab", "nouvel", "onglet", "jdid", "jdida"})
 _FIGURES = re.compile(r"[\d.,:%/+-]+")
 _SIGNS = frozenset({",", ".", "!", "?", ":", ";"})
-_ALSO_KNOWN = frozenset({"port", "ports"})
-_NAMING = frozenset({"called", "named", "appele", "appelee", "nomme", "nommee", "smito", "smitou", "smiyto", "smiytha"})
+_ALSO_KNOWN = frozenset({"port", "ports"}) | lex.YES_OR_NO
 _RUNS = frozenset({"running", "runs", "started", "tourne", "tournent", "khddam", "khddamin"})
 # What may follow “scroll”: which way, and how far.
 _WAYS = frozenset(
@@ -74,7 +82,7 @@ _WAYS = frozenset(
         *("up", "down", "a", "an", "the", "to", "of", "bit", "lot", "little", "more", "again", "page", "pages"),
         *("top", "bottom", "please", "en", "bas", "haut", "vers", "de", "du", "le", "la", "l", "un", "une", "d"),
         *("d'une", "peu", "beaucoup", "encore", "jusqu", "jusqu'en"),
-        *("lfo9", "fo9", "lte7t", "te7t", "chwiya", "bezzaf", "3afak"),
+        *("lfo9", "fo9", "lfou9", "fou9", "lte7t", "te7t", "lt7t", "lfw9", "chwiya", "bezzaf", "3afak", "liya"),
     }
 )
 
@@ -109,8 +117,9 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     motions = [goal for goal in goals if _a_motion(grammar, goal)]
     if any(goal.verb not in PLAIN and goal not in folders and goal not in motions for goal in goals):
         return False
-    # "Search the web for…" wants an answer. "Search YouTube for…" wants the page.
-    if any(goal.verb is Verb.SEARCH and not (goal.target and goal.target.kind is Kind.SITE) for goal in goals):
+    # "Search the web for…" wants an answer. "Search YouTube for…" wants the page, and so does whoever names a search field.
+    looks = [goal for goal in goals if goal.verb is Verb.SEARCH and goal.destination != "here"]
+    if any(not (goal.target and goal.target.kind is Kind.SITE) for goal in looks):
         return False
     # “Shut down the computer when the download is done” names no program that is called “when download done”.
     if any(things.is_unknown(goal.target) for goal in goals):
@@ -125,13 +134,18 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     if any(goal.verb is Verb.LIST for goal in goals) and not said & (lex.PROJECT_WORDS | _RUNS):
         return False
     joined = sum(1 for word in words if word.key in lex.JOINERS)
-    if joined >= len(goals) and not own:
+    if joined >= len(goals) + reading.merged and not own:
         return False
     named = {key for goal in [*folders, *motions] for key in keys(goal.text or "")}
     named |= {key for goal in goals for target in (goal.target, goal.using) for key in things.spelled(target)}
     # An address that is spelled out is its own name.
     named |= {goal.target.label.casefold() for goal in goals if goal.target and goal.target.kind is Kind.ADDRESS}
-    named |= _NAMING if folders else frozenset()
+    named |= lex.CALLED if folders else frozenset()
+    named |= _TAB if reading.merged else frozenset()
+    closed = any(goal.verb is Verb.STOP and goal.target and goal.target.kind is Kind.SITE for goal in goals)
+    named |= OF_A_SITE if closed else frozenset()
+    # “Play Imagine and close Notepad”: the words of the first order are its own, whatever they are.
+    named |= {key for goal in goals if goal.verb is Verb.SWITCH or goal.verb in _OWN_WORDS for key in keys(goal.source)}
     return own or not set(strangers(grammar, reading.text)) - named
 
 
@@ -166,5 +180,5 @@ def _a_folder(goal: Goal, text: str) -> bool:
     """
     if goal.verb is not Verb.CREATE or goal.target is None or goal.target.kind is not Kind.PATH or not goal.text:
         return False
-    given = bool(_NAMING & set(keys(text))) or (" " not in goal.text and goal.text[:1].isupper())
+    given = bool(lex.CALLED & set(keys(text))) or (" " not in goal.text and goal.text[:1].isupper())
     return given and len(goal.text.split()) <= 3

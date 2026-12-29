@@ -182,6 +182,13 @@ def test_what_is_said_aloud_is_the_beginning_of_what_was_written(written: str, s
         ("قلب ليا على فندق", {"قلب = search", "ليا = for me"}),
         ("قلبي كيضرني", {"قلبي = heart"}),
         ("7iyed li tkerrerou, 3la 7sab no3 dyalhom", {"tkerrerou = double", "no3 = kind"}),
+        # A name is no word that looks like it: « لسارة » is not “left”. And “with ten” is an hour.
+        ("سيفط لسارة ميل", {"لسارة = to Sara (a name)", "ميل = e-mail"}),
+        ("شنو بغا أحمد فالميل ديالو", {"أحمد = Ahmed (a name)", "الميل = e-mail", "ديالو = his"}),
+        ("jawbo gol lih bli lkhmis m3a 10 mezyan", {"jawbo = answer him", "m3a 10 = at that hour", "mezyan = good"}),
+        ("jawbha", {"jawbha = answer her"}),
+        ("chno talbat mni", {"talbat = order, ask for", "mni = from me"}),
+        ("زيد قهوة مع سارة", {"زيد = add, more", "مع = with", "سارة = Sara (a name)"}),
     ],
 )
 def test_the_words_of_darija_are_given_their_meaning(said: str, known: set[str]) -> None:
@@ -263,11 +270,18 @@ def test_the_microphone_is_not_the_sound() -> None:
         ("quel document parle de la caution", "caution"),
         ("cherche dans mes fichiers le loyer", "loyer"),
         ("ina fichier fih lkra", "lkra"),
+        ("I'm looking for my rent contract", "rent contract"),
+        ("kan9elleb 3la lcontrat dyali", "lcontrat"),
     ],
 )
 def test_what_to_look_for_in_the_files(said: str, text: str) -> None:
     (goal,) = grammar.read(said).goals
     assert (goal.verb, goal.text) == (Verb.FIND, text)
+
+
+@pytest.mark.parametrize("said", ["I'm home", "I am home", "ana f YouTube", "je suis sur YouTube"])
+def test_saying_where_one_is_opens_nothing(said: str) -> None:
+    assert grammar.read(said).goals == ()
 
 
 @pytest.mark.parametrize(

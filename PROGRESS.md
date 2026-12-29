@@ -192,7 +192,7 @@ All five were taken on 27 December, each with the default of the plan.
 | 0. See the truth | A flight recorder of the voice, `nexus report` and its card in Diagnostics, a description of the hardware, the eleven tests of what 0.3 gets wrong. No behaviour is changed | **Done in 0.3.1.** Its trial on the laptop was not run: the work went on, and the trial moved to 0.4 | `test_recorder.py`, `test_assistant.py`, `test_diagnostics.py`, `e2e/journeys.spec.ts`; the eleven tests are marked as known failures |
 | 1. Stop the misbehaviour | See below | **Done in 0.4.0, in the pretend room. Not yet measured on the laptop** | The eleven tests pass. `test_assistant.py`, `test_instance.py`, the Rust tests of the shell |
 | 2. The brain | See below | **Done in 0.5.0, measured with real models on a small Linux machine. Not yet on the laptop** | 47 tasks with a check each: 47 of 47 with Qwen 3.5 4B, 13 of the 13 everyday requests of the audit. `test_agent.py`, `test_general_tools.py`, `test_commands.py`, `test_web.py`, `test_evals.py` |
-| 3. The voice | Its own voice taken out of the microphone, a wake word measured on real recordings, hearing for Darija, answers that start while they are still being made | **Most of it done, in 0.7.0**: a second look at a call that is not certain, claps, “Fi9 Jarvis”, “turn off”, answers said while they are written, Darija by ear. Open: its own voice in the microphone, and whose voice it is | `test_assistant.py`, `test_detectors.py`, `test_room.py`. The proof is an eight-hour day on the laptop |
+| 3. The voice | Its own voice taken out of the microphone, a wake word measured on real recordings, hearing for Darija, answers that start while they are still being made | **Most of it done, in 0.7.0**: a second look at a call that is not certain, claps, “Fi9 Jarvis”, “turn off”, answers said while they are written, Darija by ear. **The rest is done with 0.9, in simulated rooms**: its own voice out of the microphone, and whose voice it is | `test_assistant.py`, `test_detectors.py`, `test_room.py`. The proof is an eight-hour day on the laptop |
 | 4. Simple | See below | **Done in 0.6.0, in the tests and the journeys. Not yet tried by a person on Windows** | `e2e/journeys.spec.ts` (first run, settings), `test_database.py`, `test_api.py`, `test_memory.py`. The three minutes from installing to the first spoken task were not timed: that needs the laptop |
 | 5. Finish | Documents that tell the truth about the new design, old tests removed or rewritten, a release | **Done for phases 1, 2 and 4: releases 0.4.0, 0.5.0 and 0.6.0, and new pictures in the README.** Phase 3 (the voice) is open and needs recordings from the laptop | CI on Windows and Linux, with the installer put over a used 0.6.0 and over 0.1.0 |
 
@@ -601,6 +601,9 @@ Built after 0.8.0 was out. **Done** means shown by a test or a run; what nobody 
 | What | State | Shown by |
 | :-- | :-- | :-- |
 | Speaking stops it, with its name or without, and it goes on when that was for somebody else | Done, in simulated rooms and on recordings of real devices. With its own voice half as loud in the microphone and the person as loud as that, its name stops it 48 times in 48, “stop” 48, “safi” 48 and “7bess” 46 within 0.6 s, and forty minutes of its own voice never did. **On a real laptop: not tried** | `test_echo.py`, `test_assistant.py`, `test_room.py`, [the numbers](scripts/wake/README.md) |
+| “Hey Jarvis”, “Wake up Jarvis”, “Fi9 Jarvis” | Taught anew. With a French and with an Arabic accent, “Hey Jarvis” is heard 94 and 96 times in a hundred in a quiet room and 77 and 82 in a noisy one, “Wake up Jarvis” 100 and 99, 87 and 88, “Fi9 Jarvis” 99 and 93, 88 and 77. In 80.7 hours of people, music and television it woke by mistake 3 times. Before, on the same recordings, 163 times. All voices that call are synthetic, and **no person in a real room has tried it** | [`scripts/wake/README.md`](scripts/wake/README.md), `test_assistant.py`, `test_room.py` |
+| “Learn my voice”: three sentences read aloud | Done, in simulated rooms. Offered once, kept only on the computer, never a permission | `test_owner.py`, `test_assistant.py`, `lesson.test.tsx` |
+| Its own words, when they hold a number | Done: “It is twelve”, heard while it said “It is 12:44”, was taken for somebody else, and it fell silent. Found on Windows with the whole program and a sound card that plays into its own microphone | `test_assistant.py` |
 | Five voices to choose from: George, two men, two women | Done. An older choice goes on as the nearest of the five | `test_voice.py`, `test_database.py` |
 | The phone switches the computer off, restarts it, puts it to sleep, locks it | Done, a right of its own for each phone, asked once more there. No test switched a real computer off | `test_phone_orders.py`, `e2e/journeys.spec.ts` |
 | Files between the phone and the computer | Done, up to 200 MB. Sent and fetched byte for byte on the installed program on Windows by .NET, and by a browser of the size of an iPhone | `test_phone_parcels.py`, `check-phone.ps1`, `e2e/journeys.spec.ts` |
@@ -610,6 +613,16 @@ Built after 0.8.0 was out. **Done** means shown by a test or a run; what nobody 
 | “Will it rain tomorrow?” | Done with canned answers of the service. The first city asked for is kept | `test_day.py`, `test_today.py` |
 | “Give me my briefing” | Done: the weather, what is planned, new mail, then the computer and the projects. Only when somebody asks | `test_day.py`, `test_automations.py` |
 | “And tomorrow?”, “read the first one” | Done, after a question about the day, by the rules and at once | `test_today.py`, `test_day.py` |
+| “Remind me tomorrow at 8:30 to call Youssef”, “wake me up at 7”, “an hour before the exam”, “what are my reminders?” | Done, by the rules and at once, in the three languages. Before, only “in 20 minutes” was understood, « ce soir à 20h » became a reminder in twenty hours, and nothing took one back in words | `test_later.py`, `test_day.py` |
+| “Open Spotify tomorrow at 8”, “pause the music in 20 minutes”, “shut down the computer at 23:00” | Done. Before, the first opened it at once, the second set the volume to 20, and « à 23h » was 23 hours | `test_later.py`, `test_automations.py` |
+| “Good morning, what's the weather?”, « السلام عليكم، حل كروم » | Done. A greeting before a request hid the request, or sent it to the model | `test_today.py`, `test_natural.py` |
+| “I have to call Youssef tomorrow at 8:30, don't let me forget”, “I have an exam on Friday at 9, don't let me forget” | Done, by the rules. To the first the model that comes with NEXUS had said “I have scheduled a reminder”, and nothing was scheduled. What is planned is told half an hour before | `test_later.py` |
+| E-mails and the calendar in three languages, with the model that comes with NEXUS | Fourteen requests such as « جاوبو قول ليه… » and “chno talbat mni Sara?”, with the real model and a pretend mailbox: twelve did what was asked, in 7 to 17 seconds each on two processor cores. The two others were put right after that and worked in the next run: whose “you” it is in an e-mail, and what to answer when the user has not said it, which is asked now. It writes in the language of whoever gets it, and an address that nobody has named goes nowhere | `test_day.py`, `application/first_step.py` |
+| “What's 17% of 2350?”, “and of 3000?”, “how many days until 14 March?” | Done, worked out by the rules in the three languages. The model had said 409.5 and, for 75 days, 36 | `test_reckoning.py` |
+| “What's in it now?”, “rename the invoice”, “what did I spend the most on, in my budget?” | Done with the real model: it is told which folder “it” is and where the file is that is named. Before, it asked which folder, made up a path, and read the memory of the computer | `test_at_hand.py`, `application/at_hand.py` |
+| “Cancel that”, “no, put it back”, « annule » right after something was done | Done: it is taken back, and nothing older is touched in its place. « Annule » was answered with “nothing was done”, a moment after a file had been deleted | `test_plans.py` |
+| “Go back”, “open a new tab”, « actualise la page », `dir liya dossier smito…` | Done, by the rules | `test_control.py`, `test_language.py` |
+| The desktop of whoever has OneDrive | Done: Windows is asked where the desktop, the documents and the other usual folders are. Before, a file for the desktop could go to a folder that nobody sees. Shown with a pretend OneDrive; **no computer with a real one has tried it** | `test_places.py` |
 | What answers a question of NEXUS needs no name | Done. A name alone, said after a model asked something, is the answer to it and opens nothing | `test_assistant.py`, `test_agent.py` |
 | “Close the door”, “the battery of my phone is dead” | No order any more. Of 71 sentences that people say to each other about doors, photos and phones, 17 were taken for orders while NEXUS listened on without a model, and 26 with one. Now 3 and 14: what is left asks something, or is about the computer | `test_request.py` |
 
@@ -636,14 +649,13 @@ To measure the model itself on the laptop, from the source: `cd backend`, then
 
 1. What the trial on a real computer shows.
 2. Power, voice and files from the phone (0.9). [Phone Link](docs/PHONE_LINK.md) has the plan.
-3. Its own voice taken out of the microphone, so that plain speech stops it, and whose voice it is. Work on it goes on in a
-   branch of its own.
+3. Its own voice taken out of the microphone, so that plain speech stops it, and whose voice it is. Both are
+   done with 0.9, in simulated rooms.
 4. E-mail, calendar and a spoken briefing, only when somebody asks for them.
 5. Orders that repeat (“every night, zip my documents”) made by the model. The rules know them for plain orders only.
 6. The model at work in other programs, one checked step at a time.
 
-[The trial of the voice](docs/TRIAL.md) from 0.4 is still to be run: half an hour of ordinary use and five
-minutes of a script.
+[The trial of the voice](docs/TRIAL.md) is still to be run by a person. It is one page now.
 
 ## Known limits
 
@@ -657,9 +669,9 @@ minutes of a script.
 - **The switches of Windows were never turned for real** by a test: dark mode, wallpaper, brightness, radios, power, recycle bin.
 - **Whether Spotify opens on its own search was not seen.** The address `spotify:search:…` is widely used, but no page of Spotify was found that promises it.
 - **For a third of a second after its last word NEXUS hears nothing,** because the room still holds its voice.
-- **With full access, whoever speaks to NEXUS by its name is obeyed.** It does not know one voice from another. What cannot be undone is still asked.
+- **With full access, whoever speaks to NEXUS by its name is obeyed.** It may know the voice it belongs to, and is surer of a call in it. That is never a permission: a voice can be recorded. What cannot be undone is still asked.
 - **A command line is read, not caged.** With full access, a line that hides what it does runs as the user. See [Security](docs/SECURITY.md).
-- **The wake phrases were measured with synthetic voices.** French and Arabic accents and noisy rooms are heard less well. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).
+- **The wake phrases were taught and measured with synthetic voices.** A call that the detector is not certain of is read first and wakes NEXUS a second later, or three and a half when the hearing had left the memory. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).
 - **Using other applications works on Windows only.** Everything else also runs on Linux. macOS is untested.
 - **The built-in models are small.** They carry out most everyday tasks and fail some. What each got right is in the table of 0.7. A service does better and sends what it reads off the computer.
 - **A small model answers Darija in French,** because its Darija is not good enough to be read. A service answers in Darija.

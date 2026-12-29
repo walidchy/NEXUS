@@ -106,7 +106,7 @@ async def test_a_song_is_found_and_played_at_once(here: Desk, said: str, song: s
         ("7el YouTube w sir l github", ["YouTube", "GitHub"]),
         ("ouvre YouTube et mets le son plus fort", ["YouTube", "change"]),
         ("7el YouTube w khdem l-backend", ["YouTube", "?"]),
-        ("7el YouTube w ch3el l-WiFi", ["YouTube", "?"]),
+        ("7el YouTube w ch3el l-WiFi", ["YouTube", "wifi on"]),
         ("open YouTube and show me how to cook rice", ["YouTube", "?"]),
     ],
 )
@@ -153,7 +153,7 @@ async def test_a_song_that_was_not_found_leaves_the_page_that_looks_for_it(here:
 async def test_music_on_a_place_is_no_order_to_turn_the_sound_on(here: Desk) -> None:
     await here.ask("play some music by Daft Punk on Spotify")
     assert here.host.opened == ["spotify:search:Daft%20Punk"]
-    await here.ask("turn the music on")
+    await here.ask("turn the sound on")
     assert here.host.media == ["unmute"]
 
 

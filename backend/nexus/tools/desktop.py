@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+import threading
 from collections.abc import Callable
 from typing import Any, ClassVar, Literal
 
@@ -11,19 +12,19 @@ from nexus.domain.language.text import fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hands import Control, HandsError, Window
-from nexus.infrastructure.hands.base import CLICKABLE, WRITABLE, find_control
+from nexus.infrastructure.hands.base import CLICKABLE, UNWANTED, WRITABLE, find_control
 from nexus.security.policy import Scope
 from nexus.security.redaction import holds_secret
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 
 # A click on one of these sends, spends, deletes or installs. It is confirmed every single time.
-_FINAL = re.compile(
+FINAL = re.compile(
     r"\b(send|submit|post|publish|share|pay|buy|purchase|order|checkout|donate|transfer|delete|remove|erase|discard|format|uninstall|"
     r"install|allow|accept|agree|confirm|sign|unsubscribe|envoyer|publier|partager|payer|acheter|commander|valider|virement|supprimer|"
-    r"effacer|desinstaller|installer|autoriser|accepter|confirmer|signer)\b"
+    r"effacer|desinstaller|installer|autoriser|accepter|confirmer|signer)\b|ارسال|نشر|حذف|مسح|تثبيت|تاكيد"
 )
 # Applications that hold passwords or decide about security are never operated.
-_GUARDED = frozenset(
+GUARDED = frozenset(
     [
         "keepass",
         "keepassxc",
@@ -49,6 +50,39 @@ _GUARDED = frozenset(
 )
 
 
+async def do[T](box: Toolbox, work: Callable[[], T]) -> T:
+    """Run in one worker thread, and let go as soon as the user takes the mouse, presses Escape or stops NEXUS."""
+    unwanted = threading.Event()
+    UNWANTED.set(unwanted)
+    before = box.hands.pointer()
+    await asyncio.sleep(0.35 * box.hands.pace)  # time to see the marked control and to object
+    after = box.hands.pointer()
+    if abs(after[0] - before[0]) + abs(after[1] - before[1]) > 24 or box.hands.interrupted():
+        raise ToolError("You took over, so NEXUS let go.")
+    try:
+        return await asyncio.to_thread(work)
+    except HandsError as error:
+        raise ToolError(str(error)) from error
+    except asyncio.CancelledError:
+        # The thread goes on by itself. It looks at this between two letters.
+        unwanted.set()
+        raise
+
+
+def mark(box: Toolbox, control: Control) -> None:
+    """The overlay draws a ring around what is about to be used."""
+    box.bus.publish(
+        "desktop.target",
+        {
+            "label": control.name,
+            "left": control.left,
+            "top": control.top,
+            "width": control.width,
+            "height": control.height,
+        },
+    )
+
+
 class WindowParams(Params):
     window: int
     app: str
@@ -63,38 +97,12 @@ class _DesktopTool[P: WindowParams](Tool[P]):
         forbidden = None
         if not box.settings.current.desktop_control:
             forbidden = "Operating other applications is off. Turn it on in Settings"
-        elif params.app.casefold() in _GUARDED:
+        elif params.app.casefold() in GUARDED:
             forbidden = "NEXUS does not operate terminals, password managers or security windows"
         return Scope(
             key=f"app:{params.app.casefold()}",
             label=f"{params.app} · {params.title}"[:160],
             forbidden=forbidden,
-        )
-
-    async def _do[T](self, box: Toolbox, work: Callable[[], T]) -> T:
-        """Run in one worker thread, and let go as soon as the user takes the mouse or presses Escape."""
-        before = box.hands.pointer()
-        await asyncio.sleep(0.35)  # time to see the marked control and to object
-        after = box.hands.pointer()
-        if abs(after[0] - before[0]) + abs(after[1] - before[1]) > 24 or box.hands.interrupted():
-            raise ToolError("You took over, so NEXUS let go.")
-        try:
-            return await asyncio.to_thread(work)
-        except HandsError as error:
-            raise ToolError(str(error)) from error
-
-    @staticmethod
-    def _mark(box: Toolbox, control: Control) -> None:
-        """The overlay draws a ring around what is about to be used."""
-        box.bus.publish(
-            "desktop.target",
-            {
-                "label": control.name,
-                "left": control.left,
-                "top": control.top,
-                "width": control.width,
-                "height": control.height,
-            },
         )
 
     async def _find(self, box: Toolbox, params: WindowParams, name: str, roles: frozenset[str]) -> Control:
@@ -103,7 +111,7 @@ class _DesktopTool[P: WindowParams](Tool[P]):
             control = find_control(controls, name, roles)
         except HandsError as error:
             raise ToolError(str(error)) from error
-        self._mark(box, control)
+        mark(box, control)
         return control
 
 
@@ -120,19 +128,19 @@ class DesktopClick(_DesktopTool[ClickParams]):
         return say(self.name, language, name=params.name, app=params.app)
 
     def risk_of(self, params: ClickParams) -> Risk:
-        return Risk.DESTRUCTIVE if _FINAL.search(fold(params.name)) else Risk.SENSITIVE
+        return Risk.DESTRUCTIVE if FINAL.search(fold(params.name)) else Risk.SENSITIVE
 
     async def run(self, params: ClickParams, box: Toolbox) -> Outcome:
         control = await self._find(box, params, params.name, CLICKABLE)
         # The name on the screen decides, not the one that was said: "OK" may turn out to be "OK, delete".
-        if _FINAL.search(fold(control.name)) and self.risk_of(params) is not Risk.DESTRUCTIVE:
+        if FINAL.search(fold(control.name)) and self.risk_of(params) is not Risk.DESTRUCTIVE:
             raise ToolError(f"This is “{control.name}”. Ask for it by its full name, so you can confirm it.")
 
         def press() -> None:
             fresh = find_control(box.hands.controls(params.window), params.name, CLICKABLE)
             box.hands.press(params.window, fresh)
 
-        await self._do(box, press)
+        await do(box, press)
         return Outcome(
             summary=f"Pressed “{control.name}”",
             facts=[Fact(key="fact.clicked", values={"name": control.name})],
@@ -166,7 +174,7 @@ class DesktopType(_DesktopTool[TypeParams]):
                 raise HandsError("There is a password field here. NEXUS does not type on this page.")
             box.hands.write(params.window, params.text, field)
 
-        await self._do(box, write)
+        await do(box, write)
         return Outcome(
             summary=f"Typed {len(params.text)} characters",
             facts=[Fact(key="fact.typed")],
@@ -189,7 +197,7 @@ class DesktopPress(_DesktopTool[PressParams]):
     async def run(self, params: PressParams, box: Toolbox) -> Outcome:
         if params.keys not in SHORTCUTS:
             raise ToolError("This shortcut is not on the list of allowed ones.")
-        await self._do(box, lambda: box.hands.keys(params.window, params.keys))
+        await do(box, lambda: box.hands.keys(params.window, params.keys))
         return Outcome(summary=f"Pressed {params.keys}", facts=[Fact(key="fact.typed")])
 
 
@@ -207,7 +215,7 @@ class DesktopScroll(_DesktopTool[ScrollParams]):
         return say(self.name, language, app=params.app)
 
     async def run(self, params: ScrollParams, box: Toolbox) -> Outcome:
-        await self._do(box, lambda: box.hands.scroll(params.window, max(-10, min(10, params.amount))))
+        await do(box, lambda: box.hands.scroll(params.window, max(-10, min(10, params.amount))))
         return Outcome(summary="Scrolled")
 
 
@@ -225,34 +233,42 @@ class DesktopWindow(_DesktopTool[MotionParams]):
         return say(f"desktop.{params.motion}", language, app=params.app)
 
     async def run(self, params: MotionParams, box: Toolbox) -> Outcome:
-        await self._do(box, lambda: box.hands.show(params.window, params.motion))
+        await do(box, lambda: box.hands.show(params.window, params.motion))
         return Outcome(
             summary=f"{params.app}: {params.motion}",
             facts=[Fact(key="fact.opened", values={"name": params.app})] if params.motion == "focus" else [],
         )
 
 
-class DesktopClose(_DesktopTool[WindowParams]):
+class CloseWindowParams(WindowParams):
+    tab: bool = False
+
+
+class DesktopClose(_DesktopTool[CloseWindowParams]):
     name = "desktop.close"
-    summary = "Close a window the way its own button does. The application may still ask to save."
-    params = WindowParams
+    summary = (
+        "Close a window the way its own button does, or only the tab in front. The application may still ask to save."
+    )
+    params = CloseWindowParams
 
-    def title(self, params: WindowParams, box: Toolbox, language: Language) -> str:
-        return say(self.name, language, app=params.app)
+    def title(self, params: CloseWindowParams, box: Toolbox, language: Language) -> str:
+        return say("desktop.close_tab" if params.tab else self.name, language, app=params.app)
 
-    async def run(self, params: WindowParams, box: Toolbox) -> Outcome:
-        await self._do(box, lambda: box.hands.close(params.window))
+    async def run(self, params: CloseWindowParams, box: Toolbox) -> Outcome:
+        if params.tab:
+            await do(box, lambda: box.hands.keys(params.window, "ctrl+w"))
+            return Outcome(summary=f"Closed the tab in front in {params.app}")
+        await do(box, lambda: box.hands.close(params.window))
         return Outcome(summary=f"Asked {params.app} to close")
 
-    async def verify(self, params: WindowParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
+    async def verify(self, params: CloseWindowParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
         await asyncio.sleep(0.6)
         left: list[Window] = await asyncio.to_thread(box.hands.windows)
-        gone = all(window.id != params.window for window in left)
+        # Another tab gives the window another title.
+        gone = all(window.id != params.window or (params.tab and window.title != params.title) for window in left)
+        what = "The tab" if params.tab else "The window"
         return [
-            Evidence(
-                ok=True,
-                label="The window is closed" if gone else "The application is asking you something first",
-            )
+            Evidence(ok=True, label=f"{what} is closed" if gone else "The application is asking you something first")
         ]
 
 

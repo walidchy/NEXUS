@@ -253,6 +253,24 @@ async def test_undo_in_words(nexus: Nexus, drive, home: Path) -> None:
     assert reply.message["text"].startswith("Undone.")
 
 
+@pytest.mark.parametrize("said", ["cancel that", "annule", "no, put it back", "رجعو كيف كان", "annuli"])
+async def test_what_was_just_done_is_taken_back(nexus: Nexus, drive, home: Path, said: str) -> None:
+    """“Nothing was done” was the answer to « annule », a moment after a file had been deleted."""
+    plan = await drive("create a folder called Reports in documents")
+    reply = await nexus.operator.submit(said, plan.conversation)
+    assert not (home / "Documents" / "Reports").exists(), reply.message["text"]
+
+
+async def test_what_is_in_the_bin_is_said_to_be_there(nexus: Nexus, drive, home: Path) -> None:
+    await drive("create a folder called Reports in documents")
+    (home / "Documents" / "Reports" / "a.txt").write_text("a")
+    plan = await drive("delete ~/Documents/Reports/a.txt", choice="once")
+    reply = await nexus.operator.submit("undo that", plan.conversation)
+    assert "recycle bin" in reply.message["text"]
+    assert (home / "Documents" / "Reports").is_dir(), "nothing older is undone in its place"
+    assert "Nothing was done" in (await nexus.operator.submit("never mind", plan.conversation)).message["text"]
+
+
 async def test_repeat_and_review(nexus: Nexus, drive, host) -> None:
     await drive("open Spotify", choice="always")
     await nexus.operator.submit("do it again")
