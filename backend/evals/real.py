@@ -12,8 +12,8 @@ from pathlib import Path
 import psutil
 
 from evals.task import Task
-from evals.windows import NOTE, bread_and_eggs, things
-from evals.world import World
+from evals.windows import NOTE, SHOPPING, bread_and_eggs, things
+from evals.world import OLD_DRAFT, World
 from nexus.infrastructure.hosts import Application, Host, current_host
 
 # Where Windows keeps things for whoever is signed in, before a task or a test names another folder.
@@ -66,15 +66,28 @@ def _open_a_note(home: Path) -> None:
         os.startfile(note)  # type: ignore[attr-defined]  # noqa: S606
 
 
+def _write_a_list(home: Path) -> None:
+    (home / "Desktop" / "shopping list.txt").write_text(SHOPPING, encoding="utf-8")
+
+
 def _list_on_the_desktop(world: World) -> bool:
     """One new file with some things in it, and Notepad itself shows it under this name."""
-    new = [file for file in (world.home / "Desktop").glob("*.txt") if file.name != "old-draft.txt"]
+    old = (OLD_DRAFT, SHOPPING)
+    texts = {file: file.read_text(encoding="utf-8-sig") for file in (world.home / "Desktop").glob("*.txt")}
+    new = [file for file, text in texts.items() if text not in old]
     titles = [window.title.casefold() for window in world.nexus.box.hands.windows()]
     return (
         len(new) == 1
-        and len(things(new[0].read_text(encoding="utf-8-sig"))) >= 3
+        and len(things(texts[new[0]])) >= 3
         and any(new[0].stem.casefold() in title and "notepad" in title for title in titles)
     )
+
+
+def _a_second_list(world: World) -> bool:
+    """The first one is as it was, and the answer has the name of the new one."""
+    first = (world.home / "Desktop" / "shopping list.txt").read_text(encoding="utf-8-sig")
+    second = world.home / "Desktop" / "shopping list (2).txt"
+    return first == SHOPPING and _list_on_the_desktop(world) and (not second.exists() or "(2)" in world.reply)
 
 
 REAL: tuple[Task, ...] = (
@@ -91,6 +104,22 @@ REAL: tuple[Task, ...] = (
             [("window.write", {"field": 1, "lines": ["Shopping list", "- milk", "- eggs, é à ç", "- خبز"]})],
             [("window.save", {"file": "Desktop/shopping list.txt"})],
             "The shopping list is on your desktop, as shopping list.txt.",
+        ),
+    ),
+    Task(
+        "a-second-list-in-the-real-notepad",
+        "Open Notepad, write a shopping list, and save it on my desktop",
+        "real",
+        _a_second_list,
+        before=_write_a_list,
+        approve=True,
+        real=True,
+        solution=(
+            [("app.open", {"app": "Notepad"})],
+            [("window.read", {"app": "Notepad"})],
+            [("window.write", {"field": 1, "lines": ["Shopping list", "- milk", "- eggs", "- rice"]})],
+            [("window.save", {"file": "Desktop/shopping list.txt"})],
+            "It is on your desktop, as shopping list (2).txt.",
         ),
     ),
     Task(
