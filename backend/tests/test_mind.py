@@ -11,6 +11,7 @@ from nexus.domain.plan import PlanState
 from nexus.infrastructure.downloads import PACKS, PARTS
 from nexus.providers.base import Call, Declined, ModelError, Offer, TooLong, Turn, as_messages
 from nexus.providers.claude import Claude, in_words
+from nexus.providers.line import PAUSES
 from nexus.providers.ollama import Ollama
 from nexus.providers.openai import OpenAICompatible
 from nexus.tools.base import lean
@@ -603,8 +604,10 @@ async def test_what_claude_refuses_is_told_with_its_own_reason(
     status: int, kind: str, message: str, headers: dict[str, str], why: str
 ) -> None:
     body = {"type": "error", "error": {"type": kind, "message": message}, "request_id": "req_1"}
+    # One that is busy for a moment is asked again (`test_line.py`), and says the same each time here.
+    answers = [httpx.Response(status, json=body, headers=headers) for _ in range(1 + len(PAUSES))]
     with pytest.raises(ModelError) as caught:
-        await spoken_by(Anthropic(httpx.Response(status, json=body, headers=headers)).model(), SO_FAR[:2])
+        await spoken_by(Anthropic(*answers).model(), SO_FAR[:2])
     assert caught.value.why == why and message in str(caught.value) and str(caught.value).startswith("Claude ")
 
 
@@ -746,8 +749,8 @@ async def test_a_note_that_is_refused_when_it_comes_back_stays_behind() -> None:
             return httpx.Response(400, json={"error": {"message": "reasoning_content is not allowed in the input"}})
         return httpx.Response(200, text="".join(parts))
 
-    line = httpx.AsyncClient(transport=httpx.MockTransport(handle))
-    model = OpenAICompatible("https://gen.example.com/v1", "forgetful", "k", client=line)
+    there = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    model = OpenAICompatible("https://gen.example.com/v1", "forgetful", "k", client=there)
     first = [piece async for piece in model.converse(SO_FAR[:2], OFFERS)]
     [_ async for _ in model.converse(_goes_on(SO_FAR[:2], first, "OK. hello"), OFFERS)]
     assert ["reasoning_content" in str(body["messages"]) for body in seen] == [False, True, False]

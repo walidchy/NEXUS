@@ -3,6 +3,7 @@
 What a model is asked, and what it is never allowed to do by itself, is in `application/agent.py`.
 """
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -26,6 +27,10 @@ log = logging.getLogger(__name__)
 # How long a service that could not answer is left alone. An empty purse is not filled in a minute, and the line of a
 # service that is too busy is.
 _LONG, _SHORT = 3600.0, 60.0
+# When it is looked whether a line that was lost is back: it is used again at once, and not at the end of the minute.
+_LOOKS = (2.0, 3.0, 5.0, 10.0, 15.0, 20.0)
+# Who has heard that Claude cannot be reached need not hear it again at the next hole in the line.
+_TOLD_FOR = 1800.0
 # Two times nothing but whether an answer comes back, from a model that is given a tool as it will be later. Some
 # answer in this format and use tools only in another.
 _A_WORD: list[Turn] = [{"role": "user", "content": "Answer with one word: ready."}]
@@ -64,6 +69,12 @@ class Mind:
         self.model = model
         self._spare, self._spare_pack = spare, ""
         self._rest: Rest | None = None
+        # When the user was last told about each reason, and how often in a row the line was lost.
+        self._told_at: dict[Why, float] = {}
+        self._lost = 0
+        self._looking: asyncio.Task[None] | None = None
+        # Called when the chosen service can be asked again.
+        self.is_back: Callable[[], None] = lambda: None
         self._chosen: tuple[object, ...] = ()
         if model is None:
             self._sort_the_old_key()
@@ -273,14 +284,45 @@ class Mind:
         """The chosen service could not answer. It is left alone for a while, and not asked again at every request."""
         if self.model is None or (self.model.private and self.spare is None):
             return
-        told = self._rest is not None and self._rest.told and self._rest.why == error.why
+        same = self._rest is not None and self._rest.told and self._rest.why == error.why
+        told = same or self._clock() - self._told_at.get(error.why, float("-inf")) < _TOLD_FOR
         wait = _LONG if error.why in {"credit", "key"} else _SHORT
         self._rest = Rest(error.why, str(error), self._clock() + wait, told)
         log.info("The chosen model rests for %.0f seconds: %s", wait, error.why)
+        self._lost = self._lost + 1 if error.why == "offline" else 0
+        # Where the line seems to be back every time and nothing comes through, it is left alone for the whole minute.
+        if 0 < self._lost <= 2:
+            self._stop_looking()
+            self._looking = asyncio.get_running_loop().create_task(self._look_out(self.model, self._rest))
+
+    async def _look_out(self, model: LanguageModel, rest: Rest) -> None:
+        """Wait for the line to come back."""
+        for pause in _LOOKS:
+            if (reached := await model.reach()) is None:
+                return
+            if self._rest is not rest or self.model is not model:
+                return
+            if reached:
+                self._rest = None
+                self.is_back()
+                return
+            await asyncio.sleep(pause)
+
+    def _stop_looking(self) -> None:
+        looking, self._looking = self._looking, None
+        if looking:
+            looking.cancel()
+
+    def tell(self, rest: Rest) -> bool:
+        """Whether the user is to be told about this now. It counts as told from then on."""
+        if rest.told:
+            return False
+        rest.told, self._told_at[rest.why] = True, self._clock()
+        return True
 
     def answered(self) -> bool:
         """The chosen model has answered. Says whether that is news."""
-        before, self._rest = self._rest, None
+        before, self._rest, self._lost = self._rest, None, 0
         return before is not None
 
     @property
@@ -345,6 +387,7 @@ class Mind:
         }
 
     async def close(self) -> None:
+        self._stop_looking()
         if self.model:
             await self.model.close()
         await self._drop_spare()

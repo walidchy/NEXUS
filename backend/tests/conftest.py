@@ -9,6 +9,7 @@ import pytest
 
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import Plan, StepState
+from nexus.providers import line
 from nexus.security import Approval
 from tests.desk import Desk
 from tests.fakes import FakeHands, FakeHost, FakeWeb, ScriptedModel
@@ -35,6 +36,8 @@ def _no_surprises(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("PYTHON_KEYRING_BACKEND", "keyring.backends.fail.Keyring")
     for name in ("NEXUS_HOME", "NEXUS_TOKEN", *(f"NEXUS_{key}_KEY" for key in ("MODEL", "CLAUDE", "OPENAI", "GEMINI"))):
         monkeypatch.delenv(name, raising=False)
+    # A request that was lost is sent again as often as ever, and without the pauses in between.
+    monkeypatch.setattr(line, "PAUSES", (0.0,) * len(line.PAUSES))
 
 
 @pytest.fixture

@@ -151,6 +151,8 @@ class _Task:
     told_twice: set[str] = field(default_factory=set)
     # Whether some of the turn that is being written has been seen or heard.
     shown: bool = False
+    # The line to the service broke in the middle of an answer. That is forgiven once.
+    broke: bool = False
 
     @property
     def turns(self) -> list[Turn]:
@@ -513,6 +515,11 @@ class Agent:
         except ModelError as error:
             if task.model is not self._mind.model:
                 raise
+            if error.why == "offline" and task.shown and not task.broke:
+                # The line broke in the middle of the answer. What was shown and said of it is taken back once.
+                task.broke = True
+                self._take_back(task)
+                return await self._ask(task, last)
             self._mind.gave_up(error)
             self._bus.publish("mind.changed", {})
             if task.shown or not self._stand_in(task):
@@ -529,8 +536,8 @@ class Agent:
         if rest is None or spare is None or chosen is None:
             return False
         task.model = spare
-        if not rest.told:
-            rest.told, language = True, task.plan.language
+        if self._mind.tell(rest):
+            language = task.plan.language
             why = say(f"service.{rest.why}", language, name=chosen.called)
             task.told.notice = f"{why} {say('service.spare', language)}"
             if tell := self._tell.get(task.plan.id):
