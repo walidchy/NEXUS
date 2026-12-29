@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from nexus.domain.language.text import keys
-from nexus.infrastructure.hands import Control, HandsError, Window
+from nexus.infrastructure.hands import Control, HandsError, Window, Worked
 from nexus.security.places import Forbidden
 from nexus.tools.apps import installed
 from nexus.tools.base import Toolbox, ToolError
@@ -53,16 +53,16 @@ class Work:
     next: str = ""
 
     @classmethod
-    def begin(cls, name: str, box: Toolbox, text: Document | None = None) -> "Work":
-        """Find the window of this program, or the one in front, and look at it once it has come to rest. Of Notepad it is
-        the one with this text, when one is meant.
+    def begin(cls, name: str, box: Toolbox, beside: Beside | None = None) -> "Work":
+        """Find the window of this program, or the one in front, and look at it once it has come to rest. Of several it is
+        the one that `beside` knows to be meant.
 
         A program that is starting may show another window first, for a moment, and its own one empty.
         """
         until = time.monotonic() + _COMES * box.hands.pace
         while True:
             try:
-                home = _find(name, box, until, text)
+                home = _find(name, box, until, beside)
                 around = {window.id for window in box.hands.windows() if window.app == home.app}
                 work = cls(home, frozenset(around - {home.id}))
                 work._settle(box)
@@ -174,7 +174,14 @@ def at_work(box: Toolbox) -> Work:
         raise ToolError(
             "Nothing was done, because no window was read yet. Call window_read first: it gives the numbers."
         )
-    task.work = Work.begin(task.beside.program, box, task.beside.document)
+    return enter(task, task.beside.program, box)
+
+
+def enter(task: Task, name: str, box: Toolbox) -> Work:
+    """Begin in the window of this program, and keep it in mind for the request after this one."""
+    task.work = Work.begin(name, box, task.beside)
+    home = task.work.home
+    box.hands.worked_in = Worked(home, called(home, box), task.beside.said)
     return task.work
 
 
@@ -196,17 +203,20 @@ def called(window: Window, box: Toolbox) -> str:
     return next((app.name for app in box.applications if app.file == file), window.app[:1].upper() + window.app[1:])
 
 
-def _find(name: str, box: Toolbox, until: float, text: Document | None = None) -> Window:
+def _find(name: str, box: Toolbox, until: float, beside: Beside | None = None) -> Window:
     """The window that is meant, or the one in front. A program that was opened a moment ago gets the time to show one, and
-    Notepad the time to show this text: until then it goes on showing another."""
+    Notepad the time to show the text that is meant: until then it goes on showing another."""
     if name and (reason := limits.of_window(Window(0, name, name))):
         raise Forbidden(reason)
     files = {app.file.removesuffix(".exe") for app in installed(name, box) if app.file} if name else set()
+    text, last = (beside.document, beside.window) if beside else (None, None)
     while True:
         windows = [window for window in box.hands.windows() if text is None or not _shows_another(window, text)]
         found = next((window for window in windows if window.app.casefold() in files), None) or _by_name(
             name, windows, box
         )
+        if found and last and found.app == last.app:
+            found = next((window for window in windows if window.id == last.id), found)
         if found:
             return found
         if time.monotonic() >= until:

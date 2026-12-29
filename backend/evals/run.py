@@ -110,14 +110,17 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
         problem = ""
         try:
             async with asyncio.timeout(task.seconds):
-                reply = await nexus.operator.submit(task.say)
-                await nexus.operator.wait()
+                conversation = None
+                for said in (*task.earlier, task.say):
+                    reply = await nexus.operator.submit(said, conversation)
+                    conversation = reply.conversation
+                    await nexus.operator.wait()
             world.plan = nexus.operator.finished(str(reply.plan["id"])) if reply.plan else None
-            said = nexus.conversations.messages(reply.conversation)[-1]
-            world.reply = world.plan.reply if world.plan and world.plan.reply else said["text"]
+            answer = nexus.conversations.messages(reply.conversation)[-1]
+            world.reply = world.plan.reply if world.plan and world.plan.reply else answer["text"]
             world.numbers = {
                 key: value
-                for key, value in (said.get("data") or {}).items()
+                for key, value in (answer.get("data") or {}).items()
                 if key in {"rounds", "tools", "first_ms", "took_ms"}
             }
         except TimeoutError:

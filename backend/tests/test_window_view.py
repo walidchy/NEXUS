@@ -10,11 +10,11 @@ from pathlib import Path
 import pytest
 
 from nexus.application.at_hand import at_hand
-from nexus.application.instructions import FIRST, SAY_IT, in_that_language
+from nexus.application.instructions import FIRST, NOW, SAY_IT, in_that_language
 from nexus.bootstrap import Nexus
 from nexus.domain.language.text import fold
 from nexus.domain.language.types import Language
-from nexus.infrastructure.hands import Control, Window
+from nexus.infrastructure.hands import Control, Window, Worked
 from nexus.infrastructure.hosts import Application
 from nexus.providers.base import Turn
 from nexus.tools import desktop
@@ -575,6 +575,21 @@ def test_the_list_of_a_window_is_no_text_for_a_note() -> None:
     assert not view.lists("1. bread\n2. eggs\n3. button for the coat\n10. page 5 of the book")
 
 
+@pytest.mark.parametrize(
+    ("text", "asked", "older"),
+    [
+        ("Shopping list\n- bread\n- salt", "write a shopping list in Notepad", True),
+        ("• Salt\n• Bread", "write a shopping list in Notepad", True),
+        ("Shopping list\n- bread\n- milk", "write a shopping list in Notepad", False),
+        ("Bread\nSalt", "write a list with bread and salt in Notepad", False),
+        ("- bread", "write something in Notepad", False),
+        ("", "write something in Notepad", False),
+    ],
+)
+def test_the_list_of_the_last_time_is_no_new_one(text: str, asked: str, older: bool) -> None:
+    assert texts.is_the_older(text, "Shopping list\r\n- bread\r\n- salt\r\n", asked) is older
+
+
 def test_a_window_that_speaks_of_itself_is_no_text_for_a_note() -> None:
     """Next to two tabs, the model wrote all of this into a note, and said that the line of the user was there."""
     names = [
@@ -925,6 +940,74 @@ def test_no_other_text_is_opened(with_texts: Nexus, hands: FakeHands, asked: str
     beside = Beside(with_texts.box)
     beside({"role": "user", "content": f"{FIRST}\n\n{asked}"})
     assert beside.document is None and beside.program in {"Notepad", "Paper"}
+
+
+NOTEPAD = Window(10, "*Milk - Notepad", "notepad")
+
+
+def follows(nexus: Nexus, *talk: str) -> tuple[Beside, str]:
+    """How the last request of a conversation is read, when a task for the one before it was at work in Notepad."""
+    beside = Beside(nexus.box)
+    for said in talk[:-1]:
+        beside({"role": "user", "content": said})
+    return beside, beside({"role": "user", "content": f"Answer in English, briefly. {FIRST}\n\n{talk[-1]}"})
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "add milk and rice to it",
+        "now add a book for my father",
+        "save it on my desktop as gifts",
+        "what is on the list now?",
+        "ajoute-y du riz",
+        "enregistre-la sur le bureau",
+        "زيد فيها الحليب",
+    ],
+)
+def test_a_request_goes_on_in_the_window_of_the_one_before(with_notepad: Nexus, hands: FakeHands, asked: str) -> None:
+    """The model answered “I have added milk and rice to your shopping list”, and had done nothing."""
+    before = "open Notepad and write a list"
+    hands.open.insert(0, NOTEPAD)
+    hands.worked_in = Worked(NOTEPAD, "Notepad", before)
+    beside, read = follows(with_notepad, before, asked)
+    assert read.startswith(
+        f"Answer in English, briefly. {NOW}\n\n{asked}\n\n[This goes on in the window of Notepad, which"
+    )
+    assert (beside.program, beside.window) == ("Notepad", NOTEPAD)
+    once_more = beside({"role": "user", "content": f"Answer in English, briefly. {NOW}\n\n{asked}"})
+    assert once_more == read, "asked again, after an answer without a tool"
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "add a reminder for tomorrow at 8",
+        "ajoute une réunion demain dans mon agenda",
+        "add dark mode to my site",
+        "save this as notes.md",
+        "what is the capital of Mali?",
+        "quelle est la capitale du Mali ?",
+        "is it going to rain?",
+    ],
+)
+def test_a_request_about_something_else_does_not(with_notepad: Nexus, hands: FakeHands, asked: str) -> None:
+    before = "open Notepad and write a list"
+    hands.open.insert(0, NOTEPAD)
+    hands.worked_in = Worked(NOTEPAD, "Notepad", before)
+    assert follows(with_notepad, before, asked)[1].endswith(f"{FIRST}\n\n{asked}")
+
+
+def test_only_the_request_right_before_counts_and_only_while_its_window_is_there(
+    with_notepad: Nexus, hands: FakeHands
+) -> None:
+    before, asked = "open Notepad and write a list", "add milk to it"
+    hands.worked_in = Worked(NOTEPAD, "Notepad", before)
+    assert follows(with_notepad, before, asked)[0].window is None, "it was closed"
+    hands.open.insert(0, NOTEPAD)
+    assert follows(with_notepad, before, asked)[0].window == NOTEPAD
+    assert follows(with_notepad, before, "what is in my inbox?", asked)[0].window is None
+    assert follows(with_notepad, "Today is Tuesday.", asked)[0].window is None, "another conversation"
 
 
 @pytest.mark.parametrize(
