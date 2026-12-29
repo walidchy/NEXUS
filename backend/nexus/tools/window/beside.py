@@ -91,9 +91,10 @@ class Beside:
             windows = self._box.hands.windows()
         except HandsError:
             return ""
-        for said in filter(None, (keys(asked), keys(self._in_darija))):
+        for text in filter(None, (asked, self._in_darija)):
+            said = keys(text)
             for name, program, is_open in self._programs(windows):
-                if _is_meant(name, said):
+                if _is_meant(name, said, is_open and _written_as_a_name(name, text)):
                     if not any(word[0].isalnum() for word in {*said} - _ONLY_OPENS - {*keys(name)}):
                         return ""  # it is to be opened, and nothing is to be done in it
                     steps = "Begin with window_read." if is_open else "Begin with app_open, then window_read."
@@ -143,7 +144,12 @@ def _as_one(words: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(word.removesuffix("s") if len(word) > 3 else word for word in words)
 
 
-def _is_meant(name: str, said: tuple[str, ...]) -> bool:
+def _written_as_a_name(name: str, asked: str) -> bool:
+    """“Add Sara in Contacts”, with a capital letter in the middle of the sentence, and not “in my Photos folder”."""
+    return name[:1].isupper() and re.search(rf"\w\S* {re.escape(name)}(?!\w| (?:folder|dossier))", asked) is not None
+
+
+def _is_meant(name: str, said: tuple[str, ...], as_a_name: bool = False) -> bool:
     """Whether a request is about the window of this program, and does not only hold a word of its name."""
     words, spoken = _as_one(keys(name)), _as_one(said)
     # In Darija the article is written in front of a name as one word with it: “f lbloc-notes”.
@@ -154,7 +160,8 @@ def _is_meant(name: str, said: tuple[str, ...]) -> bool:
     if around & _PROGRAM or _WINDOW & set(said):
         return True
     before = next((word for word in reversed(said[:at]) if word not in _BETWEEN), "")
-    return before in (_OPENS if " ".join(words) in _EVERYDAY else _IN)
+    everyday = any(words == _as_one((word,)) for word in _EVERYDAY)
+    return before in (_OPENS if everyday and not as_a_name else _IN)
 
 
 __all__ = ["Beside"]

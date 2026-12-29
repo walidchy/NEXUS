@@ -729,6 +729,23 @@ def test_a_request_about_a_program_gets_a_line(with_notepad: Nexus, asked: str, 
 
 
 @pytest.mark.parametrize(
+    ("asked", "told"),
+    [
+        ("mets Karim, 0699887766, de Casablanca dans Contacts", "[Contacts is open on this computer."),
+        ("add Sara in Contacts", "[Contacts is open on this computer."),
+        ("who of my contacts lives in Fes?", ""),
+        ("put this in my Contacts folder", ""),
+        ("Contacts are what I need", ""),
+    ],
+)
+def test_a_word_of_every_day_is_a_name_when_it_is_written_like_one(
+    with_notepad: Nexus, hands: FakeHands, asked: str, told: str
+) -> None:
+    hands.open.insert(0, Window(10, "Contacts", "contacts"))
+    assert line(with_notepad, asked).startswith(told) and bool(line(with_notepad, asked)) is bool(told)
+
+
+@pytest.mark.parametrize(
     "asked",
     [
         "how do I print in Notepad?",
