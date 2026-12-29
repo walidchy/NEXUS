@@ -461,12 +461,33 @@ async def test_the_name_of_a_thing_is_its_first_line_and_the_rest_is_asked_for(a
 
 
 async def test_nothing_is_written_over(at: Desks, home: Path) -> None:
+    """Whoever says the same sentence twice has two lists. The first one stays as it was, and the answer knows the name of
+    the second."""
     (home / "Desktop" / "list.txt").write_text("mine")
     desk = at(Notepad(home))
-    plan, _ = await through(desk, "save it in Notepad", read(), write(1, "milk"), save("Desktop/list.txt"))
-    assert states(plan) == [("window.read", "done"), ("window.write", "done")]
-    assert 'Your next call: window_save(file: "Desktop/list (2).txt")' in desk.model.results()[2]
+    plan, _ = await through(desk, "write milk in Notepad", read(), write(1, "milk"), save("Desktop/list.txt"))
+    assert states(plan) == [("window.read", "done"), ("window.write", "done"), ("window.save", "done")]
+    assert plan.steps[-1].title == "Save it from Notepad as list (2).txt in Desktop"
+    told = desk.model.results()[2]
+    assert f"Saved as {home / 'Desktop' / 'list (2).txt'}." in told
+    assert told.endswith(
+        "say so, and that the file is called “list (2).txt”, because there was one with the other name."
+    )
     assert (home / "Desktop" / "list.txt").read_text() == "mine"
+    assert (home / "Desktop" / "list (2).txt").read_text() == "milk"
+
+
+async def test_the_list_of_the_last_time_is_not_the_one_that_is_saved(at: Desks, home: Path) -> None:
+    """The Notepad of Windows 11 opens with it, and its name is the one that is asked for again."""
+    old = home / "Desktop" / "shopping list.txt"
+    old.write_text("Shopping list\n- salt")
+    desk, request = at(TabbedNotepad(home, old)), "open Notepad, write a shopping list, and save it on my desktop"
+    beside(desk, request)
+    await through(
+        desk, request, read("Notepad"), write(1, "Shopping list", "- milk"), save("Desktop/shopping list.txt")
+    )
+    assert old.read_text() == "Shopping list\n- salt"
+    assert (home / "Desktop" / "shopping list (2).txt").read_text() == "Shopping list\n- milk"
 
 
 async def test_a_name_alone_goes_to_documents(at: Desks, home: Path) -> None:
