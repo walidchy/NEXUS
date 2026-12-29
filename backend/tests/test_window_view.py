@@ -9,9 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from nexus.application.instructions import FIRST, SAY_IT
+from nexus.application.at_hand import at_hand
+from nexus.application.instructions import FIRST, SAY_IT, in_that_language
 from nexus.bootstrap import Nexus
 from nexus.domain.language.text import fold
+from nexus.domain.language.types import Language
 from nexus.infrastructure.hands import Control, Window
 from nexus.infrastructure.hosts import Application
 from nexus.providers.base import Turn
@@ -703,8 +705,8 @@ def test_every_arabic_word_is_written_the_way_names_are_compared() -> None:
 
 
 def line(nexus: Nexus, asked: str) -> str:
-    beside = Beside(nexus.box)
-    return beside({"role": "user", "content": f"Answer in English. {FIRST}\n\n{asked}"}).strip()
+    turn: Turn = {"role": "user", "content": f"Answer in English. {FIRST}\n\n{asked}"}
+    return Beside(nexus.box)(turn).removeprefix(turn["content"]).strip()
 
 
 @pytest.fixture
@@ -792,8 +794,11 @@ def test_the_line_says_once_what_it_says(with_notepad: Nexus, hands: FakeHands) 
     turn: Turn = {"role": "user", "content": f"{FIRST}\n\nopen Notepad and write hello"}
     first = beside(turn)
     hands.open.insert(0, Window(10, "Untitled - Notepad", "notepad"))
-    assert first and beside(turn) == first
-    assert beside({"role": "user", "content": "The task is not done. Put it right."}) == ""
+    assert first != turn["content"] and beside(turn) == first
+    assert (
+        beside({"role": "user", "content": "The task is not done. Put it right."})
+        == "The task is not done. Put it right."
+    )
     assert (beside.asked, beside.program) == ("open Notepad and write hello", "Notepad")
 
 
@@ -808,20 +813,73 @@ def test_the_language_of_the_answer_is_the_one_that_the_model_was_told(with_note
 def test_a_name_that_was_lost_in_french_is_taken_from_what_was_said(with_notepad: Nexus, name: str) -> None:
     beside = Beside(with_notepad.box)
     beside({"role": "user", "content": f"[words]\n\n{SAY_IT}\n\nzid 'jib l khobz' f la note li f {name}"})
-    line = beside(
-        {"role": "user", "content": f"{FIRST}\n\najoute 'prends le pain' dans la note qui est dans les notes"}
-    )
-    assert line.strip() == "[Notepad is a program on this computer. Begin with app_open, then window_read.]"
+    asked = f"{FIRST}\n\najoute 'prends le pain' dans la note qui est dans les notes"
+    line = "[Notepad is a program on this computer. Begin with app_open, then window_read.]"
+    assert beside({"role": "user", "content": asked}) == f"{asked}\n\n{line}"
+
+
+def result(tool: str, content: str) -> Turn:
+    return {"role": "tool", "content": content, "call": {"id": "1", "name": tool, "arguments": {"app": "Notepad"}}}
 
 
 def test_after_the_program_was_opened_its_window_is_read(with_notepad: Nexus) -> None:
-    def result(tool: str, content: str) -> Turn:
-        return {"role": "tool", "content": content, "call": {"id": "1", "name": tool, "arguments": {"app": "Notepad"}}}
-
-    beside = Beside(with_notepad.box)
-    opened = result("app.open", "OK. Opened Notepad. Notepad is open.")
-    assert beside(opened) == "", "nobody has asked for anything in it"
+    beside, opened = Beside(with_notepad.box), "OK. Opened Notepad. Notepad is open."
+    assert beside(result("app.open", opened)) == opened, "nobody has asked for anything in it"
     beside({"role": "user", "content": f"{FIRST}\n\nopen Notepad and write hello"})
-    assert beside(opened) == '\nYour next call: window_read(app: "Notepad")'
-    assert beside(result("app.open", "FAILED: No program is called Notepad.")) == ""
-    assert beside(result("files.read", "OK. hello")) == ""
+    goes_on = f'{opened}\nYour next call: window_read(app: "Notepad")'
+    assert beside(result("app.open", opened)) == goes_on
+    assert beside(result("app.open", f"{opened}\n\n{in_that_language(Language.FRENCH)}")) == goes_on
+    for other in (("app.open", "FAILED: No program is called Notepad."), ("files.read", "OK. hello")):
+        assert beside(result(*other)) == other[1]
+
+
+@pytest.mark.parametrize(
+    ("last", "is_due"),
+    [
+        ("It is written, and not saved yet. Your next call: window_save()", False),
+        ("Take the next step now: window_press(what: a number of this list)", False),
+        ("If all of it is done, say so.", True),
+        ("Answer it from what this window says.", True),
+    ],
+)
+def test_the_language_of_an_answer_is_said_when_one_is_due(with_notepad: Nexus, last: str, is_due: bool) -> None:
+    """With “(Answer in French.)” after the next call, the model answered that the line is in the note. It was not."""
+    told, reminder = f"OK. Read the window.\n{last}", in_that_language(Language.DARIJA)
+    read = Beside(with_notepad.box)(result("window.read", f"{told}\n\n{reminder}"))
+    assert read == (f"{told}\n\n{reminder}" if is_due else told)
+
+
+@pytest.fixture
+def with_texts(with_notepad: Nexus, home: Path) -> Nexus:
+    for name in (
+        "Documents/notes.txt",
+        "Documents/budget 2026.txt",
+        "Documents/budget.csv",
+        "Desktop/shopping list.txt",
+    ):
+        (home / name).write_text("x", encoding="utf-8")
+    return with_notepad
+
+
+def as_read(nexus: Nexus, asked: str) -> str:
+    """The way a request is read with what `at_hand` says about its files."""
+    where = at_hand(nexus.box.places, [], [asked]).line
+    assert '" is in ' in where
+    read = Beside(nexus.box)({"role": "user", "content": f"{FIRST}\n\n{asked}\n\n{where}"})
+    assert read.startswith(f"{FIRST}\n\n{asked}\n\n")
+    return read.partition(asked)[2]
+
+
+@pytest.mark.parametrize(
+    ("asked", "is_told"),
+    [
+        # What is open in a window is there, and what is called a little like it is not meant. Each sent the model to a file.
+        ("add milk to budget 2026.txt in Paper", False),
+        ("ajoute 'prends le pain' dans la note qui est dans mes notes dans cette fenêtre", False),
+        # These are about a file as well.
+        ("add the lines of notes.txt to the text in Paper", True),
+        ("open Notepad and write down what is in my notes", True),
+    ],
+)
+def test_where_a_file_is_leads_away_from_what_is_open(with_texts: Nexus, asked: str, is_told: bool) -> None:
+    assert ('.txt" is in Documents.' in as_read(with_texts, asked)) is is_told

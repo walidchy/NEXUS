@@ -33,8 +33,8 @@ _FORGOTTEN = 30 * 86_400.0  # seconds after which the file of another model is l
 _COUNTED = re.compile(r"(?m)^llamacpp:(\w+) ([\d.e+-]+)$")
 
 
-# What stands beside a turn for this model, from whoever knows something about it that a small model would miss. It is given
-# each request and each result, and says the same about it every time. A task sets its own.
+# How this model is to read a turn, from whoever knows something about it that a small model would miss. It is given each
+# request and each result, and makes the same of it every time. A task sets its own.
 BESIDE: ContextVar[Callable[[Turn], str] | None] = ContextVar("beside", default=None)
 
 
@@ -257,7 +257,4 @@ class LocalModel(LanguageModel):
 
 
 def _with_what_stands_beside(turns: list[Turn], beside: Callable[[Turn], str]) -> list[Turn]:
-    return [
-        {**turn, "content": turn["content"] + beside(turn)} if turn["role"] in {"user", "tool"} else turn
-        for turn in turns
-    ]
+    return [{**turn, "content": beside(turn)} if turn["role"] in {"user", "tool"} else turn for turn in turns]
