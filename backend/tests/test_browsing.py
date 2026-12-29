@@ -21,27 +21,35 @@ CHROME = " - Google Chrome"
 
 
 class Browser(FakeHands):
-    """A window for each list of pages. The first page of a list is the one that is seen."""
+    """A window for each list of pages. The first page of a list is the one that is seen at the beginning."""
 
     def __init__(self, *windows: list[str], app: str = "chrome") -> None:
         super().__init__()
         self.pages, self.app = [list(pages) for pages in windows], app
+        self.seen = [0 for _ in windows]
         self.asks = False
 
     def windows(self) -> list[Window]:
-        return [Window(at, pages[0] + CHROME, self.app) for at, pages in enumerate(self.pages) if pages]
+        shown = [(at, pages[self.seen[at]]) for at, pages in enumerate(self.pages) if pages]
+        return [Window(at, page + CHROME, self.app) for at, page in shown]
 
     def controls(self, window: int) -> list[Control]:
-        return [Control(at, f"{page} - Audio playing", "tab") for at, page in enumerate(self.pages[window])]
-
-    def press(self, window: int, control: Control) -> None:
-        super().press(window, control)
-        self.pages[window].insert(0, self.pages[window].pop(control.id))
+        strip = [
+            Control(at, f"{page} - Audio playing", "tab", left=at * 100, top=0, width=90, height=30)
+            for at, page in enumerate(self.pages[window])
+        ]
+        return [Control(90, "Videos", "tab", left=40, top=400, width=90, height=30), *strip]
 
     def keys(self, window: int, combination: str) -> None:
         super().keys(window, combination)
-        if combination == "ctrl+w" and not self.asks:
-            self.pages[window].pop(0)
+        pages, _, key = self.pages[window], *combination.partition("+")[1:]
+        if key.isdigit():
+            self.seen[window] = int(key) - 1
+        elif key == "tab":
+            self.seen[window] = (self.seen[window] + 1) % len(pages)
+        elif key == "w" and not self.asks:
+            pages.pop(self.seen[window])
+            self.seen[window] = min(self.seen[window], max(len(pages) - 1, 0))
 
 
 def read(said: str) -> list[tuple[str, str | None, str | None]]:
@@ -315,7 +323,14 @@ async def test_a_page_behind_another_one_is_found_by_its_tab(desk: Desk) -> None
     hands = desk.nexus.box.hands = Browser(["Inbox - Gmail", "News", "lofi - YouTube"])
     await desk.ask("سد يوتيوب")
     assert hands.pages == [["Inbox - Gmail", "News"]]
-    assert hands.done == [("press", "lofi - YouTube - Audio playing"), ("focus", "0"), ("keys", "ctrl+w")]
+    assert hands.done == [("focus", "0"), ("keys", "ctrl+3"), ("focus", "0"), ("keys", "ctrl+w")]
+
+
+async def test_the_eleventh_tab_is_reached_as_well(desk: Desk) -> None:
+    others = [f"Page {number}" for number in range(12)]
+    hands = desk.nexus.box.hands = Browser([*others[:10], "lofi - YouTube", *others[10:]])
+    await desk.ask("close YouTube")
+    assert hands.pages == [others]
 
 
 async def test_a_page_that_is_not_open_is_said_to_be_so(desk: Desk) -> None:

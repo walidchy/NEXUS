@@ -170,12 +170,18 @@ class AppClose(Tool[CloseParams]):
 
     @staticmethod
     async def _brought_forward(where: Site, box: Toolbox) -> Window | None:
-        """A site behind the one that a window shows is only seen in the names of its tabs."""
+        """A site behind the one that a window shows is only seen in the names of its tabs. Every browser goes to a tab by its
+        number. Told to select it through the accessibility layer, Edge said yes and did nothing."""
         for window in filter(is_browser, await asyncio.to_thread(box.hands.windows)):
-            for control in await asyncio.to_thread(box.hands.controls, window.id):
-                if control.role != "tab" or site_of(control.name) != where:
-                    continue
-                await asyncio.to_thread(box.hands.press, window.id, control)
+            tabs = [one for one in await asyncio.to_thread(box.hands.controls, window.id) if one.role == "tab"]
+            for tab in (one for one in tabs if site_of(one.name) == where):
+                beside = [one for one in tabs if one.top == tab.top] if len(tabs) > 1 else tabs
+                beside = beside if len(beside) > 1 else [one for one in tabs if one.left == tab.left]
+                number = sorted(beside, key=lambda one: (one.top, one.left)).index(tab) + 1
+                await asyncio.to_thread(box.hands.show, window.id, "focus")
+                await asyncio.to_thread(box.hands.keys, window.id, f"ctrl+{min(number, 8)}")
+                for _ in range(number - 8):
+                    await asyncio.to_thread(box.hands.keys, window.id, "ctrl+tab")
                 until = time.monotonic() + _PATIENCE
                 while time.monotonic() < until:
                     if found := await asyncio.to_thread(_page_of, where, box):
