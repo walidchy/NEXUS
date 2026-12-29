@@ -107,8 +107,9 @@ _LITTLE = frozenset(
 )
 
 
-def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "") -> str:
-    """`program` is what the request calls the program: a word that names nothing in its window."""
+def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "", folder: str = "") -> str:
+    """`program` is what the request calls the program: a word that names nothing in its window. `folder` is where it says
+    that a file goes."""
     if for_a_file(listed):
         return _the_file(listed, home)
     if is_a_question(asked):
@@ -132,6 +133,8 @@ def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "
         step = f"{older}{_of_a_list(asked)}Your next call: {write}"
     elif _A_NEW_PAGE.search(fold(asked)):
         step = 'Your next call: window_press(what: "ctrl+n")'
+    elif _SAVED.search(fold(asked)) and any(control.long for control in listed):
+        step = f"Your next call: {_to_save(folder)}"
     else:
         step = f"Take the next step now{f': {write}, or' if write else ':'} window_press(what: a number of this list)"
     return f"{begin} {_reminded(asked)}{step}"
@@ -147,12 +150,15 @@ def after_writing(listed: list[Control], home: Path, asked: str, folder: str, fi
             return (
                 f"{_reminded(asked)}If something of it is still to be done, do it now. If not, say that it is written."
             )
-        save = f'window_save(file: "{folder}/" and a name for it)' if folder else "window_save()"
-        return f"It is written, and not saved yet. {_reminded(asked)}Your next call: {save}"
+        return f"It is written, and not saved yet. {_reminded(asked)}Your next call: {_to_save(folder)}"
     then = f"window_press(what: {keeps})" if keeps else "window_press with the button that keeps it"
     return (
         f"It is written, and not kept yet. {_reminded(asked)}Write what is still missing of it. When nothing is: {then}"
     )
+
+
+def _to_save(folder: str) -> str:
+    return f'window_save(file: "{folder}/" and a name for it)' if folder else "window_save()"
 
 
 def after_a_name(name: str, listed: list[Control], asked: str) -> str:

@@ -380,7 +380,7 @@ async def test_nothing_is_no_text(at: Desks) -> None:
 # -- something new, and a page that is not empty ------------------------------------------------------
 
 
-def beside(desk: Desk, request: str, manner: str = "") -> None:
+def beside(desk: Desk, request: str, manner: str = "", before: str = "") -> None:
     """The model of this computer is given a line beside a request that names a program. A played one is not, so it is
     looked at here, the moment the task begins."""
     offers = desk.nexus.registry.offers
@@ -388,6 +388,7 @@ def beside(desk: Desk, request: str, manner: str = "") -> None:
     def offered(*given: Any, **more: Any) -> list[dict[str, Any]]:
         found = offers(*given, **more)
         if line := BESIDE.get():
+            line({"role": "user", "content": before})
             line({"role": "user", "content": f"{manner}{FIRST}\n\n{request}"})
         return found
 
@@ -881,3 +882,17 @@ async def test_of_two_windows_the_one_with_the_list_is_read(at: Desks, home: Pat
     beside(desk, request)
     await through(desk, request, write(1, "milk"), save())
     assert (monday.read_text(), listed.read_text()) == ("Monday", "Shopping list\nmilk")
+
+
+async def test_the_next_request_goes_on_in_the_same_window(at: Desks, home: Path) -> None:
+    """Another one of the program has come in front since then, and what is on the page is not somebody else's."""
+    (home / "Documents" / "monday.txt").write_text("Monday")
+    monday, notepad = Notepad(home, home / "Documents" / "monday.txt"), Notepad(home)
+    desk, first, then = at(notepad), "write milk in Notepad", "also write down rice in it, and save it on my desktop"
+    beside(desk, first)
+    await through(desk, first, write(1, "milk"))
+    desk.hands.programs.insert(0, monday)
+    beside(desk, then, before=first)
+    plan, _ = await through(desk, then, read(), write(1, "rice"), save("Desktop/list.txt"))
+    assert [state for _, state in states(plan)] == ["done"] * 3, [step.error for step in plan.steps]
+    assert (home / "Desktop" / "list.txt").read_text() == "milk\nrice" and monday.page.value == "Monday"

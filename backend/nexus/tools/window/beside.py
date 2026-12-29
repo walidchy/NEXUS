@@ -15,8 +15,9 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
-from nexus.application.instructions import FIRST, SAY_IT, in_that_language
+from nexus.application.instructions import FIRST, NOW, SAY_IT, in_that_language
 from nexus.domain.language.known import program_of
+from nexus.domain.language.numbers import with_digits
 from nexus.domain.language.text import find_phrase, fold, keys
 from nexus.domain.language.types import Language
 from nexus.infrastructure.hands import HandsError, Window
@@ -61,6 +62,19 @@ _EVERYDAY = frozenset(
 # “"notes.txt" is in Documents.”, for a request with “note” in it, and where to begin with it. See `at_hand`.
 _WHERE_FILES_ARE = re.compile(r'\n\n\[(?:"[^"\n]+" is in [^"\n]+\. ?)+(?:Begin with files_\w+, path: "[^"\n]+"\.)?\]')
 _A_FILE = re.compile(r'"([^"\n]+)" is in ')
+# A request that goes on with the one before it: “add milk to it”, “save it on my desktop”, « ajoute-y du riz », `zid fiha`.
+_GOES_ON = re.compile(
+    r"\b(?:add|append|insert|put|save|ajoute\w*|rajoute\w*|mets|enregistr\w*|sauvegard\w*|sauvgard\w*|zid\w*)\b|"
+    r"\b(?:in|on|to|into|from|below|under|about) (?:it|there|them)\b|\bdoes it say\b|\bdedans\b|-y\b|\bfiha?\b|"
+    r"\b(?:the|this|that|my|la|le|ma|mon|cette|ce) (?:list|note|text|letter|page|form|liste|texte|lettre|formulaire)\b|"
+    r"زيد|ضيف|سجل|فيها|فيه"
+)
+# And one that goes somewhere else: into the calendar, a project, a file with a name.
+_ELSEWHERE = re.compile(
+    r"\b(?:calend\w+|agenda|remind\w*|rappel\w*|e-?mails?|messages?|whatsapp|alarm\w*|timer|minuteur|proje\w+|sites?|"
+    r"websites?|folders?|dossiers?|files?|fichiers?|repo\w*|git\w*|volume|musi\w+|browser|youtube|memory|memoire)\b|"
+    r"\w\.[a-z]\w{1,3}\b"
+)
 # After these the window of the program comes up. A file is only opened for one that shows it.
 _OPENED_BY = frozenset({"app.open", "files.open"})
 # The last words of each result, and those of a step in a window that is not the last one.
@@ -91,8 +105,11 @@ class Beside:
         self.language = ""
         # The text that is to be changed in it, when one of the user's files is meant.
         self.document: document.Document | None = None
+        # The window of the request before, when this one goes on there.
+        self.window: Window | None = None
         # What was said in Darija. The model is given it in French, and the name of a program may be lost on the way.
         self._in_darija = ""
+        self._before = ""
 
     def __call__(self, turn: Turn) -> str:
         """The words of this turn for a small model. Only the turn that holds a request has the sentence before it."""
@@ -100,15 +117,25 @@ class Beside:
         if turn["role"] == "tool":
             opened = turn.get("call", {}).get("name") in _OPENED_BY and content.startswith("OK")
             return _to_go_on(content, f'window_read(app: "{self.program}")' if opened and self.program else "")
-        manner, begins, asked = content.partition(FIRST)
+        # The second time, after an answer without a tool, it is asked in other words.
+        manner, begins, asked = content.partition(FIRST if FIRST in content else NOW)
         if not begins:
-            self._in_darija = content.partition(SAY_IT)[2] or self._in_darija
+            _, is_darija, said = content.partition(SAY_IT)
+            if is_darija:
+                self._in_darija = said.strip()
+            else:
+                self._before = content
             return content
         if content not in self._read:
             self.asked = asked.strip().split("\n\n")[0]
             self.language = named[1] if (named := _ANSWER_IN.match(manner)) else ""
             self._read[content] = self._as_read(content)
         return self._read[content]
+
+    @property
+    def said(self) -> str:
+        """The request in the words of the user."""
+        return self._in_darija or self.asked
 
     def _as_read(self, content: str) -> str:
         if _HOW.match(self.asked.strip()):
@@ -132,7 +159,24 @@ class Beside:
             if windows and _WINDOW & set(said):
                 about = "[This is about the window of the program in front. Begin with window_read.]"
                 return f"{self._without_files(content, text, windows)}\n\n{about}"
+        if self._goes_on(windows):
+            # “If you know the answer, say it” is no sentence for it: what was said before reads like an answer.
+            content = self._without_files(content, self.asked, windows).replace(FIRST, NOW)
+            about = f"This goes on in the window of {self.program}, which is still open. Begin with window_read."
+            return f"{content}\n\n[{about}{ahead.how_to_write(self.asked)}]"
         return content
+
+    def _goes_on(self, windows: list[Window]) -> bool:
+        """Whether it is about the window of the request before. “Add milk to it” was answered with “I have added milk”,
+        after a look at the file or without one."""
+        last = self._box.hands.worked_in
+        if last is None or not last.asked or not fold(with_digits(self._before)).startswith(fold(last.asked)):
+            return False
+        said = fold(f"{self.asked} {self._in_darija}")
+        if _GOES_ON.search(said) and not _ELSEWHERE.search(said):
+            self.window = next((one for one in windows if (one.id, one.app) == (last.window.id, last.window.app)), None)
+            self.program = last.program if self.window else ""
+        return self.window is not None
 
     def _begins(self, is_open: bool, windows: list[Window]) -> str:
         if self.document and not any(document.shows(window.title, self.document.file) for window in windows):

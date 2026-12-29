@@ -23,6 +23,8 @@ class Task:
     kind: str
     check: Callable[[World], bool]
     language: str = "en"
+    # What was asked for before that, in the same conversation. Its solution begins with these.
+    earlier: tuple[str, ...] = ()
     # What is answered to every question NEXUS asks before a step. No, unless the task says otherwise.
     approve: bool = False
     solution: Turns = ()
