@@ -6,7 +6,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from nexus.domain.language import arabic
+from nexus.domain.language.known import PROGRAMS
 from nexus.domain.language.text import fold, words
+from nexus.domain.language.text import keys as keys_of
 from nexus.domain.language.verbs import bones
 
 Motion = Literal["click", "type", "press", "scroll", "focus", "minimise", "maximise", "close", "read"]
@@ -229,7 +231,11 @@ def read(text: str) -> Order | None:
         if motion == "type":
             quoted = re.match(rf"^[\"“«]\s*(.+?)\s*[\"”»](?:\s+{_INTO}\s+(?P<field>.+))?$", said, re.DOTALL)
             if quoted:
-                return Order(motion="type", text=quoted.group(1), field=_field(quoted.group("field")), exact=True)
+                field = _field(quoted.group("field"))
+                said_of_it = keys_of(field)
+                if len(said_of_it) > 4 or any(said_of_it[: len(name)] == name for name in _PROGRAMS):
+                    return None  # neither a program nor half a sentence is a field of the window in front
+                return Order(motion="type", text=quoted.group(1), field=field, exact=True)
             split = re.match(
                 rf"^(.+?)\s+{_INTO}\s+(?:the |le |la |l')?(.+?(?:box|field|bar|champ|zone|barre)(?: .+)?)$",
                 said,
@@ -264,6 +270,9 @@ def _in_latin(clause: str) -> str:
 
 def _unquote(text: str) -> str:
     return text.strip().strip("\"“”«»'").strip()
+
+
+_PROGRAMS = frozenset(keys_of(name) for program in PROGRAMS for name in (program.name, *program.also))
 
 
 def _field(text: str | None) -> str:

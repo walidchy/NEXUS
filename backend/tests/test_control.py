@@ -5,6 +5,7 @@ import pytest
 
 from nexus.bootstrap import Nexus
 from nexus.domain.language.control import SHORTCUTS, read
+from tests.desk import Desk
 from tests.fakes import FakeHands
 
 
@@ -57,7 +58,12 @@ def test_scrolling(say: str, amount: int) -> None:
 
 
 @pytest.mark.parametrize(
-    "say", ["open Chrome", "close Chrome", "what is a click", "prepare Canzi", "back", "go to the page about cats", ""]
+    "say",
+    [
+        *("open Chrome", "close Chrome", "what is a click", "prepare Canzi", "back", "go to the page about cats", ""),
+        # A program is no field of the window in front.
+        *("écris « Réunion à 14h » dans le bloc-notes", 'type "milk" in Notepad and save it on my desktop'),
+    ],
 )
 def test_other_sentences_are_left_alone(say: str) -> None:
     assert read(say) is None
@@ -93,6 +99,30 @@ async def test_the_stop_key_ends_what_is_being_typed(
     there = len(typed)
     await asyncio.sleep(0.1)
     assert there < 100 and len(typed) <= there + 1
+
+
+@pytest.mark.parametrize(
+    "say",
+    [
+        "In Notepad, write a shopping list and save it on my desktop",
+        "In Notepad, type: meeting at 5 with Karim",
+        "Dans le bloc-notes, écris les jours de la semaine et enregistre-les sur le bureau",
+        "Écris « Réunion à 14h » dans Notepad et enregistre-le",
+    ],
+)
+async def test_what_is_to_be_written_in_a_program_is_for_a_model(desk: Desk, say: str) -> None:
+    """The first of these was answered with “What should I do with In Notepad, write a shopping list …?”"""
+    desk.plays("A model has read it.")
+    _, answer = await desk.ask(say)
+    assert answer == "A model has read it."
+
+
+@pytest.mark.parametrize(
+    ("say", "opened"), [("In Chrome, open YouTube", "youtube"), ("sur le bureau, crée un dossier Travail", "Desktop")]
+)
+async def test_a_place_and_a_plain_order_need_none(desk: Desk, say: str, opened: str) -> None:
+    await desk.ask(say)
+    assert desk.model.asked == [] and any(opened in what for what in desk.host.opened)
 
 
 async def test_without_a_window_to_type_in_it_says_so(nexus: Nexus, hands: FakeHands) -> None:
