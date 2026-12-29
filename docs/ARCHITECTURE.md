@@ -175,7 +175,13 @@ stateDiagram-v2
 
 **Buttons are read, not seen.** Windows describes buttons and fields to screen readers. NEXUS uses the same description, so it finds “Save” by its name without video, and works without a graphics card.
 
-**An automation is a sentence with a time in it.** The rules read it, NEXUS shows or says the steps, and a yes turns it on (`application/automations.py`). There is no editor. The engine runs graphs with conditions, as it did when they were drawn by hand, so those that exist still work.
+**An automation is a sentence with a time in it.** The rules read it, NEXUS shows or says the steps, and a yes turns it on (`application/automations.py`). “Open Spotify tomorrow at 8” is one for a single time, and needs no yes. What moment is meant is read in one place (`domain/language/moment.py`), for reminders, for the calendar, for switching the computer off and for these: a small model counts the minutes until tomorrow at eight wrongly, so it is not asked. There is no editor. The engine runs graphs with conditions, as it did when they were drawn by hand, so those that exist still work.
+
+**What can be worked out is asked of nobody.** “What's 17% of 2350?” and “how many days until 14 March?” are read by the rules and worked out in fractions and dates (`domain/language/reckoning.py`). A model of two billion numbers said 409.5 and 36.
+
+**A small model is told what it cannot know.** One line beside the request, the last thing it reads: whose address it is, which e-mail is meant (`application/first_step.py`), which folder “it” is, where the file is whose name is in the request (`application/at_hand.py`). Without that line it asked which folder was meant, a moment after it had made one. An answer that announces what will be done, or tells of something that nobody did, is sent back (`application/second_look.py`). A strong model gets none of this.
+
+**The desktop is the one on the screen.** With OneDrive it is not in the user's folder, and on a French Windows it is called `Bureau` there. NEXUS asks Windows where the six usual folders are (`infrastructure/folders.py`), and `Desktop/list.txt` from a sentence or from a model leads there.
 
 **The menu has five places.** Center, Conversation, Projects, History, Settings. The machine opens from its readings in the Center, what NEXUS may do is a part of History, and memory and automations are cards of Settings, because they hold only what somebody asked for.
 

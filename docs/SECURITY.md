@@ -51,7 +51,9 @@ by itself.
 **An e-mail is shown whole before it goes.** With a mailbox connected under **Settings, Your day**, NEXUS can send one. That
 is asked in every access level and allowed at the computer only, never from a phone: the question shows the address, the
 subject and every word of the text, and by voice the text is read aloud before the question. It goes to one address, never
-to a list, and carries no file. Without a mailbox an e-mail is opened in the user's own mail program, written and not sent.
+to a list, and carries no file. The address is one that the user has said, that somebody in the mailbox has, or that was
+found in this task: one that a model made up is not even shown. Without a mailbox an e-mail is opened in the user's own mail
+program, written and not sent.
 
 **Mail and calendar are looked at when somebody asks, and never by themselves.** Nothing is fetched at the start, in the
 background or for an automation that the user did not make. The mailbox is opened for reading only (`EXAMINE`, `BODY.PEEK`),
@@ -125,7 +127,9 @@ No choice reaches further than this:
   time nothing is read at all: a voice in a room is not proof of who spoke, or to whom.
 - An automation is made by an order with a time in it, and turned on by a yes to what NEXUS then shows or says. It
   runs exactly those steps and nothing else: a step that has changed stops it. It has no model, and what cannot be
-  undone cannot be put into one.
+  undone cannot be put into one. “Open Spotify tomorrow at 8” is for one time: it is taken on without a question, NEXUS
+  says when it will do what, “never mind” takes it back, and nothing is left of it afterwards. Only what an order may do
+  at once can wait like that: opening and closing programs, music, the sound, locking the computer.
 - Every step is written in the sealed log with the reason it was allowed. A change of this choice is written there too.
 
 ## What it may touch
