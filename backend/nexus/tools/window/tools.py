@@ -515,8 +515,9 @@ class WindowSave(_Change[SaveParams]):
 
     @staticmethod
     def _named(params: SaveParams, work: Work, box: Toolbox) -> str:
-        """What the model calls the file. In “Notepad/monday” it takes the program for a folder."""
-        said = params.file.strip().strip("\"'“”")
+        """What the model calls the file. In “Notepad/monday” it takes the program for a folder, and from the title of a
+        window it takes the star along that stands there while something is not saved."""
+        said = params.file.strip().strip("\"'“”").lstrip("*")
         folder, _, name = said.replace("\\", "/").partition("/")
         is_the_program = fold(folder) == fold(called(work.home, box)) and not (box.places.home / folder).is_dir()
         return name if is_the_program and name else said
