@@ -78,6 +78,7 @@ _ONE_WORD = 1.6  # seconds of sound that hold a word or two, with the silence ar
 _YIELDS = 8.0  # seconds that NEXUS waits with its answer, at most, while the user is speaking
 _OWN_WORDS = 15.0  # seconds in which a sentence that sounds like its own is taken for its echo, if it began over it
 _OVER = 1.0  # seconds after its last sound in which what begins may still be its own voice
+_THE_SAME = 75  # from this likeness on, out of a hundred, two readings hold the same words
 # Somebody speaks while NEXUS does. How sure it has to be to stop for them, how long it waits for a first word when it
 # stopped, and how many words may be a “stop” that the hearing did not understand.
 _SOMEBODY, _NOBODY, _A_FEW = 0.93, 1.2, 2
@@ -196,6 +197,8 @@ class Sentence:
     shown: tuple[str, str] = ("", "")
     # It was said while NEXUS spoke.
     over: bool = False
+    # What had been read when the user went on after a pause: of how many parts, and the words.
+    before: tuple[int, str] = (0, "")
 
     @property
     def brief(self) -> bool:
@@ -934,8 +937,15 @@ class Assistant:
             return None
         if (plan := _plan_of(before.reply)) and not self._operator.untouched(plan):
             return None
-        parts = list(before.parts)
-        return Sentence(before.began, parts, old=len(parts), instead_of=before.reply, shown=before.shown)
+        parts, read = list(before.parts), before.heard.text if before.heard else ""
+        return Sentence(
+            before.began,
+            parts,
+            old=len(parts),
+            instead_of=before.reply,
+            shown=before.shown,
+            before=(len(parts), read),
+        )
 
     def _was_nothing(self, now: float) -> None:
         """A sound too short to be a word. What was said before it still waits for its end."""
@@ -951,6 +961,8 @@ class Assistant:
     def _add(self, sounds: list[Wave], ended: float) -> None:
         """Something was said, and there is a pause. It is read now, and nothing is decided by it yet."""
         sentence = self._sentence = self._sentence or self._new(self._spoke_at)
+        if sentence.heard:
+            sentence.before = len(sentence.parts), sentence.heard.text
         sentence.parts += sounds
         sentence.ended, sentence.heard, sentence.wait = ended, None, float("inf")
         self._change(Mode.HEARING)
@@ -972,10 +984,15 @@ class Assistant:
 
     async def _weigh(self, sentence: Sentence) -> None:
         """Read what was said so far, and find out how long to wait for more of it."""
-        samples, reading = np.concatenate(sentence.parts), self._clock()
+        reading = self._clock()
         try:
+            if sentence.over and len(sentence.parts) > 1:
+                await self._leave_out_its_own(sentence)
+            samples = np.concatenate(sentence.parts)
             chance = await self._engine.ending(samples)
             heard = await self._engine.transcribe(samples, self._name if self._greeting_due else "")
+            if len(sentence.parts) > 1:
+                heard = await self._to_its_end(sentence, heard)
         except VoiceError as error:
             async with self._gate:
                 if self._weighing is asyncio.current_task():
@@ -990,6 +1007,7 @@ class Assistant:
             if sentence.old and (word := _ends_with(heard.text, sentence.parts[sentence.old :])):
                 # “…, stop” is no other half of the order it follows.
                 sentence.parts, sentence.old, sentence.instead_of = sentence.parts[sentence.old :], 0, None
+                sentence.before = 0, ""
                 heard = replace(heard, text=word)
             sentence.heard, sentence.chance = heard, chance
             sentence.read_ms = round(1000 * (self._clock() - reading))
@@ -1001,6 +1019,26 @@ class Assistant:
                 # The words are on the screen while they are being said, so that a missing one is seen.
                 self._change(self.view.mode, heard=verdict.order, said="")
             self._take_turn(self._clock())
+
+    async def _leave_out_its_own(self, sentence: Sentence) -> None:
+        """NEXUS fell silent for its own voice, and somebody spoke right after. The first part is none of theirs: with it in
+        front, what they said was taken for more of its own words, and passed over."""
+        first = sentence.parts[0]
+        text = (await self._engine.transcribe(first)).text
+        if text and self._its_own(text, sentence.began, over=True):
+            sentence.parts, sentence.before = sentence.parts[1:], (0, "")
+            sentence.began += len(first) / RATE
+
+    async def _to_its_end(self, sentence: Sentence, heard: Understood) -> Understood:
+        """After a pause the hearing sometimes writes nothing any more, in one of twenty sentences here. Then the part after
+        it is read by itself."""
+        count, before = sentence.before
+        if count and len(heard.text.split()) > len(before.split()):
+            return heard
+        rest = await self._engine.transcribe(np.concatenate(sentence.parts[count or -1 :]))
+        if not rest.text or fuzz.partial_ratio(rest.text.casefold(), heard.text.casefold()) >= _THE_SAME:
+            return heard
+        return replace(heard, text=f"{heard.text} {rest.text}") if heard.text else rest
 
     def _judge(self, sentence: Sentence) -> Verdict:
         """Whether this was said to NEXUS: it called it by its name, or it was the first thing after a call, or it is
