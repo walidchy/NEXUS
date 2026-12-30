@@ -977,6 +977,10 @@ def at_its_time(call: Call, request: str) -> Call:
     said, given = moment_of(request, now().astimezone()), call["arguments"]
     if said is None or not said.exact:
         return call
+    if not said.dated and (day := given.get("day")) and day not in {"today", f"{now().astimezone():%Y-%m-%d}"}:
+        # “At 5” on a day that was named before is in the afternoon, also for somebody who says it after midnight.
+        said = moment_of(f"tomorrow {request}", now().astimezone()) or said
+        said = said._replace(dated=False)
     when = {"at": f"{said.at:%H:%M}"}
     if said.dated or not given.get("day"):
         when["day"] = f"{said.at:%Y-%m-%d}"

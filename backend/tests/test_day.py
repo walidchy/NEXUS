@@ -30,11 +30,15 @@ from tests.fakes import FakeHands, FakeHost, FakeWeb, ScriptedModel
 from tests.post import ADDRESS, PASSWORD, PostOffice
 
 FEED = "https://calendar.google.com/calendar/ical/me%40example.com/private-0123456789abcdef/basic.ics"
-TODAY = datetime.combine(datetime.now().astimezone().date(), time())
+
+
+def today() -> datetime:
+    """The first moment of it, asked anew each time: the tests may run over midnight."""
+    return datetime.combine(datetime.now().astimezone().date(), time())
 
 
 def event(uid: str, days: int, at: str, title: str, minutes: int = 60, more: str = "") -> str:
-    begins = TODAY + timedelta(days=days, hours=int(at[:2]), minutes=int(at[3:]))
+    begins = today() + timedelta(days=days, hours=int(at[:2]), minutes=int(at[3:]))
     # Without a zone, an event is at that hour wherever one is. The zones are tried in their own test.
     return (
         f"BEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:20261201T000000Z\r\nDTSTART:{begins:%Y%m%dT%H%M%S}\r\n"
@@ -56,7 +60,7 @@ PLACES = {
 
 
 def sky(now: int = 14, code: int = 61, rain: int | None = 70) -> str:
-    days = [(TODAY + timedelta(days=away)).date().isoformat() for away in range(7)]
+    days = [(today() + timedelta(days=away)).date().isoformat() for away in range(7)]
     return json.dumps(
         {
             "current": {"temperature_2m": now, "apparent_temperature": 11.6, "weather_code": code},
@@ -314,7 +318,7 @@ async def test_what_is_planned_is_told_with_its_hour_and_its_place(desk: Desk) -
 
 def _day_name(away: int) -> str:
     names = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-    return names[(TODAY + timedelta(days=away)).weekday()]
+    return names[(today() + timedelta(days=away)).weekday()]
 
 
 async def test_a_reminder_is_part_of_the_day(desk: Desk) -> None:
@@ -358,7 +362,7 @@ async def test_what_is_no_calendar_is_not_connected(desk: Desk, address: str, wh
 
 
 async def test_something_new_is_filled_in_and_left_to_the_user(desk: Desk) -> None:
-    day = (TODAY + timedelta(days=1)).date()
+    day = (today() + timedelta(days=1)).date()
     desk.plays(
         [
             (
@@ -427,7 +431,7 @@ async def test_a_service_that_answers_nonsense_is_told_in_a_sentence(desk: Desk)
 
 
 def at(monkeypatch: pytest.MonkeyPatch, hour: int) -> None:
-    moment = (TODAY + timedelta(hours=hour, minutes=5)).astimezone()
+    moment = (today() + timedelta(hours=hour, minutes=5)).astimezone()
     for module in (briefing, tools, words):
         monkeypatch.setattr(module, "now", lambda: moment)
 
@@ -446,10 +450,10 @@ async def test_in_the_morning_the_day_is_told_in_a_few_sentences(
     await everything(desk, office)
     at(monkeypatch, 8)
     _, said = await desk.ask("brief me")
-    today = words.dates(TODAY, year=False)["en"]
+    date = words.dates(today(), year=False)["en"]
     # What follows is about the machine that runs the test: a disk that is nearly full.
     assert said.startswith(
-        f"Good morning Walid. It is {today}.\n14 degrees in Rabat, rain. Between 9 and 17 today. 70% chance of rain.\n"
+        f"Good morning Walid. It is {date}.\n14 degrees in Rabat, rain. Between 9 and 17 today. 70% chance of rain.\n"
         "Today: “Lecture” at 10:00.\nOne new e-mail: Ahmed Alami, “Internship interview”."
     )
     assert desk.model.asked == [], "no model has a hand in it"
