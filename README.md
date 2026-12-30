@@ -184,7 +184,7 @@ Every push runs the tests on Windows and Linux, uses the window as a person woul
 
 ## Where it stands
 
-It is used on a real laptop, and what goes wrong there decides what is built next. 0.9 has everything that the first full version will have. From here to 1.0 nothing is added: it is used, and what does not hold is mended.
+1.0 is the first full version. It is used on a real laptop, and what goes wrong there decides what is mended next.
 
 In 35 hours of recordings that were kept for the end it woke once by mistake. Not shown yet: a day in a real room, a real iPhone and a real mailbox. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
 

@@ -284,6 +284,8 @@ class Echo:
     _GUESS = 2400  # samples: how late an echo is, before anything is known
     # Until it is known how late an echo comes back, nobody can say whose voice it is. With headphones none ever comes.
     _NOBODY_KNOWS = RATE
+    # Samples the filter needs after the time was found, before what it leaves says anything about who speaks.
+    _SETTLES = RATE // 2
 
     def __init__(self, folder: Path = MODELS) -> None:
         self._folder = folder
@@ -298,6 +300,7 @@ class Echo:
         self._heard = self._left = 1e-9
         self._open, self._silent = False, RATE * 60
         self._new = 0  # samples of the microphone since the loudspeaker was opened anew
+        self._found_at = 0  # and how many of them had come when the time of the echo was found
         self._before = np.zeros((3, HOP), np.float32)
         self._half = np.zeros(HOP, np.float32)
         self._chances = np.zeros(_LATELY - 1)
@@ -326,7 +329,10 @@ class Echo:
         self._chances = np.concatenate([self._chances, chances])
         lately = np.convolve(self._chances, np.ones(_LATELY) / _LATELY, "valid")
         self._chances = self._chances[len(chances) :]
-        known = self._late_by is not None or self._new > self._NOBODY_KNOWS
+        # In the first moments after the time was found the filter has taken little away yet, and its own voice is what
+        # is left. On a real Windows NEXUS stopped for it in nine answers of thirty.
+        settled = self._late_by is not None and self._new - self._found_at > self._SETTLES
+        known = settled or (self._late_by is None and self._new > self._NOBODY_KNOWS)
         return Left(whole, float(lately.max()) if known else 0.0)
 
     # -- the time -----------------------------------------------------------------------------
@@ -377,6 +383,7 @@ class Echo:
             return
         here = self._now - self._at + self._MARGIN
         if self._late_by is None or (abs(late - here) > 64 and self._left > 0.4 * self._heard):
+            self._found_at = self._new if self._late_by is None else self._found_at
             self._late_by = self._guess = late
             self._at = self._now - late + self._MARGIN
             self._filter.doubt()

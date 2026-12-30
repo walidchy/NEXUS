@@ -43,7 +43,7 @@ from nexus.infrastructure.pace import hurry
 from nexus.infrastructure.shell import Shell
 from nexus.infrastructure.sound import Loudspeaker, Microphone, SystemLoudspeaker, SystemMicrophone
 from nexus.infrastructure.supervisor import Supervisor
-from nexus.infrastructure.vision import Camera, Reader, Vision
+from nexus.infrastructure.vision import Camera, Reader, ScreenCamera, Vision
 from nexus.infrastructure.web import Web
 from nexus.phone.link import PhoneLink
 from nexus.phone.network import Network
@@ -254,7 +254,8 @@ def build(
     memory = MemoryService(database, lambda: project_names(projects.all(), aliases))
     knowledge = Knowledge(database, bus, settings, mind)
     reminders = Reminders(bus, notifications)
-    vision = Vision(settings, bus, camera, reader)
+    hands = hands or current_hands()
+    vision = Vision(settings, bus, camera or ScreenCamera(hands), reader)
     web = web or Web()
     box = Toolbox(
         bus=bus,
@@ -268,7 +269,7 @@ def build(
         settings=settings,
         mind=mind,
         vision=vision,
-        hands=hands or current_hands(),
+        hands=hands,
         applications=applications or [],
         web=web,
         day=day(settings, secrets, web),

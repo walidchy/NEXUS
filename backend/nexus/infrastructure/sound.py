@@ -265,7 +265,10 @@ class SystemLoudspeaker:
     long as it stays the same one, what was learned about the way through the room stays true (`nexus.voice.echo`).
     """
 
-    _STAYS = 12.0  # seconds of silence, after which it closes by itself
+    # Seconds of silence, after which it closes by itself: as long as a conversation waits for the next sentence. In the
+    # first second of a new line the canceller does not know yet how late the echo is, and NEXUS took its own voice for
+    # somebody else's and stopped in the middle of a word.
+    _STAYS = 60.0
 
     def __init__(self) -> None:
         self._stream: Any = None
@@ -277,6 +280,8 @@ class SystemLoudspeaker:
         self._queue: list[_Piece] = []
         self._pieces: list[_Piece] = []
         self._out = self._told = self._still = 0
+        # How often the sound card had to wait for its next piece. Each time, what was heard is not what was sent.
+        self.late = 0
         _LINES.add(self)
 
     def play(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
@@ -311,6 +316,8 @@ class SystemLoudspeaker:
         def fill(out: Any, frames: int, time: Any, status: Any) -> None:
             out[:] = 0
             over: list[_Piece] = []
+            if status:
+                self.late += 1
             with self._lock:
                 now = free = self._out
                 self._out += frames

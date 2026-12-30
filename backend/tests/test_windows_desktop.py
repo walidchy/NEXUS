@@ -223,6 +223,23 @@ async def test_a_window_that_has_no_answer_for_a_moment_is_asked_again(
     assert len(times) == 2
 
 
+def test_a_picture_of_a_window_is_taken_while_another_one_lies_over_it(form: Path, desk: Nexus) -> None:
+    """What is read from the screen is the window behind NEXUS, and not NEXUS."""
+    hands = desk.box.hands
+    window = hands.target("Registration")
+    alone = hands.picture(window.id)
+    assert alone is not None and alone.shape[2] == 3 and alone.shape[0] > 50 and alone.std() > 0
+    over = subprocess.Popen(["notepad.exe"])
+    try:
+        time.sleep(3)
+        covered = hands.picture(window.id)
+        assert covered is not None and covered.shape == alone.shape
+        assert (covered == alone).mean() > 0.98
+    finally:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(over.pid)], capture_output=True, check=False)
+        subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True, check=False)
+
+
 # -- the pages of a real browser ------------------------------------------------------------------
 
 EDGE = Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe"

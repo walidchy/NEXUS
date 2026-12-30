@@ -109,10 +109,16 @@ class Beside:
         """Every name a program goes by, what it is called here, and whether it is open. Those that are open come first."""
         running = {window.app.casefold() for window in windows}
         for window in windows:
-            if (name := _name_in(window)) and not limits.of_window(window) and not _browser(window.app):
+            if (
+                (name := _name_in(window))
+                and not limits.of_window(window, limits.full(self._box))
+                and not _browser(window.app)
+            ):
                 yield name, name, True
         apps = [
-            (app, app.file.removesuffix(".exe") in running) for app in self._box.applications if not _elsewhere(app)
+            (app, app.file.removesuffix(".exe") in running)
+            for app in self._box.applications
+            if not _elsewhere(app, limits.full(self._box))
         ]
         for app, is_open in sorted(apps, key=lambda found: not found[1]):
             yield app.name, app.name, is_open
@@ -132,11 +138,11 @@ def _browser(program: str) -> bool:
     return known is not None and known.role == "browser"
 
 
-def _elsewhere(app: Application) -> bool:
+def _elsewhere(app: Application, open_to_all: bool) -> bool:
     known = program_of(app.file, app.package, app.name)
     if known and (known.role or known.id in _BETTER_WITHOUT):
         return True
-    return limits.of_window(Window(0, app.name, app.file.removesuffix(".exe") or app.name)) is not None
+    return limits.of_window(Window(0, app.name, app.file.removesuffix(".exe") or app.name), open_to_all) is not None
 
 
 def _as_one(words: tuple[str, ...]) -> tuple[str, ...]:

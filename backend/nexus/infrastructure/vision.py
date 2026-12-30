@@ -1,6 +1,7 @@
 """One look at the screen, only when asked. Nothing is recorded and no picture is kept."""
 
 import asyncio
+import contextlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -9,6 +10,7 @@ from nexus.application.bus import Bus
 from nexus.tools.base import ToolError
 
 if TYPE_CHECKING:
+    from nexus.infrastructure.hands import Hands
     from nexus.settings import SettingsStore
 
 
@@ -37,7 +39,20 @@ class Camera(Protocol):
 
 
 class ScreenCamera:
+    """`hands` knows the windows of other programs. Without them the whole screen is taken, as it is."""
+
+    def __init__(self, hands: "Hands | None" = None) -> None:
+        self._hands = hands
+
     def capture(self) -> tuple[Any, str | None]:
+        # “What is on my screen?” is asked into the window of NEXUS, which then lies in front of what is meant. So the
+        # picture is of the window in front that is not its own, drawn without what covers it.
+        first = None
+        if self._hands is not None and self._hands.reach:
+            with contextlib.suppress(Exception):
+                first = next(iter(self._hands.windows()), None)
+                if first is not None and (picture := self._hands.picture(first.id)) is not None:
+                    return picture, first.title
         try:
             import mss
             import numpy as np
@@ -49,7 +64,7 @@ class ScreenCamera:
                 picture = np.asarray(shot, dtype=np.uint8)[:, :, :3]
         except Exception as error:
             raise ToolError("The screen could not be captured on this computer.") from error
-        return picture, front_window()
+        return picture, first.title if first is not None else front_window()
 
 
 def picture_of_the_screen(path: Path) -> None:

@@ -124,7 +124,7 @@ class WindowRead(_WindowTool[ReadParams]):
 
     def scope(self, params: ReadParams, box: Toolbox) -> Scope:
         name = params.app.strip()
-        forbidden = self._off(box) or limits.of_window(Window(0, name, name))
+        forbidden = self._off(box) or limits.of_window(Window(0, name, name), limits.full(box))
         return Scope(key=f"window:{fold(name)}", label=name or "The window in front", forbidden=forbidden)
 
     async def run(self, params: ReadParams, box: Toolbox) -> Outcome:
@@ -149,9 +149,9 @@ class _Change[P: Params](_WindowTool[P]):
     spreads = "commands"
 
     @staticmethod
-    def _never(work: Work) -> str | None:
+    def _never(work: Work, box: Toolbox) -> str | None:
         """Why nothing is changed in this window as it stands, whatever it would be."""
-        return limits.of_window(work.now or work.home) or limits.of_page(work.seen)
+        return limits.of_window(work.now or work.home, limits.full(box)) or limits.of_page(work.seen, limits.full(box))
 
     def _scope(self, work: Work, what: str, forbidden: str | None, box: Toolbox) -> Scope:
         window = work.now or work.home
@@ -237,6 +237,12 @@ class WindowWrite(_Change[WriteParams]):
     )
     params = WriteParams
 
+    def risk_of(self, params: WriteParams) -> Risk:
+        """In a terminal what is written is run, and in a window of security it changes what protects the computer."""
+        task = TASK.get()
+        weighs = task is not None and task.work is not None and limits.weighs(task.work.now or task.work.home)
+        return Risk.DESTRUCTIVE if weighs else self.risk
+
     def _field(self, params: WriteParams, box: Toolbox) -> Control:
         work = at_work(box)
         fields = {number: one for number, one in enumerate(work.listed, start=1) if one.role in WRITABLE}
@@ -278,7 +284,7 @@ class WindowWrite(_Change[WriteParams]):
 
     def scope(self, params: WriteParams, box: Toolbox) -> Scope:
         work, control = at_work(box), self._field(params, box)
-        forbidden = self._never(work)
+        forbidden = self._never(work, box) or limits.of_field(control)
         try:
             self._text(params, control, box)
         except Forbidden as error:
@@ -296,9 +302,9 @@ class WindowWrite(_Change[WriteParams]):
         mark(box, control)
 
         def write(window: Window, seen: list[Control]) -> None:
-            if reason := limits.of_page(seen):
-                raise HandsError(reason)
             fresh = _again(control, seen)
+            if reason := limits.of_page(seen, limits.full(box)) or limits.of_field(fresh):
+                raise HandsError(reason)
             if fresh.long:
                 box.hands.fill(window.id, texts.what_is_new(text, fresh.value), fresh, after=True)
             else:
@@ -418,8 +424,17 @@ class WindowPress(_Change[PressParams]):
             return self.risk
         if isinstance(meant, str):
             loses = meant in _CONFIRMS and _LOSES.search(fold(_question(task.work)))
-            return Risk.DESTRUCTIVE if loses else Risk.LOW if meant in _HARMLESS else self.risk
-        if FINAL.search(fold(meant.label)) or _LOSES.search(fold(meant.label)):
+            # Where people write to each other, these send what was written. A message cannot be taken back.
+            window = task.work.now or task.work.home
+            # They also press the button that pays or signs in, and run the line in a terminal.
+            sends = meant in _CONFIRMS and (
+                limits.talks(window) or limits.weighs(window) or limits.asks(task.work.seen)
+            )
+            return Risk.DESTRUCTIVE if loses or sends else Risk.LOW if meant in _HARMLESS else self.risk
+        if FINAL.search(fold(meant.label)) or _LOSES.search(fold(meant.label)) or limits.final(meant.label):
+            return Risk.DESTRUCTIVE
+        opens = meant.state in {"closed", "open"} or meant.role == "tab"
+        if limits.weighs(task.work.now or task.work.home) and not opens:
             return Risk.DESTRUCTIVE
         if _LOSES.search(fold(_question(task.work))) and not _IS_A_NO.search(fold(meant.label)):
             return Risk.DESTRUCTIVE
@@ -430,12 +445,14 @@ class WindowPress(_Change[PressParams]):
         work = at_work(box)
         meant = self._meant(params, work)
         if isinstance(meant, Control):
-            return self._scope(work, meant.label, self._never(work) or limits.of_control(meant.label), box)
-        forbidden = None if meant == "esc" else self._never(work)
+            return self._scope(
+                work, meant.label, self._never(work, box) or limits.of_control(meant.label, limits.full(box)), box
+            )
+        forbidden = None if meant == "esc" else self._never(work, box)
         if meant in _CONFIRMS and not forbidden:
             # It is not known which button these press, so they press none where one is out of the question.
             buttons = [one.label for one in work.seen if one.role in {"button", "splitbutton", "link"}]
-            forbidden = next(filter(None, map(limits.of_control, buttons)), None)
+            forbidden = None if limits.full(box) else next(filter(None, map(limits.final, buttons)), None)
         return self._scope(work, meant, forbidden, box)
 
     async def run(self, params: PressParams, box: Toolbox) -> Outcome:
@@ -447,7 +464,7 @@ class WindowPress(_Change[PressParams]):
             mark(box, meant)
 
         def press(window: Window, seen: list[Control]) -> None:
-            if meant != "esc" and (reason := limits.of_page(seen)):
+            if meant != "esc" and (reason := limits.of_page(seen, limits.full(box))):
                 raise HandsError(reason)
             if isinstance(meant, str):
                 box.hands.keys(window.id, meant)
@@ -565,7 +582,7 @@ class WindowSave(_Change[SaveParams]):
     def scope(self, params: SaveParams, box: Toolbox) -> Scope:
         work = at_work(box)
         try:
-            file, forbidden = self._file(params, box), self._never(work)
+            file, forbidden = self._file(params, box), self._never(work, box)
         except Forbidden as error:
             return self._scope(work, params.file, str(error), box)
         outside = file is not None and not box.places.own(file)

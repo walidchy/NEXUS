@@ -31,6 +31,32 @@ describe('a conversation', () => {
     expect(cards[0]!.compareDocumentPosition(screen.getByText('Done.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('does not say the request twice, and shows a look that is over in one line', () => {
+    const made = plan([step('a', { state: 'done', title: 'Create the folder notes' })], { id: 'plan_made', state: 'completed', request: 'create a folder called notes' })
+    const looked = plan([step('b', { state: 'done', risk: 'read_only', title: 'Look at the clock', summary: 'Wednesday, 02:01' })], { id: 'plan_looked', state: 'completed', request: 'what time is it' })
+    useStore.setState({
+      chat: 'chat_1',
+      plans: { [made.id]: made, [looked.id]: looked },
+      messages: [
+        message('m1', { role: 'user', text: 'create a folder called notes' }),
+        message('m2', { text: '', data: { plan: made.id } }),
+        message('m3', { role: 'user', text: 'what time is it' }),
+        message('m4', { text: '', data: { plan: looked.id } }),
+        message('m5', { text: 'It is 02:01.', data: { plan: looked.id } }),
+      ],
+    })
+    render(<Conversation />)
+    // Once each: in the user's own line. The card under it begins with where it came from.
+    expect(screen.getAllByText('create a folder called notes')).toHaveLength(1)
+    expect(screen.getAllByText('what time is it')).toHaveLength(1)
+    expect(screen.getByRole('article', { name: 'Plan: create a folder called notes' })).toBeDefined()
+    // A look has no card, no count of steps and nothing to press.
+    expect(screen.queryByRole('article', { name: 'Plan: what time is it' })).toBeNull()
+    expect(screen.getByText('Look at the clock')).toBeDefined()
+    expect(screen.getByText('Wednesday, 02:01')).toBeDefined()
+    expect(screen.getAllByText(/of 1 finished/)).toHaveLength(1)
+  })
+
   it('says once why somebody else answers, and offers the model for this computer when nobody could', async () => {
     const quick = { id: 'mind-quick', kind: 'mind', name: 'Quick', detail: 'Small and fast.', licence: 'Apache-2.0', state: 'absent', bytes: 3e9, missing: 3e9 }
     vi.spyOn(api, 'get').mockResolvedValue([quick])

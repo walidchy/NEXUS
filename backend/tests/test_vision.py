@@ -7,8 +7,9 @@ import pytest
 
 from nexus.application.bus import Bus
 from nexus.bootstrap import Nexus
-from nexus.infrastructure.vision import Line, RapidReader, Vision
+from nexus.infrastructure.vision import Line, RapidReader, ScreenCamera, Vision
 from nexus.tools.base import ToolError
+from tests.fakes import FakeHands
 
 LINES = ("npm run dev", "Error: connect ECONNREFUSED 127.0.0.1:5432", "Impossible de se connecter à la base de données")
 
@@ -44,6 +45,17 @@ async def test_a_mark_is_shown_for_as_long_as_it_looks(nexus: Nexus) -> None:
     assert camera.taken == 1
     assert "ECONNREFUSED" in reading.text
     assert [event.data["active"] for event in seen if event.type == "vision.capture"] == [True, False]
+
+
+def test_the_window_behind_nexus_is_what_is_read() -> None:
+    """Asked into its own window what is on the screen, it read itself, and said that NEXUS was in front."""
+
+    class Behind(FakeHands):
+        def picture(self, window: int) -> Any:
+            return np.full((300, 400, 3), window, dtype=np.uint8)
+
+    picture, title = ScreenCamera(Behind()).capture()
+    assert (picture.shape, int(picture[0, 0, 0]), title) == ((300, 400, 3), 7, "Draft - Mail")
 
 
 def test_the_real_reader_reads_a_terminal() -> None:
