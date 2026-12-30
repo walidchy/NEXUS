@@ -160,6 +160,10 @@ class Tool[P: Params](ABC):
         """The sentence a model reads to decide whether this is the tool it needs."""
         return self.summary
 
+    def carries(self, params: P) -> bool:
+        """For a step in a window: whether it puts words there, which may have been read somewhere else."""
+        return False
+
     def available(self, box: "Toolbox") -> bool:
         """Whether a model should hear of this tool now. One that is switched off is not offered."""
         return True

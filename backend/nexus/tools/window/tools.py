@@ -28,7 +28,18 @@ from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
 from nexus.tools.desktop import mark
 from nexus.tools.window import ahead, files, limits, texts, view
 from nexus.tools.window.beside import Beside
-from nexus.tools.window.steps import LOSES, Change, WindowTool, can_see, final, handed_on, question, shown, told_of
+from nexus.tools.window.steps import (
+    LOSES,
+    Change,
+    WindowTool,
+    can_see,
+    final,
+    handed_on,
+    puts_in,
+    question,
+    shown,
+    told_of,
+)
 from nexus.tools.window.work import (
     ANSWERS,
     FIRST_DIALOG,
@@ -98,14 +109,12 @@ class WindowRead(WindowTool[ReadParams]):
         if before:
             work.goes_on_from(before)
         work.next = ahead.after_a_look(work.listed, box.places.home, asked(), asked_about())
-        # What was read in one program can be carried into another one from here on.
-        second = before is not None and before.home.app != work.home.app
         silent = can_see(box) and not work.listed and not _lines(work)
         if silent:
             await work.see(box)
         return Outcome(
             summary=f"Read the window of {called(work.home, box)}",
-            data={"window": work.home.title, "listed": len(work.listed), **({"second": True} if second else {})},
+            data={"window": work.home.title, "program": work.home.app.casefold(), "listed": len(work.listed)},
             told=f"{told_of(work, box, whole=True)}{IT_SAYS_NOTHING if silent else ''}",
             picture=handed_on(work) if silent else None,
         )
@@ -207,6 +216,9 @@ class WindowWrite(Change[WriteParams]):
         if reason := _why_not(params.text, control, work):
             raise ToolError(f"Nothing was written, because {reason}. {work.next}", absent=True)
         return texts.without_the_order(params.text, asked())
+
+    def carries(self, params: WriteParams) -> bool:
+        return True
 
     def title(self, params: WriteParams, box: Toolbox, language: Language) -> str:
         work, control = at_work(box), self._field(params, box)
@@ -377,6 +389,14 @@ class WindowPress(Change[PressParams]):
         if final(task.work, meant.label, opens):
             return Risk.DESTRUCTIVE
         return Risk.LOW if opens else self.risk
+
+    def carries(self, params: PressParams) -> bool:
+        task = TASK.get()
+        try:
+            meant = self._meant(params, task.work) if task and task.work else params.what
+        except ToolError:
+            meant = params.what
+        return puts_in(meant if isinstance(meant, str) else meant.label)
 
     def scope(self, params: PressParams, box: Toolbox) -> Scope:
         work = at_work(box)

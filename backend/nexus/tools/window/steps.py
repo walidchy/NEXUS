@@ -23,6 +23,7 @@ LOSES = re.compile(
     r"irreversible)\b|"
     r"استبدال|حذف|فقدان"
 )
+_PASTES = re.compile(r"\b(?:paste|coller|collez)\b|لصق")
 _IS_A_NO = re.compile(r"^\W*(no|non|cancel|annuler|keep|back|retour|لا|الغاء)\b")
 
 
@@ -125,6 +126,14 @@ def question(work: Work) -> str:
     if not over or view.for_a_file(work.seen) or len(work.listed) > 6:
         return ""
     return " ".join(" ".join(one.name.split()) for one in work.seen if one.role == "text")
+
+
+def puts_in(said: str) -> bool:
+    """Whether a key, or a button by its name, puts something into the window that may come from another place: a letter, or
+    what was copied there."""
+    *held, key = fold(said).split("+")
+    pastes = (key == "v" and "ctrl" in held) or (key == "insert" and "shift" in held)
+    return pastes or (held == ["shift"] and len(key) == 1) or bool(_PASTES.search(fold(said)))
 
 
 def final(work: Work, label: str, opens: bool = False) -> bool:
