@@ -1473,7 +1473,10 @@ class Assistant:
             return False
         lately = [said for at, said in self._voiced if now - at <= _OWN_WORDS]
         if len(heard) < 12:
-            return any(re.search(rf"\b{re.escape(heard.strip(' .!?,'))}\b", said) for said in lately)
+            words = heard.strip(" .!?,")
+            # “Here is an”: how “Here is NEW YEAR MIX” begins, cut off where it fell silent.
+            begins = len(words.split()) > 2 and any(fuzz.ratio(words, said[: len(words) + 1]) >= 80 for said in lately)
+            return begins or any(re.search(rf"\b{re.escape(words)}\b", said) for said in lately)
         return any(fuzz.partial_ratio(heard, said) >= 85 for said in lately)
 
     def _opens_its_own(self, order: str) -> bool:

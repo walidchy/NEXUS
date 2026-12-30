@@ -981,6 +981,8 @@ async def test_a_word_that_nobody_knows_leaves_it_silent(room: Room) -> None:
         ("It is 12:44.", "It is twelve."),
         ("Il est 12 h 44.", "Il est douze heures quarante-quatre."),
         ("The memory is 73% full.", "Seventy-three percent full."),
+        # It fell silent in the middle of a word, and took what it had said so far for a word of somebody else.
+        ("Here is NEW YEAR MIX 2027.", "Here is an"),
     ],
 )
 async def test_a_number_is_its_own_word_too(room: Room, said: str, read: str) -> None:
