@@ -62,7 +62,7 @@ def _screen(box: Toolbox) -> str:
     if not windows:
         return ""
     first, *others = windows
-    title = "" if limits.of_window(first) else f", “{_short(first.title)}”"
+    title = "" if limits.of_window(first, limits.full(box)) else f", “{_short(first.title)}”"
     behind = list(dict.fromkeys(one.app for one in others if one.app != first.app))[:_BEHIND]
     return f"[In front on my screen: {first.app}{title}.{f' Behind it: {", ".join(behind)}.' if behind else ''}]"
 

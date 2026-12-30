@@ -124,7 +124,7 @@ class WindowRead(_WindowTool[ReadParams]):
 
     def scope(self, params: ReadParams, box: Toolbox) -> Scope:
         name = params.app.strip()
-        forbidden = self._off(box) or limits.of_window(Window(0, name, name))
+        forbidden = self._off(box) or limits.of_window(Window(0, name, name), limits.full(box))
         return Scope(key=f"window:{fold(name)}", label=name or "The window in front", forbidden=forbidden)
 
     async def run(self, params: ReadParams, box: Toolbox) -> Outcome:
@@ -149,9 +149,9 @@ class _Change[P: Params](_WindowTool[P]):
     spreads = "commands"
 
     @staticmethod
-    def _never(work: Work) -> str | None:
+    def _never(work: Work, box: Toolbox) -> str | None:
         """Why nothing is changed in this window as it stands, whatever it would be."""
-        return limits.of_window(work.now or work.home) or limits.of_page(work.seen)
+        return limits.of_window(work.now or work.home, limits.full(box)) or limits.of_page(work.seen)
 
     def _scope(self, work: Work, what: str, forbidden: str | None, box: Toolbox) -> Scope:
         window = work.now or work.home
@@ -278,7 +278,7 @@ class WindowWrite(_Change[WriteParams]):
 
     def scope(self, params: WriteParams, box: Toolbox) -> Scope:
         work, control = at_work(box), self._field(params, box)
-        forbidden = self._never(work)
+        forbidden = self._never(work, box)
         try:
             self._text(params, control, box)
         except Forbidden as error:
@@ -418,7 +418,9 @@ class WindowPress(_Change[PressParams]):
             return self.risk
         if isinstance(meant, str):
             loses = meant in _CONFIRMS and _LOSES.search(fold(_question(task.work)))
-            return Risk.DESTRUCTIVE if loses else Risk.LOW if meant in _HARMLESS else self.risk
+            # Where people write to each other, these send what was written. A message cannot be taken back.
+            sends = meant in _CONFIRMS and limits.talks(task.work.now or task.work.home)
+            return Risk.DESTRUCTIVE if loses or sends else Risk.LOW if meant in _HARMLESS else self.risk
         if FINAL.search(fold(meant.label)) or _LOSES.search(fold(meant.label)):
             return Risk.DESTRUCTIVE
         if _LOSES.search(fold(_question(task.work))) and not _IS_A_NO.search(fold(meant.label)):
@@ -430,8 +432,8 @@ class WindowPress(_Change[PressParams]):
         work = at_work(box)
         meant = self._meant(params, work)
         if isinstance(meant, Control):
-            return self._scope(work, meant.label, self._never(work) or limits.of_control(meant.label), box)
-        forbidden = None if meant == "esc" else self._never(work)
+            return self._scope(work, meant.label, self._never(work, box) or limits.of_control(meant.label), box)
+        forbidden = None if meant == "esc" else self._never(work, box)
         if meant in _CONFIRMS and not forbidden:
             # It is not known which button these press, so they press none where one is out of the question.
             buttons = [one.label for one in work.seen if one.role in {"button", "splitbutton", "link"}]
@@ -565,7 +567,7 @@ class WindowSave(_Change[SaveParams]):
     def scope(self, params: SaveParams, box: Toolbox) -> Scope:
         work = at_work(box)
         try:
-            file, forbidden = self._file(params, box), self._never(work)
+            file, forbidden = self._file(params, box), self._never(work, box)
         except Forbidden as error:
             return self._scope(work, params.file, str(error), box)
         outside = file is not None and not box.places.own(file)

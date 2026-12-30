@@ -626,11 +626,29 @@ async def test_a_page_that_begins_to_ask_for_a_password_gets_nothing(at: Desks) 
 async def test_these_windows_are_not_even_read(at: Desks, app: str, title: str, reason: str | None) -> None:
     window = Program(title, [*text("a private word"), Widget("button", "OK")])
     window.app = app
-    desk = at(window)
+    # What people write to each other is closed with every choice but full access.
+    desk = at(window, trust="ask" if reason == limits.MESSAGES else "full")
     plan, _ = await through(desk, "look at the window in front", [("window.read", {})])
     assert states(plan) != [("window.read", "done")] and "a private word" not in "".join(desk.model.results())
     if reason:
         assert reason in "".join(desk.model.results())
+
+
+@pytest.mark.parametrize(("app", "title"), [("WhatsApp", "WhatsApp"), ("chrome", "Messages - TikTok - Google Chrome")])
+async def test_with_full_access_a_chat_is_worked_in_and_what_sends_is_asked(at: Desks, app: str, title: str) -> None:
+    window = Program(
+        title, [*text("Sara: are you coming?"), Widget("edit", "Type a message"), Widget("button", "Send")]
+    )
+    window.app = app
+    desk = at(window)
+    plan, questions = await through(
+        desk, "answer Sara that I am on my way", [("window.read", {})], write(1, "On my way")
+    )
+    assert states(plan) == [("window.read", "done"), ("window.write", "done")]
+    assert "are you coming?" in "".join(desk.model.results())
+    for sends in (press("enter"), press("Send")):
+        plan, questions = await through(desk, "send it", [("window.read", {})], sends, answer="refuse")
+        assert states(plan)[1] == ("window.press", "refused") and len(questions) == 1 and window.pressed == []
 
 
 async def test_a_step_that_lasts_ends_with_the_emergency_stop(at: Desks, home: Path) -> None:

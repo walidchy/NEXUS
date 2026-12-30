@@ -164,9 +164,13 @@ with full access. While it is off, no model hears of these tools.
 - What a model has only read in the window does not go into a note: the names of tabs, the line of state, the list with
   the numbers. Words that the user gave in quotes have to be in what is written.
 - Whatever the user answers (`tools/window/limits.py`): nothing is written or pressed on a page that asks for a password
-  or for a card, and nothing is pressed that pays, signs in or changes a protection. Windows for mail and chat, password
+  or for a card, and nothing is pressed that pays, signs in or changes a protection. Windows of password
   managers, security programs, terminals, editors of code, remote desktops and the Explorer are not even read, nor is a
-  browser while its title shows mail, a chat, passwords or an account.
+  browser while its title shows passwords or an account.
+- Windows for mail and chat, and a browser whose title shows one, are not read either, with one exception: the user
+  chose full access. Then a model reads and writes there like in any other program, which means that what other
+  people wrote is sent to the service that thinks, if one was chosen. What sends a message (a button called Send, or
+  Enter in such a window) is asked for every time, with full access as well: a message cannot be taken back.
 - A button that deletes, sends or installs is asked for by itself every time, and so is a yes to a question like
   "replace the file?". NEXUS writes over no file by itself.
 - Twenty changes are the most for one task. The stop key ends it at once, also while it types.

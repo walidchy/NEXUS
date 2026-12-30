@@ -1,8 +1,9 @@
 """What a model never does in the windows of other programs, whatever the user answers.
 
 A yes is given to one press at a time, and one press looks like another. Paying, signing in, changing what protects the
-computer, running a command, and reading or answering what people write to each other are for the user's own hands. The
-names on a screen are in its language, so each of these is known by what it is called in English, French and Arabic.
+computer and running a command are for the user's own hands. So is reading or answering what people write to each other,
+unless the user chose full access: then a model works in a chat as well, and what sends a message is asked every time.
+The names on a screen are in its language, so each of these is known by what it is called in English, French and Arabic.
 """
 
 import re
@@ -11,10 +12,11 @@ from collections.abc import Iterable
 from nexus.domain.language.text import fold
 from nexus.infrastructure.hands import Control, Window
 from nexus.infrastructure.hands.base import WRITABLE
+from nexus.tools.base import Toolbox
 from nexus.tools.desktop import GUARDED
 
 COMMANDS = "NEXUS does not work in programs that run commands or operate another computer"
-MESSAGES = "NEXUS does not read or answer in other programs what people write to each other"
+MESSAGES = "NEXUS reads and answers what people write to each other only with full access, which is chosen in Settings"
 PROTECTION = "NEXUS does not change what protects this computer and its accounts"
 MONEY = "NEXUS does not pay, buy or send money"
 ACCOUNTS = "NEXUS does not sign in for anybody, and writes on no page that asks for a password"
@@ -86,15 +88,26 @@ _SIGNS_IN = re.compile(
 )
 
 
-def of_window(window: Window) -> str | None:
-    """Why this window is not even read, or `None`."""
+def full(box: Toolbox) -> bool:
+    """Whether the user gave full access, which opens the programs people write to each other in."""
+    return box.settings.current.trust == "full"
+
+
+def talks(window: Window) -> bool:
+    """Whether people write to each other in this window."""
+    program = window.app.casefold()
+    return program in _TALK or (program in _SHOW_OTHERS and bool(_TALK_TITLE.search(fold(window.title))))
+
+
+def of_window(window: Window, full: bool = False) -> str | None:
+    """Why this window is not even read, or `None`. `full` is whether the user chose full access."""
     program, title = window.app.casefold(), fold(window.title)
     if program in GUARDED or program in _RUN:
         return (
             COMMANDS if program in _RUN else "NEXUS does not operate terminals, password managers or security windows"
         )
-    if program in _TALK or (program in _SHOW_OTHERS and _TALK_TITLE.search(title)):
-        return MESSAGES
+    if talks(window):
+        return None if full else MESSAGES
     if program in _PROTECT or (program in _SHOW_OTHERS and _PROTECT_TITLE.search(title)):
         return PROTECTION
     return None

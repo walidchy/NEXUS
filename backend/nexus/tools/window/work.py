@@ -82,10 +82,10 @@ class Work:
 
     def look(self, box: Toolbox) -> None:
         """See what is in the window now, or in the dialog that has come up over it."""
-        if reason := limits.of_window(self.home):
+        if reason := limits.of_window(self.home, limits.full(box)):
             raise Forbidden(reason)
         window = self._place(box)
-        if reason := limits.of_window(window):
+        if reason := limits.of_window(window, limits.full(box)):
             raise Forbidden(reason)
         seen = view.in_front(box.hands.look(window.id))
         self.now, self.seen, self.listed = window, seen, view.in_numbers(seen)
@@ -192,7 +192,7 @@ def called(window: Window, box: Toolbox) -> str:
 
 def _find(name: str, box: Toolbox, until: float) -> Window:
     """The window that is meant, or the one in front. A program that was opened a moment ago gets the time to show one."""
-    if name and (reason := limits.of_window(Window(0, name, name))):
+    if name and (reason := limits.of_window(Window(0, name, name), limits.full(box))):
         raise Forbidden(reason)
     files = {app.file.removesuffix(".exe") for app in installed(name, box) if app.file} if name else set()
     while True:
