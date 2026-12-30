@@ -29,6 +29,7 @@ from nexus.infrastructure import hardware
 from nexus.infrastructure.downloads import PACKS, Downloads
 from nexus.settings import SettingsStore, Speaker
 from nexus.voice import george
+from nexus.voice.commands import command_of
 from nexus.voice.darija import without_quotes
 from nexus.voice.ending import Ending, mended
 from nexus.voice.george import George
@@ -55,6 +56,8 @@ _PAUSE = 0.25
 # The silence after which what was said so far is read. In a conversation that ends nothing yet: whether the sentence
 # is over is told by `ending`. A window with a button has nobody who tells it, so there the silence is a longer one.
 _STILL = {"talk": 0.5, "push": 1.2, "wake": 0.8}
+# A sentence this short that nothing is known by, with a word in it that “go” may have become, is read a second time.
+_A_FEW_WORDS, _LIKE_GO = 2.6, re.compile(r"(?i)\b(?:go|got|god|good|gut|but)")
 # A room answers for a moment after the last word, and the detector of speech takes that for speech. It is over when the
 # last quarter of a second is this much softer than the loudest moment of the words before it.
 _WORDS, _SOFTER = 2.0, 1 / 16
@@ -243,11 +246,19 @@ class VoiceEngine:
 
     def _transcribe(self, samples: np.ndarray, name: str) -> Heard:
         with self._hearing:
-            text = self._load_ears().read(samples, name)
+            ears = self._load_ears()
+            text = ears.read(samples, name)
+            if len(samples) <= _A_FEW_WORDS * RATE and _LIKE_GO.search(text) and not self._known(text):
+                text = ears.once_more(samples, text)
         text = mended(text, self.begun) if re.search(r"\w", text) else ""
         # One word in Arabic letters is enough: nobody mixes them into a sentence that is French or English.
         language = Language.DARIJA if is_arabic(text) else language_of(text)
         return Heard(text, language.value, round(len(samples) / RATE, 2))
+
+    def _known(self, text: str) -> bool:
+        """Whether this is a word for NEXUS itself, or an order that it can read."""
+        order = named.order if (named := addressed(text)).name == "yes" else text
+        return command_of(order) is not None or self.reads(order)
 
     async def transcribe(self, samples: np.ndarray, name: str = "") -> Heard:
         """What was said. `name` is what NEXUS was just called, when the call is part of the sound."""
@@ -542,6 +553,10 @@ _WRITTEN = ("jarfis", "gerfis", "jarface", "jarubis", "charvis")
 _IN_ARABIC = ("جارفيس", "جرفيس", "جافيس", "نيكسوس", "نكسس")
 
 
+# “Jarvis, stop” said in one breath is one word to the hearing, and the name alone would be a call.
+_NAME_AND_STOP = re.compile(r"(?i)\b(jarvis)t(?:o|op|opp|a|ock)\b")
+
+
 def _is_name(word: str, like: float) -> bool:
     if is_arabic(word):
         # `جاري` is a neighbour, and only one letter further away than this.
@@ -573,6 +588,7 @@ def addressed(text: str) -> Addressed:
     """What is asked of NEXUS in a sentence that has its name in it. Small hearing mistakes are forgiven.
 
     `Hey, Nexus, open Chrome`, `Open Chrome, Jarvis` and `Can you, Jarvis, open Chrome` ask for the same."""
+    text = _NAME_AND_STOP.sub(r"\1, stop", text)
     pieces = list(re.finditer(r"[^\W_]+", text))
     words = [fold(piece.group()) for piece in pieces]
     if name := _name_at(words):

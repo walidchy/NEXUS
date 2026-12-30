@@ -38,6 +38,11 @@ class Hearing(Protocol):
 
     def read(self, samples: np.ndarray, name: str) -> str: ...
 
+    def once_more(self, samples: np.ndarray, text: str) -> str:
+        """The sound that was just read as `text`, read again by somebody who expects to be sent to sleep. It is said softly,
+        at the end, and with an accent it was heard wrong half of the time. What comes back is that, when it is nearly as
+        likely as what was read, and the text otherwise."""
+
     def close(self) -> None: ...
 
 
@@ -50,10 +55,15 @@ class Parakeet:
     # What an Arabic accent makes of “Hey Jarvis” is “Hi jar fees” otherwise. In 500 sentences in which nobody said a
     # name, it wrote none, at 5 as at 3.
     _NAMES, _SOONER = "▁J ar vis/▁Ne x us", 4.0
+    # The same for “go to sleep”, and by how much less likely it may be than what was read without expecting it. Of what ten
+    # voices said in three accents, 14 of the 24 that had been read wrong came back right, and none of 270 other sentences,
+    # “Go to Slack” and “Go to school” among them, became this one.
+    _SLEEP, _NEARLY = "▁Go ▁to ▁sle ep/▁go ▁to ▁sle ep", 4.5
 
     def __init__(self, downloads: Downloads) -> None:
         self._downloads = downloads
         self._recogniser: Any = None
+        self._sure = 0.0
 
     @property
     def loaded(self) -> bool:
@@ -80,12 +90,21 @@ class Parakeet:
         )
 
     def read(self, samples: np.ndarray, name: str) -> str:
+        text, self._sure = self._read(samples, self._NAMES)
+        return "" if _NOISE.match(text) else text
+
+    def once_more(self, samples: np.ndarray, text: str) -> str:
+        second, sure = self._read(samples, f"{self._NAMES}/{self._SLEEP}")
+        return second if _TO_SLEEP.match(second) and sure >= self._sure - self._NEARLY else text
+
+    def _read(self, samples: np.ndarray, expected: str) -> tuple[str, float]:
+        """What was said, and how likely that is by the network's own account: 0 is certain, and below it less so."""
         self.load()
-        stream = self._recogniser.create_stream(self._NAMES)
+        stream = self._recogniser.create_stream(expected)
         stream.accept_waveform(RATE, np.concatenate([samples, np.zeros(RATE // 2, np.float32)]))  # room for the end
         self._recogniser.decode_stream(stream)
         text = " ".join(_STOP.sub("Stop", _ACCENT.sub("frontend", stream.result.text)).split())
-        return "" if _NOISE.match(text) else text
+        return text, float(sum(stream.result.ys_log_probs))
 
     def close(self) -> None:
         self._recogniser = None
@@ -95,6 +114,10 @@ class Parakeet:
 _ACCENT = re.compile(r"(?i)\bfront(?:ant|an|on|and)s?\b")
 # “Stop”, said alone, is sometimes written as in Russian, where the word is the same, and without its end when that was soft.
 _STOP = re.compile(r"(?i)\bст(?:[оа][пб]|о)\b")
+# “Go to sleep” and nothing else, with the name before it or behind it.
+_TO_SLEEP = re.compile(
+    r"(?i)^\W*(?:(?:hey|ok|okay|now|jarvis|nexus)\W+)*go to sleep(?:\W+(?:now|please|jarvis|nexus))*\W*$"
+)
 # What this one writes when it hears breathing or music.
 _NOISE = re.compile(
     r"(?i)^\W*(?:thank you(?: for watching)?|thanks for watching|you|bye|okay|oh|hm+|merci d'avoir regardé.*|\[.*\]|\(.*\)|♪.*)\W*$"
@@ -183,6 +206,9 @@ class Fihria:
             self.close()  # the next sentence starts it anew
             raise VoiceError("The hearing did not answer. Say it once more.") from error
         return " ".join(self._MARK.sub("", text, count=1).split())
+
+    def once_more(self, samples: np.ndarray, text: str) -> str:
+        return text  # it does not say how likely what it writes is
 
     def close(self) -> None:
         engine, self._engine = self._engine, None

@@ -498,6 +498,7 @@ class Operator:
             reply, data = await self._about(goal.text or "model", language)
             return self._answer(chat, reply, language, data)
         if goal.verb is Verb.REST:
+            self._bus.publish("nexus.rest", {"away": False})
             return self._answer(chat, say("rest", language), language)
         return await self._talk(chat, goals, text, language, origin)
 

@@ -138,6 +138,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Ranger {count} fichiers dans {name}",
         "Nretteb {count} fichiers f {name}",
     ),
+    "nexus.rest": ("End the conversation", "Terminer la conversation", "Nsaliw l-hedra"),
     "memory.remember": ("Remember this", "Retenir ceci", "N3qel 3la hadchi"),
     "memory.forget": ("Forget this", "Oublier ceci", "Nnsa hadchi"),
     "remind.due": ("Reminder: {text}", "Rappel : {text}", "Ma tnsach: {text}"),
