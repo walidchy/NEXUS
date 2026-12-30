@@ -8,6 +8,10 @@ import io
 import re
 import time
 import wave
+from collections.abc import Sequence
+from functools import lru_cache
+from itertools import pairwise
+from pathlib import Path
 from typing import Any, ClassVar, Protocol
 
 import httpx
@@ -38,10 +42,9 @@ class Hearing(Protocol):
 
     def read(self, samples: np.ndarray, name: str) -> str: ...
 
-    def once_more(self, samples: np.ndarray, text: str) -> str:
-        """The sound that was just read as `text`, read again by somebody who expects to be sent to sleep. It is said softly,
-        at the end, and with an accent it was heard wrong half of the time. What comes back is that, when it is nearly as
-        likely as what was read, and the text otherwise."""
+    def again(self, samples: np.ndarray, expected: Sequence[str]) -> str | None:
+        """The sound that was just read, read once more by somebody who expects to hear one of these. Nothing comes back when
+        that is much less likely than the first reading, or when nobody can say how likely it is."""
 
     def close(self) -> None: ...
 
@@ -55,10 +58,9 @@ class Parakeet:
     # What an Arabic accent makes of “Hey Jarvis” is “Hi jar fees” otherwise. In 500 sentences in which nobody said a
     # name, it wrote none, at 5 as at 3.
     _NAMES, _SOONER = "▁J ar vis/▁Ne x us", 4.0
-    # The same for “go to sleep”, and by how much less likely it may be than what was read without expecting it. Of what ten
-    # voices said in three accents, 14 of the 24 that had been read wrong came back right, and none of 270 other sentences,
-    # “Go to Slack” and “Go to school” among them, became this one.
-    _SLEEP, _NEARLY = "▁Go ▁to ▁sle ep/▁go ▁to ▁sle ep", 4.5
+    # The same for what is expected of a second reading, and by how much less likely than the first one it may be. More than
+    # that, and “take a seat” becomes TikTok. Of 200 orders that five voices gave in two accents, three had 14 more right.
+    _HOPED, _NEARLY = 2.0, 4.5
 
     def __init__(self, downloads: Downloads) -> None:
         self._downloads = downloads
@@ -93,9 +95,17 @@ class Parakeet:
         text, self._sure = self._read(samples, self._NAMES)
         return "" if _NOISE.match(text) else text
 
-    def once_more(self, samples: np.ndarray, text: str) -> str:
-        second, sure = self._read(samples, f"{self._NAMES}/{self._SLEEP}")
-        return second if _TO_SLEEP.match(second) and sure >= self._sure - self._NEARLY else text
+    def again(self, samples: np.ndarray, expected: Sequence[str]) -> str | None:
+        # With nothing to expect, its own names are not expected either: “next song” was read as one of them.
+        hoped = [self._NAMES, *self._in_pieces(expected)] if expected else []
+        text, sure = self._read(samples, "/".join(hoped))
+        return text if sure >= self._sure - self._NEARLY else None
+
+    def _in_pieces(self, expected: Sequence[str]) -> list[str]:
+        """The names as this network writes them, at the beginning of a sentence and inside it."""
+        pieces = _pieces(self._downloads.path("parakeet") / "tokens.txt")
+        forms = dict.fromkeys(form for name in expected for form in (name, name[:1].lower() + name[1:]))
+        return [f"{' '.join(written)} :{self._HOPED}" for form in forms if (written := pieces.of(form))]
 
     def _read(self, samples: np.ndarray, expected: str) -> tuple[str, float]:
         """What was said, and how likely that is by the network's own account: 0 is certain, and below it less so."""
@@ -114,14 +124,41 @@ class Parakeet:
 _ACCENT = re.compile(r"(?i)\bfront(?:ant|an|on|and)s?\b")
 # “Stop”, said alone, is sometimes written as in Russian, where the word is the same, and without its end when that was soft.
 _STOP = re.compile(r"(?i)\bст(?:[оа][пб]|о)\b")
-# “Go to sleep” and nothing else, with the name before it or behind it.
-_TO_SLEEP = re.compile(
-    r"(?i)^\W*(?:(?:hey|ok|okay|now|jarvis|nexus)\W+)*go to sleep(?:\W+(?:now|please|jarvis|nexus))*\W*$"
-)
 # What this one writes when it hears breathing or music.
 _NOISE = re.compile(
     r"(?i)^\W*(?:thank you(?: for watching)?|thanks for watching|you|bye|okay|oh|hm+|merci d'avoir regardé.*|\[.*\]|\(.*\)|♪.*)\W*$"
 )
+
+
+class _Pieces:
+    """Words in the pieces that a network writes them in. Two neighbours are joined, always the two that it learnt to join
+    first, and that is the order in which its list has them."""
+
+    def __init__(self, listed: Path) -> None:
+        written = (line.rstrip("\n").rpartition(" ") for line in listed.open(encoding="utf-8"))
+        self._first = {piece: int(number) for piece, _, number in written if number.isdigit()}
+
+    def of(self, words: str) -> list[str]:
+        """Nothing, for a name with a letter in it that the network does not know."""
+        found: list[str] = []
+        for word in words.split():
+            parts = ["▁", *word]
+            while len(parts) > 1:
+                pairs = [
+                    (self._first.get(one + other, len(self._first)), at)
+                    for at, (one, other) in enumerate(pairwise(parts))
+                ]
+                first, at = min(pairs)
+                if first == len(self._first):
+                    break
+                parts[at : at + 2] = [parts[at] + parts[at + 1]]
+            found += parts
+        return found if all(part in self._first for part in found) else []
+
+
+@lru_cache(maxsize=1)
+def _pieces(listed: Path) -> _Pieces:
+    return _Pieces(listed)
 
 
 class Fihria:
@@ -207,8 +244,8 @@ class Fihria:
             raise VoiceError("The hearing did not answer. Say it once more.") from error
         return " ".join(self._MARK.sub("", text, count=1).split())
 
-    def once_more(self, samples: np.ndarray, text: str) -> str:
-        return text  # it does not say how likely what it writes is
+    def again(self, samples: np.ndarray, expected: Sequence[str]) -> str | None:
+        return None  # it does not say how likely what it writes is
 
     def close(self) -> None:
         engine, self._engine = self._engine, None

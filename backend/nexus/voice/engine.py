@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import AsyncGenerator, Callable, Iterable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterable, Iterator, Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal, NamedTuple
 
@@ -56,8 +56,17 @@ _PAUSE = 0.25
 # The silence after which what was said so far is read. In a conversation that ends nothing yet: whether the sentence
 # is over is told by `ending`. A window with a button has nobody who tells it, so there the silence is a longer one.
 _STILL = {"talk": 0.5, "push": 1.2, "wake": 0.8}
-# A sentence this short that nothing is known by, with a word in it that “go” may have become, is read a second time.
-_A_FEW_WORDS, _LIKE_GO = 2.6, re.compile(r"(?i)\b(?:go|got|god|good|gut|but)")
+# A sentence this short that nothing is known by is read a second time, by somebody who expects an order. Not a question: a
+# model answers it, whatever it is about.
+_A_FEW_WORDS = 3.0
+_ASKS = re.compile(
+    r"(?i)^\W*(?:what|how|why|who|when|where|which|is|are|do|does|did|was|were|tell|explain|comment|pourquoi|quand|qui|que"
+    r"|quoi|quel|quelle|est|c'est|combien)\b"
+)
+# What it hopes for then, before any name: what ends a talk is said softly, at its end, and is wanted most.
+_ENDS_A_TALK = ("Go to sleep", "Stop")
+# It expects its own name so much that it hears “next song” as one.
+_ONLY_NEXUS = re.compile(r"(?i)^\W*nexus\W*$")
 # A room answers for a moment after the last word, and the detector of speech takes that for speech. It is over when the
 # last quarter of a second is this much softer than the loudest moment of the words before it.
 _WORDS, _SOFTER = 2.0, 1 / 16
@@ -152,6 +161,9 @@ class VoiceEngine:
         self.reads: Callable[[str], bool] = lambda text: True
         # Whether it is one that does not say yet what it is about.
         self.begun: Callable[[str], bool] = lambda text: False
+        # The names of the programs, the sites and the projects here, and a sentence with the one in it that was said.
+        self.names: Callable[[], Sequence[str]] = tuple
+        self.meant: Callable[[str], str] = lambda text: text
         self._hearing, self._speaking = threading.Lock(), threading.Lock()
         self._sounds: OrderedDict[tuple[str, str, str, float], tuple[np.ndarray, int]] = OrderedDict()
         self._kept = threading.Lock()
@@ -248,9 +260,11 @@ class VoiceEngine:
         with self._hearing:
             ears = self._load_ears()
             text = ears.read(samples, name)
-            if len(samples) <= _A_FEW_WORDS * RATE and _LIKE_GO.search(text) and not self._known(text):
-                text = ears.once_more(samples, text)
-        text = mended(text, self.begun) if re.search(r"\w", text) else ""
+            if len(samples) <= _A_FEW_WORDS * RATE and not self._known(text) and not _ASKS.match(text):
+                hoped = () if _ONLY_NEXUS.match(text) else (*_ENDS_A_TALK, *self.names())
+                again = ears.again(samples, hoped)
+                text = again if again and self._known(again) else text
+        text = self.meant(mended(text, self.begun)) if re.search(r"\w", text) else ""
         # One word in Arabic letters is enough: nobody mixes them into a sentence that is French or English.
         language = Language.DARIJA if is_arabic(text) else language_of(text)
         return Heard(text, language.value, round(len(samples) / RATE, 2))

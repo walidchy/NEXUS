@@ -345,7 +345,7 @@ VERBS: dict[Verb, dict[Language, tuple[str, ...]]] = {
 # Readings of the machine. `memory` alone is the RAM; what NEXUS remembers has its own verbs.
 MACHINE: dict[str, tuple[str, ...]] = {
     "cpu": ("cpu", "processor", "processeur", "proc"),
-    "memory": ("ram", "memory", "mémoire", "mémoire vive", "memoire"),
+    "memory": ("ram", "rem", "memory", "mémoire", "mémoire vive", "memoire"),
     "disk": ("disk", "disk space", "storage", "disque", "espace disque", "stockage"),
     "network": ("network", "bandwidth", "réseau", "connexion", "débit"),
     "battery": ("battery", "batterie", "charge", "batri"),

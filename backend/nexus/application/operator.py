@@ -33,11 +33,12 @@ from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
 from nexus.domain.language.follow import goes_on
 from nexus.domain.language.grammar import Catalogue
+from nexus.domain.language.heard import as_meant, asks_for_a_name
 from nexus.domain.language.instant import ASKED_BACK, PLAIN
 from nexus.domain.language.instant import plain as read_whole
 from nexus.domain.language.instant import strangers as unread
 from nexus.domain.language.known import program_of
-from nexus.domain.language.names import Named, Names, service_names
+from nexus.domain.language.names import SITE_NAMES, Named, Names, service_names
 from nexus.domain.language.request import said_to_an_assistant
 from nexus.domain.language.text import asks_back, brief, plain
 from nexus.domain.language.things import Context, is_address, is_path
@@ -46,6 +47,7 @@ from nexus.domain.lifecycle import RESTING, Lifecycle, Phase
 from nexus.domain.plan import FINISHED, SATISFIED, Origin, Plan, PlanState, Risk, Step, StepState
 from nexus.domain.workflow import AutomationError, Workflow, drafted
 from nexus.infrastructure.database.repositories import Conversations, Plans
+from nexus.infrastructure.hands import HandsError
 from nexus.providers import Mind
 from nexus.providers.base import Turn
 from nexus.security.audit import AuditTrail
@@ -58,6 +60,9 @@ if TYPE_CHECKING:
     from nexus.application.automations import Automations
 
 log = logging.getLogger(__name__)
+
+# Nobody says a longer name in full: “Developer Command Prompt for VS 2022”.
+_SAID_IN_FULL = 3
 # Answered without a plan, because nothing on the machine changes and nothing is measured.
 _TALK = {
     Verb.GREET,
@@ -222,6 +227,26 @@ class Operator:
         reading = Grammar(self.catalogue()).read(text)
         return not reading.goals and {item.reason for item in reading.unclear} in ({"no_target"}, {"no_song"})
 
+    def names(self) -> tuple[str, ...]:
+        """What the programs, the sites and the projects here are called: the words that an order is expected to hold."""
+        return tuple(dict.fromkeys(name.label for name in self._named() if len(name.label.split()) <= _SAID_IN_FULL))
+
+    def as_meant(self, text: str) -> str:
+        """A spoken sentence with the name in it that was probably said: “close crow” is Chrome, while that is open."""
+        return as_meant(text, self._named(), self._on_the_screen, self._box.settings.current.day.place.name)
+
+    def _named(self) -> tuple[Named, ...]:
+        catalogue = self.catalogue()
+        return (*catalogue.projects, *catalogue.apps, *SITE_NAMES)
+
+    def _on_the_screen(self) -> set[str]:
+        """The programs whose windows are open, by the names they have here."""
+        try:
+            files = {window.app.casefold() for window in self._box.hands.windows()} if self._box.hands.reach else set()
+        except HandsError:
+            return set()
+        return {app.name for app in self._box.applications if app.file.casefold() in files}
+
     def meant(self, text: str, conversation: str | None = None) -> Literal["an order", "a question", ""]:
         """What a sentence without its name is to NEXUS: an order that the grammar reads, a question or a request that
         only a model can take, or nothing at all. In a `conversation`, “and tomorrow” may go on with what was asked."""
@@ -237,7 +262,9 @@ class Operator:
             if all(goal.verb is Verb.WEATHER for goal in goals) and not by_form:
                 return ""  # “And now, the weather for tomorrow”: a television says that as well
             if any(goal.verb is Verb.STOP and grammar.things.is_unknown(goal.target) for goal in goals):
-                return ""  # “Close the door”, « arrête de crier »: nothing on this computer has that name
+                # “Close the door”, « arrête de crier »: nothing on this computer has that name. “Close scroll” is one that
+                # was heard wrong, and a model may know which.
+                return "a question" if self._mind.model is not None and asks_for_a_name(text) else ""
             if read_whole(grammar, reading) or not unread(grammar, text):
                 return "an order"
             # “The battery of my phone is dead” holds an order, and says something else.

@@ -56,7 +56,9 @@ _AFTER = re.compile(
     r"|days?\b|jours?\b|am\b|pm\b|o'clock\b|files?\b|fichiers?\b)",
     re.IGNORECASE,
 )
-_BEFORE = re.compile(r"(?i)\b(?:ports?|at|à|vers|around|heures?)\s+$")
+_BEFORE = re.compile(
+    r"(?i)\b(?:ports?|at|à|vers|around|heures?|(?:volume|sound|son|brightness|luminosité)\s+(?:to|sur|up to|down to))\s+$"
+)
 _RUN = re.compile(r"[^\W\d_]+(?:[-\s]+[^\W\d_]+)*")
 _WORD = re.compile(r"[^\W\d_]+")
 # `3echra` is a word, and has a figure in it.

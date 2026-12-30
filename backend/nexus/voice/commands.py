@@ -156,6 +156,8 @@ _LEADS = (
 _TAILS = (
     r"(?:ok|okay|now|right now|then|please|thanks|thank you|nexus|jarvis|sir|man|bro|buddy|mate|my friend|for now|for today"
     r"|for tonight|for a while|a bit|a little|again|already|immediately|maintenant|merci|s il te plait|stp|un peu"
+    # “Now”, as an accent has it written.
+    r"|no|new|know|knew"
     r"|pour l instant|pour aujourd hui|mon ami|frere|daba|chokran|3afak|chwiya|khoya|a khoya|sahbi|a sahbi|safi)"
 )
 _FIRST = re.compile(rf"^{_LEADS}\s")

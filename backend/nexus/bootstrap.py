@@ -284,6 +284,7 @@ def build(
     automations = operator.automations = Automations(database, bus, operator, briefing, notifications, audit, settings)
     voice = VoiceEngine(downloads, settings)
     voice.reads, voice.begun = operator.reads, operator.begun
+    voice.names, voice.meant = operator.names, operator.as_meant
     voice.owner.changed = lambda known: audit.write("voice.learned" if known else "voice.forgotten", {})
     shell = Shell()
     # Whoever goes to the computer because the phone sent them there finds the question in front of them.
