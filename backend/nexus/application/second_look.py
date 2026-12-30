@@ -202,8 +202,16 @@ _CLAIMS = re.compile(
 )
 # After a look at something, in any of its sentences. "I have opened the file" is then no lie, and "the project has been
 # updated" may be what the page said, as may be what stands in quotes. "I have added the line" is a lie.
+# “I have added milk to your list” is one as well, and “I have added three ideas to the list below” is an answer.
+_TO_A_LIST = (
+    r"(?:i(?:'ve| have)? (?:just |now |already |successfully )?(?:added|written|put)|j'ai (?:bien |déjà )?(?:ajouté|écrit|mis))"
+    r"\b[^\n]{0,80}? (?:to|on|in|à|sur|dans) (?:the|your|la|ta|votre)(?: [\w-]+){0,2}? (?:list|liste|notes?)\b"
+    r"(?! (?:below|above|ci-dess(?:o?us))\b)"
+)
 _CLAIMS_A_CHANGE = re.compile(
-    rf"(?:(?:^|[.!?:]\s|\n)[^\w\"“«']*|,? (?:and|et) ){_POLITELY}(?:{_i_have(_CHANGED, _CHANGÉ)}|{_SENT})", re.I
+    rf"(?:(?:^|[.!?:]\s|\n)[^\w\"“«']*|,? (?:and|et) ){_POLITELY}"
+    rf"(?:{_i_have(_CHANGED, _CHANGÉ)}|{_TO_A_LIST}|{_SENT})",
+    re.I,
 )
 # The same about a file with a name, which is there or is not.
 _WROTE = re.compile(
