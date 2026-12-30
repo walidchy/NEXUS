@@ -5,7 +5,7 @@ import { BetterMind } from '@/components/Brain'
 import { Caption } from '@/components/Caption'
 import { CommandBar } from '@/components/CommandBar'
 import { VoiceLine } from '@/components/Voice'
-import { PlanCard } from '@/components/PlanCard'
+import { glance, PlanCard } from '@/components/PlanCard'
 import { Button, cx, IconButton, Trace } from '@/components/ui'
 import { Core } from '@/core/Core'
 import { api } from '@/lib/api'
@@ -100,6 +100,8 @@ export function Center() {
   const all = useStore((state) => state.runs)
   const runs = useMemo(() => Object.values(all).filter((run) => run.state === 'running'), [all])
   const [picked, setPicked] = useState<string | null>(null)
+  // A look that is over has its answer in words, over the line to write on. A card for it only moves the core aside.
+  const card = plan && !glance(plan) ? plan : undefined
   // A memory is kept by a plan like any other, so the end of one is the moment to count again.
   const finished = useStore((state) => state.changes.timeline)
   const [memories] = useLoad(() => api.get<Memory[]>('/memories'), 'kept', finished)
@@ -108,7 +110,7 @@ export function Center() {
   return (
     <section className="relative h-full min-w-0 flex-1 overflow-hidden" aria-label="Command center">
       {/* The core makes room for a plan by moving aside. Its picture keeps its size, so nothing is drawn again for it. */}
-      <div className={cx('absolute inset-x-0 top-0 transition-transform duration-(--move)', immersive ? 'bottom-0' : 'bottom-24', plan && !immersive && 'lg:-translate-x-48')}>
+      <div className={cx('absolute inset-x-0 top-0 transition-transform duration-(--move)', immersive ? 'bottom-0' : 'bottom-24', card && !immersive && 'lg:-translate-x-48')}>
         <Core phase={phase} plan={plan} kept={kept} picked={picked} onPick={(step) => setPicked((before) => (before === step ? null : step))} />
       </div>
       <div className="pointer-events-none absolute inset-0 flex flex-col p-edge max-md:p-4">
@@ -129,7 +131,7 @@ export function Center() {
               <Vitals />
             </div>
           )}
-          <div className={cx('min-w-0 flex-1', !immersive && (plan ? 'lg:pr-96' : 'xl:pr-69'))}>
+          <div className={cx('min-w-0 flex-1', !immersive && (card ? 'lg:pr-96' : 'xl:pr-69'))}>
             <div className="pointer-events-auto mx-auto max-w-180">
               <Caption />
               <BetterMind />
@@ -140,7 +142,7 @@ export function Center() {
         </div>
       </div>
       <AnimatePresence>
-        {plan && !immersive && (
+        {card && !immersive && (
           <motion.aside
             key="plan"
             initial={{ x: 40, opacity: 0 }}
@@ -149,7 +151,7 @@ export function Center() {
             transition={MOVE}
             className="glass absolute top-16 right-edge flex max-h-[calc(100%-5.5rem)] w-panel flex-col rounded-card max-lg:hidden"
           >
-            <PlanCard plan={plan} picked={picked} onPick={setPicked} onClose={() => void openChat(null)} className="min-h-0" />
+            <PlanCard plan={card} picked={picked} onPick={setPicked} onClose={() => void openChat(null)} className="min-h-0" />
           </motion.aside>
         )}
       </AnimatePresence>

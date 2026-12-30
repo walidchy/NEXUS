@@ -5,7 +5,7 @@ import { Answer } from '@/components/Answer'
 import { Offered } from '@/components/Automations'
 import { CommandBar } from '@/components/CommandBar'
 import { OfferedPack } from '@/components/Packs'
-import { PlanCard } from '@/components/PlanCard'
+import { Glance, glance, PlanCard } from '@/components/PlanCard'
 import { Button, cx, IconButton } from '@/components/ui'
 import { api } from '@/lib/api'
 import { place, time, when } from '@/lib/format'
@@ -41,8 +41,11 @@ function Source({ passage, number }: { passage: Passage; number?: number }) {
   )
 }
 
-function Line({ message, card, picked, onPick }: { message: Message; card: boolean; picked: string | null; onPick: (step: string | null) => void }) {
+function Line({ message, card, said, picked, onPick }: { message: Message; card: boolean; said: string; picked: string | null; onPick: (step: string | null) => void }) {
   const plan = useStore((state) => (card && message.data.plan ? state.plans[message.data.plan] : undefined))
+  const look = plan ? glance(plan) : null
+  // The words of the request stand right above, in the user's own line.
+  const under = !!plan && said.trim() === plan.request.trim()
   const { suggestion, sources, automation, by, notice, offer } = message.data
   if (message.role === 'user')
     return (
@@ -62,7 +65,9 @@ function Line({ message, card, picked, onPick }: { message: Message; card: boole
       {suggestion && <Button className="mt-2.5" onClick={() => void order(suggestion)}>Yes, {suggestion}</Button>}
       {automation?.workflow && <Offered offer={automation} className="mt-2.5 max-w-read" />}
       {sources && sources.length > 0 && <ul className="mt-3 grid gap-1.5">{sources.map((source, index) => <Source key={source.id} passage={source} number={index + 1} />)}</ul>}
-      {plan && <PlanCard plan={plan} picked={picked} onPick={onPick} className={cx('max-h-115 rounded-card border border-line bg-graphite', message.text && 'mt-3')} />}
+      {plan && (look
+        ? <Glance plan={plan} step={look} className={cx('max-w-read', message.text && 'mt-2')} />
+        : <PlanCard plan={plan} picked={picked} onPick={onPick} under={under} className={cx('max-h-115 rounded-card border border-line bg-graphite', message.text && 'mt-3')} />)}
     </div>
   )
 }
@@ -114,9 +119,9 @@ export default function Conversation() {
                 <p className="mt-3 max-w-brief text-body text-pretty text-soft">In English, French or Darija. NEXUS shows its plan, does it, and checks that it worked. What it may do without asking is yours to choose, under Settings.</p>
               </div>
             )}
-            {messages.map((message) => (
+            {messages.map((message, index) => (
               <motion.div key={message.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={QUICK}>
-                <Line message={message} card={announced.has(message.id)} picked={picked} onPick={setPicked} />
+                <Line message={message} card={announced.has(message.id)} said={messages[index - 1]?.role === 'user' ? messages[index - 1]!.text : ''} picked={picked} onPick={setPicked} />
               </motion.div>
             ))}
             {piece && <Answer text={piece}><span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-cyan" aria-hidden /></Answer>}
