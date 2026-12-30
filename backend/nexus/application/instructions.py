@@ -156,20 +156,11 @@ def brief_for_a_small_model(box: Toolbox) -> str:
 def _turned_off(box: Toolbox) -> list[str]:
     """What the user has not turned on. The model has no tool for it, and would say that it cannot be done at all."""
     settings = box.settings.current
-    off = [
-        name
-        for name, on in (
-            ("working in the windows of other programs (“Use other applications for me”)", settings.desktop_control),
-            ("seeing the screen (“Read the screen when I ask”)", settings.vision),
-        )
-        if not on
-    ]
+    switches = (("using other programs", settings.desktop_control), ("seeing the screen", settings.vision))
+    off = [name for name, on in switches if not on]
     if not off or not box.hands.reach:
         return []
-    return [
-        f"- Turned off, and so without a tool: {' and '.join(off)}. When a request needs it, say so in a sentence, and that "
-        "the user turns it on in Settings, under Advanced."
-    ]
+    return [f"- Turned off in Settings, Advanced: {' and '.join(off)}. When a request needs it, say that."]
 
 
 def _elsewhere(box: Toolbox) -> str:
