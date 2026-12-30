@@ -7,7 +7,7 @@ type Level = Settings['trust']
 
 /** How much NEXUS does without asking first. The rules themselves are in the service: `nexus.security.policy`. */
 export const LEVELS: { id: Level; name: string; detail: string }[] = [
-  { id: 'full', name: 'Full access', detail: 'NEXUS does what you ask at once, anywhere on this computer and in the windows of other programs, and may read the screen for it. It asks one time only before what cannot be taken back, such as deleting for good or sending something in your name, and before a change that a web page may have asked for.' },
+  { id: 'full', name: 'Full access', detail: 'NEXUS does what you would do yourself, at once: anywhere on this computer and in every window, chats and terminals too, and it may read the screen for it. It asks one time only before what cannot be taken back, such as deleting for good, sending a message, paying or signing in, and before a change that a web page may have asked for. Passwords and card numbers stay yours to type.' },
   { id: 'ask', name: 'Ask before changes', detail: 'NEXUS shows each change and waits for your yes. Looking, searching, opening something and playing music need no answer.' },
   { id: 'read', name: 'Look only', detail: 'NEXUS reads, searches and answers. It changes nothing on this computer.' },
 ]
