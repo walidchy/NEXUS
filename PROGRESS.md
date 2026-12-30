@@ -643,6 +643,25 @@ Built after 0.8.0 was out. **Done** means shown by a test or a run; what nobody 
 | The core turns into another picture by itself, and stays that way | A window behind another one gets few turns to draw. NEXUS took that for a slow computer, and gave up the 3D picture for the flat one until the next start. One hiccup of the graphics card did the same. It no longer judges while another window is in front or a model works, never leaves the 3D picture for being slow, comes back by itself after a hiccup, keeps what this computer manages, and looks the same on battery. **Found by reading and shown with a pretend graphics card**, not seen on the laptop | `core-steps.test.tsx`, `pace.test.ts` |
 | All permissions, for the whole computer | Full access covers every folder and turns on the hands in other programs and the reading of the screen. What cannot be taken back is still asked once, and so is what a web page may have asked for | `test_guardian.py`, `test_general_tools.py` |
 
+### The first full version (1.0.0)
+
+Nothing new was built for it but what a day with 0.9.1 asked for. The whole program was installed on a Windows machine
+of GitHub and talked to through a sound card that plays into its own microphone, thirty sentences at a time, four times
+over. What that showed was mended, and it was run again.
+
+| Found | What was behind it, and what was done | Proof |
+| :-- | :-- | :-- |
+| “I can't send that message. NEXUS isn't allowed to read or act inside chat programs”, and the same for a window of TikTok in Chrome | Chats, terminals, editors of code, the Explorer, windows of security and pages that sign in or pay were closed whatever the user chose. With full access they are worked in now like any other window. What cannot be taken back waits for a yes every time: what sends a message, pays, signs in, changes a protection, or is written or run in a terminal. Closed with every choice: programs that keep passwords, and typing into a field for a password or a card number. **Not tried with a real model in a real chat** | `test_window_tools.py` |
+| “The screen read showed NEXUS in front, not Chrome” | The question is asked into the window of NEXUS, which then covers what is meant. The picture is now of the window in front that is not its own, drawn by Windows without what lies over it | `test_vision.py`, `test_windows_desktop.py` on a real Windows |
+| The voice begins late | George says the beginning of a sentence while the rest is being made. In the first trial a piece came late 13 times in 27 answers, so a sentence now waits until it has more room. In the last trial the first sound came 0.1 to 2.4 seconds after the last word was read, over 26 answers, and no piece came late. **Nobody has listened to it** | `test_voice.py`, `test_sound.py`, the trial of 30 December |
+| It falls silent in the middle of an answer | Found by the trial: NEXUS took its own voice for somebody else's in 4 answers of 23 with 0.9.1, and in 9 of 30 with the voice in pieces. The line to the loudspeaker was opened anew for every answer, and in its first second the canceller does not know how late the echo is. The line now stays open through a conversation, and the canceller is given half a second before it judges. In the next two trials: 1 of 27, then 0 of 26 | `test_echo.py`, `test_sound.py`, the trials |
+| It goes to rest in the middle of “Nothing was running.” | “Nothing” is a word for going to rest, and its own sentence came back through the room as that word. A word that ends something is not obeyed when it is what one of its own sentences of the last seconds begins with | `test_assistant.py`, `test_room.py` with the real models |
+| “Give me my briefing” waits | A connection to the weather that did not come about was waited for during eight seconds. It is tried once more after three, each source of the briefing is given six seconds, and a forecast is kept for ten minutes. On the Windows machine its first words came 9.3 seconds after it was asked for with 0.9.1, and 1.1 to 1.2 seconds now | `test_web.py`, `test_day.py` |
+| “Close YouTube” with its last tab: “Something unexpected went wrong” | The window went away while its tabs were counted, and Windows answered with an error of its own. A window that changes while it is read is read again, and one that is gone was closed | `test_browsing.py`, `test_windows_desktop.py` |
+| “Louder”, “play the next one” went to the model | The rules take them now, and “play next” is no longer a search for a song called “next” | `test_browsing.py` |
+| “In Notepad, write a list” was typed as it stood, and a small model said “I have added milk to your list” after only reading it | A place followed by something to write is for a model. A claim that a list was changed, where nothing was changed and that was asked for, is not believed, and the model is sent back | `test_control.py`, `test_agent.py` |
+| A card of steps for “what time is it”, and the request written twice | A look that is over is one line in the conversation, and on the first screen its answer stands over the line to write on while the core stays where it is. The words of a request are not repeated above its plan. The menu of Settings stays in place while the long page moves | `conversation.test.tsx` |
+
 ### To check on a real computer
 
 Install the newest version over the one that is there (Settings, Updates). Then:
@@ -659,13 +678,15 @@ Install the newest version over the one that is there (Settings, Updates). Then:
    briefing.” “What do I have tomorrow?” “Answer … that Thursday is fine”: read it before you say yes.
 8. “Remind me in 10 minutes to …” “Open Spotify at …” “What are my reminders?”
 9. “Open Notepad, write a shopping list, and save it on my desktop.”
+10. With full access and a service as the brain: “open WhatsApp and tell … that I am on my way.” It has to show the
+    message and wait for a yes before it sends. “What is on my screen?” with another window behind NEXUS.
 
 To measure the model itself on the laptop, from the source: `cd backend`, then
 `python -m evals --builtin mind-quick`. It takes its tasks in a folder of its own and touches nothing else.
 
 ### What comes next
 
-1. **1.0 adds nothing.** 0.9 is used every day on a real computer and a real phone, and what does not hold is mended.
+1. 1.0 is used every day on a real computer and a real phone, and what does not hold is mended.
 2. After that: orders that repeat (“every night, zip my documents”) made by the model. The rules know them for plain
    orders only.
 
@@ -683,6 +704,7 @@ To measure the model itself on the laptop, from the source: `cd backend`, then
 - **The switches of Windows were never turned for real** by a test: dark mode, wallpaper, brightness, radios, power, recycle bin.
 - **Whether Spotify opens on its own search was not seen.** The address `spotify:search:…` is widely used, but no page of Spotify was found that promises it.
 - **With full access, whoever speaks to NEXUS by its name is obeyed.** It may know the voice it belongs to, and is surer of a call in it. That is never a permission: a voice can be recorded. What cannot be undone is still asked.
+- **With full access and a service as the brain, what is in a window goes to that service,** a chat with what other people wrote among it. The window says which service thinks. Without full access chats are not read.
 - **A command line is read, not caged.** With full access, a line that hides what it does runs as the user. See [Security](docs/SECURITY.md).
 - **The wake phrases were taught and measured with synthetic voices.** A call that the detector is not certain of is read first and wakes NEXUS a second later, or three and a half when the hearing had left the memory. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).
 - **Using other applications works on Windows only.** Everything else also runs on Linux. macOS is untested.
