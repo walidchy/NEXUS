@@ -12,9 +12,10 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from nexus.application.bus import Bus
+from nexus.infrastructure import hardware
 from nexus.tools.base import ToolError
 
 if TYPE_CHECKING:
@@ -130,37 +131,45 @@ def front_window() -> str | None:
 
 
 class Reader(Protocol):
-    def read(self, picture: Any) -> list[Line]: ...
+    def read(self, picture: Any, words: bool = False) -> list[Line]:
+        """What is written in it, line by line, or word by word."""
 
 
 class RapidReader:
     """RapidOCR with its bundled models: it works offline and needs no graphics card."""
 
+    # A picture is read as large as it is. Left to itself, RapidOCR makes the part around one button as high as a screen
+    # first, and reads for three seconds what it reads as well in a tenth of one. Nothing on a screen stands on its head.
+    _ASKED: ClassVar[dict[str, Any]] = {
+        "Global.log_level": "critical",
+        "Global.use_cls": False,
+        "Det.limit_type": "max",
+        "Det.limit_side_len": 2560,
+    }
+
     def __init__(self) -> None:
         self._engine: Any = None
 
-    def read(self, picture: Any) -> list[Line]:
+    def read(self, picture: Any, words: bool = False) -> list[Line]:
         if self._engine is None:
             try:
                 from rapidocr import RapidOCR
             except ImportError as error:
                 raise ToolError("Screen reading is not installed.") from error
-            self._engine = RapidOCR(params={"Global.log_level": "critical"})
-        found = self._engine(picture)
-        lines = []
-        for box, text, confidence in zip(found.boxes, found.txts, found.scores, strict=True) if found.txts else ():
-            xs, ys = [point[0] for point in box], [point[1] for point in box]
-            lines.append(
-                Line(
-                    text,
-                    int(min(xs)),
-                    int(min(ys)),
-                    int(max(xs) - min(xs)),
-                    int(max(ys) - min(ys)),
-                    float(confidence),
-                )
-            )
-        return lines
+            # All cores for this would leave none for whatever is on the screen.
+            threads = {"EngineConfig.onnxruntime.intra_op_num_threads": hardware.hands()}
+            self._engine = RapidOCR(params={**self._ASKED, **threads})
+        found = self._engine(picture, return_word_box=words)
+        if not found.txts:
+            return []
+        if words:
+            return [_line(box, text, sure) for line in found.word_results for text, sure, box in line if box]
+        return [_line(box, text, sure) for box, text, sure in zip(found.boxes, found.txts, found.scores, strict=True)]
+
+
+def _line(box: Any, text: str, sure: float) -> Line:
+    xs, ys = [int(point[0]) for point in box], [int(point[1]) for point in box]
+    return Line(text, min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), float(sure))
 
 
 class Vision:
@@ -199,19 +208,39 @@ class Vision:
 
     def words_at(self, drawn: "Drawn", at: tuple[int, int]) -> str:
         """What is written at this place of a window that does not say it. It is read from the part around it."""
-        part = drawn.around(at)
-        x, y = at[0] - part.left, at[1] - part.top
+        part = drawn.around(at, 260, 52)
         if min(part.points.shape[:2]) < 8:
             return ""
         try:
-            lines = self._reader.read(part.points)
+            words = self._reader.read(part.points, words=True)
         except ToolError:
             return ""
-        return " ".join(
-            line.text
-            for line in lines
-            if line.left - 12 <= x <= line.left + line.width + 12 and line.top - 8 <= y <= line.top + line.height + 8
-        )
+        return _label(words, at[0] - part.left, at[1] - part.top)
+
+
+def _label(words: list[Line], x: int, y: int) -> str:
+    """The words at this point, with those beside them that belong to them. Two buttons in a row are read as one line, and
+    “Buy now” on a wide one as two: so it is put together from single words, by the space between them."""
+
+    def away(word: Line) -> tuple[int, int]:
+        aside = max(word.left - x, x - word.left - word.width, 0)
+        return aside, max(word.top - y, y - word.top - word.height, 0)
+
+    near = [word for word in words if away(word)[0] <= 24 and away(word)[1] <= 16]
+    if not near:
+        return ""
+    kept = [min(near, key=lambda word: sum(away(word)))]
+    while found := next((word for word in words if word not in kept and any(_beside(word, one) for one in kept)), None):
+        kept.append(found)
+    return " ".join(_in_order(kept).split())
+
+
+def _beside(one: Line, other: Line) -> bool:
+    """Whether two words are of one label: next to each other in a row, or right above one another."""
+    high = max(one.height, other.height)
+    aside = max(one.left - other.left - other.width, other.left - one.left - one.width)
+    apart = max(one.top - other.top - other.height, other.top - one.top - one.height)
+    return (apart < -0.4 * min(one.height, other.height) and aside <= 0.6 * high) or (apart <= 0.4 * high and aside < 0)
 
 
 def _look(hands: "Hands", window: int, hidden: "tuple[Control, ...]") -> Look:

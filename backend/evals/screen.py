@@ -278,7 +278,7 @@ class Eyes:
     def __init__(self, *boards: Board) -> None:
         self.boards, self.read_ = boards, 0
 
-    def read(self, picture: Any) -> list[Line]:
+    def read(self, picture: Any, words: bool = False) -> list[Line]:
         self.read_ += 1
         found = []
         for spot in (spot for board in self.boards for spot in board.spots if spot.words):

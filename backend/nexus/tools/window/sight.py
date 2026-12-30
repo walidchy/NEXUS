@@ -138,7 +138,8 @@ class WindowMouse(Change[MouseParams]):
     def title(self, params: MouseParams, box: Toolbox, language: Language) -> str:
         work = at_work(box)
         name = brief(self._name(params, work), 60)
-        return say(f"window.mouse.{params.way}", language, name=name, app=called(work.home, box))
+        key = self.name if params.way == "click" else f"{self.name}.{params.way}"
+        return say(key, language, name=name, app=called(work.home, box))
 
     @staticmethod
     def _name(params: MouseParams, work: Work) -> str:
@@ -285,7 +286,7 @@ class WindowType(Change[TypeParams]):
     def title(self, params: TypeParams, box: Toolbox, language: Language) -> str:
         work = at_work(box)
         text = brief(" ".join(self._text(params, work).split()), 60)
-        return say("desktop.type", language, text=text, app=called(work.home, box))
+        return say(self.name, language, text=text, app=called(work.home, box))
 
     def risk_of(self, params: TypeParams) -> Risk:
         task = TASK.get()
