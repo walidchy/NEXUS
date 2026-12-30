@@ -10,7 +10,7 @@ from pathlib import Path
 
 from nexus.domain.language.text import keys
 from nexus.infrastructure.hands import Control, Drawn, HandsError, Window
-from nexus.infrastructure.vision import Look
+from nexus.infrastructure.vision import Look, VisionError
 from nexus.security.places import Forbidden
 from nexus.tools.apps import installed, program_named
 from nexus.tools.base import ROUND, Toolbox, ToolError
@@ -140,7 +140,10 @@ class Work:
         self.pictured()
         await asyncio.to_thread(self.glance, box)
         hidden = [one for one in self.seen if limits.of_field(one) and not one.beyond]
-        self.look = await box.vision.look(box.hands, (self.now or self.home).id, hidden)
+        try:
+            self.look = await box.vision.look(box.hands, (self.now or self.home).id, hidden)
+        except VisionError as error:
+            raise ToolError(str(error)) from error
         return self.look
 
     def _place(self, box: Toolbox) -> Window:
