@@ -1,5 +1,5 @@
-//! The windows: the main one, the small one that opens over any application, and the ring that
-//! shows what NEXUS is about to use.
+//! The windows: the main one, and the small one that opens over any application. The third, which shows what NEXUS is
+//! about to use, is in `pointer.rs`.
 //!
 //! A window and the page inside it are hidden together. Windows hides only the window, and nobody else tells the
 //! page: it would go on drawing all day for nobody.
@@ -7,26 +7,21 @@
 use std::{
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
 };
 
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
-    Webview, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, window::Color,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Window, window::Color,
 };
 
 use crate::service::{Service, View};
 
 pub const MAIN: &str = "main";
 const OVERLAY: &str = "overlay";
-const RING: &str = "ring";
 const OVERLAY_SIZE: (f64, f64) = (760.0, 580.0);
-/// Space around the control, in pixels, so the ring does not cover it.
-const RING_MARGIN: i32 = 8;
-const RING_TIME: Duration = Duration::from_millis(1400);
 
 /// Windows are made on a thread of their own: on Windows, making one inside an event stops the program.
 fn apart(app: &AppHandle, work: fn(&AppHandle) -> tauri::Result<()>) {
@@ -39,7 +34,7 @@ fn apart(app: &AppHandle, work: fn(&AppHandle) -> tauri::Result<()>) {
 }
 
 /// The page is awake before its window is there, so the window never comes up empty.
-fn appear(window: &WebviewWindow) -> tauri::Result<()> {
+pub fn appear(window: &WebviewWindow) -> tauri::Result<()> {
     AsRef::<Webview>::as_ref(window).show()?;
     window.show()?;
     tell(window.app_handle());
@@ -199,7 +194,7 @@ fn call_aside(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// A window that floats above the others and has no frame of its own.
-fn floating(app: &AppHandle, name: &str, page: &str) -> tauri::Result<WebviewWindow> {
+pub fn floating(app: &AppHandle, name: &str, page: &str) -> tauri::Result<WebviewWindow> {
     if let Some(window) = app.get_webview_window(name) {
         return Ok(window);
     }
@@ -254,36 +249,5 @@ fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
             origin.y + size.height - OVERLAY_SIZE.1 - 64.0,
         ))?;
     }
-    Ok(())
-}
-
-static RINGS: AtomicU64 = AtomicU64::new(0);
-
-/// Draws around a control for a moment. Clicks go through it.
-pub fn show_ring(
-    app: &AppHandle,
-    left: i32,
-    top: i32,
-    width: i32,
-    height: i32,
-) -> tauri::Result<()> {
-    let window = floating(app, RING, "index.html?ring")?;
-    window.set_ignore_cursor_events(true)?;
-    // The program that is about to be used keeps the keyboard.
-    window.set_focusable(false)?;
-    window.set_position(PhysicalPosition::new(left - RING_MARGIN, top - RING_MARGIN))?;
-    window.set_size(PhysicalSize::new(
-        u32::try_from(width + 2 * RING_MARGIN).unwrap_or(1),
-        u32::try_from(height + 2 * RING_MARGIN).unwrap_or(1),
-    ))?;
-    appear(&window)?;
-    let mine = RINGS.fetch_add(1, Ordering::Relaxed) + 1;
-    thread::spawn(move || {
-        thread::sleep(RING_TIME);
-        // A newer ring keeps the window for itself.
-        if RINGS.load(Ordering::Relaxed) == mine {
-            let _ = vanish(&window);
-        }
-    });
     Ok(())
 }

@@ -21,9 +21,19 @@ export const shell = {
   async openMain(): Promise<void> {
     if (inTauri) await (await import('@tauri-apps/api/core')).invoke('open_main')
   },
-  /** Shows, on the screen itself, what NEXUS is about to use. */
-  async ring(target: { left: number; top: number; width: number; height: number }): Promise<void> {
-    if (inTauri) await (await import('@tauri-apps/api/core')).invoke('show_ring', target)
+  /** Shows, on the screen itself, what NEXUS is about to use: its pointer goes there, unless movement is unwanted. */
+  async ring({ left, top, width, height }: { left: number; top: number; width: number; height: number }): Promise<void> {
+    if (!inTauri) return
+    const glide = document.documentElement.dataset['motion'] !== 'reduced'
+    await (await import('@tauri-apps/api/core')).invoke('show_ring', { left, top, width, height, glide })
+  },
+  /** For the page that draws it: what is to be drawn now, and each time that changes. */
+  async onAim(act: (aim: Aim) => void): Promise<() => void> {
+    if (!inTauri) return () => undefined
+    const stop = await (await import('@tauri-apps/api/event')).listen<Aim>('aim', ({ payload }) => act(payload))
+    const now = await (await import('@tauri-apps/api/core')).invoke<Aim | null>('aim')
+    if (now) act(now)
+    return stop
   },
   async restartService(): Promise<void> {
     if (inTauri) await (await import('@tauri-apps/api/core')).invoke('restart_service')
@@ -57,5 +67,7 @@ export const shell = {
 }
 
 export interface Taken { call: boolean; stop: boolean }
+/** The ring from the corner of its window, and the place in it that the pointer shows, in points of the screen. */
+export interface Aim { width: number; height: number; x: number; y: number; glides: boolean; number: number }
 /** `front`: NEXUS was called, and the large window came for it. */
 type Heard = 'overlay' | 'called' | 'dismiss' | 'front' | 'update-failed'

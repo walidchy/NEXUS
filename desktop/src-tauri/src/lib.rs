@@ -1,6 +1,7 @@
 //! The desktop shell. It owns the windows, the tray, the shortcut and the life of the service.
 //! Everything NEXUS decides or does happens in the service, never here.
 
+mod pointer;
 mod service;
 mod surfaces;
 mod tray;
@@ -92,8 +93,15 @@ async fn show_ring(
     top: i32,
     width: i32,
     height: i32,
+    glide: bool,
 ) -> Result<(), String> {
-    surfaces::show_ring(&app, left, top, width, height).map_err(|error| error.to_string())
+    pointer::show(&app, left, top, width, height, glide).map_err(|error| error.to_string())
+}
+
+/// What the page of the pointer has to draw now.
+#[tauri::command]
+fn aim() -> Option<pointer::Aim> {
+    pointer::aim()
 }
 
 /// The few things the service may ask of the shell.
@@ -197,7 +205,8 @@ pub fn run() {
             open_main,
             leave,
             shortcuts,
-            show_ring
+            show_ring,
+            aim
         ])
         .setup(move |app| {
             tray::create(app.handle())?;
