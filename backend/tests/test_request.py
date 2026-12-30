@@ -3,7 +3,7 @@
 import pytest
 
 from nexus.bootstrap import Nexus
-from nexus.domain.language.request import said_to_an_assistant
+from nexus.domain.language.request import said_to_an_assistant, wants_a_document
 
 
 @pytest.mark.parametrize(
@@ -134,3 +134,32 @@ async def test_what_people_say_about_doors_and_photos_is_no_order(nexus: Nexus, 
 )
 async def test_an_order_needs_no_name_while_it_listens_on(nexus: Nexus, said: str) -> None:
     assert nexus.operator.meant(said)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "write the same thing in a note on my desktop",
+        "make a note with it",
+        "save it as ideas.txt",
+        "put it in a text file on my desktop",
+        "9elleb w ktebha f fichier",
+    ],
+)
+def test_a_new_document_was_asked_for(said: str) -> None:
+    assert wants_a_document(said)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "note it down",  # the word that writes is not a document to write in
+        "note that",
+        "save it as run.bat",  # what runs is asked about
+        "send a note to Sara",
+        "read my notes",
+        "delete the note",
+    ],
+)
+def test_no_new_document_was_asked_for(said: str) -> None:
+    assert not wants_a_document(said)

@@ -133,18 +133,25 @@ _WRITES = frozenset(
 )
 _DOCUMENTS = frozenset(
     keys(
-        "file document doc docx word excel xlsx csv spreadsheet table notes report txt text folder letter "
+        "file document doc docx word excel xlsx csv spreadsheet table note notes memo report txt text folder letter "
         "fichier fichiers tableau rapport lettre dossier texte bloc-notes lfichier ldossier lword lexcel wer9a"
     )
 )
+
+
+# “Save it as ideas.txt”: a name that ends like a document is one. A script is not: what runs is asked about.
+_NAMED_DOCUMENT = re.compile(r"\b[\w-]+\.(?:txt|md|docx|csv|xlsx|pdf)\b", re.IGNORECASE)
 
 
 def wants_a_document(request: str) -> bool:
     """“Look it up and write it in a Word file”, « cherche et mets-le dans un tableau », “9elleb w ktebha f fichier”."""
     said = {word.key for word in tokens_of(request, lambda _: False).words}
     said |= {key.removeprefix("l-") for key in said} | {key[1:] for key in said if key.startswith("w")}
-    writes = said & _WRITES or any(verb is Verb.CREATE for key in said for _, verb in in_darija(key))
-    return bool(writes and said & _DOCUMENTS)
+    writes = said & _WRITES
+    creates = writes or any(verb is Verb.CREATE for key in said for _, verb in in_darija(key))
+    # “Note it down” names no document, and “write it in a note” does: the word that writes is not the one written in.
+    documents = (said & _DOCUMENTS) - (writes if len(writes) == 1 else set())
+    return bool(creates and (documents or _NAMED_DOCUMENT.search(request)))
 
 
 _PUSHES = re.compile(
