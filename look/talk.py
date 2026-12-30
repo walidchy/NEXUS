@@ -298,11 +298,12 @@ def conversation(shows: str) -> None:
         subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True)
         time.sleep(3)
 
-try:
-    prepare(shows="full")
-    conversation("full")
-    prepare(shows="small")
-    conversation("small")
-finally:
-    for name in ("voice.jsonl", "nexus.log"):
-        for file in HOME.rglob(name): (OUT / name).write_bytes(file.read_bytes())
+if __name__ == "__main__":
+    try:
+        prepare(shows="full")
+        conversation("full")
+        prepare(shows="small")
+        conversation("small")
+    finally:
+        for name in ("voice.jsonl", "nexus.log"):
+            for file in HOME.rglob(name): (OUT / name).write_bytes(file.read_bytes())

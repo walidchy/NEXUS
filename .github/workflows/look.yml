@@ -26,6 +26,10 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: desktop/package-lock.json
+      - name: A pretend Claude on this machine stands in for the real one
+        run: |
+          sed -i 's#^URL = "https://api.anthropic.com/v1"#URL = "http://127.0.0.1:47999/v1"#' backend/nexus/providers/claude.py
+          grep -n '^URL' backend/nexus/providers/claude.py
       - name: Package the service
         run: |
           pip install -e "backend[voice,documents,vision,windows]" pyinstaller pillow py-spy
@@ -48,7 +52,11 @@ jobs:
           Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
       - name: A sound card that plays into its own microphone
         uses: LABSN/sound-ci-helpers@v1
+      - name: By sight, in a page that paints itself
+        run: python look/see.py
+        timeout-minutes: 15
       - name: A conversation
+        if: always()
         run: python look/talk.py
         timeout-minutes: 35
       - uses: actions/upload-artifact@v7
