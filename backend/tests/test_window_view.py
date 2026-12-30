@@ -15,6 +15,7 @@ from nexus.infrastructure.hands import Control, Window
 from nexus.infrastructure.hosts import Application
 from nexus.providers.base import Turn
 from nexus.tools import desktop
+from nexus.tools.base import ROOM
 from nexus.tools.window import ahead, files, limits, texts, view
 from nexus.tools.window import tools as window_tools
 from nexus.tools.window.beside import Beside
@@ -158,6 +159,21 @@ def test_a_hundred_buttons_leave_room_for_the_fields() -> None:
     listed = view.in_numbers(seen)
     assert len(listed) == view.LISTED and [one.name for one in listed[-2:]] == ["Name", "Yes"]
     assert view.written(Window(1, "a", "a"), "A", seen, listed).endswith("(32 more are not listed)")
+
+
+def test_a_model_with_room_for_it_is_given_a_page_of_a_site_whole() -> None:
+    seen = [control("link", f"video {at}", at) for at in range(80)] + [control("edit", "Search", 80)]
+    seen += [control("text", "word " * 1000, 81)]
+    narrow = view.written(Window(1, "a", "a"), "A", seen, view.in_numbers(seen), view.letters(whole=True))
+    token = ROOM.set(True)
+    try:
+        listed = view.in_numbers(seen)
+        wide = view.written(Window(1, "a", "a"), "A", seen, listed, view.letters(whole=True))
+    finally:
+        ROOM.reset(token)
+    assert len(listed) == 81 and "more are not listed" not in wide and "(51 more are not listed)" in narrow
+    assert wide.count("word") == 1000 and narrow.count("word") < 500
+    assert view.letters() == view.BESIDE and view.most() == view.LISTED  # and nobody else is given more for it
 
 
 def test_what_nobody_can_use_gets_no_number() -> None:

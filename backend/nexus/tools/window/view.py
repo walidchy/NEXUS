@@ -10,9 +10,13 @@ from collections.abc import Iterable
 from nexus.domain.language.text import brief
 from nexus.infrastructure.hands import Control, Window
 from nexus.infrastructure.hands.base import WRITABLE
+from nexus.tools.base import ROOM
 
 # How many controls get a number, and how many letters of a text are shown: beside a list, and when it was asked for.
 LISTED, BESIDE, WHOLE = 30, 300, 2400
+# The same for a model that has room for it. A page of a site has a hundred things to press, and a talk in a chat is
+# longer than three lines.
+_WIDE = (100, 2000, 8000)
 # The field of the dialog of Windows for a file that is saved, and of the one for a file that is opened, and the button of
 # both that goes on with it.
 _SAVE_FIELD, _OPEN_FIELD, GO_ON, _CANCEL = "FileNameControlHost", "1148", "1", "2"
@@ -54,6 +58,17 @@ def asks(seen: Iterable[Control]) -> bool:
     return any(one.key == _FIRST_ANSWER and one.role == "button" for one in seen)
 
 
+def most() -> int:
+    """How many controls get a number for the model that is at work."""
+    return _WIDE[0] if ROOM.get() else LISTED
+
+
+def letters(whole: bool = False) -> int:
+    """How much of what a window says is shown: all that was asked for, or what stands beside a change."""
+    wide, narrow = (_WIDE[2], WHOLE) if whole else (_WIDE[1], BESIDE)
+    return wide if ROOM.get() else narrow
+
+
 def in_numbers(seen: Iterable[Control]) -> list[Control]:
     """What can be used in a window: without what has no name, stands there twice, or is out of reach. What has to be
     scrolled to comes after what can be seen."""
@@ -69,7 +84,7 @@ def in_numbers(seen: Iterable[Control]) -> list[Control]:
     if for_a_file(kept):
         # The rest of this dialog shows folders, which nobody needs who writes the whole path.
         return [one for one in kept if one.key in {*FILE_FIELD, GO_ON, _CANCEL} or one.role == "combobox"]
-    first = sorted(range(len(kept)), key=lambda at: (kept[at].beyond, _weight(kept[at]), at))[:LISTED]
+    first = sorted(range(len(kept)), key=lambda at: (kept[at].beyond, _weight(kept[at]), at))[: most()]
     return [kept[at] for at in sorted(first, key=lambda at: (kept[at].beyond, at))]
 
 
@@ -101,8 +116,8 @@ def written(window: Window, called: str, seen: list[Control], listed: list[Contr
         lines.append(f"It says: {brief(text, letters)}")
     lines += [_line(number, control, letters) for number, control in enumerate(listed, start=1)]
     usable = sum(1 for one in seen if one.role != "text" and one.enabled and one.name and _is_there(one))
-    if len(listed) == LISTED < usable:
-        lines.append(f"({usable - LISTED} more are not listed)")
+    if len(listed) == most() < usable:
+        lines.append(f"({usable - len(listed)} more are not listed)")
     return "\n".join(lines)
 
 

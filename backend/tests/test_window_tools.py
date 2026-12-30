@@ -263,7 +263,7 @@ async def test_twenty_changes_are_the_most_for_one_task(at: Desks) -> None:
     contacts = Contacts()
     turns = [press("Effacer les champs"), press("Ajouter")] * (MOST // 2) + [press("esc")]
     script = [turn for one in turns for turn in (one, read("Contacts"))]
-    plan, _ = await through(at(contacts), CONTACTS, read("Contacts"), *script)
+    plan, _ = await through(at(contacts, trust="ask"), CONTACTS, read("Contacts"), *script)
     assert len(contacts.pressed) <= MOST
     refused = [step.error for step in plan.steps if step.state is StepState.FAILED]
     assert refused == [] or f"NEXUS has done {MOST} things" in str(refused[0])

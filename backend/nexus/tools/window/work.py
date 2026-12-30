@@ -17,8 +17,9 @@ from nexus.tools.desktop import do
 from nexus.tools.window import limits, view
 from nexus.tools.window.beside import Beside
 
-# So many changes in the windows of other programs belong to one task, and no more.
-MOST = 20
+# So many changes in the windows of other programs belong to one task, and no more. With full access it is three times
+# as many: looking for somebody on a site, opening the talk and writing there is ten of them already.
+MOST, MOST_FREE = 20, 60
 # Seconds a program that was opened a moment ago is waited for, and a window that has been touched. The first dialog for a
 # file takes its time: Windows loads half of the Explorer for it.
 _COMES, ANSWERS, FIRST_DIALOG = 10.0, 5.0, 12.0
@@ -109,9 +110,10 @@ class Work:
 
     def count(self) -> None:
         """One more change, if there may be one."""
-        if self.done >= MOST:
+        most = MOST_FREE if self.free else MOST
+        if self.done >= most:
             raise ToolError(
-                f"NEXUS has done {MOST} things in other programs for this task, and does no more in one go."
+                f"NEXUS has done {most} things in other programs for this task, and does no more in one go."
             )
         self.done += 1
 

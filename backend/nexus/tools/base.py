@@ -20,6 +20,9 @@ from nexus.security.policy import Scope
 
 # The phone whose order is being carried out, by its id. “Send it to me” means that one.
 ORDERED_BY: ContextVar[str] = ContextVar("ordered_by", default="")
+# Whether the model at work reads long lists and texts without losing its way. The one that comes along holds eight
+# thousand tokens, and is given the short ones.
+ROOM: ContextVar[bool] = ContextVar("room_for_much", default=False)
 
 if TYPE_CHECKING:
     from nexus.application.bus import Bus

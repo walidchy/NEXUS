@@ -99,11 +99,12 @@ class _WindowTool[P: Params](Tool[P]):
         return None if on else "Operating other applications is off. Turn it on in Settings"
 
     @staticmethod
-    def _told(work: Work, box: Toolbox, letters: int = view.BESIDE) -> str:
+    def _told(work: Work, box: Toolbox, whole: bool = False) -> str:
         if work.now is None:
             return "The window is closed."
         work.told = True
-        return str(redact(view.written(work.now, called(work.now, box), work.seen, work.listed, letters)))
+        shown = view.letters(whole)
+        return str(redact(view.written(work.now, called(work.now, box), work.seen, work.listed, shown)))
 
 
 class ReadParams(Params):
@@ -143,7 +144,7 @@ class WindowRead(_WindowTool[ReadParams]):
         return Outcome(
             summary=f"Read the window of {called(work.home, box)}",
             data={"window": work.home.title, "listed": len(work.listed), **({"second": True} if second else {})},
-            told=self._told(work, box, view.WHOLE),
+            told=self._told(work, box, whole=True),
         )
 
 
