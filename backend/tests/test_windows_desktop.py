@@ -350,7 +350,7 @@ async def test_a_message_is_written_and_sent_on_a_page_of_a_real_browser(browser
     model = ScriptedModel(
         [("window.read", {"app": "Messages"})],
         [("window.write", {"field": "Search", "lines": ["salil"]})],
-        pressing("Salil Al Majd"),
+        pressing("Salil Al Majd", "button"),
         [("window.write", {"field": "Message", "lines": ["jarvis"]})],
         pressing("Send"),
         "Sent.",
