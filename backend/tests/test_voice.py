@@ -634,7 +634,9 @@ async def test_nobody_goes_on_making_what_is_not_wanted_any_more(nexus: Nexus, m
     [
         (0.25, 0.55, 5.0, True),  # a laptop: the next half a second takes 0.15 s
         (0.8, 0.55, 5.0, False),  # slow: it waits for one part more
-        (0.8, 1.05, 4.5, True),
+        # It is taken for half as slow again as it was measured, because it does not stay as fast as it was.
+        (0.8, 1.05, 4.5, False),
+        (0.8, 3.0, 4.5, True),
         (1.5, 1.05, 4.5, False),  # slower than the voice: most of it has to be there first
         (1.5, 4.3, 1.0, True),
         (3.0, 0.1, 0.0, True),  # there is nothing more to make
