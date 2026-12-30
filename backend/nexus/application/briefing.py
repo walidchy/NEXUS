@@ -24,7 +24,7 @@ from nexus.tools.base import Fact, Toolbox, ToolError
 from nexus.tools.day import agenda, mail_in_short, new_mail, planned, still_ahead, weather_said
 
 # How long one source may take before the others are told without it, and from which hour on tomorrow counts as well.
-_PATIENCE, _EVENING = 15.0, 18
+_PATIENCE, _EVENING = 6.0, 18
 
 
 class Briefing:
