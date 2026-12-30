@@ -339,6 +339,11 @@ async def test_whoever_thinks_elsewhere_is_told_what_leaves(desk: Desk) -> None:
     desk.model.private, desk.model.called = False, "Claude"  # type: ignore[misc]
     _, answer = await desk.ask("what's on my screen")
     assert "What I read on it goes to Claude" in answer
+    # With full access it is shown the window itself.
+    desk.model.sees = True  # type: ignore[misc]
+    desk.nexus.settings.update({"trust": "full", "desktop_control": True})
+    _, answer = await desk.ask("what's on my screen")
+    assert "A picture of the window goes to Claude" in answer
 
 
 async def test_the_error_on_the_screen_needs_the_same_switch(desk: Desk) -> None:

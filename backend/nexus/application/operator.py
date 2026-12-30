@@ -604,7 +604,9 @@ class Operator:
         self._suggested, self._unseen = _Suggested(chat, order, until), (chat, text, until)
         told = [say("screen.off", language)]
         if (model := self._mind.thinks) and not model.private:
-            told.append(say("screen.goes", language, name=model.called))
+            settings = self._box.settings.current
+            seen = model.sees and settings.trust == "full" and settings.desktop_control and self._box.hands.reach
+            told.append(say("screen.shown" if seen else "screen.goes", language, name=model.called))
         return self._answer(chat, join(told), language, {"suggestion": order})
 
     def _see_from_here(self, chat: str) -> str | None:
