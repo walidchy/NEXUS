@@ -40,8 +40,11 @@ interface CoreProps {
   small?: boolean
 }
 
-/** What this computer turned out to manage. It is kept, so that the core does not change its look after every start. */
-const KEPT = 'nexus.core'
+/**
+ * What this computer turned out to manage. It is kept, so that the core does not change its look after every start. The name
+ * is a new one since 1.1: a picture takes a small part of what it took, so what was too much before is found out again.
+ */
+const KEPT = 'nexus.core.light'
 /** How long the picture without a graphics card stands in after it went away, and how often in a row it may do so. */
 const BACK_AFTER = 1500
 const OFTEN = 5
@@ -49,7 +52,7 @@ const OFTEN = 5
 function managed(): Preset {
   try {
     const kept = localStorage.getItem(KEPT)
-    return kept === 'eco' || kept === 'least' ? kept : 'balanced'
+    return kept === 'steady' || kept === 'eco' || kept === 'least' ? kept : 'balanced'
   } catch {
     return 'balanced'
   }
@@ -64,8 +67,8 @@ function manages(preset: Preset): void {
 }
 
 export function Core({ phase, plan, onPick, picked, labels = true, kept = 0, small = false }: CoreProps) {
-  // Where the whole net is too much, the core has fewer nodes, and after that it draws fewer pictures a second. It never
-  // turns into another picture for that. On battery it draws less often, and looks the same.
+  // Where that is too much, the core is drawn less often, then with fewer nodes, and then less often again. It never turns
+  // into another picture for that. On battery it draws less often, and looks the same.
   const battery = useStore((state) => state.vitals.at(-1)?.charging === false)
   const [size, setSize] = useState<Preset>(managed)
   const [flat, setFlat] = useState(() => !has3D())

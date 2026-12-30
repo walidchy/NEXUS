@@ -54,9 +54,11 @@ describe('what draws the core', () => {
     expect(await open()).toBe(expected)
   })
 
-  it('steps down to a smaller net and then draws less often, and never turns into another picture', async () => {
+  it('draws the same less often, then a smaller net, and never turns into another picture', async () => {
     card(IRIS)
     expect(await open()).toBe('balanced')
+    act(() => scene?.onLag())
+    expect(drawn()).toBe('steady')
     act(() => scene?.onLag())
     expect(drawn()).toBe('eco')
     act(() => scene?.onLag())
@@ -115,9 +117,10 @@ describe('what draws the core', () => {
 describe('who draws, in words', () => {
   it('is the name of the graphics card, or that there is none', async () => {
     const { drawnBy } = await import('@/core/renderer')
-    expect(drawnBy({ name: IRIS, processor: false, works: true })).toBe('The core is drawn by Intel(R) Iris(R) Xe Graphics.')
-    expect(drawnBy({ name: 'Apple M2', processor: false, works: true })).toBe('The core is drawn by Apple M2.')
-    expect(drawnBy({ name: BASIC, processor: true, works: false })).toContain('The processor draws this window')
-    expect(drawnBy({ name: '', processor: false, works: false })).toContain('no 3D')
+    expect(drawnBy({ name: IRIS, processor: false, works: true, small: true })).toBe('The core is drawn by Intel(R) Iris(R) Xe Graphics.')
+    expect(drawnBy({ name: 'Apple M2', processor: false, works: true, small: true })).toBe('The core is drawn by Apple M2.')
+    expect(drawnBy({ name: 'Apple M2', processor: false, works: true, small: true }, 1.42)).toBe('The core is drawn by Apple M2, in 1.4 ms a picture.')
+    expect(drawnBy({ name: BASIC, processor: true, works: false, small: false })).toContain('The processor draws this window')
+    expect(drawnBy({ name: '', processor: false, works: false, small: false })).toContain('no 3D')
   })
 })

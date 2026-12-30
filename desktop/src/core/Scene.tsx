@@ -3,8 +3,9 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef } from 'react'
 import { MathUtils, setConsoleFunction, Vector2, Vector3 } from 'three'
 import { BANDS, levels } from '@/lib/levels'
 import type { Phase } from '@/lib/types'
+import { Cost } from './cost'
 import { watch } from './pace'
-import { type Preset, PRESETS, type Satellite } from './pose'
+import { costly, type Preset, PRESETS, type Satellite } from './pose'
 import { Synapse } from './synapse'
 
 export interface SceneProps {
@@ -44,18 +45,18 @@ const loud = (): boolean => {
 /** The phases in which a model may be at work on this computer. */
 const AT_WORK = new Set<Phase>(['understanding', 'planning', 'executing', 'verifying'])
 
-interface Pace { phase: Phase; preset: Preset; sparing: boolean; still: boolean; count: number; core: Synapse; onLag: () => void }
+interface Pace { phase: Phase; preset: Preset; sparing: boolean; still: boolean; count: number; core: Synapse; cost: Cost; onLag: () => void }
 
 /**
  * Draws only as often as there is something to see. A voice, a hand and a wave are followed at full pace. A core that
  * drifts or thinks is drawn half as often: a model that works on the same small computer needs what is left. A
  * window in the background draws nothing.
  */
-function Ticker({ phase, preset, sparing, still, count, core, onLag }: Pace) {
+function Ticker({ phase, preset, sparing, still, count, core, cost, onLag }: Pace) {
   const invalidate = useThree((state) => state.invalidate)
   useEffect(() => {
     const { lag } = PRESETS[preset]
-    const { resting, working } = PRESETS[sparing && preset === 'balanced' ? 'eco' : preset]
+    const { resting, working } = PRESETS[sparing && (preset === 'balanced' || preset === 'steady') ? 'eco' : preset]
     const until = performance.now() + 1400
     let last = 0
     let frame = 0
@@ -66,7 +67,9 @@ function Ticker({ phase, preset, sparing, still, count, core, onLag }: Pace) {
       // A window behind another one is given few turns to draw, and a model at work takes some of them. Neither says
       // anything about the graphics card.
       if (!document.hasFocus() || AT_WORK.has(phase)) slow = watch(lag)
-      else if (slow(now)) onLag()
+      // The card can keep up and still have too much to do with it, which a laptop pays for with heat and with a slower
+      // processor. The same picture less often is the answer to that, and never a smaller net.
+      else if (slow(now) || (preset === 'balanced' && cost.each !== null && costly(preset, cost.each))) onLag()
       const lively = phase === 'listening' || now < stirred.until || core.stirred || loud()
       if (now - last < 1000 / (lively ? working : document.hasFocus() ? resting : ASIDE) - 2) return
       last = now
@@ -74,7 +77,7 @@ function Ticker({ phase, preset, sparing, still, count, core, onLag }: Pace) {
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
-  }, [phase, preset, sparing, still, count, core, invalidate, onLag])
+  }, [phase, preset, sparing, still, count, core, cost, invalidate, onLag])
   return null
 }
 
@@ -121,15 +124,19 @@ function Field({ phase, around, done, kept, preset, sparing = false, still, mark
     }
   }, [still, gl, core])
 
+  const cost = useMemo(() => new Cost(gl.getContext() as WebGL2RenderingContext), [gl])
   const pixels = useRef(new Vector2())
   const draw = useCallback(() => {
     const { x, y } = gl.getDrawingBufferSize(pixels.current)
-    if (x > 1 && y > 1) core.draw(gl, x, y, fit.current)
-  }, [gl, core])
+    if (x > 1 && y > 1) cost.of(() => core.draw(gl, x, y, fit.current))
+  }, [gl, core, cost])
 
   // A new size empties the picture, and the next one is drawn a frame later. Dragged larger or smaller,
   // the window would show no core at all. So it is drawn again at once, as it stands.
-  useEffect(draw, [draw, size])
+  useEffect(() => {
+    cost.forget()
+    draw()
+  }, [draw, cost, size])
 
   const at = useRef(new Vector3())
   // With a priority of its own, this takes the drawing over from React Three Fiber.
@@ -145,7 +152,7 @@ function Field({ phase, around, done, kept, preset, sparing = false, still, mark
       mark.style.opacity = String(shown)
     })
   }, 1)
-  return <Ticker phase={phase} preset={preset} sparing={sparing} still={still} count={around.length} core={core} onLag={onLag} />
+  return <Ticker phase={phase} preset={preset} sparing={sparing} still={still} count={around.length} core={core} cost={cost} onLag={onLag} />
 }
 
 export default function Scene(props: SceneProps & { onFail: () => void; onLag: () => void }) {

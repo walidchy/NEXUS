@@ -82,10 +82,10 @@ export class Synapse {
   private kept = NOBODY
 
   constructor(preset: Preset) {
-    const { nodes, dust, samples } = PRESETS[preset]
+    const { nodes, dust } = PRESETS[preset]
     this.small = preset === 'small'
     if (Synapse.alive) this.told.uBorn.value = 1
-    this.lens = new Lens(samples, this.small)
+    this.lens = new Lens(this.small)
     const wide = this.small ? 2.3 : 1
     const look = { common: COMMON, uniforms: this.told }
     const inNet = { ...look, place: PLACE, shade: SHADE }
