@@ -205,6 +205,24 @@ async def test_the_controls_of_the_window_are_read(form: Path, desk: Nexus) -> N
     assert names["Keep"] == names["Send"] == "button"
 
 
+async def test_a_window_that_has_no_answer_for_a_moment_is_asked_again(
+    form: Path, desk: Nexus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While a page was being closed, Windows answered for a control that was gone with an error, and the order failed."""
+    hands = desk.box.hands
+    window, read, times = hands.target("Registration"), hands._controls, []  # type: ignore[attr-defined]
+
+    def once_gone(of: int) -> object:
+        times.append(of)
+        if len(times) == 1:
+            raise OSError(-2147220991, "An event was unable to invoke any of the subscribers")
+        return read(of)
+
+    monkeypatch.setattr(hands, "_controls", once_gone)
+    assert "Full name" in {control.name for control in hands.controls(window.id)}
+    assert len(times) == 2
+
+
 # -- the pages of a real browser ------------------------------------------------------------------
 
 EDGE = Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe"

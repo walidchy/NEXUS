@@ -900,3 +900,13 @@ def test_a_name_in_the_request_is_a_writer_s(request_: str, who: str) -> None:
         ("somebody@example.com", "somebody@example.com"),
     ]
     assert named(request_, writers) == who
+
+
+async def test_the_forecast_of_a_moment_ago_is_not_fetched_again(desk: Desk) -> None:
+    web = desk.nexus.box.web
+    assert isinstance(web, FakeWeb)
+    web.answers = {"https://geocoding-api": json.dumps(PLACES), "https://api.open-meteo": sky()}
+    await desk.ask("what's the weather in Rabat?")
+    before = len(web.fetched)
+    await desk.ask("give me my briefing")
+    assert [url for url in web.fetched[before:] if "api.open-meteo" in url and "forecast" in url][1:] == []

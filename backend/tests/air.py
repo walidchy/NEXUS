@@ -170,7 +170,7 @@ class RoomLoudspeaker:
         self._chance = np.random.default_rng(seed)
         # What was handed to the device, on the clock of the device, since the line was opened at `_opened`.
         self._line = np.zeros_like(air.played)
-        self._opened = self._told = self._quiet = 0
+        self._opened = self._told = self._quiet = self._ends = 0
         self._open = False
 
     def _handed(self) -> int:
@@ -178,26 +178,34 @@ class RoomLoudspeaker:
 
     def play(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
         self._quit()
+        self._put(sound, rate, volume, done, 0)
+
+    def follow(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
+        self._put(sound, rate, volume, done, self._ends if self.playing else 0)
+
+    def _put(self, sound: Wave, rate: int, volume: float, done: Callable[[], None], after: int) -> None:
         if not self._open:
             self._open, self._opened, self._told = True, self.air.at, 0
             self._line[:] = 0
             self.late += float(self._chance.uniform(-0.015, 0.015))
         step = rate // gcd(rate, RATE)
         ready = at_16k(np.asarray(np.clip(sound * volume, -1, 1), np.float32), rate)
-        begin = -(-self._handed() // step) * step
+        now = -(-self._handed() // step) * step
+        begin = max(now, after)
+        self._ends = begin + len(ready)
         self.air.add(self._line, ready, begin)
         heard = other_clock(self._bend(ready), self.apart) * self.echo
         there = self._opened + int(begin / (1 + self.apart * 1e-6)) - int(self._HOLDS * RATE)
         self.air.add(self.air.played, heard, there + int((self._HOLDS + self.late) * RATE))
         self.seconds += len(sound) / rate
         self.began.append((time.monotonic(), len(sound) / rate))
-        self._quiet = self.air.at + len(ready)
+        self._quiet = self.air.at + begin - now + len(ready)
 
         def finished() -> None:
             self.playing[:] = [(timer, call) for timer, call in self.playing if call is not done]
             done()
 
-        self.playing.append((self._later(len(sound) / rate + self._HOLDS, finished), done))
+        self.playing.append((self._later((begin - now) / RATE + len(sound) / rate + self._HOLDS, finished), done))
 
     def _quit(self) -> bool:
         playing, self.playing = self.playing, []

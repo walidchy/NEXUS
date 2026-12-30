@@ -167,6 +167,7 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     named |= _TAB if reading.merged else frozenset()
     closed = any(goal.verb is Verb.STOP and goal.target and goal.target.kind is Kind.SITE for goal in goals)
     named |= OF_A_SITE if closed else frozenset()
+    named |= topics.LOUDNESS if any(goal.verb is Verb.VOLUME for goal in goals) else frozenset()
     # “Play Imagine and close Notepad”: the words of the first order are its own, whatever they are.
     named |= {key for goal in goals if goal.verb is Verb.SWITCH or goal.verb in _OWN_WORDS for key in keys(goal.source)}
     return own or not set(strangers(grammar, reading.text)) - named

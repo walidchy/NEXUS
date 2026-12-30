@@ -52,6 +52,8 @@ _ALONE = {
     "mute my computer": 0.0,
     "mute my pc": 0.0,
 }
+# The words of these, which nothing else in the grammar has a use for.
+LOUDNESS = _set("louder quieter softer fort")
 # Only when it is all that is said: "mute the microphone" is about something else.
 _MUTED = (["mute"], ["mute", "it"], ["mute", "that"])
 _STOPPED = _set("7bes hbes tfi teffi sedd sed eteins eteindre ferme off cut close coupe couper")
@@ -132,14 +134,18 @@ _PREVIOUS = _set("previous precedent precedente before li9bel")
 Media = Literal["pause", "resume", "next", "previous"]
 
 
+_PLAYS = _set("play put on joue mets")
+
+
 def next_one(said: Sequence[str]) -> bool:
-    """“Next”, `li mn b3d` and nothing else, which means what plays when something was just played."""
-    words = [key for key in said if key not in {",", ".", "!", "?"} and key not in lex.FILLER - {"li"}]
+    """“Next”, “play the next one”, `li mn b3d` and nothing else, which means what plays when something was just played."""
+    words = [key for key in said if key not in {",", ".", "!", "?"} | _PLAYS and key not in lex.FILLER - {"li"}]
     named = {
         key for key in words if key not in {"one", "it", "li", "mn", "men", "b3d", "be3d", "mora", "morah", "jaya"}
     }
     after = any(find_phrase(said, phrase) >= 0 for phrase in _AFTER_IT)
-    return bool(words) and ((bool(named) and named <= _NEXT) or (not named and after))
+    # “Next to Me” is a song.
+    return bool(words) and "to" not in said and ((bool(named) and named <= _NEXT) or (not named and after))
 
 
 _AGAIN = _set("back again remets remettre remettez remet rejje3 reje3 rje3 rj3 3awed")

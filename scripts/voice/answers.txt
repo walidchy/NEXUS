@@ -1,0 +1,114 @@
+Good evening, sir.
+It is eighteen degrees in Rabat.
+Done.
+I have opened the folder, and there are twelve files in it.
+Seventeen percent of two hundred is thirty-four.
+You have three new messages, and the first one is from Sara.
+Chrome is using most of your memory.
+Tomorrow at nine you have a meeting with the bank.
+What would you like me to do with it?
+I could not find anything by that name.
+The file is on your desktop, and I have checked that it opens.
+There are forty-two minutes left.
+Shall I send it?
+That is all for today, sir.
+The weather in Marrakech will be sunny, with a high of twenty-four degrees and a light wind in the evening.
+YouTube is open.
+Your battery is at sixty-one percent.
+I moved the photos into the new folder.
+It is a quarter to seven.
+Nothing is planned for tomorrow.
+The backend is running on port eight thousand.
+I have closed the window.
+Playing music mix on YouTube.
+The invoice is due on Friday, so there is still time.
+Hertz is the unit of frequency, one cycle per second.
+He was born in eighteen seventy-nine in the south of Germany.
+I will remind you at half past eight.
+The capital of Morocco is Rabat.
+Two programs are using the processor.
+Would you like the long answer or the short one?
+The song is called Imagine, by John Lennon.
+I have written the list and saved it on your desktop.
+There is no Wi-Fi at the moment.
+Dark mode is on.
+You asked me to remember three things.
+The download has finished.
+I am listening.
+Yes, sir?
+The train leaves at ten past four, from platform two.
+All tests have passed.
+One test failed, in the file about dates.
+It opens on Mondays, and it is closed on Sundays.
+Water boils at a hundred degrees at sea level.
+I did not understand that, could you say it again?
+The meeting was moved to Thursday at ten.
+Your answer to Ahmed has been sent.
+The largest file is a video of four gigabytes.
+A light is on in the kitchen.
+Everything is as it was.
+The report has twelve pages.
+Yes?
+Of course.
+One moment.
+Right away.
+Certainly, sir.
+As you wish.
+Good.
+No.
+Hello, Walid.
+Good night.
+You're welcome.
+Not yet.
+Stopped.
+Which one?
+Until when?
+Why does it matter?
+Is there anything else?
+Are you sure that you want to delete all of them?
+A black hole is a place where gravity is so strong that not even light can leave it.
+Photosynthesis is how plants turn sunlight, water and carbon dioxide into sugar and oxygen.
+The French Revolution began in seventeen eighty-nine, when the king called the Estates General because the state was out of money.
+A database index is like the one at the back of a book: it tells you where to look, so you need not read every page.
+In React, a component is drawn again when its state changes, or when its parent is drawn again with other values.
+Paris is about an hour ahead of you in winter, so it is nine o'clock there now.
+The Atlas Mountains stretch across Morocco, Algeria and Tunisia, and Toubkal, at four thousand one hundred and sixty-seven metres, is the highest of them.
+To cook rice, use twice as much water as rice, bring it to the boil, then cover it and let it simmer for about fifteen minutes.
+An array keeps its values next to each other in memory, while each part of a linked list only knows where the next one is.
+Bitcoin was described in two thousand and eight by somebody who called himself Satoshi Nakamoto, and nobody knows for certain who that was.
+Try to sleep at the same time every night, keep the phone out of the bedroom, and drink no coffee after two in the afternoon.
+Your code stops at line forty-two, because the list is empty there and you ask for its first element.
+Docker puts a program together with everything it needs, so that it runs the same way on your laptop and on a server.
+The derivative of x squared is two x.
+Jupiter is the largest planet of the solar system, more than eleven times as wide as the Earth.
+You could begin with the introduction, go on with the three examples, and end with the question you want them to think about.
+I would choose the second one, because it is cheaper, it weighs less, and its battery lasts a day longer.
+The error says that the port is already in use. Another copy of the server is probably still running, so close that one first.
+Real Madrid won three to one, with two goals in the last ten minutes.
+Mohammed the Sixth Bridge, near Rabat, is one of the longest cable-stayed bridges in Africa.
+There are three reasons. It is faster, it is easier to read, and it needs no other library.
+Shakespeare wrote about thirty-seven plays and more than a hundred and fifty sonnets.
+If you leave at eight, you will be there by half past nine, unless there is traffic at the entrance of the city.
+A good first step would be to write down what the program should do, in five short sentences, before you write any code.
+The heart beats about a hundred thousand times a day, and moves some seven thousand litres of blood.
+In English you would say: I have been living here for two years.
+Git keeps every version of your files, so you can always go back to what worked yesterday.
+The recipe needs four eggs, two hundred grams of sugar, a little vanilla, and as much patience as you have.
+No, that is a common mistake. The Great Wall of China cannot be seen from the Moon with the naked eye.
+Two people have answered your message, Ahmed says yes, and Leila asks whether it can be an hour later.
+It means that something is easier to say than to do.
+Interest is what you pay for borrowed money, usually as a part of it every year.
+Einstein received the Nobel Prize in nineteen twenty-one, for his work on the photoelectric effect and not for relativity.
+I found four flights. The cheapest leaves on Tuesday at six in the morning, with one stop in Madrid, and costs about ninety euros.
+Your presentation has twelve slides, and the text on the fourth and the ninth is too small to be read from the back of the room.
+The function returns nothing when the user is not found, so check that before you read the name.
+Spring is the best time to visit, from March to May, when it is warm but not yet hot.
+Breathe in for four seconds, hold it for four, breathe out for four, and do that five times.
+The processor is busy because Windows is installing an update, which should take about ten more minutes.
+She said that she would call you back this afternoon.
+Artificial intelligence is a broad name for programs that do things which we thought only people could do, such as understanding a sentence or recognising a face.
+An operating system shares the processor, the memory and the disk among the programs, so that none of them has to know about the others, and it keeps them from getting in each other's way when something goes wrong.
+First open the terminal in the folder of the project, then install what it needs, and when that is finished start the server, wait until it says that it is ready, and open the address that it shows in your browser.
+The Roman Empire did not fall on a single day. It lost its western half over about a hundred years, through civil wars, empty treasuries, epidemics and peoples who moved across its borders, while the eastern half, with Constantinople as its capital, went on for almost another thousand years.
+I read the whole document. It is a contract for one year, it begins on the first of February, either side can end it with a notice of thirty days, and the price can be raised once, by no more than five percent. The only unusual part is on page six, where you promise not to work for a competitor in the same city for six months.
+Machine learning, databases, networks and security: those are the four subjects of the second term, and each of them ends with a project instead of an exam.

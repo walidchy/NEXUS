@@ -33,9 +33,18 @@ export function silence(which: Float32Array): void {
 const shows = new Map<Float32Array, { rows: number[][]; from: number }>()
 let showing = 0
 
-export function show(into: Float32Array, rows: number[][]): void {
+/** `after` is how many seconds from now they are heard: what is said right behind something else is told before its turn. */
+export function show(into: Float32Array, rows: number[][], after = 0): void {
   if (!rows.length) return silence(into)
-  shows.set(into, { rows, from: performance.now() })
+  const now = performance.now()
+  const before = shows.get(into)
+  if (before && after > 0) {
+    const at = Math.max(0, Math.round((now + after * 1000 - before.from) / 40))
+    const until = Array.from({ length: at }, (_, index) => before.rows[index] ?? [])
+    shows.set(into, { rows: [...until, ...rows], from: before.from })
+  } else {
+    shows.set(into, { rows, from: now + after * 1000 })
+  }
   if (!showing) showing = requestAnimationFrame(step)
 }
 

@@ -31,7 +31,7 @@ from nexus.voice.assistant import (
 )
 from nexus.voice.claps import Pair
 from nexus.voice.engine import Heard as Understood
-from nexus.voice.engine import VoiceError
+from nexus.voice.engine import VoiceError, letters_at
 from nexus.voice.recorder import Recorder, read
 from nexus.voice.report import summary
 from nexus.voice.wake import Heard, heads
@@ -201,6 +201,12 @@ class FakeEngine:
         await asyncio.sleep(self.making)
         self.spoken.append(text)
         return np.zeros(int(RATE * self.seconds), np.float32), RATE
+
+    async def say(self, text: str, language: str) -> AsyncIterator[tuple[np.ndarray, int]]:
+        yield await self.sound(text, language)
+
+    def room(self, language: str) -> int:
+        return letters_at(self.pace)
 
     async def prepare(self, text: str, language: str) -> None:
         self.prepared.append(text)
@@ -2628,3 +2634,90 @@ async def test_cancel_that_takes_back_what_was_just_done(room: Room, home: Path)
     await room.ask("cancel that")
     assert not (home / "Documents" / "Bills").exists() and (home / "Documents" / "Trips").is_dir()
     assert room.engine.spoken[-1].startswith("Undone.")
+
+
+# -- a sentence that is heard while it is made ----------------------------------------------------------
+
+
+def in_parts(room: Room, monkeypatch: pytest.MonkeyPatch, *sounds: float) -> list[asyncio.Event]:
+    """The voice makes each sentence in parts of so many seconds, and each part when the test says so."""
+    may = [asyncio.Event() for _ in sounds]
+
+    async def say(text: str, language: str) -> AsyncIterator[tuple[np.ndarray, int]]:
+        room.engine.spoken.append(text)
+        for seconds, event in zip(sounds, may, strict=True):
+            await event.wait()
+            yield np.full(int(RATE * seconds), 0.2, np.float32), RATE
+
+    monkeypatch.setattr(room.engine, "say", say)
+    return may
+
+
+async def test_the_beginning_of_a_sentence_is_heard_while_the_rest_is_made(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await awake(room)
+    may = in_parts(room, monkeypatch, 0.3, 0.3, 0.2)
+    room.loudspeaker.takes, room.loudspeaker.played = None, []
+    room.assistant._begin(room.assistant._speak("Good evening, sir.", Language.ENGLISH))
+    await room.settle()
+    assert room.mode is not Mode.SPEAKING, "nothing is there yet"
+    may[0].set()
+    await room.until(Mode.SPEAKING)
+    assert room.assistant.view.said == "Good evening, sir." and len(room.loudspeaker.played) == 1
+    may[1].set()
+    await room.settle()
+    may[2].set()
+    await room.settle()
+    await asyncio.wait_for(asyncio.wait([room.assistant._turn]), 5)  # type: ignore[list-item]
+    assert [seconds for _, seconds in room.loudspeaker.played] == [0.3, 0.3, 0.2]
+    assert room.loudspeaker.followed == 2, "without a gap"
+
+
+async def test_a_part_that_comes_too_late_is_still_said(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
+    await awake(room)
+    may = in_parts(room, monkeypatch, 0.1, 0.1)
+    room.loudspeaker.takes, room.loudspeaker.played = None, []
+    room.assistant._begin(room.assistant._speak("Good evening, sir.", Language.ENGLISH))
+    may[0].set()
+    await room.until(Mode.SPEAKING)
+    await asyncio.sleep(0.25)
+    assert room.mode is Mode.SPEAKING, "it is not over"
+    may[1].set()
+    await asyncio.wait_for(asyncio.wait([room.assistant._turn]), 5)  # type: ignore[list-item]
+    assert len(room.loudspeaker.played) == 2 and room.loudspeaker.followed == 0
+
+
+async def test_a_noise_over_it_stops_it_and_then_all_of_the_rest_is_said(
+    room: Room, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await awake(room)
+    may = in_parts(room, monkeypatch, 2.0, 2.0, 1.0)
+    room.loudspeaker.takes, room.loudspeaker.played = 60.0, []
+    room.assistant._begin(room.assistant._speak("Good evening, sir. All is well.", Language.ENGLISH))
+    may[0].set()
+    may[1].set()
+    await room.until(Mode.SPEAKING)
+    await room.settle()
+    room.clock.now += 2.5
+    await room.hear(CLAPS)
+    assert room.mode is Mode.HEARING and room.loudspeaker.stopped == 1
+    may[2].set()  # it is made meanwhile
+    await room.quiet(1.4)
+    await room.settle()
+    assert room.mode is Mode.SPEAKING and room.loudspeaker.playing
+    again = [seconds for _, seconds in room.loudspeaker.played[1:]]
+    assert 2.4 < sum(again) < 3.3, "from a little before where it was stopped to the end"
+
+
+async def test_stop_in_the_middle_of_the_making_is_the_end(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
+    await awake(room)
+    may = in_parts(room, monkeypatch, 1.0, 1.0)
+    room.loudspeaker.takes, room.loudspeaker.played = 60.0, []
+    room.assistant._begin(room.assistant._speak("Good evening, sir.", Language.ENGLISH))
+    may[0].set()
+    await room.until(Mode.SPEAKING)
+    await over_it(room, "stop")
+    may[1].set()
+    await room.settle()
+    assert room.mode is Mode.LISTENING and len(room.loudspeaker.played) == 1 and not room.loudspeaker.playing

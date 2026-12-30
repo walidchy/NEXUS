@@ -351,7 +351,7 @@ export function receive(event: LiveEvent): void {
       show(levels.heard, event.data.levels)
       break
     case 'voice.said':
-      show(levels.said, event.data.levels)
+      show(levels.said, event.data.levels, event.data.after)
       break
     case 'voice.trial':
       set({ trial: event.data })

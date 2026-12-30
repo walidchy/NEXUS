@@ -9,7 +9,7 @@ import pytest
 from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.instant import plain
 from nexus.domain.language.types import Kind, Verb
-from nexus.infrastructure.hands import Control, Window
+from nexus.infrastructure.hands import Control, HandsError, Window
 from nexus.infrastructure.hosts import Application
 from nexus.tools.pages import is_browser, site_of
 from tests.desk import Desk, states
@@ -362,6 +362,27 @@ async def test_a_page_that_is_not_open_is_said_to_be_so(desk: Desk) -> None:
     assert states(plan) == [("app.close", "failed")] and "YouTube is not open" in answer and hands.done == []
 
 
+async def test_the_window_that_goes_with_its_last_tab_while_it_is_read_was_closed(desk: Desk) -> None:
+    class Going(Browser):
+        gone = False
+
+        def keys(self, window: int, combination: str) -> None:
+            super().keys(window, combination)
+            if combination == "ctrl+w":
+                # It is still in the list of windows, and has no answer any more.
+                self.pages[window], self.gone = ["lofi - YouTube"], True
+
+        def controls(self, window: int) -> list[Control]:
+            if self.gone:
+                self.pages[window] = []
+                raise HandsError("This window was closed.")
+            return super().controls(window)
+
+    desk.nexus.box.hands = Going(["lofi - YouTube"])
+    plan, _ = await desk.ask("close YouTube")
+    assert states(plan) == [("app.close", "done")]
+
+
 async def test_a_page_that_asks_first_is_still_open(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("nexus.tools.tabs._PATIENCE", 0.2)
     hands = desk.nexus.box.hands = Browser(["Draft - Google Docs"])
@@ -411,9 +432,24 @@ def test_a_page_opens_once_and_in_the_browser_that_was_opened_for_it(
 
 async def test_next_is_the_next_song_while_one_plays(desk: Desk) -> None:
     await desk.ask("pause the music")
-    for said in ("next", "لي من بعد", "suivante"):
+    for said in ("next", "لي من بعد", "suivante", "play the next one", "mets la suivante"):
         await desk.ask(said, go_on=True)
-    assert desk.host.media == ["pause", "next", "next", "next"] and desk.model.asked == []
+    assert desk.host.media == ["pause", *["next"] * 5] and desk.model.asked == []
+
+
+def test_play_next_is_no_song_of_that_name_and_next_to_me_is_one() -> None:
+    assert [read(said) for said in ("play next", "play the next one", "play Next to Me")] == [
+        [("media", None, "next")],
+        [("media", None, "next")],
+        [("play", None, "Next to Me")],
+    ]
+
+
+@pytest.mark.parametrize(
+    "said", ["louder", "a bit louder please", "make it quieter", "softer", "plus fort", "un peu moins fort"]
+)
+def test_louder_needs_no_model(said: str) -> None:
+    assert [verb for verb, *_ in read(said)] == ["volume"]
 
 
 @pytest.mark.parametrize("said", ["close this", "ferme ça", "sedd hadchi", "سد هادشي", "close the video"])

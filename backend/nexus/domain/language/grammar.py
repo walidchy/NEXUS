@@ -419,7 +419,9 @@ class Grammar:
         if topics.looks_at_the_screen(whole):
             return _Read.goal(Verb.LOOK, source)
         last = self.catalogue.context.last
-        if last and last[-1].verb in {Verb.PLAY, Verb.MEDIA} and topics.next_one(whole):
+        played = bool(last) and last[-1].verb in {Verb.PLAY, Verb.MEDIA}
+        # “Play next” was a search for a song of that name.
+        if (played or verb is Verb.PLAY) and topics.next_one(whole):
             return _Read.goal(Verb.MEDIA, source, text="next")
         if on := topics.music_on(whole):
             return self._music_on(source, on == "again", bool(lex.SOME & set(whole)))

@@ -61,6 +61,9 @@ class FakeLoudspeaker:
         self.takes: float | None = 0.0
         self._timer: threading.Timer | None = None
         self._done: Callable[[], None] | None = None
+        # What follows what plays now, and how many sounds followed another without a gap.
+        self._waits: list[tuple[np.ndarray, int, float, Callable[[], None]]] = []
+        self.followed = 0
 
     @property
     def playing(self) -> bool:
@@ -68,17 +71,37 @@ class FakeLoudspeaker:
 
     def play(self, sound: np.ndarray, rate: int, volume: float, done: Callable[[], None]) -> None:
         self._quit()
+        self._begin(sound, rate, volume, done)
+
+    def _begin(self, sound: np.ndarray, rate: int, volume: float, done: Callable[[], None]) -> None:
+        def over() -> None:
+            waits = self._waits.pop(0) if self._waits else None
+            if waits:
+                self._begin(*waits)
+            else:
+                self._timer = None
+            done()
+
         self.played.append((len(sound), len(sound) / rate))
         self._done = done
-        self._timer = threading.Timer(len(sound) / rate if self.takes is None else self.takes, done)
+        self._timer = threading.Timer(len(sound) / rate if self.takes is None else self.takes, over)
         self._timer.daemon = True
         self._timer.start()
 
+    def follow(self, sound: np.ndarray, rate: int, volume: float, done: Callable[[], None]) -> None:
+        if not self.playing:
+            return self.play(sound, rate, volume, done)
+        self.followed += 1
+        self._waits.append((sound, rate, volume, done))
+
     def _quit(self) -> None:
         playing, self._timer = self.playing and self._timer, None
+        waits, self._waits = self._waits, []
         if playing and self._done:
             playing.cancel()
             self._done()
+        for *_, done in waits:
+            done()
 
     def stop(self) -> None:
         self.stopped += 1
