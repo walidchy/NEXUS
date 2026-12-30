@@ -75,6 +75,10 @@ _ELSEWHERE = re.compile(
     r"websites?|folders?|dossiers?|files?|fichiers?|repo\w*|git\w*|volume|musi\w+|browser|youtube|memory|memoire)\b|"
     r"\b(?:to|in|into|from|a|dans|f|l) \S+\.[a-z]\w{1,3}\b"
 )
+# `kteb fih lista dyal t9dya` is “write a list”. The model put it as « écris la liste des courses », and then it wrote these
+# words down and nothing below them, five times of five.
+_SOME_LIST = re.compile(r"\b(?:kteb|ktb|nkteb|dir|sawb|wejjed)\b(?!.*\b(?:l|la|had) ?-?list[ae]\b).*\blist[ae]\b")
+_THE_LIST = re.compile(r"\bla liste d(?:es|e) ", re.IGNORECASE)
 # After these the window of the program comes up. A file is only opened for one that shows it.
 _OPENED_BY = frozenset({"app.open", "files.open"})
 # The last words of each result, and those of a step in a window that is not the last one.
@@ -128,9 +132,12 @@ class Beside:
             return content
         if content not in self._read:
             self.asked = asked.strip().split("\n\n")[0]
+            if _SOME_LIST.search(fold(self._in_darija)):
+                a_list = _THE_LIST.sub("une liste de ", self.asked)
+                content, self.asked = content.replace(self.asked, a_list), a_list
             self.language = named[1] if (named := _ANSWER_IN.match(manner)) else ""
-            self._read[content] = self._as_read(content)
-        return self._read[content]
+            self._read[turn["content"]] = self._as_read(content)
+        return self._read[turn["content"]]
 
     @property
     def said(self) -> str:
