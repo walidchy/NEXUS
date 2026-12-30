@@ -224,6 +224,14 @@ def test_after_a_page_was_written_comes_what_the_request_says(asked: str, end: s
     assert ahead.after_writing(TABBED, HOME, asked, folder, None).endswith(end)
 
 
+def test_what_the_window_shows_as_not_saved_is_said() -> None:
+    """The model added a book to gifts.txt, and answered: “It is now saved on your Desktop.” It was not."""
+    told = ahead.after_writing(TABBED, HOME, "now add a book for my father", "", None, unsaved=True)
+    assert told.endswith("say that it is written, and that it is not saved yet.")
+    told = ahead.after_writing(TABBED, HOME, "add a book and save it", "", None, unsaved=True)
+    assert told.endswith("Your next call: window_save()")
+
+
 @pytest.mark.parametrize(
     ("asked", "call"),
     [

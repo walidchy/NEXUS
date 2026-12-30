@@ -140,16 +140,18 @@ def after_a_look(listed: list[Control], home: Path, asked: str, program: str = "
     return f"{begin} {_reminded(asked)}{step}"
 
 
-def after_writing(listed: list[Control], home: Path, asked: str, folder: str, file: Path | None) -> str:
-    """`folder` is where the request says that a file goes, and `file` the one whose name was just written."""
+def after_writing(
+    listed: list[Control], home: Path, asked: str, folder: str, file: Path | None, unsaved: bool = False
+) -> str:
+    """`folder` is where the request says that a file goes, and `file` the one whose name was just written. `unsaved` is
+    whether the window shows that it is not saved: right after another request had saved it, the model said that it is."""
     if for_a_file(listed):
         return _the_file(listed, home, file)
     keeps, fields = _first(listed, _BUTTONS, _KEEPS), [control for control in listed if control.role in WRITABLE]
     if any(control.long for control in fields) and (len(fields) == 1 or not keeps):
         if asked and not _SAVED.search(fold(asked)):
-            return (
-                f"{_reminded(asked)}If something of it is still to be done, do it now. If not, say that it is written."
-            )
+            end = "say that it is written, and that it is not saved yet." if unsaved else "say that it is written."
+            return f"{_reminded(asked)}If something of it is still to be done, do it now. If not, {end}"
         return f"It is written, and not saved yet. {_reminded(asked)}Your next call: {_to_save(folder)}"
     then = f"window_press(what: {keeps})" if keeps else "window_press with the button that keeps it"
     return (
