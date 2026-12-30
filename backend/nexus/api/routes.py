@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nexus import __version__
 from nexus.application import diagnostics
+from nexus.application.ahead import Mark, ahead
 from nexus.application.day import PAGES
 from nexus.application.runner import public
 from nexus.application.updates import UpdateError
@@ -764,6 +765,13 @@ async def ollama_models(url: str = "") -> list[str]:
 async def day(request: Request) -> dict[str, Any]:
     """The mailbox, the calendars and the city that are connected, without anything secret."""
     return nexus(request).box.day.state()
+
+
+@router.get("/day/ahead", tags=["assistant"])
+async def day_ahead(request: Request) -> list[Mark]:
+    """What stands in the next twenty-four hours: reminders, orders at an hour, and appointments that were read already."""
+    app = nexus(request)
+    return ahead(app.reminders, app.automations, app.box.day)
 
 
 class NewMailbox(Body):

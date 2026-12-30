@@ -7,7 +7,7 @@ export const cx = (...names: (string | false | null | undefined)[]): string => n
 type Tone = 'plain' | 'main' | 'amber' | 'bad' | 'ghost'
 const TONES: Record<Tone, string> = {
   plain: 'border-line-strong bg-raised text-ink hover:border-faint',
-  main: 'border-transparent bg-cyan text-void hover:bg-cyan-bright',
+  main: 'border-transparent bg-accent text-void hover:bg-accent-bright',
   amber: 'border-transparent bg-amber text-void hover:bg-amber-bright',
   bad: 'border-red/40 bg-red/10 text-red hover:bg-red/20',
   ghost: 'border-transparent text-soft hover:bg-raised hover:text-ink',
@@ -171,7 +171,7 @@ export function Switch({ on, label, detail, onChange, disabled }: {
         onClick={() => onChange(!on)}
         className={cx(
           'relative mt-0.5 h-6 w-10 shrink-0 rounded-full border transition-colors disabled:opacity-45',
-          on ? 'border-transparent bg-cyan hover:bg-cyan-bright' : 'border-line-strong bg-raised hover:border-faint',
+          on ? 'border-transparent bg-accent hover:bg-accent-bright' : 'border-line-strong bg-raised hover:border-faint',
         )}
       >
         <span className={cx('absolute top-1/2 left-1 size-4 -translate-y-1/2 rounded-full transition-transform', on ? 'translate-x-3.5 bg-void' : 'bg-soft')} />

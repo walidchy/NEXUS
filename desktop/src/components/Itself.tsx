@@ -19,7 +19,8 @@ const share = (value: number): string => (value < 10 ? `${value.toFixed(1)}%` : 
 /** Whether it is NEXUS that keeps the computer busy, or something else. */
 export function verdict(whole: number, own: number, busiest?: Pick<Process, 'name' | 'cpu' | 'own'>): string {
   const [mine, all] = [`NEXUS takes ${share(own)} of the processor`, `The whole computer is at ${percent(whole)}`]
-  if (whole < BUSY || !busiest) return `${mine}. ${all}.`
+  // At the first look nobody has a number yet, and whoever is first in the list then takes nothing.
+  if (whole < BUSY || !busiest || busiest.cpu < 1) return `${mine}. ${all}.`
   if (busiest.own) return `${mine}, more than any other program. ${all}.`
   return `${mine}. ${all}, and ${busiest.name} takes the most: ${share(busiest.cpu)}.`
 }

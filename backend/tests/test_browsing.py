@@ -145,6 +145,18 @@ def test_the_name_of_a_place_is_no_song(said: str, opened: str) -> None:
     assert (goal.verb, goal.target and goal.target.label) == (Verb.OPEN, opened)
 
 
+@pytest.mark.parametrize("said", ["open the program that is open", "play something in the program that is open"])
+def test_what_is_open_is_not_called_open(said: str) -> None:
+    """It was taken for OpenAI, and the page of ChatGPT came up."""
+    found = GRAMMAR.read(said)
+    assert not any(goal.target and goal.target.label == "ChatGPT" for goal in found.goals), found
+
+
+def test_openai_is_still_known() -> None:
+    (goal,) = GRAMMAR.read("open OpenAI").goals
+    assert goal.target and goal.target.label == "ChatGPT"
+
+
 @pytest.mark.parametrize("said", ["play some music on Spotify", "play my favourite song", "play"])
 def test_it_asks_where_it_can_start_nothing_or_does_not_know(said: str) -> None:
     found = GRAMMAR.read(said)
@@ -435,6 +447,37 @@ async def test_next_is_the_next_song_while_one_plays(desk: Desk) -> None:
     for said in ("next", "لي من بعد", "suivante", "play the next one", "mets la suivante"):
         await desk.ask(said, go_on=True)
     assert desk.host.media == ["pause", *["next"] * 5] and desk.model.asked == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "play a game with me",
+        "play a game of cards for me in the program that is open",
+        "play chess",
+        "Jarvis, play the game",
+        "joue une partie d'échecs avec moi",
+        "l3eb m3aya chtrenj",
+    ],
+)
+def test_a_game_is_not_looked_for_among_the_songs(said: str) -> None:
+    found = GRAMMAR.read(said)
+    assert not found.goals, found.goals
+    assert {item.reason for item in found.unclear} == {"no_action"}
+
+
+@pytest.mark.parametrize(
+    ("said", "wanted"),
+    [
+        ("play Game of Thrones theme", "Game of Thrones theme"),
+        ("play the game of thrones soundtrack", "game of thrones"),
+        ("play Wicked Game", "Wicked Game"),
+        ("play the Champions League match highlights", "Champions League match highlights"),
+    ],
+)
+def test_a_name_with_a_game_in_it_is_played(said: str, wanted: str) -> None:
+    [goal] = GRAMMAR.read(said).goals
+    assert goal.verb is Verb.PLAY and wanted.casefold() in (goal.text or "").casefold(), goal
 
 
 def test_play_next_is_no_song_of_that_name_and_next_to_me_is_one() -> None:

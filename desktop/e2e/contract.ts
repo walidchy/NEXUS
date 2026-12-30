@@ -28,6 +28,7 @@ const ANSWERS: Record<string, string> = {
   '/backups': 'Backup[]',
   '/phone': 'PhoneLink',
   '/day': 'Day',
+  '/day/ahead': 'Mark[]',
 }
 
 export async function mismatches(request: APIRequestContext, token: string): Promise<{ said: string; empty: string[] }> {

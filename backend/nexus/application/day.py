@@ -27,6 +27,8 @@ from nexus.settings import SettingsStore
 
 # A calendar of many years is a large file. It is fetched once for one answer, which may look into it several times.
 _FEED_BYTES, _FEED_SECONDS = 25_000_000, 60.0
+# And how long the dial goes on showing what was in it: longer than a morning, and not until the next day.
+_STILL_TRUE = 6 * 3600.0
 _WRITERS_SECONDS = 600.0
 # How many e-mails are read out in a row to whoever says “read them”: as many as were named.
 _MOST_ALOUD = 3
@@ -268,6 +270,11 @@ class Day:
         found = [between(calendar, first, last, self.address) for calendar in read]
         # The same meeting may be in two of them.
         return sorted({event for events in found for event in events})
+
+    def already_read(self, first: date, last: date) -> list[Event]:
+        """The same from the calendars that were read a moment ago. No calendar is asked for it."""
+        fresh = [feed for read, feed in self._feeds.values() if time.monotonic() - read < _STILL_TRUE]
+        return sorted({event for feed in fresh for event in between(feed, first, last, self.address)})
 
     async def _calendar(self, id: str, name: str) -> Calendar:
         kept = self._feeds.get(id)

@@ -6,12 +6,14 @@ import { useVoice } from '@/lib/voice'
 import { open, order, useStore } from '@/state/store'
 import { Lines } from './Answer'
 import { Offered } from './Automations'
-import { Button } from './ui'
+import { Button, cx } from './ui'
 
 /** How long the words stay over the core once the voice has ended. */
 export const AFTER_THE_VOICE = 3000
 /** And when nobody says them: as long as it takes to read them. */
 export const reading = (text: string): number => Math.min(40_000, 5000 + text.length * 55)
+/** An answer of so many letters is set as large as a title. */
+export const SHORT = 110
 /** What was said longer ago is no news when the page opens. */
 const OLD = 60_000
 
@@ -55,7 +57,7 @@ function Words({ text, whole }: { text: string; whole: boolean }) {
   useLayoutEffect(() => setMore(shown.current !== null && shown.current.scrollHeight > shown.current.clientHeight + 2), [text])
   return (
     <>
-      <p ref={shown} className="selectable over-core mx-auto line-clamp-5 max-w-read text-lead text-balance whitespace-pre-line [@media(min-height:760px)]:line-clamp-8"><Lines text={text} /></p>
+      <p ref={shown} className={cx('selectable speech over-core mx-auto line-clamp-5 max-w-read text-balance whitespace-pre-line [@media(min-height:760px)]:line-clamp-8', text.length > SHORT ? 'text-lead' : 'text-title')}><Lines text={text} /></p>
       {whole && more && <div className="mt-2"><Button small tone="ghost" onClick={() => open('conversation')}>Read all of it</Button></div>}
     </>
   )
@@ -80,31 +82,37 @@ function Follow({ message }: { message: Message }) {
   return null
 }
 
-/** The last thing NEXUS said, large, with what can be done about it. It leaves when it was heard, or read. */
-export function Caption() {
+/** The last thing NEXUS said, large, with what can be done about it. It leaves when it was heard, or read. `onShown` is told
+ * whether anything stands there, so that whoever waits behind it does not speak at the same time. */
+export function Caption({ onShown }: { onShown?: (shown: boolean) => void }) {
   const last = useStore((state) => state.messages.at(-1))
   const piece = useStore((state) => state.piece)
   const [busy, setBusy] = useState(0)
   const said = last?.role === 'nexus' ? last : undefined
   const gone = useGone(said, busy)
   const text = piece || (gone ? '' : said?.text)
+  const shown = Boolean(text)
+  useEffect(() => onShown?.(shown), [onShown, shown])
   return (
-    <AnimatePresence mode="wait">
-      {text && (
-        <motion.div
-          key={piece ? 'piece' : said?.id}
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={MOVE}
-          className="mb-4 text-center"
-          // Once a second is enough, and a page that moves under a pointer that rests is no movement of it.
-          onPointerMove={(event) => (event.movementX || event.movementY) && Date.now() - busy > 1000 && setBusy(Date.now())}
-        >
-          <Words text={text} whole={!piece} />
-          {!piece && said && <Follow message={said} />}
-        </motion.div>
-      )}
-    </AnimatePresence>
+    // Somebody who cannot see it is told once, when the last word is there.
+    <div role="status" aria-live="polite" aria-busy={Boolean(piece)}>
+      <AnimatePresence mode="wait">
+        {text && (
+          <motion.div
+            key={piece ? 'piece' : said?.id}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={MOVE}
+            className="mb-4 text-center"
+            // Once a second is enough, and a page that moves under a pointer that rests is no movement of it.
+            onPointerMove={(event) => (event.movementX || event.movementY) && Date.now() - busy > 1000 && setBusy(Date.now())}
+          >
+            <Words text={text} whole={!piece} />
+            {!piece && said && <Follow message={said} />}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
