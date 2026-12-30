@@ -642,9 +642,8 @@ class WindowsHands(Hands):
             else:
                 press = _button(other=way == "right")
                 _send([_mouse(flags) for flags in press * (2 if way == "double" else 1)])
-            time.sleep(
-                0.08
-            )  # Windows looks for the window under the pointer when the press comes to it, not when it is sent
+            # Windows looks for the window under the pointer when the press comes to it, and not when it is sent.
+            time.sleep(0.08)
 
     def _pull(self, at: tuple[int, int], to: tuple[int, int]) -> None:
         down, up = _button()

@@ -925,6 +925,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Ce que j'y lis part chez {name} avec ta question.",
         "Dakchi li kan9ra fih kaymchi l {name} m3a sou2al dyalek.",
     ),
+    "screen.shown": (
+        "A picture of the window goes to {name} with your question.",
+        "Une image de la fenêtre part chez {name} avec ta question.",
+        "Ghadi nsift tswira dyal l-fenetre l {name} m3a sou2al dyalek.",
+    ),
     "screen.on": (
         "I can read your screen now. Ask me what is on it.",
         "Je peux lire ton écran maintenant. Demande-moi ce qu'il y a dessus.",
