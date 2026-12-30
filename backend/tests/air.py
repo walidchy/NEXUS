@@ -202,10 +202,12 @@ class RoomLoudspeaker:
         self._quiet = self.air.at + begin - now + len(ready)
 
         def finished() -> None:
-            self.playing[:] = [(timer, call) for timer, call in self.playing if call is not done]
+            # The pieces of one sentence come with the same call, so each is known by its own timer.
+            self.playing[:] = [(timer, call) for timer, call in self.playing if timer is not mine[0]]
             done()
 
-        self.playing.append((self._later((begin - now) / RATE + len(sound) / rate + self._HOLDS, finished), done))
+        mine = [self._later((begin - now) / RATE + len(sound) / rate + self._HOLDS, finished)]
+        self.playing.append((mine[0], done))
 
     def _quit(self) -> bool:
         playing, self.playing = self.playing, []

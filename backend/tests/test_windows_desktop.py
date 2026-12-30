@@ -206,21 +206,28 @@ async def test_a_window_that_has_no_answer_for_a_moment_is_asked_again(
     assert len(times) == 2
 
 
-def test_a_picture_of_a_window_is_taken_while_another_one_lies_over_it(form: Path, desk: Nexus) -> None:
+def test_a_picture_of_a_window_is_taken_while_another_one_lies_over_it(program: Path, form: Path, desk: Nexus) -> None:
     """What is read from the screen is the window behind NEXUS, and not NEXUS."""
     hands = desk.box.hands
     window = hands.target("Registration")
     alone = hands.picture(window.id)
     assert alone is not None and alone.shape[2] == 3 and alone.shape[0] > 50 and alone.std() > 0
-    over = subprocess.Popen(["notepad.exe"])
-    try:
-        time.sleep(3)
+    # Another window of the same size comes up in the same place.
+    with showing(program, form, "binder"):
+        import ctypes
+        from ctypes import wintypes
+
+        user32, place = ctypes.windll.user32, wintypes.RECT()
+        user32.GetWindowRect(wintypes.HWND(window.id), ctypes.byref(place))
+        over = [other for other in hands.windows() if "Binder" in other.title]
+        assert over, [other.title for other in hands.windows()]
+        for other in over:
+            user32.SetWindowPos(wintypes.HWND(other.id), None, place.left, place.top, 0, 0, 0x0001)  # keeps its size
+        time.sleep(0.5)
+        assert hands.target().id != window.id
         covered = hands.picture(window.id)
-        assert covered is not None and covered.shape == alone.shape
-        assert (covered == alone).mean() > 0.98
-    finally:
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(over.pid)], capture_output=True, check=False)
-        subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True, check=False)
+    assert covered is not None and covered.shape == alone.shape
+    assert (covered == alone).mean() > 0.98
 
 
 # -- the pages of a real browser ------------------------------------------------------------------
@@ -239,7 +246,6 @@ def browsing(folder: Path, *titles: str) -> Iterator[None]:
     running = subprocess.Popen([str(EDGE), f"--user-data-dir={folder / 'profile'}", *quiet, *pages])
     try:
         settled(len(titles), 40)
-        shows_one_of(titles)
         yield
     finally:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(running.pid)], capture_output=True, check=False)
@@ -261,18 +267,6 @@ def settled(count: int, patience: float = 8) -> list[str]:
     return [name.partition(" - ")[0] for name in seen]
 
 
-def shows_one_of(titles: tuple[str, ...], patience: float = 20) -> None:
-    """The window in front is the browser, and its title is that of a page. The tab has its name a moment earlier."""
-    until, title = time.monotonic() + patience, ""
-    while time.monotonic() < until:
-        if (window := next(iter(current_hands().windows()), None)) and is_browser(window):
-            title = window.title
-            if title.startswith(titles):
-                return
-        time.sleep(0.3)
-    raise AssertionError(f"The browser shows {title!r}, and not one of {titles}")
-
-
 @pytest.mark.skipif(not EDGE.is_file(), reason="needs Microsoft Edge")
 async def test_one_page_of_a_real_browser_is_closed_and_the_others_stay(tmp_path: Path, desk: Nexus) -> None:
     with browsing(tmp_path, "News", "lofi - YouTube", "Notes"):
@@ -288,6 +282,9 @@ async def test_one_page_of_a_real_browser_is_closed_and_the_others_stay(tmp_path
 @pytest.mark.skipif(not EDGE.is_file(), reason="needs Microsoft Edge")
 async def test_the_search_bar_is_that_of_the_page_in_a_real_browser(tmp_path: Path, desk: Nexus) -> None:
     with browsing(tmp_path, "cats - YouTube"):
+        hands = current_hands()
+        assert settled(1) == ["cats"], [(window.app, window.title) for window in hands.windows()]
+        assert is_browser(hands.target()), [(window.app, window.title) for window in hands.windows()]
         await carry_out(desk, "type lofi in the search bar")
     assert desk.box.host.opened == ["https://www.youtube.com/results?search_query=lofi"]  # type: ignore[attr-defined]
 

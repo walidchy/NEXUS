@@ -20,7 +20,8 @@ _UNSEEN = re.compile(r"[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\u00a0]+")
 
 def only_named(text: str, asked: str) -> bool:
     """“Write a shopping list”, and the page would say “Shopping list”: that is its name, and not the thing."""
-    name = re.escape(" ".join(fold(text).split()))
+    # “Liste des courses” is the name of “une liste de courses” as well.
+    name = " ".join("des?" if word in {"de", "des"} else re.escape(word) for word in fold(text).split())
     return (
         bool(name) and re.search(rf"\b(a|an|some|my|the|un|une|des|la|le|ma|mon) {name}(?!\w)", fold(asked)) is not None
     )

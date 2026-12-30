@@ -1016,7 +1016,11 @@ class Assistant:
                 return Verdict(True, "its name, and nothing else", call=True)
             return Verdict(False, "no words")
         over = sentence.over
-        if self._its_own(order, sentence.began, over) and not (over and word in _ENDS):
+        # A word that ends something counts over its voice also when NEXUS has just said it: nobody shall say “stop” in
+        # vain. Unless it is what one of its own sentences begins with: “Nothing was running.” came back as “Nothing.”,
+        # which is a word for going to rest, and NEXUS went to rest in the middle of its answer.
+        ends = over and word in _ENDS and not self._opens_its_own(order)
+        if self._its_own(order, sentence.began, over) and not ends:
             return Verdict(False, _ITS_OWN, void=True)
         if word == "yes" and over and self._too_early(sentence):
             return Verdict(False, "a yes before the question was asked", void=True)
@@ -1424,6 +1428,12 @@ class Assistant:
             return any(re.search(rf"\b{re.escape(heard.strip(' .!?,'))}\b", said) for said in lately)
         return any(fuzz.partial_ratio(heard, said) >= 85 for said in lately)
 
+    def _opens_its_own(self, order: str) -> bool:
+        """Whether one of the sentences NEXUS has just said begins with these words."""
+        now, heard = self._clock(), in_figures(order).strip(" .!?,").casefold()
+        lately = [said.lstrip().casefold() for at, said in self._voiced if now - at <= _OWN_WORDS]
+        return bool(heard) and any(said.startswith(heard) for said in lately)
+
     def _too_early(self, yes: Sentence) -> bool:
         """Whether a yes came before NEXUS had said what it asks for. Nobody can have allowed that."""
         if self.view.asking is None or self._said is None:
@@ -1792,7 +1802,7 @@ class Assistant:
                 raise
             finally:
                 self._quiet_at = self._clock()
-                if (late := getattr(self._loudspeaker, "late", 0)) != self._late:
+                if (late := getattr(self._loudspeaker, "waits", 0)) != self._late:
                     self._recorder.note("sound", waited=late - self._late)
                     self._late = late
             if self._cut is None:

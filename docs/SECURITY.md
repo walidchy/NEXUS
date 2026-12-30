@@ -175,7 +175,8 @@ with full access. While it is off, no model hears of these tools.
   nothing is typed into a field for a password or for the number of a card. Those are for the user's own hands, so
   that no secret passes through a model.
 - A button that deletes, sends or installs is asked for by itself every time, and so is a yes to a question like
-  "replace the file?". NEXUS writes over no file by itself.
+  "replace the file?". NEXUS writes over no file by itself: where a name is taken, the question for the yes already shows
+  the next free one, and the answer says it.
 - Twenty changes are the most for one task. The stop key ends it at once, also while it types.
 
 ## What leaves the computer

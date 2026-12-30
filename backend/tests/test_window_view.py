@@ -634,6 +634,10 @@ def test_only_what_is_new_is_typed(sent: str, held: str, typed: str) -> None:
 def test_the_name_of_a_thing_is_told_from_the_thing() -> None:
     asked = "Open Notepad, write a shopping list, and save it on my desktop"
     assert texts.only_named("Shopping List", asked) and not texts.only_named("milk", asked)
+    # What the model wrote, once in five tries. The page held nothing but these three words, and was saved.
+    asked = "Ouvre le bloc-notes, écris une liste de courses et enregistre-la sur le bureau"
+    assert texts.only_named("Liste des courses", asked) and texts.only_named("Liste de courses", asked)
+    assert not texts.only_named("Liste des courses\nLait", asked) and not texts.only_named("Des courses", asked)
     assert texts.only_named("Une lettre", "écris une lettre") is False, (
         "it stands there with its article, as a title may"
     )
