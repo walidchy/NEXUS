@@ -239,6 +239,7 @@ def browsing(folder: Path, *titles: str) -> Iterator[None]:
     running = subprocess.Popen([str(EDGE), f"--user-data-dir={folder / 'profile'}", *quiet, *pages])
     try:
         settled(len(titles), 40)
+        shows_one_of(titles)
         yield
     finally:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(running.pid)], capture_output=True, check=False)
@@ -258,6 +259,18 @@ def settled(count: int, patience: float = 8) -> list[str]:
     while (len(seen := tabs()) != count or "Untitled" in seen) and time.monotonic() < until:
         time.sleep(0.3)
     return [name.partition(" - ")[0] for name in seen]
+
+
+def shows_one_of(titles: tuple[str, ...], patience: float = 20) -> None:
+    """The window in front is the browser, and its title is that of a page. The tab has its name a moment earlier."""
+    until, title = time.monotonic() + patience, ""
+    while time.monotonic() < until:
+        if (window := next(iter(current_hands().windows()), None)) and is_browser(window):
+            title = window.title
+            if title.startswith(titles):
+                return
+        time.sleep(0.3)
+    raise AssertionError(f"The browser shows {title!r}, and not one of {titles}")
 
 
 @pytest.mark.skipif(not EDGE.is_file(), reason="needs Microsoft Edge")
