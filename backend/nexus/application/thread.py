@@ -7,7 +7,7 @@ Titles are written by anybody. They are cut, stand in quotation marks, and are n
 """
 
 import re
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from datetime import timedelta
 
 from nexus.application.say import say
@@ -26,9 +26,9 @@ _LATELY, _FEW = timedelta(hours=12), 3
 _MARKS = re.compile(r"[\[\]<>\r\n\t]+")
 # Of what was read for a request, so many letters of one look and of all of them go on to the next request.
 _READ, _READ_ALL = 1200, 3000
-# Stands beside what was read of the user's own files, mail and windows. With it in front of a model, nothing is sent
-# away without a yes once text of strangers is there as well.
-OWN = "(the user's own)"
+# Stands beside what was read of the user's own files, mail and windows, and names the program when it was a window. With it
+# in front of a model, nothing is sent away without a yes once text of strangers is there as well.
+_OWN = re.compile(r"\(the user's own(?:, in ([^()]{1,60}))?\)")
 
 
 def noted(plan: Plan) -> str:
@@ -54,10 +54,21 @@ def kept(plan: Plan, brings: Callable[[Step], Collection[str]], quote: Callable[
         text += " […]" if len(text) < len(read) else ""
         kinds = brings(step)
         lines.append(
-            f"— {_short(step.title)}{f' {OWN}' if 'private' in kinds else ''}:\n"
+            f"— {_short(step.title)}{_own(step) if 'private' in kinds else ''}:\n"
             f"{quote(text) if 'outside' in kinds else text}"
         )
     return "[Read for that, and still in front of you:\n" + "\n".join(lines) + "]" if lines else ""
+
+
+def _own(step: Step) -> str:
+    program = re.sub(r"[()]", " ", str(step.data.get("program") or ""))
+    return f" (the user's own{f', in {program}' if program else ''})"
+
+
+def owned(said: Iterable[str]) -> list[str]:
+    """Where the data of the user comes from that stands in these lines: the programs whose windows were read, and nothing
+    for each other place."""
+    return [program for text in said for program in _OWN.findall(text)]
 
 
 def beside(box: Toolbox, elsewhere: Sequence[Plan] = ()) -> str:

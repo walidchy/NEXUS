@@ -56,7 +56,7 @@ from nexus.application.second_look import (
     without_the_note,
 )
 from nexus.application.sums import added_up, asks_how_long, how_long, made_up, work_it_out
-from nexus.application.thread import OWN, beside
+from nexus.application.thread import beside, owned
 from nexus.domain.clock import now
 from nexus.domain.language.days import counted
 from nexus.domain.language.glossary import unknown
@@ -84,6 +84,7 @@ from nexus.security.audit import AuditTrail
 from nexus.security.places import Forbidden
 from nexus.tools.base import ROOM, ROUND, Registry, Toolbox, ToolError
 from nexus.tools.shell import missed, table_it_cannot_read
+from nexus.tools.window.work import at_work_in
 
 log = logging.getLogger(__name__)
 Tell = Callable[[str | None], None]
@@ -365,8 +366,10 @@ class Agent:
         # What was read for the last requests stands beside this one as it was read. It counts like something read now.
         beside_it = [turn["content"] for turn in task.history if turn["role"] == "user"]
         outside = any(_QUOTE in said for said in beside_it)
-        # Whether the user's own data is there from another place than the window the task works in.
-        private = elsewhere = any(OWN in said for said in beside_it)
+        # The programs whose windows were read, and whether the user's own data is there from any other place. What stands in
+        # one window may be put into that one again, and into no other without a yes.
+        own = owned(beside_it)
+        private, elsewhere, came = bool(own), "" in own, {program for program in own if program}
         told.outside = earlier or outside
         rounds, seconds = (
             (MAX_ROUNDS, MAX_SECONDS) if task.model.needs_help else (MAX_ROUNDS_STRONG, MAX_SECONDS_STRONG)
@@ -446,7 +449,7 @@ class Agent:
                         ("outside", outside),
                         ("private", private),
                         ("earlier", earlier),
-                        ("elsewhere", elsewhere),
+                        ("elsewhere", elsewhere or bool(came - {at_work_in()})),
                     )
                     read = frozenset(name for name, is_held in held if is_held)
                     step, result = await self._use(plan, call, read)
@@ -468,7 +471,9 @@ class Agent:
                         brought = set(used.brings)
                         if step.data.get("foreign"):
                             brought.add("outside")
-                        elsewhere = elsewhere or ("private" in brought and not used.window) or "second" in step.data
+                        if used.window:
+                            came.add(at_work_in())
+                        elsewhere = elsewhere or ("private" in brought and not used.window)
                         private, outside = private or "private" in brought, outside or "outside" in brought
                         told.outside = told.outside or outside
                         if step.tool == "files.read":

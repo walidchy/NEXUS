@@ -486,6 +486,20 @@ async def test_a_page_that_paints_itself_is_worked_in_by_its_picture(browser: Pa
     assert any(title.startswith("Painted, turned down") for title in titles), titles
 
 
+def test_a_picture_is_as_large_as_the_window_of_an_old_program(form: Path, desk: Nexus) -> None:
+    """On a screen with larger letters Windows enlarges a program that knows nothing of them. What is written at the place
+    of a button, in the picture, has to be its name all the same."""
+    hands = desk.box.hands
+    window = hands.target("Registration")
+    hands.show(window.id, "focus")
+    time.sleep(0.5)
+    drawn = hands.picture(window.id)
+    assert drawn is not None
+    buttons = [one for one in hands.controls(window.id) if one.role == "button" and one.name in {"Keep", "Send"}]
+    read = {one.name: desk.box.vision.words_at(drawn, one.center) for one in buttons}
+    assert read == {"Keep": "Keep", "Send": "Send"}, (drawn.points.shape, drawn.frame, buttons)
+
+
 async def test_a_program_says_what_stands_at_a_place(form: Path, desk: Nexus) -> None:
     hands = desk.box.hands
     window = hands.target("Registration")

@@ -83,6 +83,9 @@ model to respect that:
   own folders. A page or a script can do something when it is opened, so those are asked for.
 - An answer that quotes such text stays marked for the rest of the conversation. After it, a command, a
   script, a memory and a reminder wait for a yes in the next tasks too.
+- The window that a task works in is the exception, with full access only. An ordinary press or a word written there goes
+  ahead, although the window was read: see [In the windows of other programs](#in-the-windows-of-other-programs). A
+  command, a file, a memory or anything else outside that window waits as before.
 - A no is final. Nothing else that was asked for in the same breath runs, and the model gets no tool with
   which to try the same thing another way.
 - The names of the files in Downloads are shown to the model as material too, but a list of names does not
@@ -108,7 +111,7 @@ One switch, chosen on the first day and found on the first screen of Settings. I
 
 | Choice | Runs without a question | Asked |
 | :-- | :-- | :-- |
-| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending or paying something, and switching the computer off. After text by strangers was read, every change. A spoken yes is enough. Until 0.9 any change outside the user's own folders was asked as well. Choosing it turns on the hands in other programs, chats and terminals among them, and the reading of the screen, and says so. "Commit and push" said at the computer is itself the yes to a plain `git push`, and to no other |
+| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending or paying something, and switching the computer off. After text by strangers was read, every change outside the window that is worked in. A spoken yes is enough. Until 0.9 any change outside the user's own folders was asked as well. Choosing it turns on the hands in other programs, chats and terminals among them, and the reading of the screen, and says so. "Commit and push" said at the computer is itself the yes to a plain `git push`, and to no other |
 | Ask before changes | looking, reading, searching, and everyday actions: opening a page, a program or a project, playing music, the volume | every change, with a permission that can be given once, for an hour or for good. A model's change is asked every time, or once for all files or all commands of its task in one place |
 | Look only | looking, reading, searching | nothing: every change is refused |
 
@@ -155,9 +158,18 @@ With "Desktop control" on, a model may work in the window of an ordinary program
 button, save what is open. It is off until the user turns it on, in Settings or in the first run, which offers it together
 with full access. While it is off, no model hears of these tools.
 
-- What a window says is text from outside, like a page of the web. Once a task has read one, every change is shown
-  first, whatever the access level, with the program, the title of its window and the name of the field or button. A
+- What a window says is text from outside, like a page of the web, and the model gets it marked as that. With “Ask before
+  changes” every change is shown first, with the program, the title of its window and the name of the field or button. A
   yes can be for this step, or for what is done in this one program until the task ends.
+- With full access an ordinary press, or a text in a field, goes ahead. Until 1.0 each of them was asked because the
+  window had been read, and full access asked as often as no access. A window can therefore bring a model to press
+  something harmless that nobody wanted. What it cannot do without a yes is in the next two points.
+- Asked for by itself every time, with full access as well (`steps.py` and `limits.py` in `tools/window`): what deletes,
+  sends, installs, pays, signs in or changes a protection, by the name on it; a yes to a question like “replace the
+  file?”; Enter in a chat; every line and every press in a terminal or in a window of security; a file that is a
+  program, in the Explorer or among the downloads of a browser; and a key that ends something, like Alt+F4.
+- Once a task holds the user's own files, mail or clipboard, or what another program showed, everything that it puts into
+  a window is asked for first. A window may be a page, and what is written there may be sent on.
 - One change at a time. NEXUS looks at the window right before it and after it, and says only what it saw then. A field
   that does not show the text, or a file that is not on the disk, is a failure. When a program refuses, asks something
   first, or shows no change at all, the model is told so, and that it has to say so.
@@ -168,15 +180,30 @@ with full access. While it is off, no model hears of these tools.
   chat, security programs, terminals, editors of code, remote desktops and the Explorer are not even read, nor is a
   browser while its title shows mail, a chat or an account.
 - With full access the user has said that NEXUS may do what they do themselves, and these windows are worked in like
-  any other. What other people wrote is then sent to the service that thinks, if one was chosen. Asked for every time,
-  also then: what sends a message (a button called Send, or Enter in a chat), pays, signs in or changes a protection,
-  and what is written or run in a terminal or pressed in a window of security.
+  any other. What other people wrote is then sent to the service that thinks, if one was chosen.
 - With every choice: programs that keep passwords are not read, nor a browser that shows its saved passwords, and
   nothing is typed into a field for a password or for the number of a card. Those are for the user's own hands, so
   that no secret passes through a model.
-- A button that deletes, sends or installs is asked for by itself every time, and so is a yes to a question like
-  "replace the file?". NEXUS writes over no file by itself.
-- Twenty changes are the most for one task. The stop key ends it at once, also while it types.
+- NEXUS writes over no file by itself.
+- Twenty changes are the most for one task, and sixty with full access. The stop key ends it at once, also while it types.
+
+### By sight
+
+Most windows say what is in them. A game, a drawing, a map or a page that paints itself does not. A model that can see is
+shown a picture of such a window, and uses the mouse at a point of it (`tools/window/sight.py`). It is offered this only
+with full access and with “Read the screen when I ask” on, both of which the user has chosen.
+
+- The picture is of the one window that is worked in, never of the whole screen. It is kept in no file, no log and no
+  database, and dropped with the task. What stands in a field for a password or a card is black in it. A program that
+  keeps passwords is not looked at, whatever was chosen.
+- A point says nothing of what a press on it does. So the place is looked up first: what the program says is there, or
+  else what is written there, which is read on this computer. That name decides whether the user is asked, beside what the
+  model calls the place, and the question shows it. In a chat, and on a page that asks for a password or a card, a place
+  that has no name is asked for as well.
+- Nothing is done when the window has moved since the picture, when that place looks different now, or when another program
+  lies over it. The window of NEXUS lets the mouse through meanwhile, so that a press of NEXUS never lands on the question
+  that NEXUS asks.
+- A pointer of its own, drawn by NEXUS, goes to what it is about to use. It is a picture, and not the mouse.
 
 ## What leaves the computer
 
@@ -185,6 +212,8 @@ with full access. While it is off, no model hears of these tools.
 - With a model that is a service, such as Claude, OpenAI, Gemini or one at an address the user typed, the
   conversation, what the tools did and found, and the name and title of the window in front are sent to it: that is how
   it works. Of a chat, a password manager, a terminal or a security window only the program is named, never the title. The window says so all the time.
+- With full access, Claude is also shown pictures of the window it works in, or of the one in front when the user asks what
+  is on the screen. Settings says so beside that choice. The other services are shown none.
   Passwords, keys and tokens are removed first (`security/redaction.py`), from sentences and from the files that are
   read, and a copied password is not read from the clipboard at all.
 - Trying a new key asks that service one tiny question, which holds nothing of the user's.

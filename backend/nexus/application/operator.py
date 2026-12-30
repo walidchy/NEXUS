@@ -471,6 +471,8 @@ class Operator:
             return self._offer_the_screen(chat, text, language)
         if self._mind.model is not None and not self._for_grammar(grammar, reading, goals, unclear):
             return await self._work(chat, text, language, origin, said)
+        if await self._has_to_be_looked_for(goals):
+            return await self._work(chat, text, language, origin, said)
         aside = [goal for goal in goals if goal.verb in _ASIDE]
         if aside and len(goals) == len(aside) and not unclear:
             return await self._aside(chat, aside, text, language, origin)
@@ -597,6 +599,14 @@ class Operator:
         return not self._box.settings.current.vision and any(
             goal.verb is Verb.LOOK or (goal.verb is Verb.EXPLAIN and goal.text == "screen") for goal in goals
         )
+
+    async def _has_to_be_looked_for(self, goals: list[Goal]) -> bool:
+        """Whether something in the window in front is meant that it does not call by the name that was said. A model that
+        works in windows finds out which that is."""
+        model = self._mind.thinks
+        if model is None or model.needs_help or not self._box.settings.current.desktop_control:
+            return False
+        return await asyncio.to_thread(self._planner.has_to_be_looked_for, goals)
 
     def _offer_the_screen(self, chat: str, text: str, language: Language) -> Reply:
         """Say what is missing, and offer it where it is missing: a button, or a yes that is said."""
