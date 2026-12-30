@@ -169,6 +169,26 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "desktop.close_tab": ("Close the tab in {app}", "Fermer l’onglet dans {app}", "Nsedd l-onglet f {app}"),
     "desktop.read": ("Read the window of {app}", "Lire la fenêtre de {app}", "N9ra l-fenetre dyal {app}"),
     "window.read": ("Read the window of {app}", "Lire la fenêtre de {app}", "N9ra l-fenetre dyal {app}"),
+    "window.see": ("Look at the window of {app}", "Regarder la fenêtre de {app}", "Nchouf l-fenetre dyal {app}"),
+    "window.mouse": ("Click “{name}” in {app}", "Cliquer sur « {name} » dans {app}", "Nbrek 3la “{name}” f {app}"),
+    "window.mouse.double": (
+        "Double-click “{name}” in {app}",
+        "Double-cliquer sur « {name} » dans {app}",
+        "Nbrek jouj merrat 3la “{name}” f {app}",
+    ),
+    "window.mouse.right": (
+        "Right-click “{name}” in {app}",
+        "Faire un clic droit sur « {name} » dans {app}",
+        "Nbrek b l-limen 3la “{name}” f {app}",
+    ),
+    "window.mouse.drag": (
+        "Drag “{name}” in {app}",
+        "Faire glisser « {name} » dans {app}",
+        "Njib “{name}” l blassa khra f {app}",
+    ),
+    "window.mouse.up": ("Scroll up in {app}", "Remonter dans {app}", "Nscrolli l l-foq f {app}"),
+    "window.mouse.down": ("Scroll down in {app}", "Descendre dans {app}", "Nscrolli l l-te7t f {app}"),
+    "window.type": ("Type “{text}” in {app}", "Écrire « {text} » dans {app}", "Nkteb “{text}” f {app}"),
     "window.press": ("Press “{name}” in {app}", "Appuyer sur « {name} » dans {app}", "Nbrek 3la “{name}” f {app}"),
     "window.write": (
         "Write “{text}” into “{field}” of {app}",
@@ -904,6 +924,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "What I read on it goes to {name} with your question.",
         "Ce que j'y lis part chez {name} avec ta question.",
         "Dakchi li kan9ra fih kaymchi l {name} m3a sou2al dyalek.",
+    ),
+    "screen.shown": (
+        "A picture of the window goes to {name} with your question.",
+        "Une image de la fenêtre part chez {name} avec ta question.",
+        "Ghadi nsift tswira dyal l-fenetre l {name} m3a sou2al dyalek.",
     ),
     "screen.on": (
         "I can read your screen now. Ask me what is on it.",

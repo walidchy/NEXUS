@@ -51,7 +51,7 @@ def build_registry() -> Registry:
             system.TimeNow(),
             system.ClipboardRead(),
             system.ClipboardWrite(),
-            system.ScreenRead(),
+            window.ScreenRead(),
             computer.ComputerDo(),
             computer.MailDraft(),
             day.MailLook(),

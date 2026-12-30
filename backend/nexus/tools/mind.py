@@ -285,16 +285,12 @@ class ExplainError(Tool[ErrorParams]):
         return say(self.name, language)
 
     def scope(self, params: ErrorParams, box: Toolbox) -> Scope:
-        if params.source == "screen" and not box.settings.current.vision:
-            return Scope(
-                key="screen",
-                label="Your screen",
-                forbidden="Screen reading is off. Turn it on in Settings",
-            )
-        return Scope(
-            key="screen" if params.source == "screen" else "logs",
-            label="Your screen" if params.source == "screen" else "Program output",
-        )
+        from nexus.tools.window import limits
+
+        if params.source != "screen":
+            return Scope(key="logs", label="Program output")
+        off = None if box.settings.current.vision else "Screen reading is off. Turn it on in Settings"
+        return Scope(key="screen", label="Your screen", forbidden=off or limits.of_the_front(box))
 
     async def run(self, params: ErrorParams, box: Toolbox) -> Outcome:
         from nexus.application.errors import explain, find_error

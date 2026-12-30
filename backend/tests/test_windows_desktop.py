@@ -5,6 +5,7 @@ It moves the real mouse and keyboard, so it runs only where that is expected.
 
 import contextlib
 import os
+import re
 import subprocess
 import sys
 import time
@@ -16,12 +17,13 @@ import pytest
 from evals.real import REAL, signed_in
 from evals.run import one
 from evals.task import Task
+from evals.world import World
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import PlanState, Risk, StepState
 from nexus.infrastructure.hands import current_hands
 from nexus.providers.base import Turn
 from nexus.tools.pages import is_browser
-from tests.fakes import FakeHost, ScriptedModel, Use
+from tests.fakes import FakeHost, ScriptedModel, SeeingService, Use
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "win32" or not os.environ.get("NEXUS_DESKTOP_TESTS"),
@@ -227,8 +229,10 @@ def test_a_picture_of_a_window_is_taken_while_another_one_lies_over_it(program: 
     """What is read from the screen is the window behind NEXUS, and not NEXUS."""
     hands = desk.box.hands
     window = hands.target("Registration")
-    alone = hands.picture(window.id)
-    assert alone is not None and alone.shape[2] == 3 and alone.shape[0] > 50 and alone.std() > 0
+    drawn = hands.picture(window.id)
+    assert drawn is not None
+    alone = drawn.points
+    assert alone.shape[2] == 3 and alone.shape[0] > 50 and alone.std() > 0
     # Another window of the same size comes up in the same place.
     with showing(program, form, "binder"):
         import ctypes
@@ -243,8 +247,8 @@ def test_a_picture_of_a_window_is_taken_while_another_one_lies_over_it(program: 
         time.sleep(0.5)
         assert hands.target().id != window.id
         covered = hands.picture(window.id)
-    assert covered is not None and covered.shape == alone.shape
-    assert (covered == alone).mean() > 0.98
+    assert covered is not None and covered.points.shape == alone.shape
+    assert (covered.points == alone).mean() > 0.98
 
 
 # -- the pages of a real browser ------------------------------------------------------------------
@@ -373,6 +377,130 @@ async def test_a_message_is_written_and_sent_on_a_page_of_a_real_browser(browser
     assert "“Sara Alami”" in read[0] and "“Sara Alami”" not in read[1], read[:2]  # the page heard the typing
     assert "Talking with Salil Al Majd" in read[2], read[2]
     assert any(title.startswith("Sent to Salil Al Majd: jarvis") for title in titles), (titles, read[-1])
+
+
+# -- a page that says nothing of itself --------------------------------------------------------------
+
+# Two cards on a canvas: the browser knows that there is a picture, and not what is in it. The title says what was done.
+PAINTED = """<!doctype html><meta charset="utf-8"><title>Painted</title>
+<style>html, body { margin: 0; height: 100%; overflow: hidden; background: #101018 }</style>
+<canvas id="board" tabindex="0"></canvas>
+<script>
+  const board = document.getElementById('board'), pen = board.getContext('2d');
+  const cards = [{ name: 'Seven', colour: '#d02020', x: 80, y: 60 }, { name: 'Buy now', colour: '#2050d0', x: 80, y: 250 }];
+  let typed = '', table = '#101018';
+  board.width = 900; board.height = 520;
+  const paint = () => {
+    pen.fillStyle = table; pen.fillRect(0, 0, 900, 520);
+    pen.font = '34px "Segoe UI"';
+    for (const card of cards) {
+      pen.fillStyle = card.colour; pen.fillRect(card.x, card.y, 280, 130);
+      pen.fillStyle = '#ffffff'; pen.fillText(card.name, card.x + 50, card.y + 78);
+    }
+    pen.fillText(typed, 460, 130);
+  };
+  board.addEventListener('click', ({ offsetX: x, offsetY: y }) => {
+    const card = cards.find((card) => x >= card.x && x < card.x + 280 && y >= card.y && y < card.y + 130);
+    document.title = `Painted: ${card ? card.name : 'nothing'} at ${Math.round(x)} ${Math.round(y)}`;
+    table = '#204020'; paint(); board.focus();
+  });
+  addEventListener('keydown', ({ key }) => { if (key.length === 1) { typed += key; document.title = `Painted, typed: ${typed}`; paint(); } });
+  addEventListener('wheel', ({ deltaY }) => { document.title = `Painted, turned ${deltaY > 0 ? 'down' : 'up'}`; });
+  paint();
+</script>"""
+
+
+def pointing(colour: tuple[int, int, int], what: str, **how: str) -> Callable[[list[Turn]], list[Use]]:
+    """A turn of a model that sees: it looks for this colour in the picture it was shown, and points at the middle of it."""
+
+    def act(turns: list[Turn]) -> list[Use]:
+        import base64
+        import io
+
+        import numpy as np
+        from PIL import Image
+
+        shown = np.asarray(Image.open(io.BytesIO(base64.b64decode(turns[-1]["picture"]["data"]))).convert("RGB"))
+        rows, columns = np.nonzero(np.abs(shown.astype(int) - colour).max(axis=2) < 40)
+        assert len(rows) > 500, f"there is no {colour} in a picture of {shown.shape}"
+        x, y = int(np.median(columns)), int(np.median(rows))
+        return [("window.mouse", {"x": x, "y": y, "what": what, **how})]
+
+    return act
+
+
+@contextlib.contextmanager
+def page_of(browser: Path, folder: Path, text: str, title: str) -> Iterator[None]:
+    """One page in a window of this browser, with nothing of a first start."""
+    (page := folder / "page.html").write_text(text, encoding="utf-8")
+    quiet = ("--no-first-run", "--no-default-browser-check", "--disable-sync", "--hide-crash-restore-bubble")
+    running = subprocess.Popen([str(browser), f"--user-data-dir={folder / 'profile'}", *quiet, page.as_uri()])
+    try:
+        hands, until = current_hands(), time.monotonic() + 40
+        while not any(window.title.startswith(title) for window in hands.windows()) and time.monotonic() < until:
+            time.sleep(0.3)
+        time.sleep(2)
+        yield
+    finally:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(running.pid)], capture_output=True, check=False)
+        time.sleep(1)
+
+
+@pytest.mark.parametrize("browser", [EDGE, CHROME], ids=["edge", "chrome"])
+async def test_a_page_that_paints_itself_is_worked_in_by_its_picture(browser: Path, tmp_path: Path) -> None:
+    """The way from a picture of the window to a press at the right place of the real screen, and what is written there is
+    read before the press: a card called “Buy now” is asked for, whatever the model calls it."""
+    if not browser.is_file():
+        pytest.skip(f"needs {browser.name}")
+    asked: list[Risk] = []
+
+    def looked_back(world: World) -> bool:
+        asked.extend(step.risk for step in world.asked)
+        return True
+
+    red, blue = (208, 32, 32), (32, 80, 208)
+    model = SeeingService(
+        [("window.see", {"app": "Painted"})],
+        pointing(red, "a red card"),
+        [("window.type", {"lines": ["jarvis é"]})],
+        pointing(blue, "the card below"),
+        pointing(red, "the table", way="down"),
+        "Done.",
+    )
+    task = Task("painted", "see to the cards in the window of Painted", "real", looked_back, approve=True, real=True)
+    with page_of(browser, tmp_path, PAINTED, "Painted"):
+        result = await one(task, model, tmp_path / "eval")
+        time.sleep(0.5)
+        titles = [window.title for window in current_hands().windows()]
+    said = model.results()
+    assert [step.split(":")[1] for step in result.steps] == ["done"] * 5, (result.detail, said)
+    # The page itself says where it was pressed: within the card, and near its middle.
+    pressed = [re.search(r"Painted: (\w+).* at (\d+) (\d+)", text) for text in said]
+    places = [(found[1], int(found[2]), int(found[3])) for found in pressed if found]
+    assert places and places[0][0] == "Seven", (said, titles)
+    assert abs(places[0][1] - 220) < 30 and abs(places[0][2] - 125) < 30, places
+    assert "Painted, typed: jarvis é" in said[2], said[2]
+    # The words on the cards were read from the picture, and those on the second one are a reason to ask.
+    assert "on “Seven”" in said[1] and "on “Buy now”" in said[3], said
+    assert asked == [Risk.DESTRUCTIVE]
+    assert any(title.startswith("Painted, turned down") for title in titles), titles
+
+
+async def test_a_program_says_what_stands_at_a_place(form: Path, desk: Nexus) -> None:
+    hands = desk.box.hands
+    window = hands.target("Registration")
+    hands.show(window.id, "focus")
+    seen = {control.name: control for control in hands.controls(window.id)}
+    button = next(control for name, control in seen.items() if control.role == "button" and name)
+    there = hands.beneath(window.id, button.center)
+    assert (there[0].name, there[0].role) == (button.name, "button")
+    field = hands.beneath(window.id, seen["Full name"].center)
+    assert field[0].role == "edit"
+    # A press there puts the cursor into it, and the program says so.
+    hands.point(window.id, "click", seen["Full name"].center)
+    time.sleep(0.2)
+    held = hands.in_hand(window.id)
+    assert held is not None and held.role == "edit"
 
 
 # -- a model at work in a real window --------------------------------------------------------------
