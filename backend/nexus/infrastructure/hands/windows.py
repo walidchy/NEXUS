@@ -716,9 +716,28 @@ def _frame(window: int) -> tuple[int, int, int, int] | None:
 
 
 def _painted(window: int, frame: tuple[int, int, int, int]) -> Any:
-    """The window as Windows draws it for whoever asks. 2 is PW_RENDERFULLCONTENT: without it a browser, which draws with
-    the graphics card, comes out black."""
-    return _copied(frame, window, lambda memory, _: user32.PrintWindow(wintypes.HWND(window), memory, 2))
+    """The window as Windows draws it for whoever asks, as large as it is on the screen."""
+    import numpy as np
+
+    width, height = frame[2] - frame[0], frame[3] - frame[1]
+    larger = _enlarged(window)
+    across, down = max(1, round(width / larger)), max(1, round(height / larger))
+    # 2 is PW_RENDERFULLCONTENT: without it a browser, which draws with the graphics card, comes out black.
+    drawn = _copied(
+        (0, 0, across, down), window, lambda memory, _: user32.PrintWindow(wintypes.HWND(window), memory, 2)
+    )
+    if drawn is None or (across, down) == (width, height):
+        return drawn
+    return drawn[(np.arange(height) * down // height)[:, None], np.arange(width) * across // width]
+
+
+def _enlarged(window: int) -> float:
+    """How many times larger than it draws itself Windows shows a window. An old program knows nothing of a screen with
+    small points: on a laptop at 150 % it is enlarged by Windows, and gives a picture that is not."""
+    own, across, down = user32.GetDpiForWindow(window), wintypes.UINT(), wintypes.UINT()
+    screen = wintypes.HMONITOR(user32.MonitorFromWindow(window, 2))
+    failed = ctypes.WinDLL("shcore").GetDpiForMonitor(screen, 0, ctypes.byref(across), ctypes.byref(down))
+    return across.value / own if own and across.value and not failed else 1.0
 
 
 def _on_the_screen(frame: tuple[int, int, int, int]) -> Any:
