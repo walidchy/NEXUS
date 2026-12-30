@@ -56,7 +56,7 @@ from nexus.application.second_look import (
     without_the_note,
 )
 from nexus.application.sums import added_up, asks_how_long, how_long, made_up, work_it_out
-from nexus.application.thread import beside
+from nexus.application.thread import OWN, beside
 from nexus.domain.clock import now
 from nexus.domain.language.days import counted
 from nexus.domain.language.glossary import unknown
@@ -81,7 +81,7 @@ from nexus.providers.base import (
 from nexus.providers.local import LocalModel
 from nexus.security.audit import AuditTrail
 from nexus.security.places import Forbidden
-from nexus.tools.base import Registry, Toolbox, ToolError
+from nexus.tools.base import ROOM, Registry, Toolbox, ToolError
 from nexus.tools.shell import missed, table_it_cannot_read
 
 log = logging.getLogger(__name__)
@@ -303,6 +303,7 @@ class Agent:
             # Who could not answer a moment ago is not asked again while somebody stands in. With nobody there, the only
             # way to an answer is to ask.
             self._stand_in(task)
+            ROOM.set(not task.model.needs_help)
             await self._begin(task)
             if task.begins.answer:
                 told.text = say(task.begins.answer, plan.language)
@@ -341,15 +342,20 @@ class Agent:
         seen: dict[str, int] = {}
         failed: dict[str, int] = {}
         changes = 0
-        private = refused = False
+        refused = False
         looked_again: set[str] = set()
         sums = 0
         # The files that were read, and whether one was read in part: of a part of a table nothing may be added up.
         texts: dict[str, str] = {}
         parts = False
         # An answer given earlier in this conversation may quote a page that was read then.
-        earlier = told.outside = any(turn["content"].startswith(_QUOTE) for turn in task.history[:-1])
-        outside = False
+        earlier = any(turn["content"].startswith(_QUOTE) for turn in task.history[:-1])
+        # What was read for the last requests stands beside this one as it was read. It counts like something read now.
+        beside_it = [turn["content"] for turn in task.history if turn["role"] == "user"]
+        outside = any(_QUOTE in said for said in beside_it)
+        # Whether the user's own data is there from another place than the window the task works in.
+        private = elsewhere = any(OWN in said for said in beside_it)
+        told.outside = earlier or outside
         rounds, seconds = (
             (MAX_ROUNDS, MAX_SECONDS) if task.model.needs_help else (MAX_ROUNDS_STRONG, MAX_SECONDS_STRONG)
         )
@@ -414,7 +420,12 @@ class Agent:
                 elif unfit := await self._cannot_go(task, call):
                     result = f"NOT RUN: {unfit}"
                 else:
-                    held = (("outside", outside), ("private", private), ("earlier", earlier))
+                    held = (
+                        ("outside", outside),
+                        ("private", private),
+                        ("earlier", earlier),
+                        ("elsewhere", elsewhere),
+                    )
                     read = frozenset(name for name, is_held in held if is_held)
                     step, result = await self._use(plan, call, read)
                     if step is not None and step.state is StepState.FAILED:
@@ -425,9 +436,11 @@ class Agent:
                         changes += 1
                         failed.clear()
                     if step is not None and step.state in SATISFIED:
-                        brought = set(self._registry.get(step.tool).brings)
+                        used = self._registry.get(step.tool)
+                        brought = set(used.brings)
                         if step.data.get("foreign"):
                             brought.add("outside")
+                        elsewhere = elsewhere or ("private" in brought and not used.window) or "second" in step.data
                         private, outside = private or "private" in brought, outside or "outside" in brought
                         told.outside = told.outside or outside
                         if step.tool == "files.read":

@@ -192,6 +192,8 @@ async def test_it_is_asked_aloud_as_what_it_is(desk: Desk, shop: Path) -> None:
         "find the best restaurants in Rabat and write them in a Word file",
         "cherche les meilleurs restaurants de Rabat et mets-les dans un fichier Word",
         "9elleb 3la les restaurants f Rabat w ktebhom f fichier word",
+        "look up the best restaurants in Rabat and write them in a note",
+        "look up the best restaurants in Rabat and save them as restaurants.docx",
     ],
 )
 async def test_what_was_looked_up_is_written_into_a_new_document_without_a_question(desk: Desk, said: str) -> None:

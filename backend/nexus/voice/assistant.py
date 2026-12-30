@@ -109,6 +109,7 @@ _HURRIES = 20.0  # seconds after the last word for which Windows is still asked 
 _SETTLED = 25.0  # seconds after NEXUS has started, when the computer is done with what starts beside it
 _AGAIN = 5.0  # seconds before a lost microphone is tried again
 _LONG_AGO = 3 * 3600.0
+_SAME_TALK = 12 * 3600.0  # seconds after the last word of a conversation in which a call goes on with it
 _OPENINGS = ("wake.yes", "wake.here", "wake.listening")
 _STILL_AT_IT = ("still.moment", "still.on_it", "still.longer")
 _PARTS = ("morning", "day", "evening")
@@ -1099,8 +1100,9 @@ class Assistant:
             # Every call is answered where the user can see it, and not only the first one of a conversation.
             self._show(called=True)
             self._recorder.clip()
-        if now - self._last_wake > _LONG_AGO:
-            self.view.conversation = None
+        # What is said goes on where the talk was, spoken or typed, also after NEXUS was started again. Somebody who
+        # comes back after half a day begins a new one.
+        self.view.conversation = self._operator.thread(_SAME_TALK)
         self._session = None
         await self._open_microphone(Mode.LISTENING)
         if self.view.mode is not Mode.LISTENING:

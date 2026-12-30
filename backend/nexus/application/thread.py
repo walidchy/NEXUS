@@ -7,13 +7,13 @@ Titles are written by anybody. They are cut, stand in quotation marks, and are n
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import timedelta
 
 from nexus.application.say import say
 from nexus.domain.clock import now, stamp
 from nexus.domain.language.types import Language
-from nexus.domain.plan import SATISFIED, Plan, Step
+from nexus.domain.plan import SATISFIED, Plan, Risk, Step
 from nexus.infrastructure.hands import HandsError
 from nexus.security.redaction import redact
 from nexus.tools.base import Toolbox
@@ -24,6 +24,11 @@ _STEPS, _LETTERS, _BEHIND = 6, 160, 5
 # In a conversation that has just begun, what was done in the one before still counts for so long, and so many of it.
 _LATELY, _FEW = timedelta(hours=12), 3
 _MARKS = re.compile(r"[\[\]<>\r\n\t]+")
+# Of what was read for a request, so many letters of one look and of all of them go on to the next request.
+_READ, _READ_ALL = 1200, 3000
+# Stands beside what was read of the user's own files, mail and windows. With it in front of a model, nothing is sent
+# away without a yes once text of strangers is there as well.
+OWN = "(the user's own)"
 
 
 def noted(plan: Plan) -> str:
@@ -33,6 +38,26 @@ def noted(plan: Plan) -> str:
     left = len(plan.steps) - _STEPS
     told = [_step(step) for step in plan.steps[-_STEPS:]]
     return f"[Done for that{f', after {left} other steps' if left > 0 else ''}: {'; '.join(told)}]"
+
+
+def kept(plan: Plan, brings: Callable[[Step], Collection[str]], quote: Callable[[str], str]) -> str:
+    """What was read for a request, for whoever is asked the next thing. “And the second one?”, “what else did it say?”:
+    an answer that was spoken is two sentences long, and what it was made from was gone with it. `brings` says whose
+    words a step read, and `quote` marks those of strangers. Empty when nothing was read."""
+    lines, room = [], _READ_ALL
+    for step in plan.steps:
+        read = str(redact(step.told)).strip()
+        if step.state not in SATISFIED or step.risk is not Risk.READ_ONLY or not read or room <= 0:
+            continue
+        text = read[: min(_READ, room)]
+        room -= len(text)
+        text += " […]" if len(text) < len(read) else ""
+        kinds = brings(step)
+        lines.append(
+            f"— {_short(step.title)}{f' {OWN}' if 'private' in kinds else ''}:\n"
+            f"{quote(text) if 'outside' in kinds else text}"
+        )
+    return "[Read for that, and still in front of you:\n" + "\n".join(lines) + "]" if lines else ""
 
 
 def beside(box: Toolbox, elsewhere: Sequence[Plan] = ()) -> str:

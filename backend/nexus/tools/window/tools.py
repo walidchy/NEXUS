@@ -14,7 +14,7 @@ from typing import Annotated, Any, ClassVar
 from pydantic import BeforeValidator
 
 from nexus.application.say import say
-from nexus.domain.language.control import SHORTCUTS
+from nexus.domain.language.control import ANY_KEYS, ENDS_SOMETHING, SHORTCUTS
 from nexus.domain.language.text import brief, fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
@@ -81,6 +81,7 @@ class _WindowTool[P: Params](Tool[P]):
     instant = True
     # What a document says is the user's own, and what a page or a message says is not. A window does not say which it is.
     brings = frozenset({"outside", "private"})
+    window = True
     limit: ClassVar[float] = 45.0
     then = _Next()
 
@@ -98,11 +99,12 @@ class _WindowTool[P: Params](Tool[P]):
         return None if on else "Operating other applications is off. Turn it on in Settings"
 
     @staticmethod
-    def _told(work: Work, box: Toolbox, letters: int = view.BESIDE) -> str:
+    def _told(work: Work, box: Toolbox, whole: bool = False) -> str:
         if work.now is None:
             return "The window is closed."
         work.told = True
-        return str(redact(view.written(work.now, called(work.now, box), work.seen, work.listed, letters)))
+        shown = view.letters(whole)
+        return str(redact(view.written(work.now, called(work.now, box), work.seen, work.listed, shown)))
 
 
 class ReadParams(Params):
@@ -113,9 +115,11 @@ class WindowRead(_WindowTool[ReadParams]):
     name = "window.read"
     risk = Risk.READ_ONLY
     summary = (
-        "Read the window of a program that is open: what it says, and its fields, buttons and menus, each with a number. "
-        "For a request about something in a program, like writing in Notepad, filling in a form or changing an option. "
-        "`app` is the name of the program."
+        "Read the window of a program that is open, or the page a browser shows: what it says, and its fields, buttons, "
+        "links and menus, each with a number. It is how you do in a program or on a site what the user would do there "
+        "with the mouse and the keyboard: write in Notepad, fill in a form, change an option, look for somebody on a "
+        "site and write to them, press what a page offers. `app` is the name of the program, like Notepad, WhatsApp or "
+        "Chrome."
     )
     params = ReadParams
 
@@ -135,10 +139,12 @@ class WindowRead(_WindowTool[ReadParams]):
         if before:
             work.goes_on_from(before)
         work.next = ahead.after_a_look(work.listed, box.places.home, asked(), asked_about())
+        # What was read in one program can be carried into another one from here on.
+        second = before is not None and before.home.app != work.home.app
         return Outcome(
             summary=f"Read the window of {called(work.home, box)}",
-            data={"window": work.home.title, "listed": len(work.listed)},
-            told=self._told(work, box, view.WHOLE),
+            data={"window": work.home.title, "listed": len(work.listed), **({"second": True} if second else {})},
+            told=self._told(work, box, whole=True),
         )
 
 
@@ -389,14 +395,15 @@ class WindowPress(_Change[PressParams]):
     name = "window.press"
     summary = (
         "Press something in the window you have read: a button, a menu, an entry, or a box to turn it on or off. `what` is "
-        "its number in the list, or a key: enter, esc, ctrl+z to undo, ctrl+n for an empty page."
+        "its number in the list, or a key: enter, esc, tab, pagedown and pageup to see more of a long page, ctrl+z to undo, "
+        "ctrl+n for an empty page, ctrl+f to search in it, or another key or combination that the program knows."
     )
     params = PressParams
 
     def _meant(self, params: PressParams, work: Work) -> Control | str:
         said = _SAID.sub(lambda found: _ALSO_SAID[found[0]], params.what.strip().casefold())
         shortcut = re.sub(r"\s*[+-]\s*", "+", said)
-        if shortcut in SHORTCUTS:
+        if shortcut in SHORTCUTS or (work.free and ANY_KEYS.fullmatch(shortcut)):
             return shortcut
         control = _numbered(params.what, work, CLICKABLE)
         if control.choices:
@@ -430,7 +437,8 @@ class WindowPress(_Change[PressParams]):
             sends = meant in _CONFIRMS and (
                 limits.talks(window) or limits.weighs(window) or limits.asks(task.work.seen)
             )
-            return Risk.DESTRUCTIVE if loses or sends else Risk.LOW if meant in _HARMLESS else self.risk
+            ends = meant in ENDS_SOMETHING
+            return Risk.DESTRUCTIVE if loses or sends or ends else Risk.LOW if meant in _HARMLESS else self.risk
         if FINAL.search(fold(meant.label)) or _LOSES.search(fold(meant.label)) or limits.final(meant.label):
             return Risk.DESTRUCTIVE
         opens = meant.state in {"closed", "open"} or meant.role == "tab"

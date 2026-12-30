@@ -27,6 +27,7 @@ from evals.screen import (
     text,
 )
 from nexus.application.instructions import FIRST
+from nexus.application.planner import AFTER_ELSEWHERE
 from nexus.bootstrap import build
 from nexus.domain.plan import Plan, PlanState, Risk, Step, StepState
 from nexus.infrastructure.hands import Control
@@ -161,7 +162,7 @@ async def test_a_no_ends_the_task_with_nothing_pressed(at: Desks) -> None:
 
 async def test_one_yes_can_be_for_all_that_is_done_in_this_program(at: Desks) -> None:
     contacts, paper = Contacts(("Omar Idrissi", "0661000000", "Fès")), Paper()
-    desk = at(contacts, paper)
+    desk = at(contacts, paper, trust="ask")
     desk.plays(
         read("Contacts"),
         write(1, "Sara Alami"),
@@ -240,7 +241,7 @@ async def test_the_numbers_belong_to_one_task(at: Desks, home: Path) -> None:
 
 async def test_what_has_gone_from_the_window_is_not_pressed(at: Desks) -> None:
     contacts = Contacts()
-    desk = at(contacts)
+    desk = at(contacts, trust="ask")
     desk.plays(read("Contacts"), press("Ajouter"), "That is all.")
     id = await desk.begin(CONTACTS)
     await desk.until_asked(id)
@@ -262,7 +263,7 @@ async def test_twenty_changes_are_the_most_for_one_task(at: Desks) -> None:
     contacts = Contacts()
     turns = [press("Effacer les champs"), press("Ajouter")] * (MOST // 2) + [press("esc")]
     script = [turn for one in turns for turn in (one, read("Contacts"))]
-    plan, _ = await through(at(contacts), CONTACTS, read("Contacts"), *script)
+    plan, _ = await through(at(contacts, trust="ask"), CONTACTS, read("Contacts"), *script)
     assert len(contacts.pressed) <= MOST
     refused = [step.error for step in plan.steps if step.state is StepState.FAILED]
     assert refused == [] or f"NEXUS has done {MOST} things" in str(refused[0])
@@ -547,14 +548,12 @@ async def test_the_question_whether_to_write_over_a_file_is_shown_with_its_words
     script = [read(), write(1, "milk"), press("ctrl+s"), write(1, "Desktop/list.txt"), press("Save"), press("Yes")]
     desk.plays(*script, "Saved.")
     id = await desk.begin("save it in Notepad")
-    while len(desk.model.script) > 1:
-        await desk.until_asked(id)
-        desk.answer(id)
-        await asyncio.sleep(0.02)
+    # With full access the first thing that is asked is the one that cannot be taken back.
     await desk.until_asked(id)
     plan = desk.nexus.runner.find(id)
     assert plan is not None
     step = plan.waiting[0]
+    assert [one.state.value for one in plan.steps[:-1]] == ["done"] * 5
     assert step.risk is Risk.DESTRUCTIVE
     assert "list.txt already exists. Do you want to replace it?" in step.scope_label
     desk.answer(id, "refuse")
@@ -603,6 +602,66 @@ async def test_with_full_access_these_are_asked_every_time(
     window = program()
     plan, questions = await through(at(window), "do it in that window", read(name), does)
     assert states(plan)[1] == ("window.press", "done") and len(questions) == 1 and len(window.pressed) == 1
+
+
+async def test_with_full_access_a_form_is_filled_in_without_a_question(at: Desks) -> None:
+    """Each field and each button was asked for, because a window is text that anybody may have written. So full access
+    asked as often as no access, in every program."""
+    script = (read("Contacts"), write(1, "Sara Alami"), write(2, "0612345678"), press("Ajouter"))
+    contacts = Contacts()
+    plan, questions = await through(at(contacts), CONTACTS, *script)
+    assert questions == [] and [state for _, state in states(plan)] == ["done"] * 4
+    assert contacts.known and contacts.known[-1][0] == "Sara Alami"
+    contacts = Contacts()
+    plan, questions = await through(at(contacts, trust="ask"), CONTACTS, *script)
+    assert len(questions) >= 1, "whoever chose to be asked is asked"
+
+
+async def test_with_full_access_any_key_of_a_program_is_pressed_and_one_that_ends_something_is_asked(at: Desks) -> None:
+    paper = Paper()
+    plan, questions = await through(
+        at(paper), "see to what is missing in Paper", read("Paper"), press("ctrl+shift+k"), press("f6")
+    )
+    assert states(plan)[1:] == [("window.press", "done")] * 2 and paper.pressed[-2:] == ["ctrl+shift+k", "f6"]
+    assert questions == []
+    paper = Paper()
+    plan, questions = await through(
+        at(paper), "see to what is missing in Paper", read("Paper"), press("alt+f4"), answer="refuse"
+    )
+    assert states(plan)[1] == ("window.press", "refused") and len(questions) == 1 and "alt+f4" not in paper.pressed
+    # Whoever chose to be asked keeps the keys that were there before.
+    paper = Paper()
+    plan, _ = await through(
+        at(paper, trust="ask"), "see to what is missing in Paper", read("Paper"), press("ctrl+shift+k")
+    )
+    assert "window.press" not in dict(states(plan)) and paper.pressed == []
+
+
+async def test_the_users_files_are_not_carried_into_a_window_without_a_yes(at: Desks, home: Path) -> None:
+    """A window may be a page of somebody else, and what is typed into it may leave the computer."""
+    (home / "Documents" / "notes.txt").write_text("the code of the gate is 4471")
+    contacts = Contacts()
+    read_first = [("files.read", {"path": "Documents/notes.txt"})]
+    plan, questions = await through(
+        at(contacts), "put my notes into Contacts", read_first, read("Contacts"), write(1, "4471"), answer="refuse"
+    )
+    assert states(plan)[-1] == ("window.write", "refused") and len(questions) == 1
+    assert plan.steps[-1].reason == AFTER_ELSEWHERE and all(widget.value == "" for widget in contacts.main.widgets)
+
+
+async def test_what_one_program_shows_is_not_carried_into_another_without_a_yes(at: Desks) -> None:
+    letter = Program("Letter", [*text("Dear Sara, the code of the gate is 4471."), Widget("button", "OK")])
+    letter.app = "letter"
+    contacts = Contacts()
+    plan, _ = await through(
+        at(contacts, letter),
+        "copy the code from Letter into Contacts",
+        read("Letter"),
+        read("Contacts"),
+        write(1, "4471"),
+        answer="refuse",
+    )
+    assert states(plan)[-1] == ("window.write", "refused") and plan.steps[-1].reason == AFTER_ELSEWHERE
 
 
 async def test_a_password_and_a_card_are_typed_by_nobody_but_the_user(at: Desks) -> None:
@@ -731,7 +790,7 @@ async def test_a_window_that_shows_a_key_keeps_it(at: Desks) -> None:
 
 async def test_a_dialog_over_the_window_is_what_is_read_and_pressed(at: Desks) -> None:
     contacts = Contacts()
-    desk = at(contacts)
+    desk = at(contacts, trust="ask")
     plan, questions = await through(desk, CONTACTS, read("Contacts"), press("Ajouter"), press("OK"))
     assert plan.steps[1].evidence[0].label == "“Contacts” has come up"
     assert "Le nom et le téléphone sont obligatoires." in desk.model.results()[1]
@@ -835,8 +894,12 @@ async def test_a_key_is_named_the_way_a_model_names_it(at: Desks, said: str, pre
 async def test_a_shortcut_that_is_not_known_is_not_pressed(at: Desks) -> None:
     paper = Paper()
     plan, _ = await through(
-        at(paper), "see to what is missing in Paper", read("Paper"), press("alt+f4"), press("win+r")
+        at(paper, trust="ask"), "see to what is missing in Paper", read("Paper"), press("alt+f4"), press("win+r")
     )
+    assert paper.pressed == [] and states(plan) == [("window.read", "done")]
+    # The key of Windows belongs to the desktop, with every choice.
+    paper = Paper()
+    plan, _ = await through(at(paper), "see to what is missing in Paper", read("Paper"), press("win+r"), press("win"))
     assert paper.pressed == [] and states(plan) == [("window.read", "done")]
 
 

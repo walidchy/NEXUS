@@ -1,5 +1,6 @@
 """What a talk leans on: “play another one”, “close it”, “the same again”."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,8 @@ from nexus.bootstrap import build
 from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.instant import plain
 from nexus.infrastructure.hands import Window
+from nexus.infrastructure.web import Result
+from nexus.security import Approval
 from tests.fakes import FakeHands, FakeHost, FakeWeb, ScriptedService
 from tests.test_natural import CATALOGUE
 
@@ -193,3 +196,43 @@ async def test_a_correction_is_meant_for_nexus_without_its_name(talk: Talk, said
 async def test_talk_in_the_room_is_none(talk: Talk, said: str) -> None:
     await talk.say("play Imagine by John Lennon")
     assert talk.nexus.operator.meant(said, talk.chat) == ""
+
+
+async def test_what_was_read_for_a_request_is_still_there_for_the_next_one(talk: Talk) -> None:
+    """A spoken answer is two sentences long. “And the second one?” was answered by searching again, or not at all."""
+    web = talk.nexus.box.web
+    assert isinstance(web, FakeWeb)
+    web.results = [
+        Result("Flights to Paris", "https://fly.example/paris", "Ryanair 900 MAD, Transavia 1100 MAD, RAM 1450")
+    ]
+    await talk.say("look for flights to Paris", [("web.search", {"query": "flights to Paris"})], "The cheapest is 900.")
+    await talk.say("and the second cheapest?", "Transavia, at 1100 dirhams.")
+    assert "[Read for that, and still in front of you:" in talk.read and "Transavia 1100 MAD" in talk.read
+    # Words of strangers stay marked as such, and what follows them is held back as if they had been read just now.
+    assert "<<<text from outside" in talk.read
+    talk.service.script = [[("files.write", {"path": "Desktop/flights.txt", "text": "Transavia"})], "Not saved."]
+    reply = await talk.nexus.operator.submit("save that in a note", talk.chat, "voice")
+    assert reply.plan is not None
+    waits = None
+    for _ in range(400):
+        waits = talk.nexus.runner.find(str(reply.plan["id"]))
+        if waits and waits.waiting:
+            break
+        await asyncio.sleep(0.01)
+    assert waits and waits.waiting[0].careful, "a page may have asked for it, so it is shown first"
+    step = waits.waiting[0]
+    talk.nexus.runner.answer(waits.id, step.id, Approval(choice="refuse", fingerprint=step.fingerprint))
+    await talk.nexus.operator.wait()
+
+
+async def test_what_was_read_is_kept_for_the_last_two_requests_only_and_never_written_down(talk: Talk) -> None:
+    web = talk.nexus.box.web
+    assert isinstance(web, FakeWeb)
+    for city in ("Paris", "Madrid", "Rome"):
+        web.results = [Result(f"Flights to {city}", "https://fly.example", f"{city} from 900 MAD")]
+        await talk.say(f"look for flights to {city}", [("web.search", {"query": city})], "Found some.")
+    await talk.say("which was the cheapest?", "All the same.")
+    whole = "\n".join(turn["content"] for turn in talk.service.asked[-1])
+    assert "Rome from 900 MAD" in whole and "Madrid from 900 MAD" in whole and "Paris from 900 MAD" not in whole
+    stored = talk.nexus.plans.of(talk.chat or "", 5)
+    assert all(not step.told for plan in stored for step in plan.steps)

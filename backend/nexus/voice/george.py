@@ -43,7 +43,7 @@ _FIRST, _LEAST, _MOST = 64, 40, 160  # steps that are made at a time
 _SHORT = 150  # up to so many a sentence is made in one piece, which takes hardly longer
 _SPARE = 0.2  # seconds by which the next piece has to be there sooner than it is needed
 # A computer does not stay as fast as it was a moment ago: a browser begins to play, a model reads. On a real Windows a
-# piece came a tenth to half a second late in thirteen sentences of thirty, with what was measured taken as it was.
+# piece came late thirteen times in twenty-seven answers, with what was measured taken as it was.
 _SLOWER = 1.5
 _NUMBERS = Path(__file__).parent / "models" / "george.npz"
 

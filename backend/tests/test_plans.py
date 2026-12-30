@@ -253,6 +253,14 @@ async def test_undo_in_words(nexus: Nexus, drive, home: Path) -> None:
     assert reply.message["text"].startswith("Undone.")
 
 
+async def test_it_is_the_folder_that_was_just_made_and_not_the_place_it_went_to(nexus: Nexus, drive, host) -> None:
+    """“Create a folder called Reports in documents”, “open it”: Documents was opened."""
+    plan = await drive("create a folder called Reports in documents")
+    reply = await nexus.operator.submit("open it", plan.conversation)
+    await nexus.operator.wait()
+    assert reply.plan is not None and reply.plan["steps"][0]["title"].endswith("Reports"), reply.plan["steps"]
+
+
 @pytest.mark.parametrize("said", ["cancel that", "annule", "no, put it back", "رجعو كيف كان", "annuli"])
 async def test_what_was_just_done_is_taken_back(nexus: Nexus, drive, home: Path, said: str) -> None:
     """“Nothing was done” was the answer to « annule », a moment after a file had been deleted."""

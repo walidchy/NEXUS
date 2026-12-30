@@ -20,6 +20,9 @@ from nexus.security.policy import Scope
 
 # The phone whose order is being carried out, by its id. “Send it to me” means that one.
 ORDERED_BY: ContextVar[str] = ContextVar("ordered_by", default="")
+# Whether the model at work reads long lists and texts without losing its way. The one that comes along holds eight
+# thousand tokens, and is given the short ones.
+ROOM: ContextVar[bool] = ContextVar("room_for_much", default=False)
 
 if TYPE_CHECKING:
     from nexus.application.bus import Bus
@@ -126,6 +129,10 @@ class Tool[P: Params](ABC):
     free: ClassVar[bool] = False
     # It reaches out of this computer.
     sends: ClassVar[bool] = False
+    # It works in the window of a program: looks at it, writes into it, presses in it. A window is made of text that
+    # anybody may have written, and whoever works in one has read it. That alone does not make these wait: what cannot
+    # be taken back in a window is rated as such, and asked for.
+    window: ClassVar[bool] = False
     # What it does outlasts the task without being rated as a change: something remembered, a reminder.
     lasting: ClassVar[bool] = False
     # What came of it is said in its own words, whatever a small model makes of them. Of a page that was filled in one said

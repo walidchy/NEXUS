@@ -1,6 +1,6 @@
 [package]
 name = "nexus-desktop"
-version = "0.9.1"
+version = "1.0.0"
 description = "The window of NEXUS"
 authors = ["Walid Chyboub"]
 license = "MIT"

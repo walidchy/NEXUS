@@ -1415,6 +1415,43 @@ async def test_a_change_that_was_only_looked_at_has_not_been_made(desk: Desk) ->
     assert "J'ai écrit" not in answer
 
 
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "J'ai ajouté le lait et le riz à votre liste. La liste est maintenant mise à jour.",
+        "J'ai ajouté « Riz » à votre liste de courses.",
+        "I have added milk and rice to your shopping list.",
+        "I've added milk to the list.",
+        "La liste de courses a été mise à jour avec le lait et le riz.",
+        "Your list has been updated.",
+        "Le lait et le riz ont été ajoutés à votre liste.",
+        "Milk and rice have been added to the list.",
+    ],
+)
+async def test_nothing_was_added_to_a_list_that_was_only_read(desk: Desk, claim: str) -> None:
+    """A real model read the list in the window of Notepad, wrote nothing, and said the first or the fifth of these."""
+    (desk.home / "Documents" / "shopping.txt").write_text("bread")
+    look = [("files.read", {"path": "shopping.txt"})]
+    desk.plays(look, claim, [("files.edit", {"path": "shopping.txt", "old": "", "new": "milk"})], claim)
+    plan, answer = await desk.ask("add milk to shopping.txt")
+    assert states(plan) == [("files.read", "done"), ("files.edit", "done")] and answer == claim
+    desk.plays(look, claim, claim)
+    _, answer = await desk.ask("add rice to shopping.txt")
+    assert claim not in answer
+
+
+async def test_an_answer_may_add_to_its_own_list(desk: Desk) -> None:
+    (desk.home / "Documents" / "shopping.txt").write_text("bread")
+    said = "You have bread. I have added three ideas to the list below: milk, eggs and rice."
+    desk.plays([("files.read", {"path": "shopping.txt"})], said)
+    _, answer = await desk.ask("what is in shopping.txt, and what else could I buy?")
+    assert answer == said
+    said = "It says that the list has been updated by Sara."
+    desk.plays([("files.read", {"path": "shopping.txt"})], said)
+    _, answer = await desk.ask("what does shopping.txt say?")
+    assert answer == said
+
+
 async def test_what_a_page_says_was_done_is_told(desk: Desk) -> None:
     said = "Tauri 2.9 is out. The project has been updated with a faster bundler. The file format has been changed."
     desk.web.pages["https://example.org/a"] = "..."

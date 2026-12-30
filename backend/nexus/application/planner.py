@@ -24,6 +24,7 @@ from nexus.tools.playing import found_on
 AFTER_OUTSIDE = "NEXUS read text from outside in this task, so it shows every change first"
 AFTER_EARLIER = "This conversation quotes text from outside, so NEXUS shows a command before it runs it"
 AFTER_BOTH = "NEXUS has read your own data and text from outside in this task, so it asks before anything leaves"
+AFTER_ELSEWHERE = "NEXUS has read your own data elsewhere in this task, so it asks before it puts something in a window"
 
 
 @dataclass
@@ -93,7 +94,8 @@ class Planner:
 
         `read` is what the task has taken in so far: "outside" for text written by strangers, "private"
         for the user's own data, "earlier" for an answer given before in this conversation that quotes
-        text from outside. It never widens what a step may do. It only makes some steps wait.
+        text from outside, "elsewhere" for the user's own data from another place than the window the task
+        works in. It never widens what a step may do. It only makes some steps wait.
         """
         found = self._registry.get(tool)
         valid = self._registry.validate(tool, params)
@@ -110,7 +112,13 @@ class Planner:
                 scope = scope.model_copy(update={"label": f"{scope.label} — {script.why}"})
         caution = None
         changes = found.free or found.lasting or risk in {Risk.SENSITIVE, Risk.DESTRUCTIVE}
-        if "outside" in read and changes and not self._wanted(plan, found, valid, scope):
+        if found.window:
+            # The hands in a window have read the window, and with it whatever anybody wrote there. Asking before each
+            # field and each button for that reason made full access ask as often as no access. What they may not do
+            # without a yes is carry the user's files, mail or another program's text into it: a window may be a page.
+            if "elsewhere" in read and changes:
+                caution = AFTER_ELSEWHERE
+        elif "outside" in read and changes and not self._wanted(plan, found, valid, scope):
             # A page can ask for a file to be written as easily as for a command to be run, or for something to
             # be remembered, which every later task would then be told.
             caution = AFTER_OUTSIDE
@@ -174,6 +182,10 @@ class Planner:
         }
         costs = [found for path in written if path.name in line and (found := rate_file(path))]
         return max(costs, key=lambda cost: list(Risk).index(cost.risk), default=None)
+
+    def brings(self, step: Step) -> frozenset[str]:
+        """Whose words a step read: the user's own ("private"), those of strangers ("outside"), or both."""
+        return self._registry.get(step.tool).brings | ({"outside"} if step.data.get("foreign") else frozenset())
 
     def quotes_strangers(self, plan: Plan) -> bool:
         """Whether what was found holds words that others wrote, so that the answer may repeat them."""
@@ -494,7 +506,10 @@ class Planner:
         order = control.read(goal.text or "")
         if order is None:
             raise ToolError(f"I cannot do that yet: “{goal.source}”.")
-        window = self._box.hands.target(order.text if order.motion == "focus" else "")
+        try:
+            window = self._box.hands.target(order.text if order.motion == "focus" else "")
+        except HandsError as error:
+            raise ToolError(str(error)) from error
         params: dict[str, Any] = {"window": window.id, "app": window.app, "title": window.title}
         match order.motion:
             case "click":
