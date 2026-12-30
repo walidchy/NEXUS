@@ -50,7 +50,7 @@ jobs:
         uses: LABSN/sound-ci-helpers@v1
       - name: A conversation
         run: python look/talk.py
-        timeout-minutes: 30
+        timeout-minutes: 35
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -255,7 +255,12 @@ def conversation(shows: str) -> None:
             step("9-search", lambda: speak("Type weather in Rabat in the search bar."), 6.0, 8.0); say("  and then:", seen())
             step("9-close", lambda: speak("Close YouTube."), 6.0, 6.0); say("  and then:", seen())
             step("9-music", lambda: speak("Play some music."), 8.0, 8.0); say("  and then:", seen())
+            step("9-next", lambda: speak("Play the next one."), 5.0, 6.0); say("  and then:", seen())
+            step("9-louder", lambda: speak("A bit louder."), 4.0, 4.0)
+            step("9-song", lambda: speak("Open YouTube and play a song by The Neighbourhood."), 8.0, 8.0); say("  and then:", seen())
+            step("9-remind", lambda: speak("Remind me in one minute to drink water."), 6.0, 4.0)
             step("9-pause", lambda: speak("Pause the music."), 4.0, 4.0)
+            step("9-close-it", lambda: speak("Close it."), 6.0, 5.0); say("  and then:", seen())
             step("9-sum", lambda: speak("What is seventeen percent of two hundred?"), 5.0, 3.0)
         step("7-weather", lambda: speak("What's the weather like?"), 6.0, 6.0)
         if shows == "full":  # it asks for the city once, and keeps it
