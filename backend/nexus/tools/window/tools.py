@@ -114,9 +114,11 @@ class WindowRead(_WindowTool[ReadParams]):
     name = "window.read"
     risk = Risk.READ_ONLY
     summary = (
-        "Read the window of a program that is open: what it says, and its fields, buttons and menus, each with a number. "
-        "For a request about something in a program, like writing in Notepad, filling in a form or changing an option. "
-        "`app` is the name of the program."
+        "Read the window of a program that is open, or the page a browser shows: what it says, and its fields, buttons, "
+        "links and menus, each with a number. It is how you do in a program or on a site what the user would do there "
+        "with the mouse and the keyboard: write in Notepad, fill in a form, change an option, look for somebody on a "
+        "site and write to them, press what a page offers. `app` is the name of the program, like Notepad, WhatsApp or "
+        "Chrome."
     )
     params = ReadParams
 
