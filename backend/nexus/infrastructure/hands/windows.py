@@ -8,7 +8,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import Future
 from ctypes import wintypes
 from pathlib import Path, PureWindowsPath
@@ -17,7 +17,7 @@ from uuid import UUID
 
 import psutil
 
-from nexus.infrastructure.hands.base import Control, Hands, HandsError, Window
+from nexus.infrastructure.hands.base import Control, Drawn, Hands, HandsError, Way, Window
 
 assert sys.platform == "win32"
 
@@ -52,6 +52,12 @@ _CHOSEN_IN = 10001
 _FRAME = frozenset({50014, 50027, 50034, 50037})
 _COMBOBOX, _EDIT, _DOCUMENT, _LIST = 50003, 50004, 50030, 50008
 _OWNER = 3  # asked with this, Windows names the window that a dialog belongs to, over all steps
+# What holds everything else: a window, a part of it, the page of a browser. A place that is only in one of these has no
+# name of its own.
+_AROUND = frozenset({50032, 50033, 50030})
+# A window without a bar for its title is a menu, a list or a hint. This makes one let the mouse through to what is below.
+_POPUP, _TITLED = 0x80000000, 0x00C00000
+_MORE_STYLE, _LETS_THROUGH = -20, 0x00000020 | 0x00080000
 # The Start menu, and the search that opens with it.
 _OVER_ALL = frozenset({"startmenuexperiencehost", "searchhost", "searchapp"})
 # A field of Windows itself, of its kind for longer texts, and either of them in a program made with Windows Forms.
@@ -319,50 +325,29 @@ class WindowsHands(Hands):
                 time.sleep(0.05)
         raise HandsError("Windows kept this application in the background.")
 
-    def picture(self, window: int) -> Any:
-        """Windows draws the window anew for this, so what lies over it is not in the picture."""
+    def picture(self, window: int) -> Drawn | None:
+        """Windows draws the window anew for this, so another program that lies over it is not in the picture. A menu or a
+        list that has come up is a window of its own, and goes into the picture where it stands."""
         import numpy as np
 
-        area = wintypes.RECT()
-        if (
-            not user32.IsWindow(window)
-            or user32.IsIconic(window)
-            or not user32.GetWindowRect(window, ctypes.byref(area))
-        ):
+        frame = _frame(window)
+        if frame is None or user32.IsIconic(window) or min(frame[2] - frame[0], frame[3] - frame[1]) < 50:
             return None
-        width, height = area.right - area.left, area.bottom - area.top
-        if width < 50 or height < 50:
+        shown = _painted(window, frame)
+        if shown is None and user32.GetForegroundWindow() == window:
+            shown = _on_the_screen(frame)  # some games draw past Windows, which then has nothing to give
+        if shown is None:
             return None
-        gdi32 = ctypes.WinDLL("gdi32")
-        for function in (
-            user32.GetWindowDC,
-            gdi32.CreateCompatibleDC,
-            gdi32.CreateCompatibleBitmap,
-            gdi32.SelectObject,
-        ):
-            function.restype = ctypes.c_void_p
-        of_window = ctypes.c_void_p(user32.GetWindowDC(wintypes.HWND(window)))
-        memory = ctypes.c_void_p(gdi32.CreateCompatibleDC(of_window))
-        bitmap = ctypes.c_void_p(gdi32.CreateCompatibleBitmap(of_window, width, height))
-        before = ctypes.c_void_p(gdi32.SelectObject(memory, bitmap))
-        try:
-            # 2 is PW_RENDERFULLCONTENT: without it a browser, which draws with the graphics card, comes out black.
-            if not user32.PrintWindow(wintypes.HWND(window), memory, 2):
-                return None
-            # 40 bytes of BITMAPINFOHEADER: its size, width, height (negative: from the top), planes, bits per point.
-            header = (ctypes.c_uint32 * 10)(40, width, (-height) & 0xFFFFFFFF, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
-            points = np.empty((height, width, 4), dtype=np.uint8)
-            # A bitmap is read while no device holds it.
-            gdi32.SelectObject(memory, before)
-            rows = gdi32.GetDIBits(memory, bitmap, 0, height, points.ctypes.data_as(ctypes.c_void_p), header, 0)
-            if rows != height or not points[:, :, :3].any():
-                return None
-            return points[:, :, :3].copy()
-        finally:
-            gdi32.SelectObject(memory, before)
-            gdi32.DeleteObject(bitmap)
-            gdi32.DeleteDC(memory)
-            user32.ReleaseDC(wintypes.HWND(window), of_window)
+        parts = [(frame, shown)]
+        for menu in _menus_over(window):
+            if (area := _frame(menu)) and (drawn := _painted(menu, area)) is not None:
+                parts.append((area, drawn))
+        left, top = min(area[0] for area, _ in parts), min(area[1] for area, _ in parts)
+        right, bottom = max(area[2] for area, _ in parts), max(area[3] for area, _ in parts)
+        whole = np.zeros((bottom - top, right - left, 3), dtype=np.uint8)
+        for area, drawn in parts:
+            whole[area[1] - top : area[3] - top, area[0] - left : area[2] - left] = drawn
+        return Drawn(whole, left, top, frame)
 
     def close(self, window: int) -> None:
         self._exists(window)
@@ -614,6 +599,90 @@ class WindowsHands(Hands):
             _send([_mouse(0x0800, step & 0xFFFFFFFF)])
             time.sleep(0.015)
 
+    # -- by sight -----------------------------------------------------------------------------
+
+    def beneath(self, window: int, at: tuple[int, int]) -> list[Control]:
+        self._front(window)
+        with self._only(window, at):
+            try:
+                return self._automation(lambda: self._beneath(at))
+            except Exception:
+                return []  # a program that gives no answer about a place says nothing of it
+
+    def _beneath(self, at: tuple[int, int]) -> list[Control]:
+        automation, types = self._automation.client, self._automation.types
+        found, element = list[Control](), automation.ElementFromPoint(types.tagPOINT(*at))
+        while element and len(found) < 5:
+            kind = element.CurrentControlType
+            if found and kind in _AROUND:
+                break
+            found.append(_described(element))
+            if kind in _AROUND:
+                break
+            element = automation.ControlViewWalker.GetParentElement(element)
+        return found
+
+    def in_hand(self, window: int) -> Control | None:
+        self._front(window)
+        with contextlib.suppress(Exception):
+            return self._automation(lambda: _described(self._automation.client.GetFocusedElement()))
+        return None
+
+    def point(self, window: int, way: Way, at: tuple[int, int], to: tuple[int, int] | None = None) -> None:
+        self._front(window)
+        with self._only(window, *filter(None, (at, to))):
+            user32.SetCursorPos(*at)
+            time.sleep(0.06)  # a page lights up what the pointer is on before it takes a press
+            if way in {"up", "down"}:
+                for _ in range(5):
+                    _send([_mouse(0x0800, (120 if way == "up" else -120) & 0xFFFFFFFF)])
+                    time.sleep(0.015)
+            elif way == "drag" and to:
+                self._pull(at, to)
+            else:
+                press = _button(other=way == "right")
+                _send([_mouse(flags) for flags in press * (2 if way == "double" else 1)])
+            # Windows looks for the window under the pointer when the press comes to it, and not when it is sent.
+            time.sleep(0.08)
+
+    def _pull(self, at: tuple[int, int], to: tuple[int, int]) -> None:
+        down, up = _button()
+        _send([_mouse(down)])
+        try:
+            for step in range(1, 21):
+                if self.interrupted():
+                    raise HandsError("You pressed Escape, so NEXUS let go.")
+                user32.SetCursorPos(*(start + (end - start) * step // 20 for start, end in zip(at, to, strict=True)))
+                _send([_mouse(0x0001)])  # programs follow what the mouse says, and not where the pointer is put
+                time.sleep(0.02)
+        finally:
+            _send([_mouse(up)])
+
+    @contextlib.contextmanager
+    def _only(self, window: int, *places: tuple[int, int]) -> Iterator[None]:
+        """What is done at these places reaches this window, and no other.
+
+        NEXUS floats above it with its small window, which lets the mouse through meanwhile. So a press of NEXUS never
+        lands on NEXUS, where it would answer the question that it asks the user.
+        """
+        own, before = _own_processes(), dict[int, int]()
+        try:
+            for place in places:
+                for _ in range(4):
+                    over = user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(*place)), 2)
+                    if _process(over) not in own:
+                        break
+                    before.setdefault(over, user32.GetWindowLongW(over, _MORE_STYLE))
+                    user32.SetWindowLongW(over, _MORE_STYLE, before[over] | _LETS_THROUGH)
+                    time.sleep(0.02)
+                same = over and user32.GetAncestor(over, _OWNER) == user32.GetAncestor(window, _OWNER)
+                if not same and _process(over) != _process(window):
+                    raise HandsError("Something else lies over that place of the window, so nothing was done there.")
+            yield
+        finally:
+            for handle, style in before.items():
+                user32.SetWindowLongW(handle, _MORE_STYLE, style)
+
     def pointer(self) -> tuple[int, int]:
         point = wintypes.POINT()
         user32.GetCursorPos(ctypes.byref(point))
@@ -636,6 +705,108 @@ def _place_of(folder: UUID) -> Path | None:
         return Path(os.path.realpath(found.value)) if not failed and found.value else None
     finally:
         ole32.CoTaskMemFree(found)
+
+
+def _frame(window: int) -> tuple[int, int, int, int] | None:
+    """Where a window is on the screen: left, top, right, bottom."""
+    area = wintypes.RECT()
+    if not user32.IsWindow(window) or not user32.GetWindowRect(window, ctypes.byref(area)):
+        return None
+    return area.left, area.top, area.right, area.bottom
+
+
+def _painted(window: int, frame: tuple[int, int, int, int]) -> Any:
+    """The window as Windows draws it for whoever asks. 2 is PW_RENDERFULLCONTENT: without it a browser, which draws with
+    the graphics card, comes out black."""
+    return _copied(frame, window, lambda memory, _: user32.PrintWindow(wintypes.HWND(window), memory, 2))
+
+
+def _on_the_screen(frame: tuple[int, int, int, int]) -> Any:
+    """What the screen shows at this place. It is copied from there, with 0xCC0020 as it is."""
+    left, top, right, bottom = frame
+
+    def copy(memory: Any, screen: Any) -> int:
+        size = right - left, bottom - top
+        return int(ctypes.WinDLL("gdi32").BitBlt(memory, 0, 0, *size, screen, left, top, 0x00CC0020))
+
+    return _copied(frame, 0, copy)
+
+
+def _copied(frame: tuple[int, int, int, int], window: int, draw: Callable[[Any, Any], int]) -> Any:
+    """What `draw` puts into the memory it is given, as rows of points. `None` when that is nothing."""
+    import numpy as np
+
+    width, height = frame[2] - frame[0], frame[3] - frame[1]
+    gdi32 = ctypes.WinDLL("gdi32")
+    for function in (user32.GetWindowDC, gdi32.CreateCompatibleDC, gdi32.CreateCompatibleBitmap, gdi32.SelectObject):
+        function.restype = ctypes.c_void_p
+    of_window = ctypes.c_void_p(user32.GetWindowDC(wintypes.HWND(window)))
+    memory = ctypes.c_void_p(gdi32.CreateCompatibleDC(of_window))
+    bitmap = ctypes.c_void_p(gdi32.CreateCompatibleBitmap(of_window, width, height))
+    before = ctypes.c_void_p(gdi32.SelectObject(memory, bitmap))
+    try:
+        if not draw(memory, of_window):
+            return None
+        # 40 bytes of BITMAPINFOHEADER: its size, width, height (negative: from the top), planes, bits per point.
+        header = (ctypes.c_uint32 * 10)(40, width, (-height) & 0xFFFFFFFF, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
+        points = np.empty((height, width, 4), dtype=np.uint8)
+        # A bitmap is read while no device holds it.
+        gdi32.SelectObject(memory, before)
+        rows = gdi32.GetDIBits(memory, bitmap, 0, height, points.ctypes.data_as(ctypes.c_void_p), header, 0)
+        return points[:, :, :3].copy() if rows == height and points[:, :, :3].any() else None
+    finally:
+        gdi32.SelectObject(memory, before)
+        gdi32.DeleteObject(bitmap)
+        gdi32.DeleteDC(memory)
+        user32.ReleaseDC(wintypes.HWND(window), of_window)
+
+
+def _menus_over(window: int) -> list[int]:
+    """The menus, lists and hints that a program has open over its window, the lowest first. Each is a window of its own,
+    without the bar for a title."""
+    process, main = _process(window), user32.GetAncestor(window, _OWNER)
+    found: list[int] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(handle: int, _: int) -> bool:
+        if handle == window:
+            return False  # Windows names them from the top down, and what comes now lies below
+        style, cloaked = user32.GetWindowLongW(handle, -16), wintypes.DWORD()
+        if not user32.IsWindowVisible(handle) or not style & _POPUP or style & _TITLED == _TITLED:
+            return True
+        if _process(handle) != process and user32.GetAncestor(handle, _OWNER) != main:
+            return True
+        ctypes.windll.dwmapi.DwmGetWindowAttribute(
+            wintypes.HWND(handle), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
+        )
+        area = _frame(handle)
+        if not cloaked.value and area and area[2] - area[0] >= 20 and area[3] - area[1] >= 10:
+            found.append(handle)
+        return True
+
+    user32.EnumWindows(visit, 0)
+    return [handle for handle in reversed(found) if _class(handle) != "SysShadow"]
+
+
+def _button(other: bool = False) -> list[int]:
+    """How the main button of the mouse goes down and up, or the other one. Whoever is left-handed may have swapped them."""
+    swapped = bool(user32.GetSystemMetrics(23))
+    return [0x0008, 0x0010] if other is not swapped else [0x0002, 0x0004]
+
+
+def _described(element: Any) -> Control:
+    area, kind = element.CurrentBoundingRectangle, element.CurrentControlType
+    return Control(
+        0,
+        element.CurrentName or "",
+        _ROLES.get(kind, "window" if kind in _AROUND else ""),
+        bool(element.CurrentIsEnabled),
+        bool(element.CurrentIsPassword),
+        area.left,
+        area.top,
+        area.right - area.left,
+        area.bottom - area.top,
+    )
 
 
 def _title(window: int) -> str:

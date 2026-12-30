@@ -1,17 +1,32 @@
-"""One look at the screen, only when asked. Nothing is recorded and no picture is kept."""
+"""One look at the screen, only when asked. Nothing is recorded and no picture is kept.
+
+What is on the screen is read into words on this computer. A model that can see is shown the picture itself, of the one
+window it works in: only with full access, and never with what a field for a password or a card holds.
+"""
 
 import asyncio
+import base64
 import contextlib
+import io
+import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from nexus.application.bus import Bus
+from nexus.infrastructure import hardware
 from nexus.tools.base import ToolError
 
 if TYPE_CHECKING:
-    from nexus.infrastructure.hands import Hands
+    from nexus.infrastructure.hands import Control, Drawn, Hands
     from nexus.settings import SettingsStore
+
+# The largest picture that every model takes in as it is: by its longer side, and by the squares of 28 points it is cut
+# into. A larger one would be made smaller on the way, and what the model points at would be somewhere else.
+_SIDE, _SQUARE, _SQUARES = 1568, 28, 1568
+# Letters stay sharp at this, and a window takes 40 to 90 kilobytes. It is sent again with every step.
+_FORMAT, _KIND, _QUALITY = "WEBP", "image/webp", 80
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +48,24 @@ class ScreenReading:
     height: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class Look:
+    """A picture of a window as a model is shown it, and how its points lie on the screen."""
+
+    data: str
+    kind: str
+    width: int
+    height: int
+    # The same as it was taken. What stands at one place is read from it.
+    drawn: "Drawn"
+    # So many points of the screen are one point of the picture.
+    scale: float
+
+    def place(self, x: int, y: int) -> tuple[int, int]:
+        """Where on the screen this point of the picture is."""
+        return self.drawn.left + int((x + 0.5) * self.scale), self.drawn.top + int((y + 0.5) * self.scale)
+
+
 class Camera(Protocol):
     def capture(self) -> tuple[Any, str | None]:
         """The picture as an array, and the title of the window in front."""
@@ -51,8 +84,8 @@ class ScreenCamera:
         if self._hands is not None and self._hands.reach:
             with contextlib.suppress(Exception):
                 first = next(iter(self._hands.windows()), None)
-                if first is not None and (picture := self._hands.picture(first.id)) is not None:
-                    return picture, first.title
+                if first is not None and (drawn := self._hands.picture(first.id)) is not None:
+                    return drawn.points, first.title
         try:
             import mss
             import numpy as np
@@ -98,37 +131,45 @@ def front_window() -> str | None:
 
 
 class Reader(Protocol):
-    def read(self, picture: Any) -> list[Line]: ...
+    def read(self, picture: Any, words: bool = False) -> list[Line]:
+        """What is written in it, line by line, or word by word."""
 
 
 class RapidReader:
     """RapidOCR with its bundled models: it works offline and needs no graphics card."""
 
+    # A picture is read as large as it is. Left to itself, RapidOCR makes the part around one button as high as a screen
+    # first, and reads for three seconds what it reads as well in a tenth of one. Nothing on a screen stands on its head.
+    _ASKED: ClassVar[dict[str, Any]] = {
+        "Global.log_level": "critical",
+        "Global.use_cls": False,
+        "Det.limit_type": "max",
+        "Det.limit_side_len": 2560,
+    }
+
     def __init__(self) -> None:
         self._engine: Any = None
 
-    def read(self, picture: Any) -> list[Line]:
+    def read(self, picture: Any, words: bool = False) -> list[Line]:
         if self._engine is None:
             try:
                 from rapidocr import RapidOCR
             except ImportError as error:
                 raise ToolError("Screen reading is not installed.") from error
-            self._engine = RapidOCR(params={"Global.log_level": "critical"})
-        found = self._engine(picture)
-        lines = []
-        for box, text, confidence in zip(found.boxes, found.txts, found.scores, strict=True) if found.txts else ():
-            xs, ys = [point[0] for point in box], [point[1] for point in box]
-            lines.append(
-                Line(
-                    text,
-                    int(min(xs)),
-                    int(min(ys)),
-                    int(max(xs) - min(xs)),
-                    int(max(ys) - min(ys)),
-                    float(confidence),
-                )
-            )
-        return lines
+            # All cores for this would leave none for whatever is on the screen.
+            threads = {"EngineConfig.onnxruntime.intra_op_num_threads": hardware.hands()}
+            self._engine = RapidOCR(params={**self._ASKED, **threads})
+        found = self._engine(picture, return_word_box=words)
+        if not found.txts:
+            return []
+        if words:
+            return [_line(box, text, sure) for line in found.word_results for text, sure, box in line if box]
+        return [_line(box, text, sure) for box, text, sure in zip(found.boxes, found.txts, found.scores, strict=True)]
+
+
+def _line(box: Any, text: str, sure: float) -> Line:
+    xs, ys = [int(point[0]) for point in box], [int(point[1]) for point in box]
+    return Line(text, min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys), float(sure))
 
 
 class Vision:
@@ -154,6 +195,93 @@ class Vision:
             self._bus.publish("vision.capture", {"active": False})
         height, width = picture.shape[:2]
         return ScreenReading(_in_order(lines), window, lines, width, height)
+
+    async def look(self, hands: "Hands", window: int, hidden: "Iterable[Control]" = ()) -> Look:
+        """A picture of this window for a model that can see. What is `hidden` is black in it."""
+        if not self._settings.current.vision:
+            raise ToolError("Screen reading is off. Turn it on in Settings.")
+        self._bus.publish("vision.capture", {"active": True})
+        try:
+            return await asyncio.to_thread(_look, hands, window, tuple(hidden))
+        finally:
+            self._bus.publish("vision.capture", {"active": False})
+
+    def words_at(self, drawn: "Drawn", at: tuple[int, int]) -> str:
+        """What is written at this place of a window that does not say it. It is read from the part around it."""
+        part = drawn.around(at, 260, 52)
+        if min(part.points.shape[:2]) < 8:
+            return ""
+        try:
+            words = self._reader.read(part.points, words=True)
+        except ToolError:
+            return ""
+        return _label(words, at[0] - part.left, at[1] - part.top)
+
+
+def _label(words: list[Line], x: int, y: int) -> str:
+    """The words at this point, with those beside them that belong to them. Two buttons in a row are read as one line, and
+    “Buy now” on a wide one as two: so it is put together from single words, by the space between them."""
+
+    def away(word: Line) -> tuple[int, int]:
+        aside = max(word.left - x, x - word.left - word.width, 0)
+        return aside, max(word.top - y, y - word.top - word.height, 0)
+
+    near = [word for word in words if away(word)[0] <= 24 and away(word)[1] <= 16]
+    if not near:
+        return ""
+    kept = [min(near, key=lambda word: sum(away(word)))]
+    while found := next((word for word in words if word not in kept and any(_beside(word, one) for one in kept)), None):
+        kept.append(found)
+    return " ".join(_in_order(kept).split())
+
+
+def _beside(one: Line, other: Line) -> bool:
+    """Whether two words are of one label: next to each other in a row, or right above one another."""
+    high = max(one.height, other.height)
+    aside = max(one.left - other.left - other.width, other.left - one.left - one.width)
+    apart = max(one.top - other.top - other.height, other.top - one.top - one.height)
+    return (apart < -0.4 * min(one.height, other.height) and aside <= 0.6 * high) or (apart <= 0.4 * high and aside < 0)
+
+
+def _look(hands: "Hands", window: int, hidden: "tuple[Control, ...]") -> Look:
+    drawn = hands.picture(window)
+    if drawn is None:
+        # One that is minimised or lies behind others may show nothing, and is needed in front in any case.
+        hands.show(window, "focus")
+        drawn = hands.picture(window)
+    if drawn is None:
+        raise ToolError("This window gives no picture of itself.")
+    for one in hidden:
+        top, left = one.top - drawn.top, one.left - drawn.left
+        drawn.points[max(0, top) : max(0, top + one.height), max(0, left) : max(0, left + one.width)] = 0
+    return for_a_model(drawn)
+
+
+def for_a_model(drawn: "Drawn") -> Look:
+    """The picture as it goes to a model: no larger than each of them takes it, and in few bytes."""
+    try:
+        from PIL import Image
+    except ImportError as error:
+        raise ToolError("Pictures of the screen are not installed.") from error
+
+    points = drawn.points
+    height, width = points.shape[:2]
+    scale = _how_much_smaller(width, height)
+    size = max(1, int(width / scale)), max(1, int(height / scale))
+    picture = Image.fromarray(points[:, :, ::-1].copy())
+    if scale > 1:
+        picture = picture.resize(size, Image.Resampling.LANCZOS)
+    written = io.BytesIO()
+    picture.save(written, _FORMAT, quality=_QUALITY, method=2)
+    return Look(base64.b64encode(written.getvalue()).decode(), _KIND, *size, drawn, scale)
+
+
+def _how_much_smaller(width: int, height: int) -> float:
+    """By what a picture is divided so that every model takes it as it is. One that is small stays as it is."""
+    scale = max(1.0, max(width, height) / _SIDE)
+    while math.ceil(width / scale / _SQUARE) * math.ceil(height / scale / _SQUARE) > _SQUARES:
+        scale *= 1.005
+    return scale
 
 
 def _in_order(lines: list[Line]) -> str:

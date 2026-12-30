@@ -40,7 +40,8 @@ dependencies = [
 [project.optional-dependencies]
 voice = ["onnxruntime>=1.20", "sherpa-onnx>=2.0,<3", "sounddevice>=0.5"]
 documents = ["pypdf>=5"]
-vision = ["mss>=9", "onnxruntime>=1.20", "rapidocr>=3.10"]
+# Pillow comes with what reads the screen, and writes the picture of a window for a model that sees.
+vision = ["mss>=9", "onnxruntime>=1.20", "pillow>=11", "rapidocr>=3.10"]
 windows = ["comtypes>=1.4; sys_platform == 'win32'"]
 dev = [
     "hypothesis>=6.112",
