@@ -55,8 +55,17 @@ jobs:
       - name: A screen like that of a laptop
         run: python look/scale.py 1920 1080 150
       - name: By sight, in a page that paints itself
-        run: python look/see.py
+        run: python look/see.py 2>&1 | tee out-see.log
         timeout-minutes: 15
+      - name: What came of it, at once
+        if: always()
+        run: mkdir -p out && cp out-see.log out/see.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sight
+          path: out
+          retention-days: 3
       - name: A conversation
         if: always()
         run: python look/talk.py
