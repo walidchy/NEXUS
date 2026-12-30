@@ -507,6 +507,7 @@ def test_the_model_is_told_to_write_it_out_when_it_is_left_to_it(asked: str, lef
         ("Ouvre le bloc-notes, écris une liste de courses et enregistre-la sur le bureau", True),
         ("Ouvre le bloc-notes et fais une liste d’invités", True),
         ("ouvre le bloc-notes et écris la liste des courses et enregistre-la sur le bureau", True),
+        ("ouvre le bloc-notes et écris dedans la liste des courses (lbloc-notes)", True),
         ("write my shopping list in Notepad", True),
         ("Open Notepad and write a list with milk, bread and eggs", False),
         ("write a list of ten countries in Notepad", False),
@@ -846,6 +847,35 @@ def test_after_the_program_was_opened_its_window_is_read(with_notepad: Nexus) ->
     assert beside(result("app.open", f"{opened}\n\n{in_that_language(Language.FRENCH)}")) == goes_on
     for other in (("app.open", "FAILED: No program is called Notepad."), ("files.read", "OK. hello")):
         assert beside(result(*other)) == other[1]
+
+
+@pytest.mark.parametrize(
+    ("darija", "asked", "read"),
+    [
+        (
+            "7ell notepad w kteb fih lista dyal t9dya",
+            "écris dedans la liste des courses",
+            "écris dedans une liste de courses",
+        ),
+        (
+            "7ell notepad w kteb fih la liste dyali",
+            "écris dedans la liste des courses",
+            "écris dedans la liste des courses",
+        ),
+        (
+            "zid l7lib f lista dyal t9dya",
+            "ajoute du lait à la liste des courses",
+            "ajoute du lait à la liste des courses",
+        ),
+    ],
+)
+def test_a_list_in_darija_is_a_new_one(with_notepad: Nexus, darija: str, asked: str, read: str) -> None:
+    beside = Beside(with_notepad.box)
+    beside({"role": "user", "content": f"{SAY_IT}\n\n{darija}"})
+    turn: Turn = {"role": "user", "content": f"{FIRST}\n\n{asked}"}
+    told = beside(turn)
+    assert told.startswith(f"{FIRST}\n\n{read}") and beside.asked == read
+    assert beside(turn) == told, "the same words each time"
 
 
 @pytest.mark.parametrize(
