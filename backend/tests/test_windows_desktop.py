@@ -306,6 +306,75 @@ async def test_the_search_bar_is_that_of_the_page_in_a_real_browser(tmp_path: Pa
     assert desk.box.host.opened == ["https://www.youtube.com/results?search_query=lofi"]  # type: ignore[attr-defined]
 
 
+CHROME = Path(os.environ.get("PROGRAMFILES", "")) / "Google" / "Chrome" / "Application" / "chrome.exe"
+
+# A page as a site for messages has it: a search that narrows the list while one types, people to choose, a box to
+# write in and a button that sends. What was sent is shown on the page and in its title.
+CHAT = """<!doctype html><meta charset="utf-8"><title>Messages</title>
+<input id="search" aria-label="Search" placeholder="Search">
+<ul>
+  <li><button class="person">Salil Al Majd</button></li>
+  <li><button class="person">Sara Alami</button></li>
+  <li><button class="person">Youssef</button></li>
+</ul>
+<h2 id="with">Nobody chosen</h2>
+<textarea id="message" aria-label="Message"></textarea>
+<button id="send">Send</button>
+<p id="sent">Nothing sent</p>
+<script>
+  const people = [...document.querySelectorAll('.person')];
+  const search = document.getElementById('search'), message = document.getElementById('message');
+  let chosen = '';
+  search.addEventListener('input', () => people.forEach(person => {
+    person.parentElement.hidden = !person.textContent.toLowerCase().includes(search.value.toLowerCase());
+  }));
+  people.forEach(person => person.addEventListener('click', () => {
+    chosen = person.textContent;
+    document.getElementById('with').textContent = 'Talking with ' + chosen;
+  }));
+  document.getElementById('send').addEventListener('click', () => {
+    document.getElementById('sent').textContent = 'Sent to ' + chosen + ': ' + message.value;
+    document.title = 'Sent to ' + chosen + ': ' + message.value;
+    message.value = '';
+  });
+</script>"""
+
+
+@pytest.mark.parametrize("browser", [EDGE, CHROME], ids=["edge", "chrome"])
+async def test_a_message_is_written_and_sent_on_a_page_of_a_real_browser(browser: Path, tmp_path: Path) -> None:
+    """Full access in a site for messages: somebody is looked for and chosen, the message written, and Send asked."""
+    if not browser.is_file():
+        pytest.skip(f"needs {browser.name}")
+    (page := tmp_path / "messages.html").write_text(CHAT, encoding="utf-8")
+    quiet = ("--no-first-run", "--no-default-browser-check", "--disable-sync", "--hide-crash-restore-bubble")
+    model = ScriptedModel(
+        [("window.read", {"app": "Messages"})],
+        [("window.write", {"field": "Search", "lines": ["salil"]})],
+        pressing("Salil Al Majd"),
+        [("window.write", {"field": "Message", "lines": ["jarvis"]})],
+        pressing("Send"),
+        "Sent.",
+    )
+    running = subprocess.Popen([str(browser), f"--user-data-dir={tmp_path / 'profile'}", *quiet, page.as_uri()])
+    try:
+        hands = current_hands()
+        until = time.monotonic() + 40
+        while not any(window.title.startswith("Messages") for window in hands.windows()) and time.monotonic() < until:
+            time.sleep(0.3)
+        time.sleep(2)
+        result = await one(at_work_in("Messages"), model, tmp_path / "eval")
+        time.sleep(0.5)
+        titles = [window.title for window in hands.windows()]
+    finally:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(running.pid)], capture_output=True, check=False)
+        time.sleep(1)
+    read = model.results()
+    assert [step.split(":")[1] for step in result.steps] == ["done"] * 5, (result.detail, read)
+    assert "“Sara Alami”" in read[0] and "“Sara Alami”" not in read[1], read[:2]  # the page heard the typing
+    assert "Talking with Salil Al Majd" in read[2], read[2]
+    assert any(title.startswith("Sent to Salil Al Majd: jarvis") for title in titles), (titles, read[-1])
+
+
 # -- a model at work in a real window --------------------------------------------------------------
 
 
