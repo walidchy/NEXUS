@@ -204,14 +204,33 @@ _SLOW = _set(
     "slow slowly slower lagging laggy lag lags freezing freezes frozen hangs hanging sluggish lent lente lents rame ramer"
     " lagge bloque plante t9il t9ila tqil m3ettel kaytla3 kayblocki 7abes"
 )
+# Whoever is asked about itself, and the words for the time it takes.
+_YOU = _set("you your yourself u ur tu toi vous te es-tu etes-vous mets-tu prends-tu nta nti ntaya nexus jarvis")
+_LONG = _set("long longtemps lente")
+_TAKES = _set("take takes taking took need needs mets met mettez prends prend prenez")
+_LATE = _set("kat3etel t3etel t3etelti kat3ettel m3ettel kathz")
+_LINE = _set("wifi wi-fi internet connection network line connexion reseau ligne lwifi l-wifi lconnexion")
+_OR = _set("or ou wla awla ola")
 _COMPUTER = _set(
     "computer pc machine laptop windows system ordinateur ordi portable systeme lpc l-pc l-ordinateur bissi"
+)
+
+# What people say around that question, and what means nothing more in it.
+ABOUT_ITS_PACE = (_YOU | _LONG | _TAKES | _LATE | _LINE | _OR | _SLOW | _ASKED | _MINE | _COMPUTER) | _set(
+    "so too that it c ca es etes suis to me time answer answers answering reply respond si aussi tellement autant tant temps repondre"
+    " reponds reponse hakka bezzaf bzf t9il jawab jawbni been always toujours dima"
 )
 
 
 def machine(said: Sequence[str]) -> str | None:
     """`what is consuming my RAM`, `il reste combien de batterie`: which reading of the machine answers this."""
     words = {key for key in said if key not in {"?", ".", "!", ","}}
+    if words & _ASKED and words <= ABOUT_ITS_PACE | lex.FILLER:
+        slow = words & _SLOW or (words & _LONG and words & _TAKES)
+        if words & _LATE or (slow and words & _YOU and not words & _COMPUTER):
+            return "nexus"  # “Why are you so slow?”
+        if words & _LINE and words & _OR and words & _COMPUTER:
+            return "nexus"  # “Is it my Wi-Fi or my computer?”
     if words & _SLOW and words & (_COMPUTER | _ASKED):
         return "slow"
     found = next(
@@ -479,6 +498,7 @@ VOCABULARY = (
     | _MINE
     | _ASKED
     | _SLOW
+    | _LATE
     | _COMPUTER
     | (_PLAYING | _PAUSE | _RESUME | _NEXT | _PREVIOUS)
     | (_MODEL | _ENGINE_USE | _MICROPHONE | _ROUTINES)

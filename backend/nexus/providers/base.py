@@ -6,11 +6,14 @@ from abc import ABC, abstractmethod
 from collections import OrderedDict
 from collections.abc import AsyncIterator
 from contextlib import suppress
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 import httpx
 
 from nexus.security.redaction import redact
+
+if TYPE_CHECKING:
+    from nexus.providers.line import Seen
 
 # What kind of thing went wrong. It decides what is said about it, and how long NEXUS waits before it asks again.
 Why = Literal["credit", "key", "busy", "offline", "request", "other"]
@@ -74,6 +77,8 @@ class LanguageModel(ABC):
     needs_help: bool = True
     # Tokens it can hold at once. A model on a laptop holds far fewer than a service does.
     context: int = 64_000
+    # What the way to it was like lately. Nothing, for a model on this computer.
+    line: "Seen | None" = None
 
     @property
     def awake(self) -> bool:

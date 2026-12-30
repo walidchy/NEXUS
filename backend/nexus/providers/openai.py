@@ -85,6 +85,7 @@ class OpenAICompatible(LanguageModel):
         headers = {"Authorization": f"Bearer {key}"} if key else {}
         self._client = client or line.client(patience(self.private), headers, trust_env=not self.private)
         self._line = line.Line(self._client, f"{urlsplit(self._url).scheme}://{urlsplit(self._url).netloc}/")
+        self.line = None if self.private else self._line.seen
         self._learned = _LEARNED.setdefault(
             (self._url, name), _Learned(_LIMITS[1] if host == "api.openai.com" else _LIMITS[0])
         )
@@ -127,7 +128,7 @@ class OpenAICompatible(LanguageModel):
     ) -> AsyncIterator[str | Call]:
         if self.private:
             return self._converse(turns, tools, limit, last)
-        return line.insisted(lambda: self._converse(turns, tools, limit, last))
+        return line.insisted(lambda: self._converse(turns, tools, limit, last), self._line.seen.was_lost)
 
     async def _converse(
         self, turns: list[Turn], tools: list[Offer], limit: int, last: bool

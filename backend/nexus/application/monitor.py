@@ -4,9 +4,9 @@ import asyncio
 import contextlib
 import logging
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from nexus.application.bus import Bus
 from nexus.domain.clock import now, stamp
@@ -14,6 +14,9 @@ from nexus.infrastructure import hardware
 from nexus.infrastructure.database.repositories import Metrics, Notifications
 from nexus.infrastructure.machine import Machine, ProcessView, Vitals, address
 from nexus.settings import SettingsStore
+
+if TYPE_CHECKING:
+    from nexus.application.timing import Timing
 
 log = logging.getLogger(__name__)
 HISTORY = 600
@@ -85,6 +88,8 @@ class Monitor:
         self._minute: list[Vitals] = []
         self._minute_key = ""
         self.observers: list[Callable[[Vitals], None]] = []
+        # Why NEXUS itself is slow to answer. It is asked of the monitor with the rest, and known by somebody else.
+        self.answers: Callable[[], Awaitable[Timing]] | None = None
         self._hidden = 0
         self._back = asyncio.Event()
 
@@ -200,6 +205,10 @@ class Monitor:
         return await asyncio.to_thread(self.machine.processes, limit, by)
 
     async def diagnose(self, topic: str) -> dict[str, Any]:
+        if topic == "nexus" and self.answers is not None:
+            timing = await self.answers()
+            facts = [{"key": f"speed.{timing.why}", "values": timing.values}]
+            return {"topic": topic, "summary": timing.text, "facts": facts, "timing": timing.model_dump()}
         vitals = await asyncio.to_thread(self.sample)
         by = "memory" if topic == "memory" else "cpu"
         top = await self.busiest(by)

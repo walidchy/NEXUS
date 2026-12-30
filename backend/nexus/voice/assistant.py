@@ -1391,6 +1391,7 @@ class Assistant:
             read_ms=sentence.read_ms,
             waited_ms=round(1000 * (now - sentence.ended)),
             pieces=len(sentence.parts),
+            cpu=self._recorder.busy(),
             chance=None if sentence.chance is None else round(sentence.chance, 2),
             language=heard.language,
             **self._recorder.said(heard.text),
@@ -1788,7 +1789,12 @@ class Assistant:
                         if handed == at:
                             self._over_at = now
                             self._change(Mode.SPEAKING, said=said, language=language.value)
-                            self._recorder.note("audio", kind_of="speech", seconds=round(len(part) / rate, 2))
+                            self._recorder.note(
+                                "audio",
+                                kind_of="speech",
+                                seconds=round(len(part) / rate, 2),
+                                made_ms=round(1000 * sound.took),
+                            )
                         elif not playing:
                             # The computer was slower than it had been a moment ago.
                             self._recorder.note("gap", seconds=round(now - self._over_at, 2))

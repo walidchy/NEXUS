@@ -73,6 +73,7 @@ class Claude(LanguageModel):
         self._headers = {"x-api-key": key, "anthropic-version": VERSION}
         self._client = client or line.client(_SILENCE)
         self._line = line.Line(self._client, URL.removesuffix("/v1"))
+        self.line = self._line.seen
         self._came: Kept[_Came] = Kept()
         # Fields that an older model refused. See `converse`.
         self._without: set[str] = set()
@@ -99,7 +100,7 @@ class Claude(LanguageModel):
     def converse(
         self, turns: list[Turn], tools: list[Offer], limit: int = 800, *, spoken: bool = False, last: bool = False
     ) -> AsyncIterator[str | Call]:
-        return line.insisted(lambda: self._converse(turns, tools, limit, spoken, last))
+        return line.insisted(lambda: self._converse(turns, tools, limit, spoken, last), self._line.seen.was_lost)
 
     async def _converse(
         self, turns: list[Turn], tools: list[Offer], limit: int, spoken: bool, last: bool
