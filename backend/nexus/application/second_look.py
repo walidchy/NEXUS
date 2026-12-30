@@ -64,7 +64,7 @@ def doubt_a_small_model(
         return Doubt(NOW if claims or only_words or _only_talks(asked, text) else "", claims)
     if _ANNOUNCES.search(text):
         return Doubt(_GO_ON)
-    if not changed and _CLAIMS_A_CHANGE.search(text):
+    if not changed and (_CLAIMS_A_CHANGE.search(text) or _says_the_list_is_changed(asked, text)):
         return Doubt(_NOTHING_DONE, True)
     if not changed and _COULD_LOOK.search(text):
         return Doubt(_LOOK_THEN)
@@ -203,16 +203,25 @@ _CLAIMS = re.compile(
 # After a look at something, in any of its sentences. "I have opened the file" is then no lie, and "the project has been
 # updated" may be what the page said, as may be what stands in quotes. "I have added the line" is a lie.
 # “I have added milk to your list” is one as well, and “I have added three ideas to the list below” is an answer.
+_A_LIST = r"(?:the|your|la|ta|votre)(?: [\w-]+){0,2}? (?:list|liste|notes?)\b(?! (?:below|above|ci-dess(?:o?us))\b)"
 _TO_A_LIST = (
     r"(?:i(?:'ve| have)? (?:just |now |already |successfully )?(?:added|written|put)|j'ai (?:bien |déjà )?(?:ajouté|écrit|mis))"
-    r"\b[^\n]{0,80}? (?:to|on|in|à|sur|dans) (?:the|your|la|ta|votre)(?: [\w-]+){0,2}? (?:list|liste|notes?)\b"
-    r"(?! (?:below|above|ci-dess(?:o?us))\b)"
+    rf"\b[^\n]{{0,80}}? (?:to|on|in|à|sur|dans) {_A_LIST}"
 )
 _CLAIMS_A_CHANGE = re.compile(
     rf"(?:(?:^|[.!?:]\s|\n)[^\w\"“«']*|,? (?:and|et) ){_POLITELY}"
     rf"(?:{_i_have(_CHANGED, _CHANGÉ)}|{_TO_A_LIST}|{_SENT})",
     re.I,
 )
+# “The list has been updated with milk and rice”, to somebody who asked for that. A page may say so of a list as well, and
+# whoever only asked what is on the page is told what it says.
+_LIST_IS_CHANGED = re.compile(
+    rf"\b{_A_LIST}[^\n.]{{0,40}}? (?:has been|is now|was|a (?:bien |maintenant )?été|est (?:maintenant |bien )?)\W*"
+    r"(?:updated|changed|completed|mise? à jour|modifiée?|complétée?)\b"
+    rf"|\b(?:has|have|was|were|a|ont)(?: now)? (?:been|bien été|été) (?:added|written|ajoutée?s?|écrite?s?) (?:to|on|à|sur|dans) {_A_LIST}",
+    re.I,
+)
+_TO_ADD = re.compile(r"\b(?:add|append|put|write|r?ajoute\w*|mets|mettre|écris|zid\w*)\b|زيد", re.I)
 # The same about a file with a name, which is there or is not.
 _WROTE = re.compile(
     r"(?:\bi(?:'ve| have)? (?:just |now |also |already |successfully )*(?:created|made|written|wrote|saved|put|added|stored)"
@@ -250,6 +259,11 @@ _COULD_LOOK = re.compile(
     r"\b(?:lire|lise|ouvrir|ouvre|regarder|regarde|vérifier|vérifie|chercher|cherche)\b[^.\n]{0,80}(?:\bsi vous\b|\?)",
     re.I,
 )
+
+
+def _says_the_list_is_changed(asked: str, text: str) -> bool:
+    order = asked.partition("\n\n")[2]
+    return bool(_LIST_IS_CHANGED.search(text) and _TO_ADD.search(order)) and not only_asks(order)
 
 
 def _only_talks(asked: str, text: str) -> bool:
