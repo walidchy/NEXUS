@@ -41,6 +41,8 @@ def ask(method: str, path: str, body: object = None) -> object:
 # -- the windows -------------------------------------------------------------------------------------------------
 user = ctypes.windll.user32
 user.SetProcessDPIAware()
+# So many points of this screen are one point of a page.
+SCALE = user.GetDpiForSystem() / 96
 
 def windows() -> list[dict]:
     """The windows a person sees, from front to back."""
@@ -62,7 +64,7 @@ def windows() -> list[dict]:
 def nexus() -> dict[str, dict]:
     """The whole window and the small one, if they are on the screen."""
     mine = [w for w in windows() if w["title"] == "NEXUS" and not w["small"]]
-    return {("whole" if w["size"][0] > 850 else "little"): w for w in mine}
+    return {("whole" if w["size"][0] > 850 * SCALE else "little"): w for w in mine}
 
 def seen() -> str:
     return "; ".join(f"{w['title'][:40]} {w['size'][0]}x{w['size'][1]}{' (in front)' if w['front'] else ''}" for w in windows() if w["title"] not in {"Program Manager"})[:400]
@@ -252,7 +254,7 @@ def conversation(shows: str) -> None:
         # Into the line to write on of the small window, which came by voice.
         if little := nexus().get("little"):
             box = wintypes.RECT(); user.GetWindowRect(little["handle"], ctypes.byref(box))
-            say("somebody clicks into the line of the small window"); click((box.left + box.right) // 2, box.bottom - 34)
+            say("somebody clicks into the line of the small window"); click((box.left + box.right) // 2, box.bottom - round(34 * SCALE))
             say("  in front:", front()); type_in("what is 12 times 12"); time.sleep(0.4); picture(f"{shows}-5-written"); enter()
             told(book, 6.0, time.time()); say("  on the screen:", seen()); picture(f"{shows}-5-answered")
         else:

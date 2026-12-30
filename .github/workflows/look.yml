@@ -52,6 +52,8 @@ jobs:
           Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
       - name: A sound card that plays into its own microphone
         uses: LABSN/sound-ci-helpers@v1
+      - name: A screen like that of a laptop
+        run: python look/scale.py 1920 1080 150
       - name: By sight, in a page that paints itself
         run: python look/see.py
         timeout-minutes: 15

@@ -180,7 +180,7 @@ class Film(threading.Thread):
             if self.last is not None and np.abs(small - self.last).max() < 40 or self.count > 150:
                 continue
             self.last = small
-            shot.save(OUT / f"film-{self.name}-{self.count:03d}-{int(time.time() * 1000) % 1_000_000:06d}.jpg", quality=60)
+            shot.resize((1120, round(shot.height * 1120 / shot.width))).save(OUT / f"film-{self.name}-{self.count:03d}-{int(time.time() * 1000) % 1_000_000:06d}.jpg", quality=70)
             self.count += 1
 
     def begin(self, name: str) -> None:
@@ -211,7 +211,7 @@ def main() -> None:
         service.wait(20)
     page = OUT / "shop.html"
     page.write_text(PAGE, encoding="utf-8")
-    subprocess.Popen(["cmd", "/c", "start", "msedge", "--new-window", "--no-first-run", "--window-position=0,0", "--window-size=1016,730", page.resolve().as_uri()])
+    subprocess.Popen(["cmd", "/c", "start", "msedge", "--new-window", "--no-first-run", "--start-maximized", page.resolve().as_uri()])
     until("the shop", lambda: shop() != "(no shop)", 40)
     time.sleep(3)
     window = subprocess.Popen([str(WINDOW)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -242,6 +242,7 @@ def main() -> None:
         step("screen", "What do you see on my screen?", 9.0)
         step("type", "Type hello there.", 13.0)
         step("blue", "Now press the blue one.", 11.0)
+        time.sleep(2)  # it says its question, and a yes in the middle of that is another matter
         step("yes", "Yes.", 9.0)
         step("again", "Go back to the first one.", 11.0)
         step("sleep", "Go to sleep.", 6.0)
