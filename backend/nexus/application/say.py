@@ -33,6 +33,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "folder.open": ("Open the folder {name}", "Ouvrir le dossier {name}", "N7ell dossier {name}"),
     "process.check": ("Check whether {name} is running", "Vérifier si {name} tourne", "Nchouf wach {name} khddam"),
     "app.close": ("Close {name}", "Fermer {name}", "Nsedd {name}"),
+    "browser.tab": ("Look after the open tabs", "S'occuper des onglets ouverts", "Nchouf les onglets"),
+    "tab.list": ("Look at the open tabs", "Regarder les onglets ouverts", "Nchouf les onglets li me7loulin"),
+    "tab.show": ("Go to the tab “{name}”", "Aller à l'onglet « {name} »", "N7ell onglet “{name}”"),
+    "tab.close": ("Close the tab “{name}”", "Fermer l'onglet « {name} »", "Nsedd onglet “{name}”"),
+    "tab.front": ("in front", "affiché", "li 9eddamek"),
     "app.end": (
         "End {name} at once. Unsaved work in it is lost",
         "Forcer l'arrêt de {name}. Le travail non enregistré est perdu",
@@ -336,11 +341,9 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Daba kanjawbek b l-model li f l-PC, w ghadi ykoun t9il chwiya.",
     ),
     "service.nobody": (
-        "Plain orders still work. For the rest, get the model that runs on this computer in Settings, under Who thinks.",
-        "Les ordres simples marchent toujours. Pour le reste, installe le modèle qui tourne sur cet ordinateur dans "
-        "Settings, sous Who thinks.",
-        "L-orders sahlin ba9in khddamin. Bach njawbek 3la lba9i, telecharger l-model li kaykhdem f l-PC: Settings, "
-        "Who thinks.",
+        "Plain orders still work, and it is asked again with your next request.",
+        "Les ordres simples marchent toujours, et je lui redemande à ta prochaine demande.",
+        "Les ordres s-sahlin khddamin, w ghadi n3awd nsewlo f talab jjay.",
     ),
     "agent.declined": (
         "{name} would not answer this one. Say it another way if you meant something else.",
@@ -545,6 +548,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     ),
     "fact.program_off": ("{name} is not running.", "{name} ne tourne pas.", "{name} ma khddamch."),
     "fact.stopped": ("{name} has stopped.", "{name} est arrêté.", "{name} tte7bes."),
+    "fact.tab_shown": ("“{name}” is in front.", "« {name} » est affiché.", "“{name}” 9eddamek daba."),
     "fact.closed": ("{name} is closed.", "{name} est fermé.", "{name} tsedd."),
     "fact.still_open": (
         "{name} is still open. It may be asking you whether to save.",

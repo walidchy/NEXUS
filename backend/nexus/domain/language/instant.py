@@ -9,6 +9,7 @@ Everything else is for the model, which can ask, look things up and take several
 """
 
 import re
+from collections.abc import Sequence
 
 from nexus.domain.language import control, topics, verbs
 from nexus.domain.language import lexicon as lex
@@ -87,6 +88,28 @@ _WAYS = frozenset(
 )
 
 
+# “One of their songs”, “another one”, « une autre », `wa7da khra`: only somebody who heard what came before knows what
+# that is. Looked for word by word, “play another one” put on a song of that name.
+_LEANS = re.compile(
+    r"\b(?:one of|some of|(?:an)?other(?: one)?|(?:the )?(?:same|first|second|third|next|last|previous) (?:one|song|video)|"
+    r"the same|that one|this one|them|their|theirs|his|her|hers|by (?:him|her|them)|"
+    r"(?:une?|l[ae']) ?(?:autre|m[êe]me|deuxi[èe]me|premi[èe]re?|suivante?)|celui|celle|leurs?|ses|d'eux|d'elle|de lui|"
+    r"dyal(?:hom|ha|o|ou|u)|(?:wa7da|we7da|wahda|chi)? ?(?:khra|akhra|okhra|khor|akhor)|b7alha|b7alo|nefs|wan of)\b"
+    r"|وان\s?(?:اوف|أوف|وف)|(?<!\w)(?:ديالهم|ديالها|ديالو|ديالهوم|أخرى|اخرى|خرى|آخر|اخر|أخر|خور|نفس|بحالها|بحالو)(?!\w)",
+    re.IGNORECASE,
+)
+_NAMED = frozenset({Verb.PLAY, Verb.SEARCH})
+
+
+def leans(goals: Sequence[Goal]) -> bool:
+    """Whether what is to be played or looked for can only be known from what was said before, or was said in two halves."""
+    named = [goal for goal in goals if goal.verb in _NAMED]
+    return (
+        any(_LEANS.search(goal.text or "") or goal.text == "it" for goal in named)
+        or sum(goal.verb is Verb.PLAY for goal in goals) > 1
+    )
+
+
 def strangers(grammar: Grammar, text: str) -> list[str]:
     """The words of a sentence that no rule of the grammar has a use for."""
     read = written.tokens_of(with_digits(text), grammar.things.knows)
@@ -111,7 +134,7 @@ def strangers(grammar: Grammar, text: str) -> list[str]:
 def plain(grammar: Grammar, reading: Understanding) -> bool:
     """Whether the grammar read this sentence whole, and it asks for nothing but plain actions."""
     goals, things = reading.goals, grammar.things
-    if not goals or reading.unclear or reading.refused or reading.doubt or reading.trigger:
+    if not goals or reading.unclear or reading.refused or reading.doubt or reading.trigger or leans(goals):
         return False
     folders = [goal for goal in goals if _a_folder(goal, reading.text)]
     motions = [goal for goal in goals if _a_motion(grammar, goal)]

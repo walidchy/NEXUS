@@ -159,11 +159,14 @@ def test_a_model_is_trusted_less_than_the_user() -> None:
     assert trusting("full").decide("x", Risk.DESTRUCTIVE, SCOPE, proposed).kind == "ask"
 
 
-def test_outside_the_users_own_folders_a_change_is_shown_first() -> None:
+def test_outside_the_users_own_folders_a_change_is_shown_first_unless_access_is_full() -> None:
     outside = SCOPE.model_copy(update={"outside": True})
-    asked = trusting("full").decide("x", Risk.SENSITIVE, outside, TYPED)
+    asked = trusting("ask").decide("x", Risk.SENSITIVE, outside, TYPED)
     assert (asked.kind, asked.reason, asked.rememberable) == ("ask", "Outside your own folders", False)
-    assert trusting("full").decide("x", Risk.READ_ONLY, outside, TYPED).kind == "allow"
+    assert trusting("full").decide("x", Risk.SENSITIVE, outside, TYPED).kind == "allow"
+    assert trusting("full").decide("x", Risk.DESTRUCTIVE, outside, TYPED).kind == "ask"
+    alone = Origin(channel="automation")
+    assert trusting("full").decide("x", Risk.SENSITIVE, outside, alone).kind == "ask", "nobody is there to see it"
 
 
 def test_a_reason_for_caution_makes_even_a_look_wait() -> None:

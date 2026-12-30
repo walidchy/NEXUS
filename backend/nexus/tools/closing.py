@@ -15,6 +15,7 @@ from nexus.domain.language.types import Kind, Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hands import HandsError, Window
 from nexus.security.policy import Scope
+from nexus.tools import tabs
 from nexus.tools.apps import installed
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 from nexus.tools.pages import is_browser, site_of
@@ -147,47 +148,22 @@ class AppClose(Tool[CloseParams]):
         )
 
     async def _close_page(self, where: Site, box: Toolbox) -> Outcome:
-        """The tab of a browser that shows this site: the one in front of its window, or one behind it."""
+        """Every tab that shows this site. “YouTube is closed” is not true while another page of it is there."""
         try:
-            window = await asyncio.to_thread(_page_of, where, box) or await self._brought_forward(where, box)
-            if window is None:
+            found = [tab for tab in await asyncio.to_thread(tabs.every, box) if site_of(tab.name) == where]
+            if not found and (window := await asyncio.to_thread(_page_of, where, box)):
+                found = [tabs.Tab(window, window.title, 1)]  # a browser that does not tell of its tabs
+            if not found:
                 raise ToolError(f"{where.name} is not open.")
-            await asyncio.to_thread(box.hands.show, window.id, "focus")  # it may lie small at the bottom of the screen
-            await asyncio.to_thread(box.hands.keys, window.id, "ctrl+w")
-            open_still, until = True, time.monotonic() + _PATIENCE
-            while open_still and time.monotonic() < until:
-                now = next((one for one in await asyncio.to_thread(box.hands.windows) if one.id == window.id), None)
-                open_still = now is not None and now.title == window.title
-                await asyncio.sleep(0.1 * open_still)
+            # From the last to the first, so that the numbers of the others stay what they are.
+            gone = [await tabs.closed(tab, box) for tab in sorted(found, key=lambda tab: -tab.number)]
         except HandsError as error:
             raise ToolError(str(error)) from error
-        name = "fact.still_open" if open_still else "fact.closed"
         return Outcome(
-            summary=f"{where.name} is still open" if open_still else f"Closed {where.name}",
-            facts=[Fact(key=name, values={"name": where.name})],
-            data={"open_still": open_still},
+            summary=f"Closed {where.name}" if all(gone) else f"{where.name} is still open",
+            facts=[Fact(key="fact.closed" if all(gone) else "fact.still_open", values={"name": where.name})],
+            data={"open_still": not all(gone)},
         )
-
-    @staticmethod
-    async def _brought_forward(where: Site, box: Toolbox) -> Window | None:
-        """A site behind the one that a window shows is only seen in the names of its tabs. Every browser goes to a tab by its
-        number. Told to select it through the accessibility layer, Edge said yes and did nothing."""
-        for window in filter(is_browser, await asyncio.to_thread(box.hands.windows)):
-            tabs = [one for one in await asyncio.to_thread(box.hands.controls, window.id) if one.role == "tab"]
-            for tab in (one for one in tabs if site_of(one.name) == where):
-                beside = [one for one in tabs if one.top == tab.top] if len(tabs) > 1 else tabs
-                beside = beside if len(beside) > 1 else [one for one in tabs if one.left == tab.left]
-                number = sorted(beside, key=lambda one: (one.top, one.left)).index(tab) + 1
-                await asyncio.to_thread(box.hands.show, window.id, "focus")
-                await asyncio.to_thread(box.hands.keys, window.id, f"ctrl+{min(number, 8)}")
-                for _ in range(number - 8):
-                    await asyncio.to_thread(box.hands.keys, window.id, "ctrl+tab")
-                until = time.monotonic() + _PATIENCE
-                while time.monotonic() < until:
-                    if found := await asyncio.to_thread(_page_of, where, box):
-                        return found
-                    await asyncio.sleep(0.1)
-        return None
 
     @staticmethod
     async def _left(asked: list[Window], box: Toolbox) -> bool:

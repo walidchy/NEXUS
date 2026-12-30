@@ -48,7 +48,7 @@ it('is quiet for whoever has the right one, and after “later”', async () => 
 
 describe('who thinks', () => {
   const quick = { id: 'mind-quick', kind: 'mind', name: 'Quick', detail: 'Small and fast.', licence: 'Apache-2.0', state: 'absent', done: 0, total: 0, bytes: 3e9, missing: 3e9, error: '' } as Download
-  const settings = (model: Partial<Settings['model']>): Settings => ({ model: { provider: 'none', url: '', name: '', embedder: '', ...model } }) as Settings
+  const settings = (model: Partial<Settings['model']>): Settings => ({ model: { provider: 'none', url: '', name: '', embedder: '', stand_in: false, ...model } }) as Settings
   const nobody: Mind = { ...mind, provider: 'none', label: 'No language model', ready: false, awake: null, better: null }
   const claude: Mind = { ...nobody, provider: 'claude', label: 'Claude Haiku 5.5', private: false, ready: true, keys: ['claude'], key_saved: true }
   const show = (model: Partial<Settings['model']>, now: Mind, packs = [quick], models: string[] = []) => {
@@ -79,7 +79,7 @@ describe('who thinks', () => {
   it.each([
     ['key', 'Claude did not accept the key: invalid x-api-key', /Check that the whole key was copied/],
     ['credit', 'Claude asks for payment: Your credit balance is too low.', /Add credit on its site/],
-    ['offline', 'Claude cannot be reached.', /asked again by itself/],
+    ['offline', 'Claude cannot be reached.', /asked again with your next request/],
   ] as const)('says in words why it does not work: %s', async (why, problem, then) => {
     show({}, nobody)
     vi.spyOn(api, 'put').mockResolvedValue({ works: false, why, problem, label: 'Claude Haiku 5.5' })
@@ -119,12 +119,17 @@ describe('who thinks', () => {
     expect(told.textContent).toBe(`${problem} Built-in · Quick answers in its place. It is asked again in 58 minutes.`)
     fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]!)
     await waitFor(() => expect(again).toHaveBeenCalledWith('/mind/again'))
-    expect(screen.getByText('When it cannot answer, Built-in · Quick on this computer answers in its place.')).toBeTruthy()
+    expect(screen.getByText('Built-in · Quick answers when the service cannot, more slowly and less well.')).toBeTruthy()
   })
 
-  it('offers the model for this computer where nobody can stand in', async () => {
+  it('lets nobody else think until the user says so, and then offers the model for this computer', async () => {
     show({ provider: 'claude' }, claude)
-    expect(await screen.findByText(/plain orders still work/)).toBeTruthy()
+    const changed = vi.spyOn(api, 'patch').mockResolvedValue(settings({ provider: 'claude', stand_in: true }))
+    const stands = screen.getByRole('switch', { name: 'Let the model on this computer stand in' })
+    expect(stands.getAttribute('aria-checked')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'Get it' })).toBeNull()
+    fireEvent.click(stands)
+    expect(changed).toHaveBeenCalledWith('/settings', { model: { stand_in: true } })
     expect(await screen.findByRole('button', { name: 'Get it' })).toBeTruthy()
   })
 

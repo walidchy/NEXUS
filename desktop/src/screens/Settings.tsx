@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { Automations } from '@/components/Automations'
 import { Memories } from '@/components/Memories'
 import { PackRow, usePacks } from '@/components/Packs'
-import { ALWAYS, Trust } from '@/components/Trust'
+import { ALWAYS, chosen, Trust } from '@/components/Trust'
 import { Button, Card, Choices, cx, FIELD, Loading, Row, Screen, Switch } from '@/components/ui'
 import { MyVoice, PHRASES, Wave } from '@/components/Voice'
 import { WhoThinks } from '@/components/WhoThinks'
@@ -178,7 +178,7 @@ function Essentials() {
         </div>
       </Card>
       <Card title="How much it asks">
-        <Trust level={settings.trust} onChange={(trust) => void change({ trust, trust_chosen: true })} />
+        <Trust level={settings.trust} onChange={(level) => void change(chosen(level))} />
         <p className="mt-4 max-w-read text-note text-pretty text-soft">{ALWAYS}</p>
       </Card>
       <WhoThinks />

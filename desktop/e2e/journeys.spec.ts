@@ -358,13 +358,14 @@ test('Claude needs one key and nothing else, and says so when it cannot be reach
   await page.getByLabel('Key', { exact: true }).fill('sk-ant-of-the-journey')
   await page.getByRole('button', { name: 'Save and try it' }).click()
   // The journeys have no way out of this machine, so what the card says is what somebody without a line reads.
-  await expect(page.getByText('Claude cannot be reached. It is asked again by itself after a minute.')).toBeVisible()
+  await expect(page.getByText('Claude cannot be reached. It is asked again with your next request.')).toBeVisible()
   await accessible(page)
   expect(await (await request.get('/api/settings', { headers })).json()).toMatchObject({ model: { provider: 'claude', url: '' } })
   await page.getByRole('button', { name: 'Conversation' }).click()
   await say(page, 'What is the capital of Japan?')
-  await expect(page.getByText(/I cannot reach Claude right now\. Plain orders still work\./)).toBeVisible()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Fits this computer' }).getByRole('button', { name: 'Get it' })).toBeVisible()
+  await expect(page.getByText(/I cannot reach Claude right now\. Plain orders still work/)).toBeVisible()
+  // Whoever chose Claude is not offered somebody else to think in its place.
+  await expect(page.getByRole('listitem').filter({ hasText: 'Fits this computer' })).toHaveCount(0)
   // Without its key it thinks no longer.
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Remove the key' }).click()

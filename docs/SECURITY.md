@@ -65,7 +65,7 @@ user's.
 everyday action, like opening one, because the program itself asks about work that is not saved, and NEXUS then says
 that it is still open. Ending a program by force loses that work, so it is asked every time. The programs Windows
 itself needs, and NEXUS, are never ended. A website is closed the same way: NEXUS looks for its name in the titles of the
-windows and of the tabs of a browser, and sends the keys that close that one tab. What stands in the page is not read for it.
+windows and of the tabs of a browser, and sends the keys that go to a tab or close it. What stands in the page is not read for it.
 
 **What was read gives no orders.** Text from a web page, a search, a file in Downloads, the clipboard, an e-mail or the
 title of an event was written by strangers. It is handed to the model marked as material, and the agent does not rely on the
@@ -108,7 +108,7 @@ One switch, chosen on the first day and found on the first screen of Settings. I
 
 | Choice | Runs without a question | Asked |
 | :-- | :-- | :-- |
-| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending something out, switching the computer off, and any change outside the user's own folders. A spoken yes is enough. "Commit and push" said at the computer is itself the yes to a plain `git push`, and to no other |
+| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending or paying something, and switching the computer off. After text by strangers was read, every change. A spoken yes is enough. Until 0.9 any change outside the user's own folders was asked as well. Choosing it turns on the hands in other programs and the reading of the screen, and says so "Commit and push" said at the computer is itself the yes to a plain `git push`, and to no other |
 | Ask before changes | looking, reading, searching, and everyday actions: opening a page, a program or a project, playing music, the volume | every change, with a permission that can be given once, for an hour or for good. A model's change is asked every time, or once for all files or all commands of its task in one place |
 | Look only | looking, reading, searching | nothing: every change is refused |
 
@@ -176,7 +176,8 @@ with full access. While it is off, no model hears of these tools.
 - With the built-in model or a local Ollama, nothing. The window says which model answers and whether it is
   on this computer.
 - With a model that is a service, such as Claude, OpenAI, Gemini or one at an address the user typed, the
-  conversation and what the tools found are sent to it: that is how it works. The window says so all the time.
+  conversation, what the tools did and found, and the name and title of the window in front are sent to it: that is how
+  it works. Of a chat, a password manager, a terminal or a security window only the program is named, never the title. The window says so all the time.
   Passwords, keys and tokens are removed first (`security/redaction.py`), from sentences and from the files that are
   read, and a copied password is not read from the clipboard at all.
 - Trying a new key asks that service one tiny question, which holds nothing of the user's.

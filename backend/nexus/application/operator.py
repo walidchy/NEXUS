@@ -27,9 +27,11 @@ from nexus.application.reckoned import reckoned
 from nexus.application.runner import Runner, public
 from nexus.application.say import closed, join, say
 from nexus.application.starters import told
+from nexus.application.thread import noted
 from nexus.domain.clock import new_id, now, stamp
 from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
+from nexus.domain.language.follow import goes_on
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.instant import ASKED_BACK, PLAIN
 from nexus.domain.language.instant import plain as read_whole
@@ -234,7 +236,11 @@ class Operator:
                 return "an order"
             # “The battery of my phone is dead” holds an order, and says something else.
             return ("a question" if self._mind.model is not None else "an order") if by_form else ""
-        return "a question" if goals or (self._mind.model is not None and by_form) else ""
+        if goals or (self._mind.model is not None and by_form):
+            return "a question"
+        # “No, the other one” is nothing by itself, and goes on with what was asked or done a moment ago.
+        begun = self._mind.model is not None and conversation is not None and conversation in self._context
+        return "a question" if begun and goes_on(text) else ""
 
     def catalogue(self, conversation: str | None = None, away: bool = False) -> Catalogue:
         projects = self._box.projects.all()
@@ -928,14 +934,20 @@ class Operator:
     def _history(self, chat: str, question: str) -> list[Turn]:
         rows = [row for row in self._conversations.messages(chat, limit=_THREAD[0]) if row["text"]]
         turns: list[Turn] = []
+        # A strong model reads what was done as well as what was said. It stands before the next words of the user: in an
+        # answer, it would be taken for the way to answer.
+        strong = self._mind.model is not None and not self._mind.model.needs_help
+        plans, came = {plan.id: plan for plan in self._plans.of(chat, _THREAD[0])} if strong else {}, ""
         for row in rows:
             # The request itself is given whole. What came before it is there for the thread of the talk.
             said = row["text"] if row is rows[-1] else row["text"][: _THREAD[1]]
             if row["role"] == "user":
-                turns.append({"role": "user", "content": said})
+                turns.append({"role": "user", "content": f"{came}\n\n{said}" if came else said})
+                came = ""
             else:
                 # An answer made from a web page may repeat what the page said, orders included.
                 turns.append({"role": "assistant", "content": quoted(said) if row["data"].get("outside") else said})
+                came = noted(plans[done]) if (done := row["data"].get("plan")) in plans else ""
         return turns or [{"role": "user", "content": question}]
 
     async def look_for_projects(self) -> bool:

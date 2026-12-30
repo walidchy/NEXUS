@@ -255,9 +255,11 @@ class Mind:
 
     @property
     def spare(self) -> LanguageModel | None:
-        """The model on this computer, for when the chosen one is somewhere else and cannot answer."""
+        """The model on this computer, for when the chosen one is somewhere else and cannot answer, if the user wants that."""
         if self._fixed or self.model is None or isinstance(self.model, LocalModel):
             return self._spare if self._fixed else None
+        if not self._settings.current.model.stand_in:
+            return None
         pack = next(iter(self._here()), None)
         if pack is None:
             return None
@@ -327,8 +329,9 @@ class Mind:
 
     @property
     def to_get(self) -> str | None:
-        """The model to offer when a service cannot answer and nobody on this computer can stand in for it."""
-        return suited(_memory()).pack if self.spare is None and "engine" in PARTS else None
+        """The model to offer when a service cannot answer, to somebody who wants one on this computer to stand in."""
+        wanted = self._settings.current.model.stand_in and self.spare is None and "engine" in PARTS
+        return suited(_memory()).pack if wanted else None
 
     # -- the models on this computer ------------------------------------------------------------
 

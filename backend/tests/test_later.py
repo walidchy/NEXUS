@@ -420,3 +420,13 @@ def test_once_is_once() -> None:
     at = datetime(2026, 12, 30, 8).astimezone()
     assert next_time(once, NOW) == at and next_time(once, at) is None and workflow.the_once(once) == at
     assert workflow.the_once(Schedule(at=("08:00",))) is None
+
+
+@pytest.mark.parametrize("hour", [0, 4, 10, 18, 23])
+def test_an_hour_on_another_day_is_by_daylight_whenever_it_is_said(hour: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """After midnight, “at 5” on Friday was five in the morning."""
+    moment = datetime.now().astimezone().replace(hour=hour, minute=20)
+    monkeypatch.setattr("nexus.application.agent.now", lambda: moment)
+    given = {"title": "Call", "day": "friday"}
+    meant = at_its_time({"name": "calendar.add", "arguments": given}, "put it in my calendar at 5")["arguments"]
+    assert (meant["at"], meant["day"]) == ("17:00", "friday")
