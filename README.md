@@ -71,7 +71,18 @@ for the phrase and drops everything else at once. Where it is not sure that it w
 seconds are read, here on the computer, for its name alone, and dropped as well. No sound is kept and nothing is sent
 anywhere.
 
-It also opens and closes applications, finds a file by its name or by what is written in it, reads PDF, Word, Excel and PowerPoint, explains the error on your screen, moves and renames files, runs the tests of a project, remembers what you tell it, works in the windows of other programs, reminds you aloud, and repeats a job every morning.
+It also opens and closes applications, finds a file by its name or by what is written in it, reads PDF, Word, Excel and PowerPoint, explains the error on your screen, moves and renames files, runs the tests of a project, remembers what you tell it, reminds you aloud, and repeats a job every morning.
+
+### In any window
+
+With full access NEXUS works in your programs and pages the way you would: it reads the window, writes, presses, and looks
+at what came of it. A window that says what is in it, as most do, is read, and that works with every model. With Claude as
+the brain it also sees: a game, a drawing or a page that paints itself is shown to it as a picture, and it clicks, drags,
+scrolls and types there. A pointer of its own shows you where it is about to press.
+
+It asks before what cannot be taken back: sending, paying, signing in, deleting, a line in a terminal. What stands on the
+button decides that, and not what the model says of it. Passwords and card numbers stay yours to type. Move the mouse or
+press `Esc`, and it lets go.
 
 ### Your day, when you ask for it
 
@@ -107,7 +118,7 @@ flowchart LR
 
 - **Plain orders are read by rules.** “Open Chrome”, “louder”, “start the backend”: a grammar reads them in a millisecond, the same way every time, and needs no model.
 - **Everything else goes to a model that works by itself.** It asks for one tool after another until the task is done: read a file, run a command, search the web, write the result. It only asks. Each step is validated, passes your permissions, is checked and is written down, exactly like a step you ordered yourself.
-- **What it reads gives it no orders.** After it has read a web page or a downloaded file, no change goes ahead without your yes, whatever you allowed before. A page that says “run this” gets a question on your screen.
+- **What it reads gives it no orders.** After it has read a web page or a downloaded file, no change goes ahead without your yes, whatever you allowed before. A page that says “run this” gets a question on your screen. Only an ordinary click in the window it is working in goes ahead, and only with full access.
 - **It says what it did not do.** When a change failed or was refused, the answer is written from the steps and not by the model, so “done” is never said over something that is not there.
 - **What can be checked is checked.** A server is up when it answers. A file is moved when it is found in its new place. Such a step is marked *Verified*. A step that cannot be looked at again, like a key press, is marked *Done* and nothing more. When a check fails, NEXUS says that it did not finish, and why.
 - **Everything can be read afterwards.** Each step is written to a log that shows if someone changes it.
@@ -137,7 +148,7 @@ Windows 10 or newer, 64-bit. No administrator rights.
 
 **To update,** open the new installer over the version you have. Your settings, memory, automations and models stay.
 
-**Who thinks** is chosen in **Settings** with one form: a model on your computer (Gemma 4, 2.6 GB, once), or Claude, OpenAI, Gemini or another service with your own key. When a service cannot answer, the model on your computer goes on.
+**Who thinks** is chosen in **Settings** with one form: a model on your computer (Gemma 4, 2.6 GB, once), or Claude, OpenAI, Gemini or another service with your own key. When a service cannot answer, NEXUS says so and asks it again with your next request. The model on your computer goes on in its place only if you turn that on.
 
 **Voice** is a separate download, also inside **Settings**, and it runs on your computer. George, the British voice, is a part of his own there (99 MB). Spoken English and French are understood by NVIDIA Parakeet. Whoever speaks Darija chooses **I speak: Darija** and gets fihrIA-ASR, which takes French and English words in the same sentence. Typed Darija is understood in Latin and in Arabic letters, and NEXUS can answer in it aloud.
 
@@ -148,7 +159,7 @@ Windows 10 or newer, 64-bit. No administrator rights.
 - The microphone, the screen, automations and control of other programs are off until you turn them on.
 - Sound and screenshots are read in memory and not saved. One exception is yours to start: a trial of the voice, under Diagnostics, keeps the words NEXUS hears and three seconds of sound around every call, for one day, on this computer. Keys go to Windows Credential Manager.
 - There is no telemetry. NEXUS goes online only to download a model you choose, to look for a newer NEXUS when you ask, to reach an online model you set up, to search or read the web when a task asks for it, and to look into the mailbox, the calendars and the weather when you ask about them.
-- With an online model, the conversation and what a task has read go to that service, and the window says so all the time. With the model on your computer, nothing does.
+- With an online model, the conversation and what a task has read go to that service, and the window says so all the time. With full access, Claude is also shown pictures of the window it works in. With the model on your computer, nothing leaves it.
 - It never reads keys or saved passwords, never writes into the folders of Windows, and never runs a command that switches off a protection of the computer, whoever asks.
 
 The details, and what NEXUS does not protect against, are in [Security](docs/SECURITY.md) and the [threat model](docs/THREAT_MODEL.md).
