@@ -29,6 +29,6 @@ jobs:
           Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
       - name: A screen like that of a laptop
         run: python ../look/scale.py 1920 1080 150
-      - run: pytest tests/test_windows_desktop.py -k "paints_itself or stands_at or lies_over or real_browser" -v -s -p no:cacheprovider
+      - run: pytest tests/test_windows_desktop.py -k "paints_itself or stands_at or lies_over or old_program" -v -s -p no:cacheprovider
         env:
           NEXUS_DESKTOP_TESTS: '1'
