@@ -432,9 +432,24 @@ def test_a_page_opens_once_and_in_the_browser_that_was_opened_for_it(
 
 async def test_next_is_the_next_song_while_one_plays(desk: Desk) -> None:
     await desk.ask("pause the music")
-    for said in ("next", "لي من بعد", "suivante"):
+    for said in ("next", "لي من بعد", "suivante", "play the next one", "mets la suivante"):
         await desk.ask(said, go_on=True)
-    assert desk.host.media == ["pause", "next", "next", "next"] and desk.model.asked == []
+    assert desk.host.media == ["pause", *["next"] * 5] and desk.model.asked == []
+
+
+def test_play_next_is_no_song_of_that_name_and_next_to_me_is_one() -> None:
+    assert [read(said) for said in ("play next", "play the next one", "play Next to Me")] == [
+        [("media", None, "next")],
+        [("media", None, "next")],
+        [("play", None, "Next to Me")],
+    ]
+
+
+@pytest.mark.parametrize(
+    "said", ["louder", "a bit louder please", "make it quieter", "softer", "plus fort", "un peu moins fort"]
+)
+def test_louder_needs_no_model(said: str) -> None:
+    assert [verb for verb, *_ in read(said)] == ["volume"]
 
 
 @pytest.mark.parametrize("said", ["close this", "ferme ça", "sedd hadchi", "سد هادشي", "close the video"])
