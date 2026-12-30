@@ -84,6 +84,10 @@ _GENERIC = FILLER | frozenset(
         "folder",
     ]
 )
+# How a thing stands, and never what it is called: “the program that is open” was heard as OpenAI.
+_HOW_IT_STANDS = frozenset(
+    ["open", "opened", "opens", "close", "closed", "running", "started", "ouvert", "ouverte", "me7loul", "m7loul"]
+)
 _CLOSE_ENOUGH = 84.0
 _SAME_SCORE = 4.0
 _EXACT, _ONE_WORD, _SAME_SOUND, _SAME_BONES = 100.0, 90.0, 87.0, 85.0
@@ -189,7 +193,7 @@ class Names:
                 if entries := self._whole.get(window):
                     # Exact names win over everything, the longest first.
                     add(entries, _EXACT + 5.0 * size, start, start + size)
-                if window[0] in FILLER or window[-1] in FILLER or size > 4:
+                if window[0] in FILLER or window[-1] in FILLER or size > 4 or {*window} <= _HOW_IT_STANDS:
                     continue
                 joined = "".join(window)
                 if len(joined) < 4:

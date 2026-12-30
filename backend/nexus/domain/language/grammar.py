@@ -721,6 +721,8 @@ class Grammar:
         if place and place.kind is Kind.APP:
             place, used = None, place
         said = [word.key for word in words]
+        if (place is None or place.id not in STARTS) and _is_a_game(said):
+            return _Read.why(source, "no_action")
         if (name := original(text, body[colon + 1 :])) and not self._names_something(said):
             # “Play this song on YouTube: Lm3allem”
             return _Read.goal(Verb.PLAY, source, target=place, using=used, text=name)
@@ -1336,12 +1338,34 @@ _BY_ROLE = tuple(
 )
 _PLACES = frozenset({Kind.SITE, Kind.APP})
 _VIDEO = frozenset(["video", "videos", "lvideo", "l-video", "clip", "clips"])
+# What is played without a sound. “Play a game of chess with me” was looked for among the songs.
+_GAMES = frozenset(
+    [
+        *("chess", "checkers", "solitaire", "sudoku", "minesweeper", "hangman", "cards", "poker", "trivia", "quiz"),
+        *("echecs", "dames", "cartes", "pendu", "demineur", "chtrenj", "karta"),
+    ]
+)
+_A_GAME = frozenset(["game", "games", "round", "partie", "jeu", "jeux", "lo3ba", "le3ba", "lou3ba"])
+_ONE_OF = frozenset(
+    ["a", "another", "one", "the", "this", "some", "my", "un", "une", "le", "ce", "cette", "wa7ed", "chi"]
+)
 # What is looked for when somebody only wants music.
 _WHATEVER = "music mix"
 _A_THING = frozenset(["something", "anything", "chi", "7aja", "haja"])
 _FAVOURITE = frozenset(
     ["favourite", "favorite", "favourites", "favorites", "prefere", "preferee", "preferees", "liked"]
 )
+
+
+def _is_a_game(said: Sequence[str]) -> bool:
+    """Whether something is to be played with, and not listened to. “Game of Thrones” is a name, and “a game” is none."""
+    begins = next((at for at, key in enumerate(said) if key not in _ONE_OF), len(said))
+    if begins == len(said) or {"thrones", "video", "theme", "song", "soundtrack", "trailer"} & set(said):
+        return False
+    known = said[begins] in _GAMES or (said[begins] in _A_GAME and bool(_GAMES & set(said)))
+    return known or (said[begins] in _A_GAME and (begins > 0 or begins + 1 == len(said)))
+
+
 # What is said besides the name of a website that is to be closed.
 OF_A_SITE = frozenset(["tab", "tabs", "onglet", "onglets", "window", "fenetre", "fenetra", "video", "lvideo"])
 _CLOSES = frozenset(bones(verb) for verb in ("close", "ferme", "fermer", "fermez", "sedd", "seddi", "exit", "quitte"))
