@@ -188,7 +188,7 @@ export function Overlay() {
           </motion.section>
         )}
       </AnimatePresence>
-      <div className={cx('rounded-card bg-slab shadow-float', link !== 'live' && 'pointer-events-none opacity-60')}>{isAwake(assistant) && <div className="px-2 pt-2"><VoiceLine brief={Boolean(shown)} /></div>}<CommandBar key={opened} autoFocus={!byVoice} /></div>
+      <div className={cx('rounded-bar bg-slab shadow-float', link !== 'live' && 'pointer-events-none opacity-60')}>{isAwake(assistant) && <div className="px-3 pt-2.5"><VoiceLine brief={Boolean(shown)} /></div>}<CommandBar key={opened} autoFocus={!byVoice} /></div>
     </motion.div>
   )
 }

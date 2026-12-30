@@ -17,7 +17,7 @@ import { attempt, openChat, order, useStore } from '@/state/store'
 function Marked({ text, words }: { text: string; words: string[] }) {
   if (!words.length) return text
   const pattern = new RegExp(`(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi')
-  return text.split(pattern).map((part, index) => (index % 2 ? <mark key={index} className="rounded-tag bg-cyan/20 px-0.5 text-ink">{part}</mark> : <Fragment key={index}>{part}</Fragment>))
+  return text.split(pattern).map((part, index) => (index % 2 ? <mark key={index} className="rounded-tag bg-accent/25 px-0.5 text-ink">{part}</mark> : <Fragment key={index}>{part}</Fragment>))
 }
 
 function Source({ passage, number }: { passage: Passage; number?: number }) {

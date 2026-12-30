@@ -10,22 +10,26 @@
   --font-sans: 'Archivo Variable', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Martian Mono Variable', 'Cascadia Mono', Consolas, monospace;
 
-  /* Four surfaces from the window to what floats over it, two lines, three inks. */
+  /* The night the core stands in: four surfaces from the window to what floats over it, two lines, three inks. */
   --color-*: initial;
-  --color-void: #07090b;
-  --color-graphite: #0d1114;
-  --color-slab: #12181c;
-  --color-raised: #182025;
-  --color-line: #232d34;
-  --color-line-strong: #35434c;
-  --color-ink: #e6eef2;
-  --color-soft: #a3b3bd;
-  --color-faint: #8496a1;
-  /* One accent: what is live, chosen, or the thing to press. */
+  --color-void: #05060d;
+  --color-graphite: #0a0c17;
+  --color-slab: #0f1221;
+  --color-raised: #181c30;
+  --color-line: #232942;
+  --color-line-strong: #3b4369;
+  --color-ink: #eceefb;
+  --color-soft: #abb2d2;
+  --color-faint: #8a92b8;
+  /* The light of its heart: what is chosen, and the thing to press. */
+  --color-accent: #b9b3ff;
+  --color-accent-bright: #d5d1ff;
+  /* What is alive at this moment: it listens, runs, is connected. The core shows a step that runs in the same colour. */
   --color-cyan: #41e4f4;
-  --color-cyan-bright: #7cf0fb;
+  /* The time, and what stands at it. The core has gold for what the user asked to keep, and this is its dull brother. */
+  --color-brass: #dfb984;
   /* Status, and the second line of a chart. Never decoration. */
-  --color-blue: #5b9dff;
+  --color-blue: #7d95ff;
   --color-amber: #ffb84d;
   --color-amber-bright: #ffcb7d;
   --color-red: #ff7a6b;
@@ -60,6 +64,8 @@
   --radius-inset: 0.625rem;
   --radius-row: 0.75rem;
   --radius-card: 1rem;
+  /* The line to write on, whose ends are round: half its height. */
+  --radius-bar: 1.625rem;
 
   /* One shadow, for what floats over the window, and one edge for the chosen part of a control. */
   --shadow-*: initial;
@@ -67,7 +73,7 @@
   --shadow-edge: inset 0 0 0 1px var(--color-line-strong);
 
   /* The parts of the window that have one width everywhere, and the two lengths a line of text may have. */
-  --spacing-rail: 5.75rem;
+  --spacing-rail: 4rem;
   --spacing-panel: 22.5rem;
   --spacing-edge: 1.5rem;
   --container-read: 66ch;
@@ -104,9 +110,9 @@
   button, a, summary, [role='tab'] { cursor: pointer; }
   button:disabled { cursor: default; }
   /* The ring follows the corners of what it surrounds. */
-  :focus-visible { outline: 2px solid var(--color-cyan); outline-offset: 2px; }
-  input, textarea, select { caret-color: var(--color-cyan); }
-  ::selection { background: rgb(65 228 244 / 0.28); }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  input, textarea, select { caret-color: var(--color-accent); }
+  ::selection { background: rgb(185 179 255 / 0.3); }
 }
 
 /* Headings: the width axis of Archivo, opened. */
@@ -115,18 +121,20 @@
 @utility num { font-family: var(--font-mono); font-size: max(0.84em, 0.75rem); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 /* A measurement that is the point of its block. */
 @utility figure { font-family: var(--font-mono); font-size: 1.625rem; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.04em; }
-/* What lies over the moving core: the scene stays visible, the text stays readable. */
+/* What lies over the moving core. It blurs nothing: a blur over a picture that moves is worked out again for every
+   picture, which costs a graphics card more than the core itself. */
 @utility glass {
-  background: rgb(13 17 20 / 0.72);
+  background: rgb(10 12 23 / 0.9);
   border: 1px solid var(--color-line);
-  backdrop-filter: blur(18px) saturate(1.2);
 }
+/* What NEXUS says, and what it hears: light and wide, like a title in a film. */
+@utility speech { font-stretch: 114%; font-weight: 340; letter-spacing: -0.012em; }
 /* Words that stand on the core itself. */
-@utility over-core { text-shadow: 0 1px 18px var(--color-void); }
+@utility over-core { text-shadow: 0 0 3px var(--color-void), 0 0 14px rgb(5 6 13 / 0.8); }
 /* The one of several that is chosen. */
-@utility chosen { border-color: rgb(65 228 244 / 0.6); background: rgb(65 228 244 / 0.07); }
+@utility chosen { border-color: rgb(185 179 255 / 0.55); background: rgb(185 179 255 / 0.08); }
 /* The ring NEXUS draws around what it is about to use in another application. Its dark edges keep it visible on any window. */
-@utility mark-ring { border: 3px solid var(--color-cyan); box-shadow: 0 0 0 2px rgb(7 9 11 / 0.6), inset 0 0 0 2px rgb(7 9 11 / 0.35); }
+@utility mark-ring { border: 3px solid var(--color-cyan); box-shadow: 0 0 0 2px rgb(5 6 13 / 0.6), inset 0 0 0 2px rgb(5 6 13 / 0.35); }
 /* Something that can be pressed answers: it changes colour under the pointer and gives a little under the finger. */
 @utility press {
   transition: color var(--quick) var(--ease-settle), background-color var(--quick) var(--ease-settle), border-color var(--quick) var(--ease-settle), opacity var(--quick) var(--ease-settle), transform var(--quick) var(--ease-settle);

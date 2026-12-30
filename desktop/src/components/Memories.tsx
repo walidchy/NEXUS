@@ -24,11 +24,11 @@ function Item({ memory, onChange }: { memory: Remembered; onChange: () => void }
   }
   return (
     <motion.li layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: -12 }} transition={QUICK} className="group flex items-start gap-3.5 border-t border-line py-3.5 first:border-0">
-      <span className={cx('mt-2 size-2 shrink-0 rounded-full', memory.pinned ? 'bg-cyan' : 'bg-line-strong')} aria-hidden />
+      <span className={cx('mt-2 size-2 shrink-0 rounded-full', memory.pinned ? 'bg-brass' : 'bg-line-strong')} aria-hidden />
       {text === null ? (
         <div className="min-w-0 flex-1">
           <p className="selectable text-body">{memory.content}</p>
-          <p className="mt-1 text-note text-soft">{when(memory.created_at)}{memory.pinned && <span className="text-cyan">, always kept</span>}</p>
+          <p className="mt-1 text-note text-soft">{when(memory.created_at)}{memory.pinned && <span className="text-brass">, always kept</span>}</p>
         </div>
       ) : (
         <form className="flex flex-1 gap-2" onSubmit={(event: SubmitEvent) => { event.preventDefault(); void edit({ content: text }) }}>

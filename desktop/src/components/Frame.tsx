@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  Bell, Command, Copy, FolderGit2, History, MessagesSquare, Minus, PanelLeftClose, PanelLeftOpen, Settings2, Smartphone, X,
+  Bell, Command, Copy, FolderGit2, History, Maximize2, MessagesSquare, Minus, PanelLeftClose, PanelLeftOpen, Settings2, Smartphone, X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { api, inTauri } from '@/lib/api'
@@ -8,7 +8,7 @@ import { when } from '@/lib/format'
 import { MOVE, QUICK } from '@/lib/motion'
 import { shell } from '@/lib/shell'
 import type { Mind } from '@/lib/types'
-import { attempt, dismiss, open, type Screen, showBar, useStore } from '@/state/store'
+import { attempt, dismiss, enterImmersive, open, type Screen, showBar, useStore } from '@/state/store'
 import { Glyph } from './Glyph'
 import { cx, IconButton } from './ui'
 import { MicBadge } from './Voice'
@@ -24,11 +24,12 @@ const PLACES: { screen: Screen; label: string; icon: typeof Command }[] = [
 /** The screens that are reached from another one, which stays marked while they are open. */
 const INSIDE: Partial<Record<Screen, Screen>> = { machine: 'center' }
 
+/** The places, as signs at the side. Their names come out beside them for whoever points at them or goes there by keyboard. */
 export function Rail() {
   const shown = useStore((state) => state.screen)
   const screen = INSIDE[shown] ?? shown
   return (
-    <nav aria-label="Screens" className="quiet-scroll flex w-rail shrink-0 flex-col gap-0.5 border-r border-line bg-graphite px-2 py-2 max-md:w-14">
+    <nav aria-label="Screens" className="relative z-30 flex w-rail shrink-0 flex-col gap-1.5 px-2.5 pt-1.5 pb-4">
       {PLACES.map(({ screen: place, label, icon: Icon }) => {
         const here = place === screen
         return (
@@ -37,15 +38,11 @@ export function Rail() {
             type="button"
             aria-current={here ? 'page' : undefined}
             onClick={() => open(place)}
-            title={label}
-            className={cx(
-              'press relative flex h-13.5 shrink-0 flex-col items-center justify-center gap-1 rounded-row text-micro last:mt-auto',
-              here ? 'font-medium text-ink' : 'text-soft hover:bg-raised/50 hover:text-ink',
-            )}
+            className={cx('group/place press relative grid size-11 shrink-0 place-items-center rounded-row last:mt-auto', here ? 'text-ink' : 'text-faint hover:text-ink')}
           >
             {here && <motion.span layoutId="here" className="absolute inset-0 rounded-row bg-raised" transition={MOVE} />}
-            <Icon size={20} strokeWidth={1.7} className={cx('relative', here && 'text-cyan')} aria-hidden />
-            <span className="relative max-md:sr-only">{label}</span>
+            <Icon size={20} strokeWidth={1.6} className={cx('relative', here && 'text-accent')} aria-hidden />
+            <span className="pointer-events-none absolute left-full ml-2 origin-left scale-95 rounded-control border border-line-strong bg-slab px-2.5 py-1 text-note whitespace-nowrap text-ink opacity-0 shadow-float transition-[opacity,scale] group-focus-visible/place:scale-100 group-focus-visible/place:opacity-100 group-hover/place:scale-100 group-hover/place:opacity-100">{label}</span>
           </button>
         )
       })}
@@ -71,7 +68,7 @@ function Notices() {
   return (
     <div className="relative" data-tauri-drag-region="false">
       <IconButton icon={Bell} size={16} label={unread ? `${unread} new notifications` : 'Notifications'} aria-expanded={shown} onClick={toggle} />
-      {unread > 0 && <span className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full border border-graphite bg-amber" aria-hidden />}
+      {unread > 0 && <span className="pointer-events-none absolute top-1.5 right-1.5 size-2 rounded-full border border-void bg-amber" aria-hidden />}
       <AnimatePresence>
         {shown && (
           <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={QUICK} className="absolute top-10 right-0 z-50 max-h-[70vh] w-88 origin-top-right overflow-auto rounded-card border border-line-strong bg-slab p-1.5 shadow-float">
@@ -104,12 +101,12 @@ function thinks(mind: Mind | null): string {
 /** The bar on top. With the side bar closed nothing of it is seen until somebody points at it or comes there by keyboard,
  * except what the user has to know: that the screen is being looked at, and that a phone is watching. */
 export function TitleBar() {
-  const { machine, mind, watching, settings, phone, bar, link, firstRun } = useStore((state) => state)
+  const { machine, mind, watching, settings, phone, bar, link, firstRun, screen } = useStore((state) => state)
   const phones = phone?.phones.filter((row) => row.connected) ?? []
   const bare = !bar && link === 'live' && !firstRun
   const quiet = cx('flex items-center gap-1', bare && 'opacity-0 transition-opacity group-focus-within/top:opacity-100 group-hover/top:opacity-100 [@media(hover:none)]:opacity-100')
   return (
-    <header data-tauri-drag-region className={cx('group/top z-40 flex h-11 shrink-0 items-center justify-between border-b pr-1.5 pl-2', bare ? 'border-transparent' : 'border-line bg-graphite')}>
+    <header data-tauri-drag-region className="group/top relative z-40 flex h-11 shrink-0 items-center justify-between pr-1.5 pl-3">
       <div className={quiet}>
         {link === 'live' && !firstRun && (
           <IconButton icon={bar ? PanelLeftClose : PanelLeftOpen} label={`${bar ? 'Close' : 'Open'} the side bar (Ctrl B)`} aria-expanded={bar} onClick={() => showBar(!bar)} />
@@ -137,6 +134,7 @@ export function TitleBar() {
           </button>
           <MicBadge />
           <Notices />
+          {screen === 'center' && link === 'live' && !firstRun && <IconButton icon={Maximize2} size={15} label="Full screen (F11)" onClick={() => enterImmersive(true)} />}
           {inTauri && (
             <>
               <IconButton icon={Minus} size={16} label="Minimise" onClick={() => void shell.minimise()} />
@@ -166,7 +164,7 @@ export function Toasts() {
             className={cx('pointer-events-auto flex max-w-[min(92vw,560px)] items-center gap-3 rounded-row border bg-slab py-2 pr-2 pl-4 text-body shadow-float', toast.tone === 'bad' ? 'border-red/45' : 'border-line-strong')}
           >
             <span>{toast.text}</span>
-            {toast.undo && <button type="button" className="font-medium text-cyan" onClick={() => { toast.undo?.(); dismiss(toast.id) }}>Undo</button>}
+            {toast.undo && <button type="button" className="font-medium text-accent" onClick={() => { toast.undo?.(); dismiss(toast.id) }}>Undo</button>}
             <IconButton icon={X} size={14} label="Dismiss" className="size-7" onClick={() => dismiss(toast.id)} />
           </motion.div>
         ))}
