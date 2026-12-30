@@ -21,13 +21,7 @@ export const shell = {
   async openMain(): Promise<void> {
     if (inTauri) await (await import('@tauri-apps/api/core')).invoke('open_main')
   },
-  /** Shows, on the screen itself, what NEXUS is about to use: its pointer goes there, unless movement is unwanted. */
-  async ring({ left, top, width, height }: { left: number; top: number; width: number; height: number }): Promise<void> {
-    if (!inTauri) return
-    const glide = document.documentElement.dataset['motion'] !== 'reduced'
-    await (await import('@tauri-apps/api/core')).invoke('show_ring', { left, top, width, height, glide })
-  },
-  /** For the page that draws it: what is to be drawn now, and each time that changes. */
+  /** For the page that draws the pointer of NEXUS: what is to be drawn now, and each time that changes. */
   async onAim(act: (aim: Aim) => void): Promise<() => void> {
     if (!inTauri) return () => undefined
     const stop = await (await import('@tauri-apps/api/event')).listen<Aim>('aim', ({ payload }) => act(payload))

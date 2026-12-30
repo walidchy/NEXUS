@@ -168,8 +168,9 @@ with full access. While it is off, no model hears of these tools.
   sends, installs, pays, signs in or changes a protection, by the name on it; a yes to a question like “replace the
   file?”; Enter in a chat; every line and every press in a terminal or in a window of security; a file that is a
   program, in the Explorer or among the downloads of a browser; and a key that ends something, like Alt+F4.
-- Once a task holds the user's own files, mail or clipboard, or what another program showed, everything that it puts into
-  a window is asked for first. A window may be a page, and what is written there may be sent on.
+- Once a task holds the user's own files, mail or clipboard, or what another program showed, every word that it puts into
+  a window is asked for first, typed or pasted. A window may be a page, and what is written there may be sent on. What the
+  window itself showed may go into that window again. A press carries nothing, and is asked only for the reasons above.
 - One change at a time. NEXUS looks at the window right before it and after it, and says only what it saw then. A field
   that does not show the text, or a file that is not on the disk, is a failure. When a program refuses, asks something
   first, or shows no change at all, the model is told so, and that it has to say so.

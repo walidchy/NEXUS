@@ -329,7 +329,7 @@ def build(
         network,
         tray=shell.phone,
     )
-    runner.phone_may, box.phones = phone.may, phone
+    runner.phone_may, box.phones, box.shell = phone.may, phone, shell
     return Nexus(
         paths,
         database,

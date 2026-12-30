@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from nexus.infrastructure.database.repositories import Projects
     from nexus.infrastructure.hands import Hands
     from nexus.infrastructure.hosts import Application, Host
+    from nexus.infrastructure.shell import Shell
     from nexus.infrastructure.supervisor import Supervisor
     from nexus.infrastructure.vision import Vision
     from nexus.infrastructure.web import Web
@@ -103,6 +104,8 @@ class Toolbox:
     data_folder: Any = None
     # The phones that are paired, once they can be reached: see `tools/phone.py`.
     phones: "Phones | None" = None
+    # What draws on the screen where the hands are about to be. Nothing, in a terminal.
+    shell: "Shell | None" = None
     _places: "tuple[Any, Places] | None" = field(default=None, repr=False)
 
     @property

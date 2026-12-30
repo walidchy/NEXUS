@@ -14,6 +14,7 @@ from nexus.domain.language.text import fold
 from nexus.domain.language.today import named_day
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
+from nexus.infrastructure.vision import VisionError
 from nexus.security.policy import Scope
 from nexus.security.redaction import holds_secret
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
@@ -300,7 +301,10 @@ class ExplainError(Tool[ErrorParams]):
             text = next((found for run in runs if (found := find_error("\n".join(run.log)))), None)
             where = "the output of your programs"
         else:
-            reading = await box.vision.read()
+            try:
+                reading = await box.vision.read()
+            except VisionError as error:
+                raise ToolError(str(error)) from error
             text, where = find_error(reading.text), reading.window or "your screen"
         if text is None:
             raise ToolError(f"No error message is visible in {where}.")

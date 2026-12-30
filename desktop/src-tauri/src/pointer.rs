@@ -13,9 +13,14 @@ use std::{
 };
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, LogicalSize, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewWindow,
+};
 
-use crate::surfaces::{appear, floating, vanish};
+use crate::{
+    service::Place,
+    surfaces::{appear, floating, vanish},
+};
 
 const RING: &str = "ring";
 /// Space around the thing, in points of the screen, so that the ring does not cover it.
@@ -28,6 +33,8 @@ const PICTURE: Duration = Duration::from_millis(13);
 /// It stays there for so long, and the next one sets out from that place for so much longer.
 const STAYS: Duration = Duration::from_millis(1400);
 const REMEMBERED: Duration = Duration::from_secs(30);
+/// The window is kept for so long after its last use.
+const KEPT: Duration = Duration::from_secs(120);
 
 /// What the page draws, in points of the screen, counted from the corner of its window.
 #[derive(Clone, Copy, Serialize)]
@@ -55,24 +62,51 @@ pub fn aim() -> Option<Aim> {
     last.as_ref().map(|last| last.aim)
 }
 
-/// Shows what NEXUS is about to use. Clicks go through it, and the program below keeps the keyboard.
-pub fn show(
-    app: &AppHandle,
-    left: i32,
-    top: i32,
-    width: i32,
-    height: i32,
-    glide: bool,
-) -> tauri::Result<()> {
+/// Its window is made ahead, while a model still looks where to press: a page takes a moment to come up.
+pub fn prepare(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        if app.get_webview_window(RING).is_none() {
+            let mine = NUMBERS.fetch_add(1, Ordering::Relaxed) + 1;
+            told(window(&app).map(|window| rest(&window, mine)));
+        }
+    });
+}
+
+/// Shows what NEXUS is about to use. It works on a thread of its own, like everything that makes a window.
+pub fn point(app: &AppHandle, place: Place) {
+    let app = app.clone();
+    thread::spawn(move || told(show(&app, place)));
+}
+
+fn told(end: tauri::Result<()>) {
+    if let Err(error) = end {
+        eprintln!("The pointer could not be shown: {error}");
+    }
+}
+
+/// Clicks go through it, and the program below keeps the keyboard.
+fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    static MAKING: Mutex<()> = Mutex::new(());
+    let _one = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
     let window = floating(app, RING, "index.html?ring")?;
     window.set_ignore_cursor_events(true)?;
     window.set_focusable(false)?;
-    let middle = PhysicalPosition::new(left + width / 2, top + height / 2);
+    Ok(window)
+}
+
+fn show(app: &AppHandle, place: Place) -> tauri::Result<()> {
+    let window = window(app)?;
+    let Place { width, height, .. } = place;
+    let middle = PhysicalPosition::new(place.left + width / 2, place.top + height / 2);
+    let mine = NUMBERS.fetch_add(1, Ordering::Relaxed) + 1;
     let from = {
         let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
         let from = last
             .as_ref()
-            .filter(|last| glide && last.came.elapsed() < REMEMBERED && last.middle != middle)
+            .filter(|last| {
+                place.glides && last.came.elapsed() < REMEMBERED && last.middle != middle
+            })
             .map(|last| last.middle);
         let aim = Aim {
             width: width + 2 * MARGIN,
@@ -80,7 +114,7 @@ pub fn show(
             x: MARGIN + width / 2,
             y: MARGIN + height / 2,
             glides: from.is_some(),
-            number: NUMBERS.fetch_add(1, Ordering::Relaxed) + 1,
+            number: mine,
         };
         *last = Some(Last {
             aim,
@@ -90,7 +124,6 @@ pub fn show(
         window.emit("aim", aim)?;
         from
     };
-    let mine = NUMBERS.load(Ordering::Relaxed);
     let room: i32 = LogicalSize::new(POINTER, POINTER)
         .to_physical(window.scale_factor()?)
         .width;
@@ -107,17 +140,24 @@ pub fn show(
     });
     window.set_position(start)?;
     appear(&window)?;
-    thread::spawn(move || {
-        if start != corner {
-            go(&window, start, corner, mine);
-        }
-        thread::sleep(STAYS);
-        // A newer one keeps the window for itself.
-        if NUMBERS.load(Ordering::Relaxed) == mine {
-            let _ = vanish(&window);
-        }
-    });
+    if start != corner {
+        go(&window, start, corner, mine);
+    }
+    thread::sleep(STAYS);
+    // A newer one keeps the window for itself.
+    if NUMBERS.load(Ordering::Relaxed) == mine {
+        vanish(&window)?;
+        rest(&window, mine);
+    }
     Ok(())
+}
+
+/// A page takes memory while it waits. It is given back when nothing was used for a while.
+fn rest(window: &WebviewWindow, mine: u64) {
+    thread::sleep(KEPT);
+    if NUMBERS.load(Ordering::Relaxed) == mine {
+        let _ = window.destroy();
+    }
 }
 
 fn go(window: &WebviewWindow, from: PhysicalPosition<i32>, to: PhysicalPosition<i32>, mine: u64) {

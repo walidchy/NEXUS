@@ -85,17 +85,9 @@ async def do[T](box: Toolbox, work: Callable[[], T]) -> T:
 
 
 def mark(box: Toolbox, control: Control) -> None:
-    """The overlay draws a ring around what is about to be used."""
-    box.bus.publish(
-        "desktop.target",
-        {
-            "label": control.name,
-            "left": control.left,
-            "top": control.top,
-            "width": control.width,
-            "height": control.height,
-        },
-    )
+    """The pointer of NEXUS goes to what is about to be used, and a ring comes around it."""
+    if box.shell:
+        box.shell.point(control.left, control.top, control.width, control.height, box.hands.animates())
 
 
 class WindowParams(Params):

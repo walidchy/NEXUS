@@ -189,7 +189,7 @@ stateDiagram-v2
 
 **One answer is one look.** A model may ask for several steps in one answer. All of them were thought out for the window as it was shown before that answer, so a number or a point means that window (`Work.pictured`, `ROUND`), and when one step fails, those after it are not carried out. Older pictures stay in the conversation until there are eighteen of them, because the service has bound its thoughts to them and reads them again for a tenth of the price. Then all but the last three go at once.
 
-**The pointer is a picture.** It glides to what is about to be used, so that somebody who looks on can follow, and the mouse stays where the user has it (`desktop/src-tauri/src/pointer.rs`). The service acts 350 ms after it has said where, and does not wait for the drawing.
+**The pointer is a picture.** It glides to what is about to be used, so that somebody who looks on can follow, and the mouse stays where the user has it (`desktop/src-tauri/src/pointer.rs`). The service tells the shell where, and not a page, because every window of NEXUS may be closed at that time. It acts 350 ms later, and does not wait for the drawing.
 
 **A model reads a window as a short list.** A dialog of Windows has fifty controls, and the model on a laptop holds eight thousand tokens. So `tools/window` gives it what the window says and at most thirty lines with numbers, and after each step a sentence in NEXUS's own words about what can come next. That sentence is what brings a small model to the end of a task. It is a suggestion: each step it leads to is planned, decided, checked and logged like any other.
 

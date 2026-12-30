@@ -8,8 +8,7 @@ import pytest
 from nexus.application.bus import Bus
 from nexus.bootstrap import Nexus
 from nexus.infrastructure.hands import Drawn
-from nexus.infrastructure.vision import Line, RapidReader, ScreenCamera, Vision, _label
-from nexus.tools.base import ToolError
+from nexus.infrastructure.vision import Line, RapidReader, ScreenCamera, Vision, VisionError, _label
 from tests.fakes import FakeHands
 
 LINES = ("npm run dev", "Error: connect ECONNREFUSED 127.0.0.1:5432", "Impossible de se connecter à la base de données")
@@ -32,7 +31,7 @@ class FixedReader:
 async def test_nothing_is_captured_while_it_is_off(nexus: Nexus) -> None:
     camera = StillCamera()
     vision = Vision(nexus.settings, Bus(), camera, FixedReader())
-    with pytest.raises(ToolError, match="off"):
+    with pytest.raises(VisionError, match="off"):
         await vision.read()
     assert camera.taken == 0
 

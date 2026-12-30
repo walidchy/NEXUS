@@ -45,6 +45,16 @@ class Shell:
     def configure(self, shortcut: str, stop_shortcut: str, start_with_system: bool) -> None:
         self._tell(do="configure", shortcut=shortcut, stop_shortcut=stop_shortcut, start_with_system=start_with_system)
 
+    def point_soon(self) -> None:
+        """A model looks at a window, and will use something in it in a moment. The pointer has a small window of its own, and
+        that takes a second to be made."""
+        self._tell(do="point_soon")
+
+    def point(self, left: int, top: int, width: int, height: int, glides: bool = True) -> None:
+        """What is about to be used, in points of the screen. The pointer of NEXUS goes there, also while every window of
+        NEXUS is closed."""
+        self._tell(do="point", left=left, top=top, width=width, height=height, glides=glides)
+
     def install(self, path: str, sha256: str) -> None:
         """An update the user has just confirmed. The window compares the digest once more and starts it."""
         self._tell(do="install", path=path, sha256=sha256)

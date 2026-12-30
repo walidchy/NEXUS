@@ -99,7 +99,8 @@ class Parakeet:
         # With nothing to expect, its own names are not expected either: “next song” was read as one of them.
         hoped = [self._NAMES, *self._in_pieces(expected)] if expected else []
         text, sure = self._read(samples, "/".join(hoped))
-        return text if sure >= self._sure - self._NEARLY else None
+        # A breath that is read as “Okay.” must not become a yes by the second reading either.
+        return text if sure >= self._sure - self._NEARLY and not _NOISE.match(text) else None
 
     def _in_pieces(self, expected: Sequence[str]) -> list[str]:
         """The names as this network writes them, at the beginning of a sentence and inside it."""

@@ -178,6 +178,10 @@ class Hands(ABC):
     def pointer(self) -> tuple[int, int]:
         """Where the mouse is. If the user moves it, NEXUS lets go."""
 
+    def animates(self) -> bool:
+        """Whether things may move on this screen, or have to hold still: what the user chose for every program."""
+        return True
+
     def folder(self, name: str, home: Path) -> Path | None:
         """Where the system has the `Desktop` of the user whose folder this is, when it knows better than the name. With
         OneDrive, the desktop on the screen is another folder than the one in the folder of the user."""

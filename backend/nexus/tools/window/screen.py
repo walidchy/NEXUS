@@ -8,9 +8,10 @@ from nexus.application.say import say
 from nexus.domain.language.text import brief
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Risk
+from nexus.infrastructure.vision import VisionError
 from nexus.security.policy import Scope
 from nexus.security.redaction import redact
-from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox
+from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 from nexus.tools.window import limits
 from nexus.tools.window.steps import by_sight
 
@@ -40,7 +41,10 @@ class ScreenRead(Tool[NoParams]):
         return Scope(key="screen", label="Your screen", forbidden=off or limits.of_the_front(box))
 
     async def run(self, params: NoParams, box: Toolbox) -> Outcome:
-        reading = await box.vision.read()
+        try:
+            reading = await box.vision.read()
+        except VisionError as error:
+            raise ToolError(str(error)) from error
         window, text = reading.window or "the screen", str(redact(reading.text))
         values = {"window": brief(window, 80), "text": brief(" ".join(text.split()), 240)}
         return Outcome(

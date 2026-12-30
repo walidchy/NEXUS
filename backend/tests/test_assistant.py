@@ -2506,6 +2506,48 @@ async def test_a_pause_does_not_end_a_sentence(room: Room, slow: Any) -> None:
 
 
 @pytest.mark.parametrize(
+    ("first", "whole", "rest", "is_asked"),
+    [
+        # The hearing gave up after the pause, in one of twenty sentences.
+        ("open Chrome and", "open Chrome and", "open Notepad", "open Chrome and open Notepad"),
+        ("tell me about", "tell me", "the history of Rabat", "tell me the history of Rabat"),
+        ("open", "", "open Notepad", "open Notepad"),
+        # What it had written of it already is not written twice.
+        ("tell me about the history", "about the history of Rabat", "history of Rabat", "about the history of Rabat"),
+    ],
+)
+async def test_what_comes_after_a_pause_is_heard(
+    room: Room, slow: Any, first: str, whole: str, rest: str, is_asked: str
+) -> None:
+    slow.script = ["Here it is."]
+    await says(room, first, 0.1, 1.0)
+    room.engine.next += [whole, rest]
+    room.engine.endings.append(0.95)
+    await room.hear(*[SPEECH] * 10)
+    await room.quiet(1.0)
+    await room.settle()
+    await room.answered()
+    assert asked(room) == [is_asked] and room.engine.next == []
+
+
+async def test_what_is_said_right_after_its_own_words_is_no_echo(room: Room) -> None:
+    """NEXUS stopped for its own “in the cart”, and somebody asked what is on the screen. All of it was taken for its own words,
+    and it went on talking. Found on Windows, with a loudspeaker that plays into the microphone."""
+    await speaking(room)
+    room.assistant._voiced.append((room.clock.now, in_figures("It is in the cart.")))
+    room.engine.may_end.clear()  # nobody waits until the first part has been read
+    await room.hear(*[SPEECH] * 6, 0)
+    await room.hear(*[SPEECH] * 6, 0)
+    room.engine.next += ["in the cart.", "how much RAM is free?"]
+    room.loudspeaker.takes = 0.0
+    room.engine.may_end.set()
+    await room.settle()
+    await room.quiet(1.0)
+    await room.answered()
+    assert asked(room)[-1] == "how much RAM is free?"
+
+
+@pytest.mark.parametrize(
     ("text", "ending", "taken"),
     [
         ("open Chrome", 0.95, 0.9),  # a whole order in a voice that comes to its end
