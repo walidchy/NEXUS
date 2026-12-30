@@ -352,7 +352,8 @@ class Agent:
         # What was read for the last requests stands beside this one as it was read. It counts like something read now.
         beside_it = [turn["content"] for turn in task.history if turn["role"] == "user"]
         outside = any(_QUOTE in said for said in beside_it)
-        private = any(OWN in said for said in beside_it)
+        # Whether the user's own data is there from another place than the window the task works in.
+        private = elsewhere = any(OWN in said for said in beside_it)
         told.outside = earlier or outside
         rounds, seconds = (
             (MAX_ROUNDS, MAX_SECONDS) if task.model.needs_help else (MAX_ROUNDS_STRONG, MAX_SECONDS_STRONG)
@@ -418,7 +419,12 @@ class Agent:
                 elif unfit := await self._cannot_go(task, call):
                     result = f"NOT RUN: {unfit}"
                 else:
-                    held = (("outside", outside), ("private", private), ("earlier", earlier))
+                    held = (
+                        ("outside", outside),
+                        ("private", private),
+                        ("earlier", earlier),
+                        ("elsewhere", elsewhere),
+                    )
                     read = frozenset(name for name, is_held in held if is_held)
                     step, result = await self._use(plan, call, read)
                     if step is not None and step.state is StepState.FAILED:
@@ -429,9 +435,11 @@ class Agent:
                         changes += 1
                         failed.clear()
                     if step is not None and step.state in SATISFIED:
-                        brought = set(self._registry.get(step.tool).brings)
+                        used = self._registry.get(step.tool)
+                        brought = set(used.brings)
                         if step.data.get("foreign"):
                             brought.add("outside")
+                        elsewhere = elsewhere or ("private" in brought and not used.window) or "second" in step.data
                         private, outside = private or "private" in brought, outside or "outside" in brought
                         told.outside = told.outside or outside
                         if step.tool == "files.read":

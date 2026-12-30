@@ -50,6 +50,8 @@ class Work:
     refused: bool = False
     # What can come next, in NEXUS's own words. See `ahead.py`.
     next: str = ""
+    # The user gave full access: any key of the keyboard may be pressed here, and not only the common ones.
+    free: bool = False
 
     @classmethod
     def begin(cls, name: str, box: Toolbox) -> "Work":
@@ -62,7 +64,7 @@ class Work:
             try:
                 home = _find(name, box, until)
                 around = {window.id for window in box.hands.windows() if window.app == home.app}
-                work = cls(home, frozenset(around - {home.id}))
+                work = cls(home, frozenset(around - {home.id}), free=limits.full(box))
                 work._settle(box)
             except HandsError as error:
                 if time.monotonic() >= until:

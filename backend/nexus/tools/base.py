@@ -126,6 +126,10 @@ class Tool[P: Params](ABC):
     free: ClassVar[bool] = False
     # It reaches out of this computer.
     sends: ClassVar[bool] = False
+    # It works in the window of a program: looks at it, writes into it, presses in it. A window is made of text that
+    # anybody may have written, and whoever works in one has read it. That alone does not make these wait: what cannot
+    # be taken back in a window is rated as such, and asked for.
+    window: ClassVar[bool] = False
     # What it does outlasts the task without being rated as a change: something remembered, a reminder.
     lasting: ClassVar[bool] = False
     # What came of it is said in its own words, whatever a small model makes of them. Of a page that was filled in one said

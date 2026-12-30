@@ -97,6 +97,18 @@ SHORTCUTS = frozenset(
     }
 )
 
+# With full access, any key of the keyboard with Ctrl, Alt and Shift: a program has its own keys, and whoever works in it
+# like its user needs them. The Windows key stays out: it belongs to the desktop, not to a program.
+# A letter or a number alone is something to write, or the number of a button in the list.
+_NAMED_KEY = (
+    r"(?:f(?:[1-9]|1[0-2])|enter|esc|tab|space|backspace|delete|up|down|left|right|home|end|pageup|pagedown|plus|minus)"
+)
+ANY_KEYS = re.compile(rf"(?:(?:ctrl|alt|shift)\+){{1,3}}(?:[a-z0-9]|{_NAMED_KEY})|{_NAMED_KEY}")
+# These end something: a program, a tab with what was written in it, a file for good.
+ENDS_SOMETHING = frozenset(
+    {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+q", "shift+delete", "ctrl+shift+delete", "ctrl+f4"}
+)
+
 # Orders that name no key, for the one that every browser and the file manager know.
 _PAGE = r"(?:(?: to)? (?:the |this )?(?:previous |last )?page| one page)"
 _NAMELESS = tuple(
