@@ -281,7 +281,7 @@ class SystemLoudspeaker:
         self._pieces: list[_Piece] = []
         self._out = self._told = self._still = 0
         # How often the sound card had to wait for its next piece. Each time, what was heard is not what was sent.
-        self.late = 0
+        self.waits = 0
         _LINES.add(self)
 
     def play(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
@@ -317,7 +317,7 @@ class SystemLoudspeaker:
             out[:] = 0
             over: list[_Piece] = []
             if status:
-                self.late += 1
+                self.waits += 1
             with self._lock:
                 now = free = self._out
                 self._out += frames

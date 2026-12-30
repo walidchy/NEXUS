@@ -830,6 +830,18 @@ async def test_a_word_that_ends_something_ends_the_answer(room: Room, word: str)
     assert len(room.engine.spoken) == spoken and room.mode is Mode.LISTENING
 
 
+async def test_the_first_word_of_its_own_sentence_does_not_send_it_to_rest(room: Room) -> None:
+    """With real models in a room, “Nothing was running.” came back as “Nothing.”, and it went to rest in the middle."""
+    await speaking(room)
+    room.assistant._voiced.append((room.clock.now, in_figures("Nothing was running.")))
+    await over_it(room, "Nothing.")
+    assert room.mode is Mode.SPEAKING, "these were its own words"
+    # Said by a person, the same word is not what any sentence of NEXUS begins with a while later.
+    room.assistant._voiced.clear()
+    await over_it(room, "Nothing.")
+    assert room.mode is Mode.SLEEPING
+
+
 async def test_safi_over_its_voice_ends_the_conversation(room: Room) -> None:
     await speaking(room)
     await over_it(room, "صافي")
