@@ -260,11 +260,20 @@ async def answering(room: Room) -> None:
     sounds = len(room.loudspeaker.began)
     room.say("What is consuming my RAM?")
     await room.until("answering aloud", lambda: room.view.mode is Mode.SPEAKING and "Memory is" in room.view.said, 20)
-    # An answer begins with a few words. What is said over it comes in the longer piece after them.
+    # An answer begins with a few words, and a sentence comes in pieces, each right behind the one before. What is said
+    # over it comes while some seconds of it are still to be heard.
     began = room.loudspeaker.began
-    await room.until("saying more than its first words", lambda: len(began) > sounds and began[-1][1] > 2.6, 8)
+    await room.until("saying more than its first words", lambda: _over_at(began[sounds:]) - time.monotonic() > 2.6, 8)
     await asyncio.sleep(1.0)
-    assert sum(began[-1]) - time.monotonic() > 1.5, "it has to happen in the middle of a sentence"
+    assert _over_at(began[sounds:]) - time.monotonic() > 1.5, "it has to happen in the middle of a sentence"
+
+
+def _over_at(began: list[tuple[float, float]]) -> float:
+    """When the last of these sounds will be out, each one waiting for the one before it."""
+    over = 0.0
+    for at, seconds in began:
+        over = max(over, at) + seconds
+    return over
 
 
 @pytest.mark.parametrize("echo", [0.5, 0.0], ids=["loud", "headphones"])
@@ -294,11 +303,13 @@ async def test_whoever_speaks_stops_it_and_it_goes_on_if_that_was_for_nobody(
     await in_the_middle_of_an_answer(room)
 
     # Somebody says something to somebody else. It stops at once, and goes on when it has read what that was.
-    stops, sounds, said = room.loudspeaker.stopped, len(room.loudspeaker.began), room.view.said
+    stops, said = room.loudspeaker.stopped, room.view.said
     room.say("I told her we would come on Sunday.")
     begins = time.monotonic() + 0.1
     await room.until("stopping for a person", lambda: room.loudspeaker.stopped > stops, 3)
     first = time.monotonic() - begins
+    # Counted from here: until it stopped, pieces of the sentence were still handed over.
+    sounds = len(room.loudspeaker.began)
     await room.until("going on", lambda: len(room.loudspeaker.began) > sounds, 12)
     assert room.view.mode is Mode.SPEAKING and room.view.said == said
     assert "Sunday" not in room.view.heard, "what was not for it is not shown"
@@ -306,11 +317,12 @@ async def test_whoever_speaks_stops_it_and_it_goes_on_if_that_was_for_nobody(
 
     # One word ends the next answer, and nothing follows it.
     await answering(room)
-    stops, sounds = room.loudspeaker.stopped, len(room.loudspeaker.began)
+    stops = room.loudspeaker.stopped
     room.say("Stop.")
     begins = time.monotonic() + 0.1
     await room.until("stopping for a word", lambda: room.loudspeaker.stopped > stops, 3)
     second = time.monotonic() - begins
+    sounds = len(room.loudspeaker.began)
     await room.until("listening again", lambda: room.view.mode is Mode.LISTENING, 8)
     await asyncio.sleep(1.5)
     assert len(room.loudspeaker.began) == sounds, "it went on after “stop”"

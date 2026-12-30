@@ -41,7 +41,10 @@ _FINER = 60  # steps of the melody for one of the sentence
 _AROUND = 4  # steps on both sides that a piece needs to know, and that belong to its neighbours
 _FIRST, _LEAST, _MOST = 64, 40, 160  # steps that are made at a time
 _SHORT = 150  # up to so many a sentence is made in one piece, which takes hardly longer
-_SPARE = 0.08  # seconds by which the next piece has to be there sooner than it is needed
+_SPARE = 0.2  # seconds by which the next piece has to be there sooner than it is needed
+# A computer does not stay as fast as it was a moment ago: a browser begins to play, a model reads. On a real Windows a
+# piece came a tenth to half a second late in thirteen sentences of thirty, with what was measured taken as it was.
+_SLOWER = 1.5
 _NUMBERS = Path(__file__).parent / "models" / "george.npz"
 
 
@@ -166,13 +169,13 @@ class _Ahead:
 
 def _next(ahead: float, pace: float | None) -> int:
     """How many steps to make now: as many as there is time for, before what is made has been heard."""
-    room = (ahead - _SPARE) / max(pace or 1.0, 0.05) * _A_SECOND - 2 * _AROUND
+    room = (ahead - _SPARE) / max(_SLOWER * (pace or 1.0), 0.05) * _A_SECOND - 2 * _AROUND
     return int(min(max(room, _LEAST), _MOST))
 
 
 def _may_begin(ahead: float, left: float, pace: float) -> bool:
     """Whether what is made may be heard now, without a gap before the rest is there."""
-    slower = pace * (1 + 2 * _AROUND / _LEAST)
+    slower = _SLOWER * pace * (1 + 2 * _AROUND / _LEAST)
     return not left or ahead >= slower * min(left, _LEAST / _A_SECOND) + _SPARE + max(0.0, slower - 1) * left
 
 
