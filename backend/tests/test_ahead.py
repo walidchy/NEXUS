@@ -34,7 +34,7 @@ async def test_reminders_and_orders_at_an_hour_stand_on_the_dial_in_their_order(
     found = marks(nexus)
     assert [mark.at for mark in found] == sorted(mark.at for mark in found)
     kinds = {mark.title: mark.kind for mark in found}
-    assert kinds == {"Leave for the train": "reminder", "Call Sara": "reminder", "Remind me to stretch": "order"}
+    assert kinds == {"Leave for the train": "reminder", "Call Sara": "reminder", "Stretch": "order"}
     # A day later the first two are over.
     assert "Call Sara" not in {mark.title for mark in marks(nexus, 4)}
 

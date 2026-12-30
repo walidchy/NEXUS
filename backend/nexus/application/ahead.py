@@ -5,7 +5,7 @@ the day.
 """
 
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
@@ -31,7 +31,7 @@ def ahead(reminders: "Reminders", automations: "Automations", day: "Day", moment
     moment = moment or now()
     begin, end = stamp(moment), stamp(moment + _ONE_DAY)
     found = [Mark(at=row["due_at"], title=row["title"], kind="reminder") for row in reminders.upcoming()]
-    found += [Mark(at=row["next_run"], title=row["name"], kind="order") for row in automations.all() if row["next_run"]]
+    found += [Mark(at=row["next_run"], title=_named(row), kind="order") for row in automations.all() if row["next_run"]]
     here = moment.astimezone()
     found += [
         Mark(at=stamp(event.begins), title=event.title, kind="event")
@@ -39,3 +39,10 @@ def ahead(reminders: "Reminders", automations: "Automations", day: "Day", moment
         if not event.whole_day
     ]
     return sorted((mark for mark in found if begin < mark.at <= end), key=lambda mark: mark.at)[:_MOST]
+
+
+def _named(automation: dict[str, Any]) -> str:
+    """An order that only says something is called by what it says: “Stretch”, and not “Remind me to stretch”."""
+    does = [node for node in automation["nodes"] if node["kind"] != "trigger"]
+    said = str(does[0]["config"].get("text", "")) if len(does) == 1 and does[0]["kind"] == "notify" else ""
+    return said or str(automation["name"])
