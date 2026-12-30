@@ -362,7 +362,7 @@ export default function Settings() {
   return (
     <Screen title="Settings">
       <div className="grid items-start gap-x-10 gap-y-6 lg:grid-cols-[12rem_minmax(0,48rem)]">
-        <nav aria-label="Settings" className="flex gap-0.5 max-lg:flex-wrap lg:flex-col">
+        <nav aria-label="Settings" className="flex gap-0.5 max-lg:flex-wrap lg:sticky lg:top-0 lg:flex-col">
           {(Object.keys(PAGES) as Page[]).map((name) => <button key={name} type="button" aria-current={name === page ? 'page' : undefined} onClick={() => open('settings', name === 'general' ? '' : name)} className={cx('press h-10 rounded-row px-3.5 text-left text-body whitespace-nowrap', name === page ? 'bg-raised font-medium text-ink' : 'text-soft hover:bg-graphite hover:text-ink')}>{PAGES[name]}</button>)}
           <p className="num mt-5 px-3.5 text-faint max-lg:hidden">NEXUS {version}</p>
         </nav>
