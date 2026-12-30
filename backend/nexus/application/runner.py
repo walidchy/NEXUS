@@ -199,7 +199,11 @@ class Runner:
             if step.decision == "ask" and not await self._ask(plan, step):
                 self._finish(plan, step, StepState.REFUSED, error="You did not allow this step.")
                 return
-            self._confirm_unchanged(plan, step, tool, params)
+            if tool.window:
+                # What a step in a window touches is looked up in that window, which may take its time to answer.
+                await asyncio.to_thread(self._confirm_unchanged, plan, step, tool, params)
+            else:
+                self._confirm_unchanged(plan, step, tool, params)
             await self._act(plan, step, tool, params)
             step.data.setdefault("took_ms", round((time.perf_counter() - started) * 1000))
         except (ToolError, Forbidden, Mismatch) as error:
@@ -275,6 +279,7 @@ class Runner:
     @staticmethod
     def _take(step: Step, outcome: Outcome, evidence: list[Evidence] | None = None) -> None:
         step.summary, step.evidence, step.told = outcome.summary, evidence or [], outcome.told
+        step.picture = outcome.picture
         step.data = {**outcome.data, "facts": [fact.model_dump() for fact in outcome.facts]}
         step.undoable = outcome.undo is not None
         if outcome.undo is not None:

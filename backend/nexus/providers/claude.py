@@ -63,6 +63,7 @@ class Claude(LanguageModel):
     called = "Claude"
     private = False
     needs_help = False
+    sees = True
     # Above 100,000 tokens in one request the small model costs five times as much.
     context = 90_000
 
@@ -121,6 +122,11 @@ class Claude(LanguageModel):
                             # about it, and is not told again.
                             self._without.add("output_config")
                             del body["output_config"]
+                            continue
+                        if answer.status_code == 400 and self.sees and _shows(turns) and "image" in answer.text:
+                            # A model that takes no picture. It goes on with the words, and is offered no eyes again.
+                            self.sees = False
+                            body, before = self._body(turns, tools, limit, spoken, last)
                             continue
                         raise self._refusal(answer)
                     async for row in answer.aiter_lines():
@@ -273,9 +279,12 @@ class Claude(LanguageModel):
         """One turn without its thoughts, and the turn as it came when it had some."""
         words = [{"type": "text", "text": turn["content"]}] if turn["content"].strip() else []
         if turn["role"] == "tool":
-            return [
-                {"type": "tool_result", "tool_use_id": turn["call"]["id"], "content": turn["content"] or "Done."}
-            ], None
+            said: str | list[dict[str, Any]] = turn["content"] or "Done."
+            if self.sees and (picture := turn.get("picture")):
+                # The words come first: read before the picture, they make what is pointed at in it surer.
+                source = {"type": "base64", "media_type": picture["kind"], "data": picture["data"]}
+                said = [{"type": "text", "text": said}, {"type": "image", "source": source}]
+            return [{"type": "tool_result", "tool_use_id": turn["call"]["id"], "content": said}], None
         if turn["role"] != "assistant":
             return words, None
         calls = turn.get("calls") or []
@@ -313,6 +322,10 @@ def in_words(name: str) -> str:
     words = [part for part in name.split("-") if not (part.isdigit() and len(part) == 8)]
     numbers = [part for part in words if part.isdigit()]
     return " ".join([*(part.capitalize() for part in words if not part.isdigit()), ".".join(numbers)]).strip()
+
+
+def _shows(turns: list[Turn]) -> bool:
+    return any("picture" in turn for turn in turns)
 
 
 def _said(words: str) -> str:

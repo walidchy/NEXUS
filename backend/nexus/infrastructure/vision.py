@@ -1,7 +1,15 @@
-"""One look at the screen, only when asked. Nothing is recorded and no picture is kept."""
+"""One look at the screen, only when asked. Nothing is recorded and no picture is kept.
+
+What is on the screen is read into words on this computer. A model that can see is shown the picture itself, of the one
+window it works in: only with full access, and never with what a field for a password or a card holds.
+"""
 
 import asyncio
+import base64
 import contextlib
+import io
+import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -10,8 +18,14 @@ from nexus.application.bus import Bus
 from nexus.tools.base import ToolError
 
 if TYPE_CHECKING:
-    from nexus.infrastructure.hands import Hands
+    from nexus.infrastructure.hands import Control, Drawn, Hands
     from nexus.settings import SettingsStore
+
+# The largest picture that every model takes in as it is: by its longer side, and by the squares of 28 points it is cut
+# into. A larger one would be made smaller on the way, and what the model points at would be somewhere else.
+_SIDE, _SQUARE, _SQUARES = 1568, 28, 1568
+# Letters stay sharp at this, and a window takes 40 to 90 kilobytes. It is sent again with every step.
+_FORMAT, _KIND, _QUALITY = "WEBP", "image/webp", 80
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +47,24 @@ class ScreenReading:
     height: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class Look:
+    """A picture of a window as a model is shown it, and how its points lie on the screen."""
+
+    data: str
+    kind: str
+    width: int
+    height: int
+    # The same as it was taken. What stands at one place is read from it.
+    drawn: "Drawn"
+    # So many points of the screen are one point of the picture.
+    scale: float
+
+    def place(self, x: int, y: int) -> tuple[int, int]:
+        """Where on the screen this point of the picture is."""
+        return self.drawn.left + int((x + 0.5) * self.scale), self.drawn.top + int((y + 0.5) * self.scale)
+
+
 class Camera(Protocol):
     def capture(self) -> tuple[Any, str | None]:
         """The picture as an array, and the title of the window in front."""
@@ -51,8 +83,8 @@ class ScreenCamera:
         if self._hands is not None and self._hands.reach:
             with contextlib.suppress(Exception):
                 first = next(iter(self._hands.windows()), None)
-                if first is not None and (picture := self._hands.picture(first.id)) is not None:
-                    return picture, first.title
+                if first is not None and (drawn := self._hands.picture(first.id)) is not None:
+                    return drawn.points, first.title
         try:
             import mss
             import numpy as np
@@ -154,6 +186,73 @@ class Vision:
             self._bus.publish("vision.capture", {"active": False})
         height, width = picture.shape[:2]
         return ScreenReading(_in_order(lines), window, lines, width, height)
+
+    async def look(self, hands: "Hands", window: int, hidden: "Iterable[Control]" = ()) -> Look:
+        """A picture of this window for a model that can see. What is `hidden` is black in it."""
+        if not self._settings.current.vision:
+            raise ToolError("Screen reading is off. Turn it on in Settings.")
+        self._bus.publish("vision.capture", {"active": True})
+        try:
+            return await asyncio.to_thread(_look, hands, window, tuple(hidden))
+        finally:
+            self._bus.publish("vision.capture", {"active": False})
+
+    def words_at(self, drawn: "Drawn", at: tuple[int, int]) -> str:
+        """What is written at this place of a window that does not say it. It is read from the part around it."""
+        part = drawn.around(at)
+        x, y = at[0] - part.left, at[1] - part.top
+        if min(part.points.shape[:2]) < 8:
+            return ""
+        try:
+            lines = self._reader.read(part.points)
+        except ToolError:
+            return ""
+        return " ".join(
+            line.text
+            for line in lines
+            if line.left - 12 <= x <= line.left + line.width + 12 and line.top - 8 <= y <= line.top + line.height + 8
+        )
+
+
+def _look(hands: "Hands", window: int, hidden: "tuple[Control, ...]") -> Look:
+    drawn = hands.picture(window)
+    if drawn is None:
+        # One that is minimised or lies behind others may show nothing, and is needed in front in any case.
+        hands.show(window, "focus")
+        drawn = hands.picture(window)
+    if drawn is None:
+        raise ToolError("This window gives no picture of itself.")
+    for one in hidden:
+        top, left = one.top - drawn.top, one.left - drawn.left
+        drawn.points[max(0, top) : max(0, top + one.height), max(0, left) : max(0, left + one.width)] = 0
+    return for_a_model(drawn)
+
+
+def for_a_model(drawn: "Drawn") -> Look:
+    """The picture as it goes to a model: no larger than each of them takes it, and in few bytes."""
+    try:
+        from PIL import Image
+    except ImportError as error:
+        raise ToolError("Pictures of the screen are not installed.") from error
+
+    points = drawn.points
+    height, width = points.shape[:2]
+    scale = _how_much_smaller(width, height)
+    size = max(1, int(width / scale)), max(1, int(height / scale))
+    picture = Image.fromarray(points[:, :, ::-1].copy())
+    if scale > 1:
+        picture = picture.resize(size, Image.Resampling.LANCZOS)
+    written = io.BytesIO()
+    picture.save(written, _FORMAT, quality=_QUALITY, method=2)
+    return Look(base64.b64encode(written.getvalue()).decode(), _KIND, *size, drawn, scale)
+
+
+def _how_much_smaller(width: int, height: int) -> float:
+    """By what a picture is divided so that every model takes it as it is. One that is small stays as it is."""
+    scale = max(1.0, max(width, height) / _SIDE)
+    while math.ceil(width / scale / _SQUARE) * math.ceil(height / scale / _SQUARE) > _SQUARES:
+        scale *= 1.005
+    return scale
 
 
 def _in_order(lines: list[Line]) -> str:

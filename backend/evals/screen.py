@@ -10,10 +10,13 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
-from nexus.infrastructure.hands import Control, HandsError, Window
+import numpy as np
+
+from nexus.infrastructure.hands import Control, Drawn, HandsError, Way, Window
 from nexus.infrastructure.hosts import Application
+from nexus.infrastructure.vision import Line
 from tests.fakes import FakeHands, FakeHost
 
 Act = Callable[[], None]
@@ -176,6 +179,116 @@ class Screen(FakeHands):
     def scroll(self, window: int, amount: int) -> None:
         self._of(window)
 
+    # -- by sight -----------------------------------------------------------------------------
+
+    def picture(self, window: int) -> Drawn | None:
+        program, _ = self._of(window)
+        return program.drawn() if isinstance(program, Board) else None
+
+    def beneath(self, window: int, at: tuple[int, int]) -> list[Control]:
+        program, pane = self._of(window)
+        around = Control(0, pane.title, "window")
+        spot = program.under(at) if isinstance(program, Board) and program.says else None
+        return [Control(1, spot.words, "button"), around] if spot else [around]
+
+    def in_hand(self, window: int) -> Control | None:
+        program, _ = self._of(window)
+        return program.field if isinstance(program, Board) else None
+
+    def point(self, window: int, way: Way, at: tuple[int, int], to: tuple[int, int] | None = None) -> None:
+        program, _ = self._of(window)
+        assert isinstance(program, Board)
+        program.point(way, at)
+        if to:
+            program.mouse.append(("to", to[0] - program.at[0], to[1] - program.at[1]))
+
+    def write(self, window: int, text: str, control: Control | None) -> None:
+        program, _ = self._of(window)
+        if isinstance(program, Board):
+            program.typed_there += text
+            program.paint(Spot(text, 600, 500, 80, 20))
+
+
+@dataclass
+class Spot:
+    """A place in a window that paints itself, with the words that are painted on it. Its colour tells it from others."""
+
+    words: str
+    left: int
+    top: int
+    width: int = 200
+    height: int = 60
+    act: Act | None = None
+    colour: tuple[int, int, int] = (0, 0, 0)
+
+    def holds(self, x: int, y: int) -> bool:
+        return self.left <= x < self.left + self.width and self.top <= y < self.top + self.height
+
+
+class Board(Program):
+    """A program that paints what it shows and says nothing of it: a game, a map, a page on a canvas. `says` is for one that
+    does say what a place is, and `wide` and `high` are the size of its window, which begins at `at`."""
+
+    app = "board"
+
+    def __init__(
+        self, *spots: Spot, title: str = "Board", app: str = "", wide: int = 900, high: int = 600, says: bool = False
+    ) -> None:
+        super().__init__(title)
+        self.app = app or self.app
+        self.at, self.wide, self.high, self.says = (40, 30), wide, high, says
+        self.spots: list[Spot] = []
+        self._colours = count(1)
+        self.mouse: list[tuple[str, int, int]] = []
+        self.typed_there = ""
+        self.field: Control | None = None
+        for spot in spots:
+            self.paint(spot)
+
+    def paint(self, spot: Spot) -> None:
+        number = next(self._colours)
+        spot.colour = (40 + 37 * number % 200, 60 + 71 * number % 190, 80 + 53 * number % 170)
+        self.spots.append(spot)
+
+    def wipe(self) -> None:
+        self.spots.clear()
+
+    def drawn(self) -> Drawn:
+        points = np.full((self.high, self.wide, 3), 12, dtype=np.uint8)
+        for spot in self.spots:
+            points[spot.top : spot.top + spot.height, spot.left : spot.left + spot.width] = spot.colour
+        left, top = self.at
+        return Drawn(points, left, top, (left, top, left + self.wide, top + self.high))
+
+    def under(self, at: tuple[int, int]) -> Spot | None:
+        x, y = at[0] - self.at[0], at[1] - self.at[1]
+        return next((spot for spot in reversed(self.spots) if spot.holds(x, y)), None)
+
+    def point(self, way: str, at: tuple[int, int]) -> None:
+        self.mouse.append((way, at[0] - self.at[0], at[1] - self.at[1]))
+        if way in {"click", "double"} and (spot := self.under(at)):
+            self.pressed.append(spot.words)
+            if spot.act:
+                spot.act()
+
+
+class Eyes:
+    """Reads what is painted on the boards, by the colour of each spot: a pretend `Reader` for a pretend screen."""
+
+    def __init__(self, *boards: Board) -> None:
+        self.boards, self.read_ = boards, 0
+
+    def read(self, picture: Any) -> list[Line]:
+        self.read_ += 1
+        found = []
+        for spot in (spot for board in self.boards for spot in board.spots if spot.words):
+            rows, columns = np.nonzero((picture == spot.colour).all(axis=2))
+            if len(rows):
+                left, top = int(columns.min()), int(rows.min())
+                size = int(columns.max()) - left + 1, int(rows.max()) - top + 1
+                found.append(Line(spot.words, left, top, *size, 0.95))
+        return found
+
 
 class ScreenHost(FakeHost):
     """The same computer, for whoever opens a program on it."""
@@ -185,7 +298,13 @@ class ScreenHost(FakeHost):
         self._screen = screen
 
     def applications(self) -> list[Application]:
-        more = {"notepad": "Notepad", "contacts": "Contacts", "paper": "Paper", **self._screen.names}
+        more = {
+            "notepad": "Notepad",
+            "contacts": "Contacts",
+            "paper": "Paper",
+            "board": "Board",
+            **self._screen.names,
+        }
         return [
             *super().applications(),
             *(Application(id, name, f"{id}.exe", f"{id}.exe") for id, name in more.items()),

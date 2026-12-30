@@ -475,6 +475,50 @@ async def test_results_go_back_to_claude_in_one_message_and_words_after_them() -
     ]
 
 
+def _shown() -> list[Turn]:
+    """A round in which a window was looked at."""
+    look: Call = {"id": "toolu_1", "name": "window.see", "arguments": {}}
+    return [
+        {"role": "user", "content": "what is on the board?"},
+        {"role": "assistant", "content": "", "calls": [look]},
+        {"role": "tool", "content": "OK. The window.", "call": look, "picture": {"kind": "image/webp", "data": "UklG"}},
+    ]
+
+
+async def test_a_picture_goes_to_claude_beside_the_words_of_its_result() -> None:
+    there = Anthropic(events(BEGUN, *said(0, "ok"), *ended("end_turn")))
+    await spoken_by(there.model(), _shown())
+    [result] = there.sent[0]["messages"][-1]["content"]  # type: ignore[index]
+    assert result == {
+        "type": "tool_result",
+        "tool_use_id": "toolu_1",
+        "content": [
+            {"type": "text", "text": "OK. The window."},
+            {"type": "image", "source": {"type": "base64", "media_type": "image/webp", "data": "UklG"}},
+        ],
+    }
+
+
+async def test_a_model_that_takes_no_picture_goes_on_with_the_words() -> None:
+    refuses = httpx.Response(
+        400,
+        json={
+            "type": "error",
+            "error": {"type": "invalid_request_error", "message": "this model takes no image input"},
+        },
+    )
+    there = Anthropic(refuses, *(events(BEGUN, *said(0, "ok"), *ended("end_turn")) for _ in range(2)))
+    model = there.model("claude-blind-1")
+    assert model.sees
+    assert await spoken_by(model, _shown()) == ["ok"]
+    assert not model.sees, "and it is offered no eyes from here on"
+    await spoken_by(model, _shown())
+    assert [
+        type(body["messages"][-1]["content"][0]["content"]).__name__  # type: ignore[index]
+        for body in there.sent
+    ] == ["list", "str", "str"]
+
+
 def _goes_on(turns: list[Turn], pieces: list[str | Call], *results: str) -> list[Turn]:
     """The conversation after the tools of a round have run, the way the agent keeps it."""
     calls = [piece for piece in pieces if not isinstance(piece, str)]

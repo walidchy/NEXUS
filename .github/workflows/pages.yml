@@ -21,12 +21,12 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: backend/pyproject.toml
-      - run: pip install -e ".[windows,dev]"
+      - run: pip install -e ".[windows,vision,dev]"
       - name: No first questions of the browser
         shell: pwsh
         run: |
           New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
           Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
-      - run: pytest tests/test_windows_desktop.py -k "real_browser" -v -s -p no:cacheprovider
+      - run: pytest tests/test_windows_desktop.py -k "paints_itself or stands_at or lies_over or real_browser" -v -s -p no:cacheprovider
         env:
           NEXUS_DESKTOP_TESTS: '1'

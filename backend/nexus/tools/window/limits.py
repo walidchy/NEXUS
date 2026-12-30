@@ -15,7 +15,7 @@ import re
 from collections.abc import Iterable
 
 from nexus.domain.language.text import fold
-from nexus.infrastructure.hands import Control, Window
+from nexus.infrastructure.hands import Control, HandsError, Window
 from nexus.infrastructure.hands.base import WRITABLE
 from nexus.tools.base import Toolbox
 from nexus.tools.desktop import GUARDED, KEEPS_SECRETS
@@ -106,6 +106,12 @@ _SIGNS_IN = re.compile(
 )
 
 
+# A file that is a program. A press on it in the Explorer starts it, and so does one where a browser lists what it fetched.
+_A_PROGRAM = re.compile(r"\.(?:exe|msi|msix|msixbundle|appx|appxbundle|bat|cmd|com|scr|hta|vbs|vbe|wsf|reg|jar)\b")
+# The same in the Explorer alone. On a page and in an editor, a name like this is a text to read.
+_A_SCRIPT = re.compile(r"\.(?:js|jse|ps1|py|pyw|lnk|url)\b")
+
+
 def full(box: Toolbox) -> bool:
     """Whether the user gave full access, which opens the programs people write to each other in."""
     return box.settings.current.trust == "full"
@@ -144,6 +150,17 @@ def of_window(window: Window, full: bool = False) -> str | None:
     return PROTECTION if protects(window) else None
 
 
+def of_the_front(box: Toolbox) -> str | None:
+    """Why the screen is not looked at now: what keeps passwords is in front."""
+    if not box.hands.reach:
+        return None
+    try:
+        front = next(iter(box.hands.windows()), None)
+    except HandsError:
+        return None
+    return of_window(front, full=True) if front else None
+
+
 def of_page(controls: Iterable[Control], full: bool = False) -> str | None:
     """Why nothing is written or pressed in this window as it stands: it asks for a password or for a card."""
     if full:
@@ -171,6 +188,14 @@ def final(name: str) -> str | None:
         if words.search(said):
             return reason
     return None
+
+
+def starts(window: Window, name: str) -> bool:
+    """Whether a press on this starts a program from a file, by its name. Where it came from, nobody has looked at."""
+    program, said = window.app.casefold(), fold(name)
+    if program == "explorer":
+        return bool(_A_PROGRAM.search(said) or _A_SCRIPT.search(said))
+    return program in _SHOW_OTHERS and bool(_A_PROGRAM.search(said))
 
 
 def asks(controls: Iterable[Control]) -> bool:

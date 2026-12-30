@@ -9,9 +9,9 @@ import threading
 from abc import ABC, abstractmethod
 from collections.abc import Collection
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 from rapidfuzz import fuzz
 
@@ -67,6 +67,27 @@ class Control:
         return self.left + self.width // 2, self.top + self.height // 2
 
 
+@dataclass(frozen=True, slots=True)
+class Drawn:
+    """What a window shows, as rows of points in blue, green and red, and where on the screen the first of them is."""
+
+    points: Any
+    left: int = 0
+    top: int = 0
+    # Where the window itself is: left, top, right, bottom. A menu that has come up may reach beyond it.
+    frame: tuple[int, int, int, int] = (0, 0, 0, 0)
+
+    def around(self, at: tuple[int, int], wide: int = 160, high: int = 28) -> "Drawn":
+        """The part around a place of the screen."""
+        x, y = at[0] - self.left, at[1] - self.top
+        left, top = max(0, x - wide), max(0, y - high)
+        part = self.points[top : max(0, y + high), left : max(0, x + wide)]
+        return replace(self, points=part, left=self.left + left, top=self.top + top)
+
+
+# What a mouse does at one place: a click, two, the other button, a pull to another place, and the wheel.
+Way = Literal["click", "double", "right", "drag", "up", "down"]
+
 CLICKABLE = frozenset(
     {
         "button",
@@ -99,10 +120,23 @@ class Hands(ABC):
     @abstractmethod
     def controls(self, window: int) -> list[Control]: ...
 
-    def picture(self, window: int) -> Any:
-        """What this window shows, also where another one lies over it, as an array of rows of points in blue, green and
-        red. `None` where that cannot be had."""
+    def picture(self, window: int) -> Drawn | None:
+        """What this window shows, with the menus that have come up over it, also where another program lies over it.
+        `None` where that cannot be had."""
         return None
+
+    def beneath(self, window: int, at: tuple[int, int]) -> list[Control]:
+        """What the program says is at this place of the screen, from the thing itself to what holds it. Nothing where it
+        says nothing, which is why it is looked at in a picture."""
+        return []
+
+    def in_hand(self, window: int) -> Control | None:
+        """The field that takes what is typed now, where the program says so."""
+        return None
+
+    def point(self, window: int, way: Way, at: tuple[int, int], to: tuple[int, int] | None = None) -> None:
+        """Use the mouse at this place of the screen, which belongs to this window. `to` is where a pull ends."""
+        raise HandsError("The mouse cannot be used on this system.")
 
     def look(self, window: int) -> list[Control]:
         """The same with what the fields hold and how the boxes stand, and without the frame that every window has."""

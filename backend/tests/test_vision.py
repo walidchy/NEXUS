@@ -7,6 +7,7 @@ import pytest
 
 from nexus.application.bus import Bus
 from nexus.bootstrap import Nexus
+from nexus.infrastructure.hands import Drawn
 from nexus.infrastructure.vision import Line, RapidReader, ScreenCamera, Vision
 from nexus.tools.base import ToolError
 from tests.fakes import FakeHands
@@ -51,8 +52,8 @@ def test_the_window_behind_nexus_is_what_is_read() -> None:
     """Asked into its own window what is on the screen, it read itself, and said that NEXUS was in front."""
 
     class Behind(FakeHands):
-        def picture(self, window: int) -> Any:
-            return np.full((300, 400, 3), window, dtype=np.uint8)
+        def picture(self, window: int) -> Drawn:
+            return Drawn(np.full((300, 400, 3), window, dtype=np.uint8))
 
     picture, title = ScreenCamera(Behind()).capture()
     assert (picture.shape, int(picture[0, 0, 0]), title) == ((300, 400, 3), 7, "Draft - Mail")

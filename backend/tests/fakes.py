@@ -222,6 +222,12 @@ class ScriptedService(ScriptedModel):
     private = needs_help = False
 
 
+class SeeingService(ScriptedService):
+    """A service that is shown pictures as well."""
+
+    sees = True
+
+
 class FakeWeb(Web):
     """A web of a few pages that the test wrote. Nothing leaves the computer."""
 

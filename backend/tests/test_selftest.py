@@ -29,6 +29,7 @@ def test_the_detectors_work_on_sound_made_here() -> None:
         "Phone Link",
         "Tools and time zones",
         "Calendar and mail",
+        "Picture of a window",
     ]
     for name in (
         "Speech library",
@@ -51,6 +52,9 @@ def test_the_detectors_work_on_sound_made_here() -> None:
     assert found["Phone Link"].fine and found["Phone Link"].needed, found["Phone Link"].detail
     assert "10 files of the page" in found["Phone Link"].detail
     assert found["Calendar and mail"].fine and found["Calendar and mail"].needed, found["Calendar and mail"].detail
+    assert found["Picture of a window"].fine and found["Picture of a window"].needed, found[
+        "Picture of a window"
+    ].detail
     # A computer may have no microphone. That is said, and it is not a fault of the program.
     assert not found["Microphone"].needed
     assert found["Sound system"].needed == (sys.platform == "win32")

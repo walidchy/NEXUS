@@ -73,6 +73,7 @@ from nexus.providers.base import (
     Declined,
     LanguageModel,
     Offer,
+    Picture,
     TooLong,
     Turn,
     begins_a_call,
@@ -81,7 +82,7 @@ from nexus.providers.base import (
 from nexus.providers.local import LocalModel
 from nexus.security.audit import AuditTrail
 from nexus.security.places import Forbidden
-from nexus.tools.base import ROOM, Registry, Toolbox, ToolError
+from nexus.tools.base import ROOM, ROUND, Registry, Toolbox, ToolError
 from nexus.tools.shell import missed, table_it_cannot_read
 
 log = logging.getLogger(__name__)
@@ -92,6 +93,13 @@ MAX_ROUNDS, MAX_ROUNDS_STRONG = 24, 60
 MAX_SECONDS, MAX_SECONDS_STRONG = 20 * 60.0, 45 * 60.0
 # How often in a row, with nothing changed in between, one tool may fail before it is closed for the task.
 MAX_FAILURES = 3
+# What changes by itself, like a page that is loading, may be looked at again: so often, and with so many seconds between.
+MAX_LOOKS, BETWEEN_LOOKS = 6, 1.5
+# What one picture takes of what a model can hold, in tokens: the largest that is sent costs about this much. They stay
+# where they are, because what a service has thought since is bound to them and because it reads them again for a tenth.
+# With more than twenty in one request it would take only small ones, so before that all but the last few go at once.
+_A_PICTURE, _MOST_PICTURES, _KEPT_PICTURES = 1600, 18, 3
+_AN_OLDER_ONE = "\n[the picture that was here is an older one, and was taken away]"
 # The longest thing a model writes in one go is a file: a quarter of what it can hold, within these bounds. One that
 # holds a great deal may write a whole page of a website. Speech is two sentences.
 _WRITES, _WRITES_LONG, _SPEAKS = (1600, 4096), 12_000, 500
@@ -343,6 +351,10 @@ class Agent:
         failed: dict[str, int] = {}
         changes = 0
         refused = False
+        # How often each thing that changes by itself was looked at, and how many such looks there were in all: “3” and a
+        # point mean something else in every one of them.
+        looks: dict[str, int] = {}
+        looked = 0
         looked_again: set[str] = set()
         sums = 0
         # The files that were read, and whether one was read in part: of a part of a table nothing may be added up.
@@ -393,16 +405,26 @@ class Agent:
             if small:
                 calls = [await self._as_was_said(call, plan.request, task.begins) for call in calls]
             work.append({"role": "assistant", "content": text, "calls": calls})
+            ROUND.set(told.rounds)
+            astray, known = False, looked
             for call in calls:
                 told.calls += 1
+                picture: dict[str, str] | None = None
                 # A tool that says what comes next also says in which language, and stays the last thing that is read.
                 last = instructions.in_that_language(plan.language) if small and call is calls[-1] else ""
-                key = json.dumps([call["name"], call["arguments"]], sort_keys=True, ensure_ascii=False)
+                tool = self._registry.get(call["name"]) if call["name"] in self._registry else None
+                pointed = known if tool and tool.window and not tool.alive else 0
+                key = json.dumps([call["name"], call["arguments"], pointed], sort_keys=True, ensure_ascii=False)
                 if refused:
                     # Asked for in the same breath as the step the user said no to. It may be the same thing
                     # another way, and whoever asked for it did not know about the no.
                     result = "NOT RUN: the user said no to the step before this one."
-                elif seen.get(key) == changes:
+                elif astray and tool and tool.window:
+                    result = (
+                        "NOT RUN: the step before it did not work, and this one was thought out for the window as it "
+                        "would have been after that. Look at the window as it is, and go on from there."
+                    )
+                elif seen.get(key) == changes and not (tool and tool.alive and await self._waited(key, looks, small)):
                     result = (
                         "You already asked for exactly this, and the result is above. "
                         "Do not ask again: use that result, try something different, or answer."
@@ -428,6 +450,11 @@ class Agent:
                     )
                     read = frozenset(name for name, is_held in held if is_held)
                     step, result = await self._use(plan, call, read)
+                    if step is not None:
+                        picture, step.picture = step.picture, None
+                    well = step is not None and step.state in SATISFIED
+                    astray = astray or bool(tool and tool.window and not well)
+                    looked += bool(tool and tool.alive and well)
                     if step is not None and step.state is StepState.FAILED:
                         failed[call["name"]] = failed.get(call["name"], 0) + 1
                     elif step is not None:
@@ -435,6 +462,7 @@ class Agent:
                     if step is not None and step.state is StepState.DONE and step.risk is not Risk.READ_ONLY:
                         changes += 1
                         failed.clear()
+                        looks.clear()
                     if step is not None and step.state in SATISFIED:
                         used = self._registry.get(step.tool)
                         brought = set(used.brings)
@@ -460,6 +488,10 @@ class Agent:
                 if last:
                     result = f"{result}\n\n{last}"
                 work.append({"role": "tool", "content": result, "call": call})
+                if picture:
+                    work[-1]["picture"] = Picture(kind=picture["kind"], data=picture["data"])
+                    if sum("picture" in turn for turn in work) > _MOST_PICTURES:
+                        _only_the_last(work)
             if refused:
                 # A no is final. The model gets no tool with which to do the same thing another way. NEXUS
                 # says itself what was not done, at once, and only what was a mere look is left to the model.
@@ -467,6 +499,15 @@ class Agent:
                     work.append({"role": "user", "content": AFTER_NO})
                     told.text = await self._last_words(task)
                 return
+
+    async def _waited(self, key: str, looks: dict[str, int], small: bool) -> bool:
+        """Something that changes by itself, like a page that loads, may be looked at again after a moment, and not for
+        ever. A small model asks for the same again because it has lost its way."""
+        looks[key] = looks.get(key, 1) + 1
+        if small or looks[key] > MAX_LOOKS:
+            return False
+        await asyncio.sleep(BETWEEN_LOOKS * self._box.hands.pace)
+        return True
 
     def _doubt(self, task: _Task, text: str) -> Doubt:
         """Whether the model should look at the task once more. See `second_look`."""
@@ -555,6 +596,8 @@ class Agent:
         if rest is None or spare is None or chosen is None:
             return False
         task.model = spare
+        if not spare.sees:
+            task.tools = [offer for offer in task.tools if not self._registry.get(offer["name"]).by_sight]
         if self._mind.tell(rest):
             language = task.plan.language
             why = say(f"service.{rest.why}", language, name=chosen.called)
@@ -830,8 +873,13 @@ class Agent:
     @staticmethod
     def _fit(turns: list[Turn], context: int) -> None:
         """Keep what the model has to read within what it can hold: old results give way to new ones."""
-        room = _room(context)
-        size = sum(tokens(turn["content"]) + sum(_weight(call) for call in turn.get("calls", [])) for turn in turns[1:])
+        room, shown = _room(context), sum("picture" in turn for turn in turns)
+        size = shown * _A_PICTURE + sum(
+            tokens(turn["content"]) + sum(_weight(call) for call in turn.get("calls", [])) for turn in turns[1:]
+        )
+        if size > room and shown > _KEPT_PICTURES:
+            _only_the_last(turns)
+            size -= (shown - _KEPT_PICTURES) * _A_PICTURE
         last = max((place for place, turn in enumerate(turns) if turn["role"] == "tool"), default=0)
         for place, turn in enumerate(turns):
             if size <= room:
@@ -1000,6 +1048,13 @@ def at_its_time(call: Call, request: str) -> Call:
     if call["name"] == "reminder.set":
         given = {key: value for key, value in given.items() if key != "minutes"}
     return {**call, "arguments": {**given, **when}}
+
+
+def _only_the_last(turns: list[Turn]) -> None:
+    """Take the older pictures away: nobody needs to see a window as it was ten steps ago."""
+    for turn in [turn for turn in turns if "picture" in turn][:-_KEPT_PICTURES]:
+        del turn["picture"]
+        turn["content"] += _AN_OLDER_ONE
 
 
 def _has_tried(work: list[Turn], tool: str) -> bool:
