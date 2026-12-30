@@ -75,6 +75,10 @@ _ELSEWHERE = re.compile(
     r"websites?|folders?|dossiers?|files?|fichiers?|repo\w*|git\w*|volume|musi\w+|browser|youtube|memory|memoire)\b|"
     r"\b(?:to|in|into|from|a|dans|f|l) \S+\.[a-z]\w{1,3}\b"
 )
+# `kteb fih lista dyal t9dya` is “write a list”. The model put it as « écris la liste des courses », and then it wrote these
+# words down and nothing below them, five times of five.
+_SOME_LIST = re.compile(r"\b(?:kteb|ktb|nkteb|dir|sawb|wejjed)\b(?!.*\b(?:l|la|had) ?-?list[ae]\b).*\blist[ae]\b")
+_THE_LIST = re.compile(r"\bla liste d(?:es|e) ", re.IGNORECASE)
 # After these the window of the program comes up. A file is only opened for one that shows it.
 _OPENED_BY = frozenset({"app.open", "files.open"})
 # The last words of each result, and those of a step in a window that is not the last one.
@@ -128,9 +132,12 @@ class Beside:
             return content
         if content not in self._read:
             self.asked = asked.strip().split("\n\n")[0]
+            if _SOME_LIST.search(fold(self._in_darija)):
+                a_list = _THE_LIST.sub("une liste de ", self.asked)
+                content, self.asked = content.replace(self.asked, a_list), a_list
             self.language = named[1] if (named := _ANSWER_IN.match(manner)) else ""
-            self._read[content] = self._as_read(content)
-        return self._read[content]
+            self._read[turn["content"]] = self._as_read(content)
+        return self._read[turn["content"]]
 
     @property
     def said(self) -> str:
@@ -201,11 +208,17 @@ class Beside:
         """Every name a program goes by. Those that are open come first."""
         running = {window.app.casefold() for window in windows}
         for window in windows:
-            if (name := _name_in(window)) and not limits.of_window(window) and not _browser(window.app):
+            if (
+                (name := _name_in(window))
+                and not limits.of_window(window, limits.full(self._box))
+                and not _browser(window.app)
+            ):
                 known = program_of(f"{window.app.casefold()}.exe", "", "")
                 yield _Called(name, name, True, known.id if known else "")
         apps = [
-            (app, app.file.removesuffix(".exe") in running) for app in self._box.applications if not _elsewhere(app)
+            (app, app.file.removesuffix(".exe") in running)
+            for app in self._box.applications
+            if not _elsewhere(app, limits.full(self._box))
         ]
         for app, is_open in sorted(apps, key=lambda found: not found[1]):
             known = program_of(app.file, app.package, app.name)
@@ -236,11 +249,11 @@ def _browser(program: str) -> bool:
     return known is not None and known.role == "browser"
 
 
-def _elsewhere(app: Application) -> bool:
+def _elsewhere(app: Application, open_to_all: bool) -> bool:
     known = program_of(app.file, app.package, app.name)
     if known and (known.role or known.id in _BETTER_WITHOUT):
         return True
-    return limits.of_window(Window(0, app.name, app.file.removesuffix(".exe") or app.name)) is not None
+    return limits.of_window(Window(0, app.name, app.file.removesuffix(".exe") or app.name), open_to_all) is not None
 
 
 def _as_one(words: tuple[str, ...]) -> tuple[str, ...]:

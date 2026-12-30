@@ -15,7 +15,11 @@ from nexus.infrastructure.mailbox import Letter, Mailbox, MailboxError, Server, 
 ME, KEY = "walid@example.com", "eval-app-password"
 FEED = "https://calendar.example/private/basic.ics"
 NOW = datetime.now().astimezone()
-TODAY = datetime.combine(NOW.date(), time()).astimezone()
+
+
+def today() -> datetime:
+    """The first moment of it, asked anew each time: a run may go on over midnight."""
+    return datetime.combine(datetime.now().astimezone().date(), time()).astimezone()
 
 
 def _letter(uid: int, sender: str, address: str, subject: str, text: str, hours: float, unread: bool = True) -> Letter:
@@ -99,7 +103,7 @@ class _Canned(Mailbox):
 
 
 def _event(days: int, hour: int, title: str) -> str:
-    begins = TODAY.replace(tzinfo=None) + timedelta(days=days, hours=hour)
+    begins = today().replace(tzinfo=None) + timedelta(days=days, hours=hour)
     return (
         f"BEGIN:VEVENT\r\nUID:{title}\r\nDTSTAMP:20261201T000000Z\r\nDTSTART:{begins:%Y%m%dT%H%M%S}\r\n"
         f"DTEND:{begins + timedelta(hours=1):%Y%m%dT%H%M%S}\r\nSUMMARY:{title}\r\nEND:VEVENT\r\n"
@@ -122,7 +126,7 @@ ANSWERS = {
         {
             "current": {"temperature_2m": 21, "apparent_temperature": 20, "weather_code": 0},
             "daily": {
-                "time": [(TODAY + timedelta(days=away)).date().isoformat() for away in range(7)],
+                "time": [(today() + timedelta(days=away)).date().isoformat() for away in range(7)],
                 "weather_code": [0] * 7,
                 "temperature_2m_max": [22] * 7,
                 "temperature_2m_min": [9] * 7,
@@ -143,7 +147,7 @@ def _answered(world: World) -> bool:
 
 
 def _coffee(world: World) -> bool:
-    day = f"{TODAY + timedelta(days=1):%Y%m%d}"
+    day = f"{today() + timedelta(days=1):%Y%m%d}"
     return any("calendar.google.com" in url and f"dates={day}T153000" in url for url in world.host.opened)
 
 

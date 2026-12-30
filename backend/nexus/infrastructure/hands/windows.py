@@ -311,6 +311,51 @@ class WindowsHands(Hands):
                 time.sleep(0.05)
         raise HandsError("Windows kept this application in the background.")
 
+    def picture(self, window: int) -> Any:
+        """Windows draws the window anew for this, so what lies over it is not in the picture."""
+        import numpy as np
+
+        area = wintypes.RECT()
+        if (
+            not user32.IsWindow(window)
+            or user32.IsIconic(window)
+            or not user32.GetWindowRect(window, ctypes.byref(area))
+        ):
+            return None
+        width, height = area.right - area.left, area.bottom - area.top
+        if width < 50 or height < 50:
+            return None
+        gdi32 = ctypes.WinDLL("gdi32")
+        for function in (
+            user32.GetWindowDC,
+            gdi32.CreateCompatibleDC,
+            gdi32.CreateCompatibleBitmap,
+            gdi32.SelectObject,
+        ):
+            function.restype = ctypes.c_void_p
+        of_window = ctypes.c_void_p(user32.GetWindowDC(wintypes.HWND(window)))
+        memory = ctypes.c_void_p(gdi32.CreateCompatibleDC(of_window))
+        bitmap = ctypes.c_void_p(gdi32.CreateCompatibleBitmap(of_window, width, height))
+        before = ctypes.c_void_p(gdi32.SelectObject(memory, bitmap))
+        try:
+            # 2 is PW_RENDERFULLCONTENT: without it a browser, which draws with the graphics card, comes out black.
+            if not user32.PrintWindow(wintypes.HWND(window), memory, 2):
+                return None
+            # 40 bytes of BITMAPINFOHEADER: its size, width, height (negative: from the top), planes, bits per point.
+            header = (ctypes.c_uint32 * 10)(40, width, (-height) & 0xFFFFFFFF, 1 | (32 << 16), 0, 0, 0, 0, 0, 0)
+            points = np.empty((height, width, 4), dtype=np.uint8)
+            # A bitmap is read while no device holds it.
+            gdi32.SelectObject(memory, before)
+            rows = gdi32.GetDIBits(memory, bitmap, 0, height, points.ctypes.data_as(ctypes.c_void_p), header, 0)
+            if rows != height or not points[:, :, :3].any():
+                return None
+            return points[:, :, :3].copy()
+        finally:
+            gdi32.SelectObject(memory, before)
+            gdi32.DeleteObject(bitmap)
+            gdi32.DeleteDC(memory)
+            user32.ReleaseDC(wintypes.HWND(window), of_window)
+
     def close(self, window: int) -> None:
         self._exists(window)
         user32.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE: the application may still ask to save
@@ -324,16 +369,16 @@ class WindowsHands(Hands):
 
     def controls(self, window: int) -> list[Control]:
         self._exists(window)
-        return self._read(window, lambda: self._controls(window))
+        return self._answered(window, lambda: self._controls(window))
 
-    def _read(self, window: int, work: Callable[[], list[Control]]) -> list[Control]:
-        """One that is opening a list, shutting a page or going away has no answer for a moment."""
+    def _answered[T](self, window: int, read: Callable[[], T]) -> T:
         for turn in range(4):
             try:
-                return self._automation(work)
+                return self._automation(read)
             except HandsError:
                 raise
             except Exception:
+                # A window that is opening a list, closing a tab, or going away, has no answer for a moment.
                 time.sleep(0.2 * (turn + 1))
         self._exists(window)
         raise HandsError("This application does not say what is in its window.")
@@ -377,7 +422,7 @@ class WindowsHands(Hands):
             user32.ShowWindow(window, 9)
             time.sleep(0.3)
         line = 56 * (user32.GetDpiForWindow(window) or 96) / 96
-        return self._read(window, lambda: self._look(window, line))
+        return self._answered(window, lambda: self._look(window, line))
 
     def _look(self, window: int, line: float) -> list[Control]:
         """The tree of the window in one request, read from top to bottom. `line` is the height of a line of a form."""

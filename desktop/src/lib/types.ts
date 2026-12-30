@@ -258,7 +258,7 @@ export interface Day {
 
 export interface Settings {
   interface: { reply_in: 'auto' | Language; name: string }
-  model: { provider: 'none' | 'local' | 'ollama' | 'claude' | 'openai' | 'gemini' | 'service'; url: string; name: string; embedder: string }
+  model: { provider: 'none' | 'local' | 'ollama' | 'claude' | 'openai' | 'gemini' | 'service'; url: string; name: string; embedder: string; stand_in: boolean }
   voice: {
     microphone: boolean
     speak: boolean
@@ -519,7 +519,7 @@ export interface Events {
   'voice.changed': Assistant
   /** Sixteen bands from 0 to 99, one row every 40 ms. */
   'voice.heard': { levels: number[][] }
-  'voice.said': { seconds: number; levels: number[][] }
+  'voice.said': { seconds: number; levels: number[][]; after?: number }
   'voice.trial': Trial
   'phone.changed': PhoneLink
   'desktop.target': { label: string; left: number; top: number; width: number; height: number }

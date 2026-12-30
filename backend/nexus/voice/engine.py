@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal, NamedTuple
 
@@ -302,36 +302,76 @@ class VoiceEngine:
             )
         return self._voice
 
-    def _say(self, text: str, language: str) -> tuple[np.ndarray, int]:
+    def _made(self, text: str, language: str) -> Iterator[tuple[np.ndarray, int]]:
+        """A sentence from its beginning to its end, each part as soon as it can be heard without a gap before the next.
+        One of the voices makes it in parts. The other makes all of it at once."""
         speaker, speed = self.who(language), self._settings.current.voice.speed
         key = (text, language, speaker, speed)
         with self._kept:
-            if key in self._sounds:
+            kept = self._sounds.get(key)
+            if kept:
                 self._sounds.move_to_end(key)
-                return self._sounds[key]
+        if kept:
+            yield kept
+            return
+        parts: list[np.ndarray] = []
         with self._speaking:
-            began = time.monotonic()
             if speaker == "george":
-                self._george.load()  # how long that takes says nothing about the voice
-                began = time.monotonic()
-                said, rate = self._george.say(spoken(text, language), speed), george.RATE
+                made, rate = self._george.begin(spoken(text, language), speed), george.RATE
             else:
                 self._load_voice()
                 began = time.monotonic()
-                said, rate = self._by_supertonic(spoken(text, language), language, speaker, speed)
-            took = time.monotonic() - began
-        if not len(said):
+                whole, rate = self._by_supertonic(spoken(text, language), language, speaker, speed)
+                took, sound = time.monotonic() - began, trimmed(whole, rate, text)
+                pace = took * rate / max(1, len(sound))
+                self.pace = pace if self.pace is None else 0.6 * self.pace + 0.4 * pace
+                made = iter([sound])
+            for part in as_it_comes(made, rate, text) if speaker == "george" else made:
+                parts.append(part)
+                yield part, rate
+        if not sum(map(len, parts)):
             raise VoiceError("There is nothing to say.")
-        made = trimmed(said, rate, text), rate
-        pace = took * rate / max(1, len(made[0]))
-        self.pace = pace if self.pace is None else 0.6 * self.pace + 0.4 * pace
         if len(text) <= _SHORT:
-            made[0].setflags(write=False)  # it is played more than once
+            sound = np.concatenate(parts)
+            sound.setflags(write=False)  # it is played more than once
             with self._kept:
-                self._sounds[key] = made
+                self._sounds[key] = sound, rate
                 while len(self._sounds) > _SOUNDS:
                     self._sounds.popitem(last=False)
-        return made
+
+    def _say(self, text: str, language: str) -> tuple[np.ndarray, int]:
+        parts = [*self._made(text, language)]
+        with self._kept:
+            kept = self._sounds.get((text, language, self.who(language), self._settings.current.voice.speed))
+        return kept or (np.concatenate([part for part, _ in parts]), parts[0][1])
+
+    async def say(self, text: str, language: str) -> AsyncGenerator[tuple[np.ndarray, int]]:
+        """The samples of a sentence and their rate, as they come. Whoever stops asking ends the work on it."""
+        loop, parts = asyncio.get_running_loop(), asyncio.Queue[tuple[np.ndarray, int] | None]()
+        left = threading.Event()
+
+        def make() -> None:
+            with contextlib.closing(self._made(text[:1200], language)) as made:  # type: ignore[type-var]
+                for part in made:
+                    if left.is_set():
+                        return
+                    loop.call_soon_threadsafe(parts.put_nowait, part)
+
+        making = asyncio.ensure_future(asyncio.to_thread(make))
+        making.add_done_callback(lambda _: parts.put_nowait(None))
+        try:
+            while (part := await parts.get()) is not None:
+                yield part
+            await making  # what went wrong is told here
+        finally:
+            left.set()
+
+    def room(self, language: str) -> int:
+        """In how many letters the first piece of an answer should end, so that nobody waits long for its sound."""
+        if self.who(language) == "george":
+            # He begins before the sentence is finished. One that is whole sounds better than three pieces of it.
+            return 120 if self._george.pace is not None and self._george.pace < 0.5 else 80
+        return letters_at(self.pace)
 
     def _by_supertonic(self, text: str, language: str, speaker: Speaker, speed: float) -> tuple[np.ndarray, int]:
         import sherpa_onnx
@@ -597,22 +637,49 @@ def _begins_with_a_call(sentence: str, sure: float) -> bool:
     return name[0] > 0 or sure >= HALF_SURE
 
 
+def letters_at(pace: float | None) -> int:
+    """The same for a voice that makes a piece whole before it is heard. `pace` is its seconds of work for one of sound."""
+    return 40 if pace is None or pace < 0.3 else 26 if pace < 0.6 else 20
+
+
 def trimmed(sound: np.ndarray, rate: int, text: str = "") -> np.ndarray:
+    parts = [*as_it_comes([sound], rate, text)]
+    return np.concatenate(parts) if parts else sound
+
+
+def as_it_comes(parts: Iterable[np.ndarray], rate: int, text: str = "") -> Iterator[np.ndarray]:
     """A sentence without the silence the voice puts around it, which made every answer begin half a second late.
 
-    What follows the last sound is the pause that belongs there: a short one where the text goes on after a comma.
+    What follows the last sound is the pause that belongs there: a short one where the text goes on after a comma. More
+    silence than that is kept back until something is said behind it. Then it was a pause in the middle.
     """
     size = max(1, rate // 100)
-    frames = sound[: len(sound) - len(sound) % size].reshape(-1, size)
-    loud = np.sqrt((frames.astype(np.float64) ** 2).mean(axis=1)) if len(frames) else np.zeros(0)
-    voiced = np.flatnonzero(loud > max(1e-4, 0.01 * float(loud.max(initial=0.0))))
-    if not len(voiced):
-        return sound
     pause = int((_BREATH if text.rstrip().endswith((",", ";", ":")) else _PAUSE_AFTER) * rate)
-    begin, last = max(0, int(voiced[0]) * size - int(_LEAD * rate)), (int(voiced[-1]) + 1) * size
-    kept = sound[begin : last + pause]
-    # A voice that ends sooner than its pause is given the rest of it.
-    return np.concatenate([kept, np.zeros(last + pause - begin - len(kept), np.float32)])
+    held, loudest, quiet, begun = np.zeros(0, np.float32), 0.0, 0, False
+    for part in parts:
+        sound = np.concatenate([held, part])
+        frames = sound[: len(sound) - len(sound) % size].reshape(-1, size)
+        loud = np.sqrt((frames.astype(np.float64) ** 2).mean(axis=1)) if len(frames) else np.zeros(0)
+        loudest = max(loudest, float(loud.max(initial=0.0)))
+        voiced = np.flatnonzero(loud > max(1e-4, 0.01 * loudest))
+        begin = end = 0
+        if len(voiced):
+            begin = 0 if begun else max(0, int(voiced[0]) * size - int(_LEAD * rate))
+            last = (int(voiced[-1]) + 1) * size
+            end, begun = min(frames.size, last + pause), True
+            quiet = end - last
+        elif begun:
+            end = min(frames.size, pause - quiet)
+            quiet += end
+        if end > begin:
+            yield sound[begin:end]
+        held = sound[end:]
+    if not begun:
+        yield held
+    elif quiet < pause:
+        # A voice that ends sooner than its pause is given the rest of it.
+        rest = held[: pause - quiet]
+        yield np.concatenate([rest, np.zeros(pause - quiet - len(rest), np.float32)])
 
 
 _EDGES = " ,.!?;:-–،؛؟"

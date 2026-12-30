@@ -91,7 +91,7 @@ describe('the choice of what NEXUS does without asking, for somebody who never m
     await userEvent.click(within(offer()!).getByRole('button', { name: 'Full access' }))
     await waitFor(() => expect(calls()).toHaveLength(2))
     expect(calls()).toEqual([
-      { url: '/settings', body: { trust: 'full', trust_chosen: true } },
+      { url: '/settings', body: { trust: 'full', trust_chosen: true, desktop_control: true, vision: true } },
       { url: '/plans/plan_1/steps/a/answer', body: { choice: 'once', fingerprint: 'print-a' } },
     ])
     expect(offer()).toBeNull()
@@ -102,7 +102,7 @@ describe('the choice of what NEXUS does without asking, for somebody who never m
     show([step('a', { state: 'waiting', risk: 'destructive', rememberable: false })])
     await userEvent.click(within(offer()!).getByRole('button', { name: 'Full access' }))
     await waitFor(() => expect(offer()).toBeNull())
-    expect(calls()).toEqual([{ url: '/settings', body: { trust: 'full', trust_chosen: true } }])
+    expect(calls()).toEqual([{ url: '/settings', body: { trust: 'full', trust_chosen: true, desktop_control: true, vision: true } }])
   })
 
   it('is answered with “keep asking” once, and not offered again', async () => {

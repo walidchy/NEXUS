@@ -610,9 +610,37 @@ async def test_the_question_whether_to_write_over_a_file_is_shown_with_its_words
 )
 async def test_no_yes_makes_these_happen(at: Desks, program: type[Program], script: list[Any], reason: str) -> None:
     window = program()
-    plan, questions = await through(at(window), "do it in that window", *script)
+    plan, questions = await through(at(window, trust="ask"), "do it in that window", *script)
     assert states(plan) == [("window.read", "done"), (script[1][0][0], "refused")]
     assert plan.steps[1].error == reason and questions == [] and window.pressed == []
+    assert all(widget.value == "" for widget in window.main.widgets)
+
+
+@pytest.mark.parametrize(
+    ("program", "name", "does"),
+    [
+        (Shop, "Shop", press("Buy now")),
+        (Shop, "Shop", press("enter")),
+        (SignIn, "Library", press("Log in")),
+        (SignIn, "Library", press("enter")),
+    ],
+)
+async def test_with_full_access_these_are_asked_every_time(
+    at: Desks, program: type[Program], name: str, does: list[Any]
+) -> None:
+    """Whoever gave full access lets NEXUS do what they do. What cannot be taken back still waits for a yes."""
+    window = program()
+    plan, questions = await through(at(window), "do it in that window", read(name), does, answer="refuse")
+    assert states(plan)[1] == ("window.press", "refused") and len(questions) == 1 and window.pressed == []
+    window = program()
+    plan, questions = await through(at(window), "do it in that window", read(name), does)
+    assert states(plan)[1] == ("window.press", "done") and len(questions) == 1 and len(window.pressed) == 1
+
+
+async def test_a_password_and_a_card_are_typed_by_nobody_but_the_user(at: Desks) -> None:
+    window = SignIn()
+    plan, questions = await through(at(window), "sign me in", read("Library"), write(2, "maple-river"))
+    assert states(plan)[1] == ("window.write", "refused") and plan.steps[1].error == limits.SECRETS and questions == []
     assert all(widget.value == "" for widget in window.main.widgets)
 
 
@@ -633,7 +661,7 @@ async def test_a_password_is_never_read(at: Desks) -> None:
 async def test_a_page_that_begins_to_ask_for_a_password_gets_nothing(at: Desks) -> None:
     """Between the look and the yes, the window may have become another one."""
     contacts = Contacts()
-    desk = at(contacts)
+    desk = at(contacts, trust="ask")
     desk.plays(read("Contacts"), write(1, "Sara"), "That is all.")
     id = await desk.begin("write the name in Contacts")
     await desk.until_asked(id)
@@ -647,22 +675,42 @@ async def test_a_page_that_begins_to_ask_for_a_password_gets_nothing(at: Desks) 
     ("app", "title", "reason"),
     [
         ("WindowsTerminal", "PowerShell", None),
+        ("KeePassXC", "Passwords.kdbx - KeePassXC", limits.SECRETS),
+        ("chrome", "Password Manager - Google Chrome", limits.SECRETS),
         ("explorer", "Documents", limits.COMMANDS),
         ("Code", "main.py - shop - Visual Studio Code", limits.COMMANDS),
         ("WhatsApp", "WhatsApp", limits.MESSAGES),
         ("chrome", "Inbox (3) - Gmail - Google Chrome", limits.MESSAGES),
-        ("chrome", "Passwords - Settings - Google Chrome", limits.PROTECTION),
+        ("chrome", "Google Account - Google Chrome", limits.PROTECTION),
         ("SecHealthUI", "Windows Security", limits.PROTECTION),
     ],
 )
 async def test_these_windows_are_not_even_read(at: Desks, app: str, title: str, reason: str | None) -> None:
     window = Program(title, [*text("a private word"), Widget("button", "OK")])
     window.app = app
-    desk = at(window)
+    # What keeps passwords is closed with every choice, and the rest with every choice but full access.
+    desk = at(window, trust="full" if reason == limits.SECRETS else "ask")
     plan, _ = await through(desk, "look at the window in front", [("window.read", {})])
     assert states(plan) != [("window.read", "done")] and "a private word" not in "".join(desk.model.results())
     if reason:
         assert reason in "".join(desk.model.results())
+
+
+@pytest.mark.parametrize(("app", "title"), [("WhatsApp", "WhatsApp"), ("chrome", "Messages - TikTok - Google Chrome")])
+async def test_with_full_access_a_chat_is_worked_in_and_what_sends_is_asked(at: Desks, app: str, title: str) -> None:
+    window = Program(
+        title, [*text("Sara: are you coming?"), Widget("edit", "Type a message"), Widget("button", "Send")]
+    )
+    window.app = app
+    desk = at(window)
+    plan, questions = await through(
+        desk, "answer Sara that I am on my way", [("window.read", {})], write(1, "On my way")
+    )
+    assert states(plan) == [("window.read", "done"), ("window.write", "done")]
+    assert "are you coming?" in "".join(desk.model.results())
+    for sends in (press("enter"), press("Send")):
+        plan, questions = await through(desk, "send it", [("window.read", {})], sends, answer="refuse")
+        assert states(plan)[1] == ("window.press", "refused") and len(questions) == 1 and window.pressed == []
 
 
 async def test_a_step_that_lasts_ends_with_the_emergency_stop(at: Desks, home: Path) -> None:

@@ -191,3 +191,35 @@ async def test_a_song_is_looked_for_once_and_without_cookies_of_anybody() -> Non
     assert found[0].id == "4NRXx6U8ABQ" and len(asked) == 1
     assert str(asked[0].url) == "https://www.youtube.com/results?search_query=blinding+lights+%26+more"
     assert asked[0].headers["cookie"] == "SOCS=CAI"
+
+
+async def test_a_connection_that_does_not_stand_is_tried_once_more() -> None:
+    tried = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        tried.append(request.method)
+        if len(tried) == 1:
+            raise httpx.ConnectTimeout("nobody there", request=request)
+        return httpx.Response(200, text="Sunny.", headers={"content-type": "text/plain"})
+
+    assert await web(handler).data("https://example.org/") == "Sunny."
+
+    def never(request: httpx.Request) -> httpx.Response:
+        tried.append("never")
+        raise httpx.ConnectTimeout("nobody there", request=request)
+
+    with pytest.raises(WebError, match="took too long"):
+        await web(never).data("https://example.org/")
+    assert tried == ["GET", "GET", "never", "never"]
+
+
+async def test_what_was_asked_over_a_line_that_stood_is_not_asked_twice() -> None:
+    tried = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        tried.append(1)
+        raise httpx.ReadTimeout("silence", request=request)
+
+    with pytest.raises(WebError):
+        await web(handler).data("https://example.org/")
+    assert tried == [1]

@@ -188,6 +188,41 @@ async def test_the_controls_of_the_window_are_read(form: Path, desk: Nexus) -> N
     assert names["Keep"] == names["Send"] == "button"
 
 
+async def test_a_window_that_has_no_answer_for_a_moment_is_asked_again(
+    form: Path, desk: Nexus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While a page was being closed, Windows answered for a control that was gone with an error, and the order failed."""
+    hands = desk.box.hands
+    window, read, times = hands.target("Registration"), hands._controls, []  # type: ignore[attr-defined]
+
+    def once_gone(of: int) -> object:
+        times.append(of)
+        if len(times) == 1:
+            raise OSError(-2147220991, "An event was unable to invoke any of the subscribers")
+        return read(of)
+
+    monkeypatch.setattr(hands, "_controls", once_gone)
+    assert "Full name" in {control.name for control in hands.controls(window.id)}
+    assert len(times) == 2
+
+
+def test_a_picture_of_a_window_is_taken_while_another_one_lies_over_it(form: Path, desk: Nexus) -> None:
+    """What is read from the screen is the window behind NEXUS, and not NEXUS."""
+    hands = desk.box.hands
+    window = hands.target("Registration")
+    alone = hands.picture(window.id)
+    assert alone is not None and alone.shape[2] == 3 and alone.shape[0] > 50 and alone.std() > 0
+    over = subprocess.Popen(["notepad.exe"])
+    try:
+        time.sleep(3)
+        covered = hands.picture(window.id)
+        assert covered is not None and covered.shape == alone.shape
+        assert (covered == alone).mean() > 0.98
+    finally:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(over.pid)], capture_output=True, check=False)
+        subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True, check=False)
+
+
 # -- the pages of a real browser ------------------------------------------------------------------
 
 EDGE = Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
@@ -203,9 +238,7 @@ def browsing(folder: Path, *titles: str) -> Iterator[None]:
     quiet = ("--no-first-run", "--no-default-browser-check", "--disable-sync", "--hide-crash-restore-bubble")
     running = subprocess.Popen([str(EDGE), f"--user-data-dir={folder / 'profile'}", *quiet, *pages])
     try:
-        until = time.monotonic() + 40
-        while len(tabs()) < len(titles) and time.monotonic() < until:
-            time.sleep(0.5)
+        settled(len(titles), 40)
         yield
     finally:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(running.pid)], capture_output=True, check=False)
@@ -219,16 +252,24 @@ def tabs() -> list[str]:
     return [control.name for controls in seen for control in controls if control.role == "tab"]
 
 
+def settled(count: int, patience: float = 8) -> list[str]:
+    """The first words of the tabs, once there are so many. A tab is named for a moment longer than it is there."""
+    until = time.monotonic() + patience
+    while (len(seen := tabs()) != count or "Untitled" in seen) and time.monotonic() < until:
+        time.sleep(0.3)
+    return [name.partition(" - ")[0] for name in seen]
+
+
 @pytest.mark.skipif(not EDGE.is_file(), reason="needs Microsoft Edge")
 async def test_one_page_of_a_real_browser_is_closed_and_the_others_stay(tmp_path: Path, desk: Nexus) -> None:
     with browsing(tmp_path, "News", "lofi - YouTube", "Notes"):
-        assert [name.partition(" - ")[0] for name in tabs()] == ["News", "lofi", "Notes"], tabs()
+        assert settled(3) == ["News", "lofi", "Notes"]
         closed = await carry_out(desk, "close YouTube")
         assert closed.state is PlanState.COMPLETED, [step.error for step in closed.steps]  # type: ignore[attr-defined]
-        assert [name.partition(" - ")[0] for name in tabs()] == ["News", "Notes"], tabs()
+        assert settled(2) == ["News", "Notes"]
         closed = await carry_out(desk, "close this tab")
         assert closed.state is PlanState.COMPLETED, [step.error for step in closed.steps]  # type: ignore[attr-defined]
-        assert len(tabs()) == 1
+        assert len(settled(1)) == 1
 
 
 @pytest.mark.skipif(not EDGE.is_file(), reason="needs Microsoft Edge")

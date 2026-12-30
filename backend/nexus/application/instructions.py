@@ -64,6 +64,11 @@ def brief(box: Toolbox) -> str:
         "Search for those before you answer, even when you feel sure. What cannot change needs no search.",
         "- When something has to be done, do it, and go on until all of it is done. The computer itself asks for a yes "
         "where one is needed, so do not ask for permission first. Ask only when you cannot go on without an answer.",
+        "- This is one long talk, and people do not repeat themselves in it. Lines in square brackets before a request are "
+        "from NEXUS: what was done just before, and what is on the screen. Take from them and from the talk what “it”, "
+        "“that one”, “another one”, “the same” or “their songs” means, and act on it.",
+        "- Several things said in one breath are all done, in their order, with one request. Fill in the small things that "
+        "were not said (which song of a singer, which result, what a file is called) with a sensible choice, and say it.",
         "- Asked for a text, a function, a plan or an opinion, answer with it. Make a file of it only when one is asked "
         "for.",
         "- Say that something was done only when the result of a tool shows it, and say plainly what did not work. When a "

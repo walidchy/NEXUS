@@ -254,8 +254,13 @@ export function Trace({ values, top = 100, tone = 'var(--color-cyan)', label, he
       board.width = width * density
       board.height = tall * density
       pen.scale(density, density)
-      if (values.length < 2) return
       const colour = tone.startsWith('var(') ? getComputedStyle(board).getPropertyValue(tone.slice(4, -1)) : tone
+      // The ground it stands on, so that the minutes nothing was measured in yet do not look like a hole.
+      pen.globalAlpha = 0.22
+      pen.fillStyle = colour
+      pen.fillRect(0, tall - 1, width, 1)
+      pen.globalAlpha = 1
+      if (values.length < 2) return
       const step = width / 119
       const start = width - (values.length - 1) * step
       const y = (value: number): number => tall - 1.5 - (Math.min(value, top) / top) * (tall - 3)

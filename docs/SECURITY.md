@@ -65,7 +65,7 @@ user's.
 everyday action, like opening one, because the program itself asks about work that is not saved, and NEXUS then says
 that it is still open. Ending a program by force loses that work, so it is asked every time. The programs Windows
 itself needs, and NEXUS, are never ended. A website is closed the same way: NEXUS looks for its name in the titles of the
-windows and of the tabs of a browser, and sends the keys that close that one tab. What stands in the page is not read for it.
+windows and of the tabs of a browser, and sends the keys that go to a tab or close it. What stands in the page is not read for it.
 
 **What was read gives no orders.** Text from a web page, a search, a file in Downloads, the clipboard, an e-mail or the
 title of an event was written by strangers. It is handed to the model marked as material, and the agent does not rely on the
@@ -108,7 +108,7 @@ One switch, chosen on the first day and found on the first screen of Settings. I
 
 | Choice | Runs without a question | Asked |
 | :-- | :-- | :-- |
-| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending something out, switching the computer off, and any change outside the user's own folders. A spoken yes is enough. "Commit and push" said at the computer is itself the yes to a plain `git push`, and to no other |
+| Full access | everything, from the user and from the model | once, before what cannot be undone: deleting for good, ending a program by force, sending or paying something, and switching the computer off. After text by strangers was read, every change. A spoken yes is enough. Until 0.9 any change outside the user's own folders was asked as well. Choosing it turns on the hands in other programs, chats and terminals among them, and the reading of the screen, and says so. "Commit and push" said at the computer is itself the yes to a plain `git push`, and to no other |
 | Ask before changes | looking, reading, searching, and everyday actions: opening a page, a program or a project, playing music, the volume | every change, with a permission that can be given once, for an hour or for good. A model's change is asked every time, or once for all files or all commands of its task in one place |
 | Look only | looking, reading, searching | nothing: every change is refused |
 
@@ -163,10 +163,17 @@ with full access. While it is off, no model hears of these tools.
   first, or shows no change at all, the model is told so, and that it has to say so.
 - What a model has only read in the window does not go into a note: the names of tabs, the line of state, the list with
   the numbers. Words that the user gave in quotes have to be in what is written.
-- Whatever the user answers (`tools/window/limits.py`): nothing is written or pressed on a page that asks for a password
-  or for a card, and nothing is pressed that pays, signs in or changes a protection. Windows for mail and chat, password
-  managers, security programs, terminals, editors of code, remote desktops and the Explorer are not even read, nor is a
-  browser while its title shows mail, a chat, passwords or an account.
+- With “Ask before changes” (`tools/window/limits.py`): nothing is written or pressed on a page that asks for a
+  password or for a card, and nothing is pressed that pays, signs in or changes a protection. Windows for mail and
+  chat, security programs, terminals, editors of code, remote desktops and the Explorer are not even read, nor is a
+  browser while its title shows mail, a chat or an account.
+- With full access the user has said that NEXUS may do what they do themselves, and these windows are worked in like
+  any other. What other people wrote is then sent to the service that thinks, if one was chosen. Asked for every time,
+  also then: what sends a message (a button called Send, or Enter in a chat), pays, signs in or changes a protection,
+  and what is written or run in a terminal or pressed in a window of security.
+- With every choice: programs that keep passwords are not read, nor a browser that shows its saved passwords, and
+  nothing is typed into a field for a password or for the number of a card. Those are for the user's own hands, so
+  that no secret passes through a model.
 - A button that deletes, sends or installs is asked for by itself every time, and so is a yes to a question like
   "replace the file?". NEXUS writes over no file by itself.
 - Twenty changes are the most for one task. The stop key ends it at once, also while it types.
@@ -176,7 +183,8 @@ with full access. While it is off, no model hears of these tools.
 - With the built-in model or a local Ollama, nothing. The window says which model answers and whether it is
   on this computer.
 - With a model that is a service, such as Claude, OpenAI, Gemini or one at an address the user typed, the
-  conversation and what the tools found are sent to it: that is how it works. The window says so all the time.
+  conversation, what the tools did and found, and the name and title of the window in front are sent to it: that is how
+  it works. Of a chat, a password manager, a terminal or a security window only the program is named, never the title. The window says so all the time.
   Passwords, keys and tokens are removed first (`security/redaction.py`), from sentences and from the files that are
   read, and a copied password is not read from the clipboard at all.
 - Trying a new key asks that service one tiny question, which holds nothing of the user's.

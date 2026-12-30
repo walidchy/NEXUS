@@ -40,6 +40,7 @@ from nexus.security.policy import Approval, Choice, Mismatch
 from nexus.settings import SettingsStore, Voice, WakePhrase
 from nexus.voice import chimes
 from nexus.voice.claps import Against, Claps
+from nexus.voice.coming import Coming
 from nexus.voice.commands import LANGUAGES, Word, command_of
 from nexus.voice.echo import Echo
 from nexus.voice.ending import AT_ONCE, patience, without_done
@@ -282,6 +283,7 @@ class Assistant:
         self._stopped_at: float | None = None
         self._cut: float | None = None
         self._over_at = 0.0  # when the piece it says now will be over
+        self._late = 0  # how often the sound card had waited for a piece, when that was last written down
         self._goes_on = asyncio.Event()
         self._goes_on.set()
         # How often it stopped in this answer and nobody had spoken to it, and how often since the start what it stopped
@@ -1647,10 +1649,9 @@ class Assistant:
     def _in_pieces(self, text: str, language: str, first: bool) -> list[tuple[str, int]]:
         """What is made at a time. Nobody hears anything before the first piece is there, so where the voice is slow that is a
         short one. When a sentence such as “Done.” is there as sound already, it is heard while the rest is made."""
-        pace = self._engine.pace
-        room = _FIRST if pace is None or pace < 0.3 else _FIRST * 2 // 3 if pace < 0.6 else _FIRST // 2
+        room = self._engine.room(language)
         if not first:
-            return pieces(text, 2 * room)
+            return pieces(text, min(2 * room, _MOST))
         begins = _STOP.split(text.strip(), maxsplit=1)[0]
         if begins == text.strip() or not self._engine.ready(begins, language):
             return pieces(text, room)
@@ -1672,7 +1673,7 @@ class Assistant:
         # Until its first sound NEXUS is still thinking, and a second call does not start it over.
         self._thinks(said="")
         self._settling = True
-        ready: asyncio.Queue[tuple[str, Wave, int] | Exception | None] = asyncio.Queue(maxsize=2)
+        ready: asyncio.Queue[tuple[str, Coming] | Exception | None] = asyncio.Queue(maxsize=2)
         text = ""
 
         async def prepare() -> None:
@@ -1684,8 +1685,14 @@ class Assistant:
                     self._remember(text, language, keep)
                     # Of an answer that is still being written, only the first sentence is waited for.
                     for piece, end in self._in_pieces(part, language.value, first=not before):
-                        shown = f"{before} {part[:end]}".strip()
-                        await ready.put((shown, *await self._engine.sound(piece, language.value)))
+                        sound = Coming()
+                        await ready.put((f"{before} {part[:end]}".strip(), sound))
+                        try:
+                            async with contextlib.aclosing(self._engine.say(piece, language.value)) as parts:
+                                async for samples, rate in parts:
+                                    sound.add(samples, rate)
+                        finally:
+                            sound.end()
             except (VoiceError, SoundError) as error:
                 failed = error
             await ready.put(failed)
@@ -1696,10 +1703,12 @@ class Assistant:
             while (made := await ready.get()) is not None:
                 if isinstance(made, Exception):
                     raise made
-                shown, sound, rate = made
+                shown, sound = made
+                if not await sound.begun():
+                    continue  # why there is none comes next
                 await self._my_turn()
                 self._told(about)
-                await self._play(sound, rate, shown, language)
+                await self._play(sound, shown, language)
             whole = True
         except SoundError as error:
             log.warning("%s", error)
@@ -1729,33 +1738,70 @@ class Assistant:
         self._asks = asks_back(text)
         self._voiced.append((self._clock(), in_figures(text)))
 
-    async def _play(self, sound: Wave, rate: int, said: str, language: Language) -> None:
-        """One piece, and the words up to its end, shown at the moment its sound begins. When somebody speaks over it, it
-        stops, and goes on once it is known that nobody spoke to NEXUS."""
-        while len(sound):
+    async def _play(self, sound: Coming, said: str, language: Language) -> None:
+        """One piece, and the words up to its end, shown at the moment its sound begins. What is still being made is heard
+        right behind what is there. When somebody speaks over it, it stops, and goes on once it is known that nobody spoke to
+        NEXUS."""
+        volume, at, playing = self._settings.current.voice.volume, 0, 0
+
+        def over() -> None:
+            nonlocal playing
+            playing -= 1
+            sound.changed.set()
+
+        def done() -> None:
+            with contextlib.suppress(RuntimeError):
+                self._loop.call_soon_threadsafe(over)
+
+        while at < len(sound.samples) or not sound.whole:
             await self._goes_on.wait()
-            over = asyncio.Event()
-
-            def done(over: asyncio.Event = over) -> None:
-                with contextlib.suppress(RuntimeError):
-                    self._loop.call_soon_threadsafe(over.set)
-
-            begin, self._cut = self._clock(), None
-            self._over_at = begin + len(sound) / rate
-            self._settling = False
-            self._change(Mode.SPEAKING, said=said, language=language.value)
-            self._bus.publish("voice.said", {"seconds": round(len(sound) / rate, 2), "levels": envelope(sound, rate)})
-            self._recorder.note("audio", kind_of="speech", seconds=round(len(sound) / rate, 2))
+            self._cut, self._settling = None, False
+            handed, rate = at, sound.rate
             try:
-                self._loudspeaker.play(sound, rate, self._settings.current.voice.volume, done)
-                await over.wait()
+                while self._cut is None:
+                    sound.changed.clear()
+                    if len(part := sound.samples[handed:]):
+                        now = self._clock()
+                        if handed == at:
+                            self._over_at = now
+                            self._change(Mode.SPEAKING, said=said, language=language.value)
+                            self._recorder.note("audio", kind_of="speech", seconds=round(len(part) / rate, 2))
+                        elif not playing:
+                            # The computer was slower than it had been a moment ago.
+                            self._recorder.note("gap", seconds=round(now - self._over_at, 2))
+                        after = max(0.0, self._over_at - now)
+                        self._bus.publish(
+                            "voice.said",
+                            {
+                                "seconds": round(len(part) / rate, 2),
+                                "levels": envelope(part, rate),
+                                "after": round(after, 3),
+                            },
+                        )
+                        self._over_at = now + after + len(part) / rate
+                        playing += 1
+                        play = self._loudspeaker.play if handed == at else self._loudspeaker.follow
+                        play(part, rate, volume, done)
+                        handed += len(part)
+                    elif sound.whole and not playing:
+                        break
+                    await sound.changed.wait()
             except asyncio.CancelledError:
                 self._loudspeaker.stop()
-                self._bus.publish("voice.said", {"seconds": 0, "levels": []})
+                self._bus.publish("voice.said", {"seconds": 0, "levels": [], "after": 0})
                 raise
             finally:
                 self._quiet_at = self._clock()
-            sound = sound[:0] if self._cut is None else sound[back_to(sound, rate, self._cut - begin) :]
+                if (late := getattr(self._loudspeaker, "late", 0)) != self._late:
+                    self._recorder.note("sound", waited=late - self._late)
+                    self._late = late
+            if self._cut is None:
+                return
+            while playing:  # it lets go of each part that it had
+                sound.changed.clear()
+                await sound.changed.wait()
+            heard = handed / rate - max(0.0, self._over_at - self._cut)
+            at += back_to(sound.samples[at:], rate, heard - at / rate)
 
     def _chime(self, sound: Wave) -> None:
         voice = self._settings.current.voice

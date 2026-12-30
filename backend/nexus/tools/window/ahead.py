@@ -64,7 +64,7 @@ _A_NEW_PAGE = re.compile(
 _A_LIST = re.compile(
     r"\b(?:an?|(?:write|make|draft|prepare) (?:the|my)) (?:[\w-]+ ){0,2}list\b"
     r"(?! (?:of|with|for|from|about|to|that|containing)\b)|"
-    r"\b(?:une|(?:ecris|ecrire|redige|fais|faire|prepare)(?:-y|-moi)? (?:la|ma)) liste\b"
+    r"\b(?:une|(?:ecris|ecrire|redige|fais|faire|prepare)(?:-y|-moi)?(?: dedans)? (?:la|ma)) liste\b"
     r"(?: (?:de |des |d')(?!(?:mes|ma|mon|nos|ces|cette|les|la|le|tous|toutes)\b)[\w-]++)?+"
     r"(?! (?:de|des|du|d'|avec|pour|sur|qui|contenant)\b)"
 )

@@ -15,7 +15,7 @@ const status: VoiceStatus = {
   people: [{ id: 'atlas', name: 'Atlas', kind: 'man', pitch: 89, pack: 'voice', accent: '' }, { id: 'george', name: 'George', kind: 'man', pitch: 143, pack: 'voice-george', accent: 'British' }],
 }
 const settings = {
-  interface: { reply_in: 'auto', name: '' }, model: { provider: 'none', url: '', name: '', embedder: '' }, alerts: { enabled: false }, retention: { conversations_days: 90 },
+  interface: { reply_in: 'auto', name: '' }, model: { provider: 'none', url: '', name: '', embedder: '', stand_in: false }, alerts: { enabled: false }, retention: { conversations_days: 90 },
   voice: { microphone: true, speak: true, wake_word: true, phrases: ['hey_jarvis'], claps: true, greeting: true, chime: true, device: '', speed: 1, volume: 0.9, speaker: 'george', hears: 'european', shows: 'small' },
   project_roots: [], file_roots: [], trust: 'full', trust_chosen: true, shortcut: 'Ctrl+Alt+Space', stop_shortcut: 'Ctrl+Alt+Escape',
 } as unknown as Chosen

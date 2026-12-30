@@ -13,7 +13,8 @@ import ipaddress
 import json
 import re
 import socket
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote_plus, unquote, urljoin, urlsplit
@@ -23,6 +24,8 @@ import httpx
 
 MAX_BYTES = 2_000_000
 _REDIRECTS = 5
+# Seconds in which a connection has to stand. One that takes longer is mostly lost.
+_CONNECT = 3.0
 _AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 _HEADERS = {"User-Agent": _AGENT, "Accept-Language": "en-US,en;q=0.8,fr;q=0.6", "Accept": "text/html,*/*;q=0.5"}
 _TEXT = ("text/", "application/json", "application/xml", "application/xhtml", "application/rss", "application/atom")
@@ -71,7 +74,11 @@ class Video:
 class Web:
     def __init__(self, client: httpx.AsyncClient | None = None, resolver: Resolver = _lookup) -> None:
         self._client = client or httpx.AsyncClient(
-            timeout=httpx.Timeout(20, connect=8), headers=_HEADERS, follow_redirects=False
+            timeout=httpx.Timeout(20, connect=_CONNECT),
+            headers=_HEADERS,
+            follow_redirects=False,
+            # A line that stays open saves the next question its three journeys there and back.
+            limits=httpx.Limits(max_keepalive_connections=8, keepalive_expiry=50),
         )
         self._resolver = resolver
         # With a proxy between this computer and the web, names are resolved by the proxy.
@@ -114,7 +121,7 @@ class Web:
         for _ in range(_REDIRECTS + 1):
             url = await self.allowed(url)
             try:
-                async with self._client.stream(method, url, **request) as answer:  # type: ignore[arg-type]
+                async with self._opened(method, url, request) as answer:
                     self._confirm_public(answer)
                     if answer.is_redirect and answer.headers.get("location"):
                         url, method, request = urljoin(url, answer.headers["location"]), "GET", {}
@@ -132,6 +139,24 @@ class Web:
             except httpx.HTTPError:
                 raise WebError(f"{urlsplit(url).hostname} cannot be reached.") from None
         raise WebError("This address sends from one place to the next without end.")
+
+    @asynccontextmanager
+    async def _opened(self, method: str, url: str, request: dict[str, object]) -> AsyncIterator[httpx.Response]:
+        """A connection that does not come about in time is tried once more. Nothing was asked over it yet. On a real Windows
+        the briefing waited eight seconds for one that never stood."""
+        for more in (True, False):
+            asked = self._client.stream(method, url, **request)  # type: ignore[arg-type]
+            try:
+                answer = await asked.__aenter__()
+            except (httpx.ConnectTimeout, httpx.ConnectError):
+                if more:
+                    continue
+                raise
+            try:
+                yield answer
+            finally:
+                await asked.__aexit__(None, None, None)
+            return
 
     def _confirm_public(self, answer: httpx.Response) -> None:
         """A name can lead to a public address when it is checked and to this computer when it is used."""

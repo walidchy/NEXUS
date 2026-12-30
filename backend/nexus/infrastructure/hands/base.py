@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Collection
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from rapidfuzz import fuzz
 
@@ -108,6 +108,11 @@ class Hands(ABC):
 
     @abstractmethod
     def controls(self, window: int) -> list[Control]: ...
+
+    def picture(self, window: int) -> Any:
+        """What this window shows, also where another one lies over it, as an array of rows of points in blue, green and
+        red. `None` where that cannot be had."""
+        return None
 
     def look(self, window: int) -> list[Control]:
         """The same with what the fields hold and how the boxes stand, and without the frame that every window has."""

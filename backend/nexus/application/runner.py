@@ -93,6 +93,10 @@ class Runner:
         """What was done in this conversation before this plan, the newest first."""
         return [one for one in self._plans.of(plan.conversation) if one.id != plan.id]
 
+    def lately(self, plan: Plan) -> list[Plan]:
+        """What was done in every conversation before this plan, the newest first."""
+        return [one for one in self._plans.recent(6) if one.id != plan.id]
+
     @contextlib.asynccontextmanager
     async def working(self, plan: Plan) -> AsyncIterator[None]:
         """Keep a plan whose steps are not known yet: a model adds them one by one, with `perform`.

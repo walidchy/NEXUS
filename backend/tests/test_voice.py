@@ -1,10 +1,15 @@
 """Hearing and speaking. The models themselves are tested only where they are installed."""
 
+import asyncio
+import contextlib
 import io
 import os
 import re
+import threading
+import time
 import wave
 from collections import deque
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,6 +21,7 @@ from nexus.bootstrap import Nexus
 from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.types import Verb
 from nexus.settings import readable
+from nexus.voice import george
 from nexus.voice.darija import _LOANS, in_arabic_script
 from nexus.voice.engine import (
     _NUMBERS,
@@ -24,6 +30,7 @@ from nexus.voice.engine import (
     Session,
     VoiceError,
     after_wake_word,
+    as_it_comes,
     detector,
     spoken,
     to_wav,
@@ -464,9 +471,9 @@ class FakeGeorge:
     def close(self) -> None:
         self.loaded = False
 
-    def say(self, text: str, speed: float) -> np.ndarray:
+    def begin(self, text: str, speed: float) -> Iterator[np.ndarray]:
         self.said.append(text)
-        return np.full(2400, 0.2, np.float32)
+        yield np.full(2400, 0.2, np.float32)
 
 
 async def test_george_speaks_english_and_the_other_languages_stay_as_they_were(
@@ -551,3 +558,118 @@ def test_a_build_without_the_wake_detector_still_starts(tmp_path, monkeypatch: p
     voice = module.VoiceEngine.__new__(module.VoiceEngine)
     voice._heads = None
     assert voice.wake_heads() == []
+
+
+# -- a sentence that is heard while it is made ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("cuts", [(), (0.2,), (0.52, 0.9), (0.3, 0.6, 0.95, 1.1, 1.3), (0.9, 1.0, 1.05)])
+def test_a_sentence_in_parts_is_the_same_as_the_whole_one(cuts: tuple[float, ...]) -> None:
+    """A tone, a pause in the middle that is longer than the one at the end, and a tone."""
+    rate = 24_000
+    whole = np.concatenate([voice(0.3, 0.3, 0.4, rate), voice(0.0, 0.2, 0.5, rate)])
+    parts = np.split(whole, [int(cut * rate) for cut in cuts])
+    given = [*as_it_comes(parts, rate, "Chrome is open.")]
+    assert np.array_equal(np.concatenate(given), trimmed(whole, rate, "Chrome is open."))
+    assert all(len(part) % 3 == 0 for part in given), "each begins on a sample at 16 kHz"
+
+
+async def test_the_first_part_is_there_before_the_last_one_is_made(
+    nexus: Nexus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    goes_on, tone = threading.Event(), voice(0.0, 0.5, 0.0, 24_000)
+    monkeypatch.setattr(nexus.voice, "who", lambda language: "george")
+
+    def begin(text: str, speed: float) -> Iterator[np.ndarray]:
+        yield tone
+        assert goes_on.wait(5)
+        yield tone
+
+    monkeypatch.setattr(nexus.voice._george, "begin", begin)
+    parts = nexus.voice.say("Good evening, sir.", "en")
+    first, rate = await anext(parts)
+    assert (len(first), rate) == (12_000, 24_000)
+    goes_on.set()
+    rest = [part async for part, _ in parts]
+    assert sum(map(len, rest)) == 12_000 + 6_000, "and the pause behind it"
+    assert nexus.voice.ready("Good evening, sir.", "en"), "a short one is kept whole"
+    assert len((await nexus.voice.sound("Good evening, sir.", "en"))[0]) == 30_000
+
+
+async def test_what_goes_wrong_in_the_middle_is_told(nexus: Nexus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nexus.voice, "who", lambda language: "george")
+
+    def begin(text: str, speed: float) -> Iterator[np.ndarray]:
+        yield voice(0.0, 0.5, 0.0, 24_000)
+        raise VoiceError("The voice stopped.")
+
+    monkeypatch.setattr(nexus.voice._george, "begin", begin)
+    parts = nexus.voice.say("Good evening, sir.", "en")
+    await anext(parts)
+    with pytest.raises(VoiceError, match="The voice stopped"):
+        await anext(parts)
+    assert not nexus.voice.ready("Good evening, sir.", "en")
+
+
+async def test_nobody_goes_on_making_what_is_not_wanted_any_more(nexus: Nexus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nexus.voice, "who", lambda language: "george")
+    made: list[int] = []
+
+    def begin(text: str, speed: float) -> Iterator[np.ndarray]:
+        for number in range(100):
+            made.append(number)
+            time.sleep(0.01)
+            yield voice(0.0, 0.5, 0.0, 24_000)
+
+    monkeypatch.setattr(nexus.voice._george, "begin", begin)
+    async with contextlib.aclosing(nexus.voice.say("A long story.", "en")) as parts:
+        await anext(parts)
+    await asyncio.sleep(0.1)
+    assert len(made) < 10 and nexus.voice._speaking.acquire(timeout=1)
+    nexus.voice._speaking.release()
+
+
+@pytest.mark.parametrize(
+    ("pace", "ahead", "left", "begins"),
+    [
+        (0.25, 0.55, 5.0, True),  # a laptop: the next half a second takes 0.15 s
+        (0.8, 0.55, 5.0, False),  # slow: it waits for one part more
+        (0.8, 1.05, 4.5, True),
+        (1.5, 1.05, 4.5, False),  # slower than the voice: most of it has to be there first
+        (1.5, 4.3, 1.0, True),
+        (3.0, 0.1, 0.0, True),  # there is nothing more to make
+    ],
+)
+def test_the_first_part_is_only_given_when_the_next_will_be_there_in_time(
+    pace: float, ahead: float, left: float, begins: bool
+) -> None:
+    assert george._may_begin(ahead, left, pace) is begins
+
+
+def test_a_network_is_cut_and_its_pieces_say_what_they_need() -> None:
+    """In → double → (cut) → plus one → out, written by hand the way the format says."""
+    from nexus.voice.cutting import Network, _field, _value
+
+    def node(takes: str, gives: str, kind: str) -> bytes:
+        return _field(1, _field(1, takes.encode()) + _field(2, gives.encode()) + _field(4, kind.encode()))
+
+    graph = (
+        node("in", "middle", "A")
+        + node("middle", "sum", "B")
+        + node("sum", "out", "C")
+        + _field(2, b"whole")
+        + _field(5, _field(8, b"weight"))
+        + _field(11, _value("in"))
+        + _field(12, _value("out"))
+    )
+    whole = Network(b"\x08\x08" + _field(7, graph))
+    assert whole.values == ["middle", "sum", "out"]
+    first, second = whole.between([], ["middle"]), whole.between(["middle"], ["out"])
+    assert first.startswith(b"\x08\x08") and b"sum" not in first and b"in" in first
+    assert Network(second).values == ["sum", "out"] and set(Network(second)._given) == {"middle"}
+    assert b"weight" not in second, "nobody needs it"
+    either = Network(whole.between([], ["out"], either=["sum"]))
+    assert either.values == ["middle", "sum/own", "sum", "out"], (
+        "it makes the value, and takes another where one is told"
+    )
+    assert set(either._given) == {"in", "sum/told", "told"}

@@ -1,9 +1,9 @@
-import { Component, lazy, type ReactNode, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import { Component, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStill } from '@/lib/motion'
 import type { Phase, Plan } from '@/lib/types'
 import { useStore } from '@/state/store'
 import Flat from './Flat'
-import { LOOKS, type Preset, progress, satellites } from './pose'
+import { LOOKS, LESS, type Preset, progress, satellites } from './pose'
 import { lookAgain, renderer } from './renderer'
 
 const Scene = lazy(() => import('./Scene'))
@@ -40,26 +40,66 @@ interface CoreProps {
   small?: boolean
 }
 
-/** How far this computer had to step down from the whole net. The next start tries again from the top. */
-type Step = 'whole' | 'light' | 'flat'
-let down: Step = 'whole'
+/** What this computer turned out to manage. It is kept, so that the core does not change its look after every start. */
+const KEPT = 'nexus.core'
+/** How long the picture without a graphics card stands in after it went away, and how often in a row it may do so. */
+const BACK_AFTER = 1500
+const OFTEN = 5
+
+function managed(): Preset {
+  try {
+    const kept = localStorage.getItem(KEPT)
+    return kept === 'eco' || kept === 'least' ? kept : 'balanced'
+  } catch {
+    return 'balanced'
+  }
+}
+
+function manages(preset: Preset): void {
+  try {
+    localStorage.setItem(KEPT, preset)
+  } catch {
+    // It finds out again at the next start.
+  }
+}
 
 export function Core({ phase, plan, onPick, picked, labels = true, kept = 0, small = false }: CoreProps) {
-  // On battery, or where the whole net is too much, the core has fewer nodes and draws fewer pictures a second. Where
-  // that is too much as well, it is drawn without the graphics card.
+  // Where the whole net is too much, the core has fewer nodes, and after that it draws fewer pictures a second. It never
+  // turns into another picture for that. On battery it draws less often, and looks the same.
   const battery = useStore((state) => state.vitals.at(-1)?.charging === false)
-  const [step, setStep] = useState<Step>(() => (has3D() ? down : 'flat'))
-  const flat = step === 'flat'
-  const preset: Preset = small ? 'small' : battery || step === 'light' ? 'eco' : 'balanced'
+  const [size, setSize] = useState<Preset>(managed)
+  const [flat, setFlat] = useState(() => !has3D())
+  const losses = useRef(0)
+  const preset: Preset = small ? 'small' : size
   const still = useStill()
   const marks = useRef(new Map<string, HTMLElement>())
   const around = useMemo(() => satellites(plan), [plan])
-  // The graphics card went away. What draws after a crash may be the processor, so the next core looks again.
+  // Windows takes the graphics card away for a moment, after sleep or when a driver starts again. What draws after that
+  // may be the processor, so it is looked up again, and the core comes back as it was.
   const fall = useCallback(() => {
+    losses.current += 1
     lookAgain()
-    setStep('flat')
+    setFlat(true)
   }, [])
-  const lag = useCallback(() => setStep((down = preset === 'balanced' ? 'light' : 'flat')), [preset])
+  useEffect(() => {
+    if (!losses.current) return
+    if (!flat) {
+      const well = setTimeout(() => (losses.current = 0), 60_000)
+      return () => clearTimeout(well)
+    }
+    if (losses.current > OFTEN) return
+    const back = setTimeout(() => {
+      lookAgain()
+      if (has3D()) setFlat(false)
+    }, BACK_AFTER * losses.current)
+    return () => clearTimeout(back)
+  }, [flat])
+  const lag = useCallback(() => {
+    const less = LESS[preset]
+    if (!less) return
+    manages(less)
+    setSize(less)
+  }, [preset])
   const shared = { phase, around, done: progress(plan), kept, preset, still, marks }
 
   return (
@@ -69,7 +109,7 @@ export function Core({ phase, plan, onPick, picked, labels = true, kept = 0, sma
       ) : (
         <Guard onFail={fall}>
           <Suspense fallback={null}>
-            <Scene key={preset} {...shared} onFail={fall} onLag={lag} />
+            <Scene key={preset} {...shared} sparing={battery} onFail={fall} onLag={lag} />
           </Suspense>
         </Guard>
       )}

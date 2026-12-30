@@ -155,12 +155,33 @@ function Row({ plan, step, number, last, picked, onPick }: { plan: Plan; step: S
 /** Where a request came from. */
 const ORIGINS = { typed: [CornerDownLeft, 'Typed'], voice: [Mic, 'Spoken'], phone: [Smartphone, 'From a phone'], automation: [Clock3, 'Automation'] } as const
 
+/** One look that is over: the clock, the weather, the machine. The answer is what counts, and stands beside it. */
+export const glance = (plan: Plan): Step | null => {
+  const [step, ...more] = plan.steps
+  const looked = step && more.length === 0 && step.risk === 'read_only' && (step.state === 'done' || step.state === 'already')
+  return looked && plan.state === 'completed' && !step.error && !step.undoable ? step : null
+}
+
+/** A look in one line: what was looked at, what was found, and how long it took. */
+export function Glance({ plan, step, className }: { plan: Plan; step: Step; className?: string }) {
+  return (
+    <p className={cx('flex min-w-0 items-center gap-2 text-note text-soft', className)} aria-label={`Plan: ${plan.request}`}>
+      <Check size={13} strokeWidth={2.6} className="shrink-0 text-cyan" aria-hidden />
+      <span className="shrink-0 text-ink">{step.title}</span>
+      {step.summary && <span className="min-w-0 truncate" title={step.summary}>{step.summary}</span>}
+      {plan.finished_at && <span className="num ml-auto shrink-0 text-faint">{took(plan.created_at, plan.finished_at)}</span>}
+    </p>
+  )
+}
+
 /** A request, its steps and what was seen after each one. Questions are answered in place. */
-export function PlanCard({ plan, picked, onPick, onClose, className }: {
+export function PlanCard({ plan, picked, onPick, onClose, under, className }: {
   plan: Plan
   picked: string | null
   onPick: (id: string | null) => void
   onClose?: () => void
+  /** It stands right under the words of the request, which then are not said twice. */
+  under?: boolean
   className?: string
 }) {
   const running = OPEN.has(plan.state)
@@ -178,8 +199,8 @@ export function PlanCard({ plan, picked, onPick, onClose, className }: {
     <article className={cx('flex min-h-0 flex-col', className)} aria-label={`Plan: ${plan.request}`}>
       <header className="flex items-start gap-2 px-5 pt-4 pb-3.5">
         <div className="min-w-0 flex-1">
-          <p className="selectable text-body leading-snug font-medium text-pretty">{plan.request}</p>
-          <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-note text-soft">
+          {!under && <p className="selectable text-body leading-snug font-medium text-pretty">{plan.request}</p>}
+          <p className={cx('flex flex-wrap items-center gap-x-3 gap-y-0.5 text-note text-soft', !under && 'mt-1.5')}>
             <span className="inline-flex items-center gap-1.5">
               <From size={13} aria-hidden />{from}
             </span>

@@ -23,7 +23,21 @@ FINAL = re.compile(
     r"install|allow|accept|agree|confirm|sign|unsubscribe|envoyer|publier|partager|payer|acheter|commander|valider|virement|supprimer|"
     r"effacer|desinstaller|installer|autoriser|accepter|confirmer|signer)\b|ارسال|نشر|حذف|مسح|تثبيت|تاكيد"
 )
-# Applications that hold passwords or decide about security are never operated.
+# What keeps passwords, and the windows in which Windows itself asks for one. Closed with every choice.
+KEEPS_SECRETS = frozenset(
+    [
+        "keepass",
+        "keepassxc",
+        "1password",
+        "bitwarden",
+        "lastpass",
+        "dashlane",
+        "consent",
+        "credentialuibroker",
+        "lockapp",
+    ]
+)
+# Applications that hold passwords or decide about security are operated only with full access, and the first not at all.
 GUARDED = frozenset(
     [
         "keepass",
@@ -97,7 +111,9 @@ class _DesktopTool[P: WindowParams](Tool[P]):
         forbidden = None
         if not box.settings.current.desktop_control:
             forbidden = "Operating other applications is off. Turn it on in Settings"
-        elif params.app.casefold() in GUARDED:
+        elif params.app.casefold() in KEEPS_SECRETS:
+            forbidden = "NEXUS does not open what keeps passwords"
+        elif params.app.casefold() in GUARDED and box.settings.current.trust != "full":
             forbidden = "NEXUS does not operate terminals, password managers or security windows"
         return Scope(
             key=f"app:{params.app.casefold()}",

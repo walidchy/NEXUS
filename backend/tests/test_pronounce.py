@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nexus.voice.george import _AT_ONCE, _in_breaths
+from nexus.voice.george import _AT_ONCE, in_breaths
 from nexus.voice.pronounce import Pronunciation, by_its_spelling, in_words, written_out
 
 # As in the real list, which has 190,000 of them.
@@ -129,10 +129,10 @@ def test_whatever_is_written_has_a_sound_and_one_place_that_is_loud(word: str) -
     assert sounds.count("ˈ") >= 1 and sounds.isprintable()
 
 
-def test_a_long_sentence_is_said_in_breaths_that_end_where_a_speaker_rests() -> None:
+def test_a_long_sentence_is_saidin_breaths_that_end_where_a_speaker_rests() -> None:
     sentence = "wˈʌn tˈuː θɹˈiː fˈɔː, " * 60
-    parts = _in_breaths(sentence)
+    parts = in_breaths(sentence)
     assert all(len(part) <= _AT_ONCE for part in parts) and " ".join(parts) == sentence.strip()
     assert all(part.endswith(",") for part in parts)
-    assert [len(part) for part in _in_breaths("a" * 1000)] == [_AT_ONCE, _AT_ONCE, 1000 - 2 * _AT_ONCE]
-    assert _in_breaths("") == []
+    assert [len(part) for part in in_breaths("a" * 1000)] == [_AT_ONCE, _AT_ONCE, 1000 - 2 * _AT_ONCE]
+    assert in_breaths("") == []

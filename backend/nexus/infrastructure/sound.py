@@ -47,6 +47,9 @@ class Loudspeaker(Protocol):
     def play(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
         """Begins at once and calls `done` when the last sample is out, also after `stop`."""
 
+    def follow(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
+        """The same, right behind what is playing and without a gap. Where nothing plays any more, it begins at once."""
+
     def stop(self) -> None: ...
 
     def sent(self) -> Wave:
@@ -262,7 +265,10 @@ class SystemLoudspeaker:
     long as it stays the same one, what was learned about the way through the room stays true (`nexus.voice.echo`).
     """
 
-    _STAYS = 12.0  # seconds of silence, after which it closes by itself
+    # Seconds of silence, after which it closes by itself: as long as a conversation waits for the next sentence. In the
+    # first second of a new line the canceller does not know yet how late the echo is, and NEXUS took its own voice for
+    # somebody else's and stopped in the middle of a word.
+    _STAYS = 60.0
 
     def __init__(self) -> None:
         self._stream: Any = None
@@ -270,9 +276,12 @@ class SystemLoudspeaker:
         self.latency = 0.0
         self._lock = threading.Lock()
         self._rate = 0
-        self._piece: _Piece | None = None
+        # What is on its way out, one behind the other, and what `sent` has not told to the end yet.
+        self._queue: list[_Piece] = []
         self._pieces: list[_Piece] = []
         self._out = self._told = self._still = 0
+        # How often the sound card had to wait for its next piece. Each time, what was heard is not what was sent.
+        self.late = 0
         _LINES.add(self)
 
     def play(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
@@ -282,11 +291,22 @@ class SystemLoudspeaker:
             self.close()
             self._open(rate)
         with self._lock:
-            before, self._piece = self._piece, piece
+            before, self._queue = self._queue, [piece]
             self._cut(before)
             self._pieces.append(piece)
-        if before:
-            before.over()
+        for one in before:
+            one.over()
+
+    def follow(self, sound: Wave, rate: int, volume: float, done: Callable[[], None]) -> None:
+        ready = np.clip(sound * volume, -1, 1).astype(np.float32)
+        piece = _Piece(ready, at_16k(ready, rate), done)
+        with self._lock:
+            goes_on = bool(self._queue) and rate == self._rate
+            if goes_on:
+                self._queue.append(piece)
+                self._pieces.append(piece)
+        if not goes_on:
+            self.play(sound, rate, volume, done)
 
     def _open(self, rate: int) -> None:
         library = _library()
@@ -295,30 +315,36 @@ class SystemLoudspeaker:
 
         def fill(out: Any, frames: int, time: Any, status: Any) -> None:
             out[:] = 0
-            over = None
+            over: list[_Piece] = []
+            if status:
+                self.late += 1
             with self._lock:
-                now, piece = self._out, self._piece
+                now = free = self._out
                 self._out += frames
-                self._still = 0 if piece else self._still + frames
-                if piece:
+                self._still = 0 if self._queue else self._still + frames
+                for piece in self._queue:
                     if piece.begin is None:
-                        piece.begin = -(-now // step) * step
-                    at = now - piece.begin
+                        piece.begin = -(-max(now, free) // step) * step
+                    at, free = now - piece.begin, piece.begin + len(piece.sound)
                     part = piece.sound[max(0, at) : max(0, at + frames)]
-                    out[max(0, -at) : max(0, -at) + len(part), 0] = part
+                    begin = min(max(0, -at), frames)
+                    out[begin : begin + len(part), 0] = part[: frames - begin]
                     # The last sample was handed over, and has left once the device has gone through what it holds.
                     if at + frames >= len(piece.sound) + int(self.latency * rate):
-                        self._piece, over = None, piece
-            if over:
-                over.over()
+                        over.append(piece)
+                    if free >= now + frames:
+                        break
+                self._queue = [piece for piece in self._queue if piece not in over]
+            for piece in over:
+                piece.over()
             if self._still > self._STAYS * rate:
                 raise library.CallbackStop
 
         def ended() -> None:
             """The device went away, or nothing was said for a while."""
             with self._lock:
-                piece, self._piece = self._piece, None
-            if piece:
+                left, self._queue = self._queue, []
+            for piece in left:
                 piece.over()
 
         try:
@@ -342,13 +368,13 @@ class SystemLoudspeaker:
     def stop(self) -> None:
         """Silence from now on. What the device already holds, less than a tenth of a second, is still heard."""
         with self._lock:
-            piece, self._piece = self._piece, None
-            self._cut(piece)
-        if piece:
+            left, self._queue = self._queue, []
+            self._cut(left)
+        for piece in left:
             piece.over()
 
-    def _cut(self, piece: _Piece | None) -> None:
-        if piece:
+    def _cut(self, pieces: list[_Piece]) -> None:
+        for piece in pieces:
             piece.end = 0 if piece.begin is None else min(piece.end, max(0, self._out - piece.begin))
 
     def sent(self) -> Wave:

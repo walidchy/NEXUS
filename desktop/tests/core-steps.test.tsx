@@ -39,6 +39,7 @@ const BASIC = 'ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Dire
 
 beforeEach(() => {
   vi.resetModules()
+  localStorage.clear()
   scene = null
 })
 
@@ -53,23 +54,45 @@ describe('what draws the core', () => {
     expect(await open()).toBe(expected)
   })
 
-  it('steps down to a smaller net, and then to the picture without a graphics card', async () => {
+  it('steps down to a smaller net and then draws less often, and never turns into another picture', async () => {
     card(IRIS)
     expect(await open()).toBe('balanced')
     act(() => scene?.onLag())
     expect(drawn()).toBe('eco')
     act(() => scene?.onLag())
-    expect(drawn()).toBe('flat')
-    // Another screen and back: it does not try again what was too much a moment ago.
+    expect(drawn()).toBe('least')
+    act(() => scene?.onLag())
+    expect(drawn()).toBe('least')
+    // Another screen and back, and the next start of the program: it does not try again what was too much.
     cleanup()
-    expect(await open()).toBe('flat')
+    vi.resetModules()
+    expect(await open()).toBe('least')
   })
 
-  it('does the same for the small one, which has no smaller net', async () => {
+  it('leaves the small one as it is, which has nothing below it', async () => {
     card(IRIS)
     expect(await open(true)).toBe('small')
     act(() => scene?.onLag())
+    expect(drawn()).toBe('small')
+  })
+
+  it('looks the same on battery', async () => {
+    card(IRIS)
+    expect(await open()).toBe('balanced')
+    const { useStore } = await import('@/state/store')
+    act(() => useStore.setState({ vitals: [{ charging: false }] as never }))
+    expect(drawn()).toBe('balanced')
+  })
+
+  it('comes back by itself after the graphics card was away for a moment', async () => {
+    card(IRIS)
+    expect(await open()).toBe('balanced')
+    vi.useFakeTimers()
+    act(() => scene?.onFail())
     expect(drawn()).toBe('flat')
+    act(() => void vi.advanceTimersByTime(1600))
+    vi.useRealTimers()
+    expect(drawn()).toBe('balanced')
   })
 
   it('looks again at who draws after the graphics card went away', async () => {
