@@ -28,7 +28,7 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - name: Package the service
         run: |
-          pip install -e "backend[voice,documents,vision,windows]" pyinstaller pillow
+          pip install -e "backend[voice,documents,vision,windows]" pyinstaller pillow py-spy
           pyinstaller backend/packaging/nexus.spec --noconfirm --distpath backend/packaging/dist --workpath backend/packaging/build
           backend/packaging/dist/nexus-service/nexus-service.exe selftest
       - name: Build the installer

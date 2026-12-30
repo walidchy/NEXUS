@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import wave
@@ -198,6 +199,18 @@ def _alive() -> bool:
     except Exception: return False
 
 
+def watch_threads(after: float) -> None:
+    """What every thread of the service does, some seconds from now."""
+    def look() -> None:
+        time.sleep(after)
+        import psutil
+        for one in psutil.process_iter(["name", "pid"]):
+            if (one.info["name"] or "").lower().startswith("nexus-service"):
+                done = subprocess.run(["py-spy", "dump", "--pid", str(one.info["pid"])], capture_output=True, text=True)
+                (OUT / f"threads-{one.info['pid']}-{int(time.time())}.txt").write_text(done.stdout + done.stderr, encoding="utf-8")
+    threading.Thread(target=look, daemon=True).start()
+
+
 def conversation(shows: str) -> None:
     say(f"==== the window that comes: {shows}")
     window = subprocess.Popen([str(WINDOW)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -250,7 +263,8 @@ def conversation(shows: str) -> None:
         step("7-tomorrow", lambda: speak("And tomorrow?"), 6.0, 6.0)
         # Over its voice: it says the briefing, and somebody says “Stop” in the middle of it.
         ended = speak("Give me my briefing.")
-        told(book, 5.5, ended); say("  on the screen:", seen()); picture(f"{shows}-8-briefing")
+        watch_threads(2.5)
+        told(book, 12, ended); say("  on the screen:", seen()); picture(f"{shows}-8-briefing")
         ended = speak("Stop."); told(book, 6.0, ended); picture(f"{shows}-8-stopped")
         step("6-sleep", lambda: speak("Go to sleep."), 5.0, 3.0)
         say("  and then:", seen()); picture(f"{shows}-6-asleep")
