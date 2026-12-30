@@ -6,7 +6,7 @@ import { Button, cx, IconButton, RiskTag } from '@/components/ui'
 import { Core } from '@/core/Core'
 import { LOOKS, progress } from '@/core/pose'
 import { MOVE, QUICK, SETTLE, useStill } from '@/lib/motion'
-import { shell } from '@/lib/shell'
+import { type Aim, shell } from '@/lib/shell'
 import type { Assistant } from '@/lib/types'
 import { Letter, sends } from '@/components/Letter'
 import { Covers, TrustOffer } from '@/components/Trust'
@@ -193,15 +193,35 @@ export function Overlay() {
   )
 }
 
-/** Around the button or field NEXUS is about to use. */
+/** The ring comes when the pointer has arrived, in seconds after it set out. The shell moves the window meanwhile. */
+const ARRIVES = 0.22
+
+/** The pointer of NEXUS, and a ring around the button or field it is about to use. Its window lies over every other one. */
 export function Ring() {
+  const [aim, setAim] = useState<Aim | null>(null)
   useEffect(() => {
     document.documentElement.style.background = 'transparent'
     document.body.style.background = 'transparent'
+    const stop = shell.onAim(setAim)
+    return () => void stop.then((end) => end())
   }, [])
+  if (!aim) return null
+  const drawn = (points: number): number => points / devicePixelRatio
   return (
-    <div className="h-full p-0.5">
-      <motion.div className="mark-ring size-full rounded-row" initial={{ scale: 1.06, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={QUICK} />
-    </div>
+    <>
+      <motion.div
+        key={aim.number}
+        className="mark-ring absolute top-0.5 left-0.5 rounded-row"
+        style={{ width: drawn(aim.width) - 4, height: drawn(aim.height) - 4 }}
+        initial={{ scale: 1.06, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ ...QUICK, delay: aim.glides ? ARRIVES : 0 }}
+        data-ring
+      />
+      {/* An arrow as every computer has one, in the colour of what is alive. The tip is at the place itself. */}
+      <svg viewBox="0 0 30 34" width={30} height={34} className="pointer-events-none absolute drop-shadow-[0_0_5px_rgb(65_228_244/0.7)]" style={{ left: drawn(aim.x) - 2, top: drawn(aim.y) - 2 }} aria-hidden>
+        <path d="M2 2 25 13.5 15.2 16.6 11.4 26.8Z" fill="var(--color-cyan)" stroke="var(--color-void)" strokeWidth={2.2} strokeLinejoin="round" />
+      </svg>
+    </>
   )
 }

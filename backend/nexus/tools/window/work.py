@@ -9,10 +9,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from nexus.domain.language.text import keys
-from nexus.infrastructure.hands import Control, HandsError, Window
+from nexus.infrastructure.hands import Control, Drawn, HandsError, Window
+from nexus.infrastructure.vision import Look
 from nexus.security.places import Forbidden
 from nexus.tools.apps import installed
-from nexus.tools.base import Toolbox, ToolError
+from nexus.tools.base import ROUND, Toolbox, ToolError
 from nexus.tools.desktop import do
 from nexus.tools.window import limits, view
 from nexus.tools.window.beside import Beside
@@ -24,8 +25,26 @@ MOST, MOST_FREE = 20, 60
 # file takes its time: Windows loads half of the Explorer for it.
 _COMES, ANSWERS, FIRST_DIALOG = 10.0, 5.0, 12.0
 
+# How long a window that is only seen is given to come to rest after a step, and the time between two pictures of it.
+_RESTS, _BLINK = 2.5, 0.3
+# Two pictures are the same when no more than so many of a thousand places differ: a cursor blinks, a clock goes on.
+_FLICKER = 2
+
 Act = Callable[[Window, list[Control]], None]
 NOTHING_NEW = "Nothing in the window has changed"
+NOTHING_SEEN = "Nothing in the picture has changed"
+
+
+@dataclass(frozen=True, slots=True)
+class Aim:
+    """A place in the window that a model points at, and what is known of it before anything is done there."""
+
+    at: tuple[int, int]
+    to: tuple[int, int] | None = None
+    # What the program says stands there, or else what is written there. Nothing, where neither is known.
+    names: tuple[str, ...] = ()
+    # A press there only puts the cursor into a field.
+    is_a_field: bool = False
 
 
 @dataclass
@@ -53,12 +72,22 @@ class Work:
     next: str = ""
     # The user gave full access: any key of the keyboard may be pressed here, and not only the common ones.
     free: bool = False
+    # The model was shown a picture of the window, and works by that: what comes of a step it is shown as well.
+    look: Look | None = None
+    # The place it points at, and what stands there.
+    aim: Aim | None = None
+    # Which picture it had before it when it wrote the answer that is being carried out, and which answer that is. The
+    # pictures that come of the steps in one answer it only sees after the last of them.
+    basis: tuple[int, Look | None] | None = None
+    # In which answer something was done here last.
+    changed_in: int | None = None
 
     @classmethod
-    def begin(cls, name: str, box: Toolbox) -> "Work":
+    def begin(cls, name: str, box: Toolbox, at_rest: bool = True) -> "Work":
         """Find the window of this program, or the one in front, and look at it once it has come to rest.
 
-        A program that is starting may show another window first, for a moment, and its own one empty.
+        A program that is starting may show another window first, for a moment, and its own one empty. One that describes
+        nothing of itself never comes to rest: for a picture of it, one look is enough.
         """
         until = time.monotonic() + _COMES * box.hands.pace
         while True:
@@ -66,7 +95,7 @@ class Work:
                 home = _find(name, box, until)
                 around = {window.id for window in box.hands.windows() if window.app == home.app}
                 work = cls(home, frozenset(around - {home.id}), free=limits.full(box))
-                work._settle(box)
+                work._settle(box) if at_rest else work.glance(box)
             except HandsError as error:
                 if time.monotonic() >= until:
                     raise ToolError(str(error)) from error
@@ -76,14 +105,14 @@ class Work:
 
     def _settle(self, box: Toolbox) -> None:
         """Look until there is something in the window and it looks the same twice, or for a moment at least."""
-        self.look(box)
+        self.look_at(box)
         last, until = None, time.monotonic() + ANSWERS * box.hands.pace
         while ((now := self._state()) != last or not self.listed) and time.monotonic() < until:
             last = now
             time.sleep(0.2)
-            self.look(box)
+            self.look_at(box)
 
-    def look(self, box: Toolbox) -> None:
+    def look_at(self, box: Toolbox) -> None:
         """See what is in the window now, or in the dialog that has come up over it."""
         if reason := limits.of_window(self.home, limits.full(box)):
             raise Forbidden(reason)
@@ -92,6 +121,27 @@ class Work:
             raise Forbidden(reason)
         seen = view.in_front(box.hands.look(window.id))
         self.now, self.seen, self.listed = window, seen, view.in_numbers(seen)
+
+    def glance(self, box: Toolbox) -> None:
+        """The same for a window that may say nothing of itself. That is why it is looked at in a picture."""
+        try:
+            self.look_at(box)
+        except HandsError:
+            self.now, self.seen, self.listed = self._place(box), [], []
+
+    def pictured(self) -> Look | None:
+        """The picture that the model points into."""
+        if self.basis is None or self.basis[0] != ROUND.get():
+            self.basis = ROUND.get(), self.look
+        return self.basis[1]
+
+    async def see(self, box: Toolbox) -> Look:
+        """A picture of the window as it is now. What a field for a password or a card holds is black in it."""
+        self.pictured()
+        await asyncio.to_thread(self.glance, box)
+        hidden = [one for one in self.seen if limits.of_field(one) and not one.beyond]
+        self.look = await box.vision.look(box.hands, (self.now or self.home).id, hidden)
+        return self.look
 
     def _place(self, box: Toolbox) -> Window:
         """Where the task goes on: in what has come up over the window, or where it was, while that is still there."""
@@ -125,15 +175,18 @@ class Work:
 
         def go() -> None:
             window = self._place(box)
-            act(window, box.hands.look(window.id))
+            act(window, self._seen_in(window, box))
 
+        self.changed_in = ROUND.get()
+        if self.look:
+            return await self._act_by_sight(box, go)
         before, was = self.now, self._state()
         await do(box, go)
         began, last = time.monotonic(), None
         while True:
             await asyncio.sleep(0.3 * box.hands.pace)
             try:
-                await asyncio.to_thread(self.look, box)
+                await asyncio.to_thread(self.look_at, box)
             except HandsError:
                 self.now, self.seen, self.listed = None, [], []
                 return "The window is closed"
@@ -146,6 +199,43 @@ class Work:
             back = self.now.id == self.home.id
             return f"“{before.title}” is closed" if back else f"“{self.now.title}” has come up"
         return "The window has changed" if now != was else NOTHING_NEW
+
+    def _seen_in(self, window: Window, box: Toolbox) -> list[Control]:
+        try:
+            return box.hands.look(window.id)
+        except HandsError:
+            if self.look is None:
+                raise
+            return []
+
+    async def _act_by_sight(self, box: Toolbox, go: Callable[[], None]) -> str:
+        """Do it, and wait until the window looks the same twice. A video never does, and is not waited for."""
+        self.pictured()
+        was = await asyncio.to_thread(self.as_it_is, box)
+        before = self.now
+        await do(box, go)
+        began, last = time.monotonic(), was
+        while True:
+            await asyncio.sleep(_BLINK * box.hands.pace)
+            try:
+                now = await asyncio.to_thread(self.as_it_is, box)
+            except HandsError:
+                self.now, self.seen, self.listed, self.look = None, [], [], None
+                return "The window is closed"
+            rests = last is not None and now is not None and alike(last, now)
+            changed = was is None or now is None or not alike(was, now)
+            if (rests and changed) or time.monotonic() - began > _RESTS * box.hands.pace:
+                break
+            last = now
+        await asyncio.to_thread(self.glance, box)
+        if self.now and before and self.now.id != before.id:
+            return f"“{self.now.title}” is in front now"
+        return "The window has changed" if changed else NOTHING_SEEN
+
+    def as_it_is(self, box: Toolbox) -> Drawn | None:
+        """The window where the task goes on, as it looks at this moment."""
+        self.now = self._place(box)
+        return box.hands.picture(self.now.id)
 
     def _state(self) -> tuple[Window | None, list[tuple[str, str, str, str, bool]]]:
         return self.now, [(one.role, one.name, one.value, one.state, one.enabled) for one in self.seen]
@@ -222,3 +312,14 @@ def _by_name(name: str, windows: list[Window], box: Toolbox) -> Window | None:
     except HandsError:
         said = {word for word in keys(name) if len(word) > 3}
         return next((window for window in windows if said & {*keys(window.title), window.app.casefold()}), None)
+
+
+def alike(one: Drawn, other: Drawn, every: int = 8) -> bool:
+    """Whether two pictures show the same, by every eighth point of every eighth row, or by more of them."""
+    import numpy as np
+
+    first, second = one.points[::every, ::every].astype(np.int16), other.points[::every, ::every].astype(np.int16)
+    if first.shape != second.shape or (one.left, one.top) != (other.left, other.top):
+        return False
+    differ = np.abs(first - second).max(axis=2) > 24
+    return bool(differ.mean() * 1000 <= _FLICKER)

@@ -118,6 +118,8 @@ class Step(BaseModel):
     # What the step found, in full, for the model that asked for it: the text of a file, the output of a
     # command. It lives as long as the task and is neither stored nor shown.
     told: str = Field(default="", exclude=True, repr=False)
+    # What such a model is shown beside it: its kind and its data, in base 64. It is let go as soon as it was handed on.
+    picture: dict[str, str] | None = Field(default=None, exclude=True, repr=False)
     undoable: bool = False
     started_at: str | None = None
     finished_at: str | None = None

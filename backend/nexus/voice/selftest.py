@@ -3,7 +3,8 @@
 It is for the built program: a detector whose file was left out of the installer passes every test of the
 source, and fails only on the computer of the user. `nexus selftest` runs this in the packaged service.
 The same goes for the page of Phone Link and for the library that makes its certificate, so they are tried too,
-for the time zones a model asks the clock about, which Windows does not bring along, and for what reads a calendar.
+for the time zones a model asks the clock about, which Windows does not bring along, for what reads a calendar, and for
+what writes the picture of a window.
 """
 
 import sys
@@ -166,6 +167,17 @@ def _phone() -> str:
     return f"{len(found)} files of the page, a certificate was made and loaded"
 
 
+def _picture() -> str:
+    """A window can be shown to a model that sees: what writes its picture is in this build."""
+    from nexus.infrastructure.hands import Drawn
+    from nexus.infrastructure.vision import for_a_model
+
+    look = for_a_model(Drawn(np.zeros((1080, 1920, 3), dtype=np.uint8)))
+    if not look.data or max(look.width, look.height) > 1568:
+        raise ValueError(f"unexpected picture of {look.width} by {look.height} points")
+    return f"1920 by 1080 points are shown as {look.width} by {look.height}"
+
+
 def _brain() -> str:
     """What a model works with is in this build: its tools, and the time zones, which Windows does not have."""
     from zoneinfo import ZoneInfo
@@ -226,4 +238,5 @@ def run() -> list[Check]:
         _tried("Phone Link", True, _phone),
         _tried("Tools and time zones", True, _brain),
         _tried("Calendar and mail", True, _day),
+        _tried("Picture of a window", True, _picture),
     ]

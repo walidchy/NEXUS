@@ -6,13 +6,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from nexus.application.say import dates, say
 from nexus.domain.clock import now
-from nexus.domain.language.text import brief, fold
+from nexus.domain.language.text import fold
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure import clipboard
 from nexus.infrastructure.hosts import HostError
 from nexus.security.policy import Scope
-from nexus.security.redaction import holds_secret, redact
+from nexus.security.redaction import holds_secret
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 
 
@@ -215,34 +215,3 @@ class ClipboardWrite(Tool[CopyTextParams]):
         return [
             Evidence(ok=there, label="The clipboard holds the text" if there else "The clipboard holds something else")
         ]
-
-
-class ScreenRead(Tool[NoParams]):
-    name = "screen.read"
-    risk = Risk.READ_ONLY
-    summary = "Read the text that is on the screen right now, and the name of the window in front."
-    params = NoParams
-    offered = True
-    brings = frozenset({"private"})
-    limit: ClassVar[float] = 60.0
-
-    def available(self, box: Toolbox) -> bool:
-        return box.settings.current.vision
-
-    def title(self, params: NoParams, box: Toolbox, language: Language) -> str:
-        return say(self.name, language)
-
-    def scope(self, params: NoParams, box: Toolbox) -> Scope:
-        off = None if box.settings.current.vision else "Screen reading is off. Turn it on in Settings"
-        return Scope(key="screen", label="Your screen", forbidden=off)
-
-    async def run(self, params: NoParams, box: Toolbox) -> Outcome:
-        reading = await box.vision.read()
-        window, text = reading.window or "the screen", str(redact(reading.text))
-        values = {"window": brief(window, 80), "text": brief(" ".join(text.split()), 240)}
-        return Outcome(
-            summary=f"Read {len(reading.lines)} lines of {window}",
-            facts=[Fact(key="fact.on_screen" if values["text"] else "fact.no_text", values=values)],
-            data={"window": reading.window, "lines": len(reading.lines)},
-            told=f"Window in front: {window}\n{text[:6000] or '(no text was found)'}",
-        )

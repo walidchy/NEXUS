@@ -7,7 +7,8 @@ import pytest
 
 from nexus.application.bus import Bus
 from nexus.bootstrap import Nexus
-from nexus.infrastructure.vision import Line, RapidReader, ScreenCamera, Vision
+from nexus.infrastructure.hands import Drawn
+from nexus.infrastructure.vision import Line, RapidReader, ScreenCamera, Vision, _label
 from nexus.tools.base import ToolError
 from tests.fakes import FakeHands
 
@@ -51,8 +52,8 @@ def test_the_window_behind_nexus_is_what_is_read() -> None:
     """Asked into its own window what is on the screen, it read itself, and said that NEXUS was in front."""
 
     class Behind(FakeHands):
-        def picture(self, window: int) -> Any:
-            return np.full((300, 400, 3), window, dtype=np.uint8)
+        def picture(self, window: int) -> Drawn:
+            return Drawn(np.full((300, 400, 3), window, dtype=np.uint8))
 
     picture, title = ScreenCamera(Behind()).capture()
     assert (picture.shape, int(picture[0, 0, 0]), title) == ((300, 400, 3), 7, "Draft - Mail")
@@ -70,3 +71,32 @@ def test_the_real_reader_reads_a_terminal() -> None:
     assert "ECONNREFUSED" in text
     assert "5432" in text
     assert "connecter" in text
+
+
+# -- what is written at one place ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("at", "said"),
+    [
+        ((100, 30), "Buy now"),
+        ((76, 30), "Buy now"),  # between the two words
+        ((20, 30), "Buy now"),  # in the space of the button beside them
+        ((170, 30), "Cancel"),
+        ((240, 30), ""),
+        ((60, 110), "Delete the whole project"),  # a label in two lines
+        ((60, 60), ""),
+    ],
+)
+def test_a_label_is_read_whole_and_no_more_than_that(at: tuple[int, int], said: str) -> None:
+    words = [
+        Line("Buy", 40, 18, 32, 22, 0.9),
+        Line("now", 80, 18, 40, 22, 0.9),
+        # The next button stands close by.
+        Line("Cancel", 150, 20, 50, 20, 0.9),
+        Line("Delete", 30, 90, 46, 18, 0.9),
+        Line("the", 82, 90, 24, 18, 0.9),
+        Line("whole", 30, 112, 40, 18, 0.9),
+        Line("project", 76, 112, 50, 18, 0.9),
+    ]
+    assert _label(words, *at) == said

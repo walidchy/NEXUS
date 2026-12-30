@@ -49,12 +49,21 @@ class Call(TypedDict):
     cut: NotRequired[bool]
 
 
+class Picture(TypedDict):
+    """A picture for a model that can see: its kind, like `image/webp`, and itself in base 64."""
+
+    kind: str
+    data: str
+
+
 class Turn(TypedDict):
     role: Literal["system", "user", "assistant", "tool"]
     content: str
     # On an assistant turn: the tools it asked for. On a tool turn: the call it answers.
     calls: NotRequired[list[Call]]
     call: NotRequired[Call]
+    # On a tool turn: what is shown beside the words. Only a model that `sees` is given it.
+    picture: NotRequired[Picture]
 
 
 class Offer(TypedDict):
@@ -75,6 +84,8 @@ class LanguageModel(ABC):
     # request, a second look at what it answers, and French in place of Darija. A model that needs none of it is only
     # held back by it: it was told to call a tool where somebody had asked for a text.
     needs_help: bool = True
+    # Whether it can be shown a picture, and point at something in it.
+    sees: bool = False
     # Tokens it can hold at once. A model on a laptop holds far fewer than a service does.
     context: int = 64_000
     # What the way to it was like lately. Nothing, for a model on this computer.

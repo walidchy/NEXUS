@@ -2,9 +2,9 @@
 
 import sys
 
-from nexus.infrastructure.hands.base import Control, Hands, HandsError, NoHands, Window
+from nexus.infrastructure.hands.base import Control, Drawn, Hands, HandsError, NoHands, Way, Window
 
-__all__ = ["Control", "Hands", "HandsError", "NoHands", "Window", "current_hands"]
+__all__ = ["Control", "Drawn", "Hands", "HandsError", "NoHands", "Way", "Window", "current_hands"]
 
 
 def current_hands() -> Hands:

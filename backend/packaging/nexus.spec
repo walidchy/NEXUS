@@ -21,6 +21,8 @@ hidden = [
     "keyring.backends.Windows",
     "keyring.backends.macOS",
     "keyring.backends.SecretService",
+    # The kind of picture a model is shown is looked up by its name.
+    "PIL.WebPImagePlugin",
 ]
 # It asks for its own version when it is loaded, and that is written in these files.
 datas += copy_metadata("ical")

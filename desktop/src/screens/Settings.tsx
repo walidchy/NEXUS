@@ -345,8 +345,8 @@ function Advanced() {
       <Models />
       <Card title="What it may use">
         <div className="divide-y divide-line">
-          <Switch on={settings.desktop_control} disabled={!windows} label="Use other applications for me" detail={windows ? 'NEXUS presses buttons and types by name, through the accessibility layer of Windows. It draws a ring around what it is about to use, and asks first. Move the mouse or press Escape twice to stop it.' : 'This works on Windows only.'} onChange={(on) => void change({ desktop_control: on })} />
-          <Switch on={settings.vision} label="Read the screen when I ask" detail="One picture, taken when you say so, read on this computer and thrown away. A mark is shown while it looks." onChange={(on) => void change({ vision: on })} />
+          <Switch on={settings.desktop_control} disabled={!windows} label="Use other applications for me" detail={windows ? 'NEXUS presses buttons and types by name, through the accessibility layer of Windows, and with full access also by sight. A pointer of its own goes to what it is about to use. Move the mouse or press Escape twice to stop it.' : 'This works on Windows only.'} onChange={(on) => void change({ desktop_control: on })} />
+          <Switch on={settings.vision} label="Read the screen when I ask" detail="A picture is taken when you say so, read on this computer and thrown away. With full access, a model that can see is shown the window it works in, and with a service that picture leaves this computer. A mark is shown while it looks." onChange={(on) => void change({ vision: on })} />
           <Switch on={settings.alerts.enabled} label="Tell me when something is wrong" detail="A processor or a memory that stays full for a minute, a disk that is nearly full, a battery that runs low. A short peak stays quiet." onChange={(enabled) => void change({ alerts: { enabled } })} />
         </div>
       </Card>

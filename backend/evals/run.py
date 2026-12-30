@@ -98,9 +98,9 @@ async def one(task: Task, model: LanguageModel | None, folder: Path | None = Non
             day=lambda settings, secrets, web: Day(settings, secrets, web, post.open),
         )
         control = control or task.real or screen is not None
-        nexus.settings.update(
-            {"trust": "full", "trust_chosen": True, "interface": {"name": "Walid"}, "desktop_control": control}
-        )
+        sees = model is not None and model.sees
+        chosen = {"trust": "full", "trust_chosen": True, "desktop_control": control, "vision": sees}
+        nexus.settings.update({**chosen, "interface": {"name": "Walid"}})
         if task.id in WITH_POST:
             await nexus.box.day.connect_mail(ME, KEY, "imap.example.com")
             await nexus.box.day.connect_calendar(FEED)

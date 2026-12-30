@@ -1,7 +1,8 @@
-"""The four tools: read a window, write into a field of it, press something in it, and save what is open there.
+"""The four tools that work by what a window says of itself: read it, write into a field of it, press something in it, and
+save what is open there.
 
-Others wrote what a window says, so a task that has read one shows every change before it is made. After each change the
-window is read again, and what is reported is what it says then.
+After each change the window is read again, and what is reported is what it says then. What cannot be taken back in a window
+is asked for every time. How a window is worked in that says nothing of itself is in `sight.py`.
 """
 
 import asyncio
@@ -9,7 +10,7 @@ import re
 import time
 from collections.abc import Collection, Iterable
 from pathlib import Path
-from typing import Annotated, Any, ClassVar
+from typing import Annotated, Any
 
 from pydantic import BeforeValidator
 
@@ -20,14 +21,14 @@ from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hands import Control, HandsError, Window
 from nexus.infrastructure.hands.base import CLICKABLE, WRITABLE, find_control
-from nexus.providers.local import BESIDE
 from nexus.security.places import Forbidden
 from nexus.security.policy import Scope
-from nexus.security.redaction import holds_secret, redact
+from nexus.security.redaction import holds_secret
 from nexus.tools.base import Outcome, Params, Tool, Toolbox, ToolError
-from nexus.tools.desktop import FINAL, mark
+from nexus.tools.desktop import mark
 from nexus.tools.window import ahead, files, limits, texts, view
 from nexus.tools.window.beside import Beside
+from nexus.tools.window.steps import LOSES, Change, WindowTool, can_see, final, handed_on, question, shown, told_of
 from nexus.tools.window.work import (
     ANSWERS,
     FIRST_DIALOG,
@@ -53,67 +54,25 @@ _ALSO_SAID = {
     "page down": "pagedown",
 }
 _SAID = re.compile(rf"\b(?:{'|'.join(_ALSO_SAID)})\b")
-# A yes to one of these questions loses something: “list.txt already exists. Do you want to replace it?”
-_LOSES = re.compile(
-    r"\b(replace|overwrite|delete|remove|erase|discard|lose|lost|clear all|without saving|don't save|permanently|undone|"
-    r"can't recover|remplacer|ecraser|supprimer|effacer|perdre|perdues?|sans enregistrer|ne pas enregistrer|definitivement|"
-    r"irreversible)\b|"
-    r"استبدال|حذف|فقدان"
+IT_SAYS_NOTHING = (
+    "\nIt says nothing of itself, so here is a picture of it. window_mouse takes a point of it, counted from its left "
+    "top corner."
 )
 # So many new lines in a window are an answer to a button. More of them are another page.
 _FEW = 3
-_IS_A_NO = re.compile(r"^\W*(no|non|cancel|annuler|keep|back|retour|لا|الغاء)\b")
 # A small model sends the number as a number, and sometimes the whole line of the list.
 Named = Annotated[str, BeforeValidator(lambda said: str(said) if isinstance(said, int) else said)]
-
-
-class _Next:
-    """What a model is told after a step, in NEXUS's own words: how to go on in the window as it stands now."""
-
-    def __get__(self, tool: object, owner: type) -> str:
-        task = TASK.get()
-        return ahead.in_its_language(task.work.next, task.beside.language) if task and task.work else ""
-
-
-class _WindowTool[P: Params](Tool[P]):
-    risk = Risk.SENSITIVE
-    offered = True
-    instant = True
-    # What a document says is the user's own, and what a page or a message says is not. A window does not say which it is.
-    brings = frozenset({"outside", "private"})
-    window = True
-    limit: ClassVar[float] = 45.0
-    then = _Next()
-
-    def available(self, box: Toolbox) -> bool:
-        """Asked when a task begins. Beside these tools, a small model is also told when a request is one for them."""
-        offered = box.settings.current.desktop_control and box.hands.reach
-        task = Task(Beside(box))
-        TASK.set(task)
-        BESIDE.set(task.beside if offered else None)
-        return offered
-
-    @staticmethod
-    def _off(box: Toolbox) -> str | None:
-        on = box.settings.current.desktop_control
-        return None if on else "Operating other applications is off. Turn it on in Settings"
-
-    @staticmethod
-    def _told(work: Work, box: Toolbox, whole: bool = False) -> str:
-        if work.now is None:
-            return "The window is closed."
-        work.told = True
-        shown = view.letters(whole)
-        return str(redact(view.written(work.now, called(work.now, box), work.seen, work.listed, shown)))
 
 
 class ReadParams(Params):
     app: str = ""
 
 
-class WindowRead(_WindowTool[ReadParams]):
+class WindowRead(WindowTool[ReadParams]):
     name = "window.read"
     risk = Risk.READ_ONLY
+    # Something is still loading, or a program is at work: a moment later it says something else.
+    alive = True
     summary = (
         "Read the window of a program that is open, or the page a browser shows: what it says, and its fields, buttons, "
         "links and menus, each with a number. It is how you do in a program or on a site what the user would do there "
@@ -141,42 +100,15 @@ class WindowRead(_WindowTool[ReadParams]):
         work.next = ahead.after_a_look(work.listed, box.places.home, asked(), asked_about())
         # What was read in one program can be carried into another one from here on.
         second = before is not None and before.home.app != work.home.app
+        silent = can_see(box) and not work.listed and not _lines(work)
+        if silent:
+            await work.see(box)
         return Outcome(
             summary=f"Read the window of {called(work.home, box)}",
             data={"window": work.home.title, "listed": len(work.listed), **({"second": True} if second else {})},
-            told=self._told(work, box, whole=True),
+            told=f"{told_of(work, box, whole=True)}{IT_SAYS_NOTHING if silent else ''}",
+            picture=handed_on(work) if silent else None,
         )
-
-
-class _Change[P: Params](_WindowTool[P]):
-    """One change in the window that was read last."""
-
-    # A form with five fields would be five questions. One yes can be for all of them, in this program and this task.
-    spreads = "commands"
-
-    @staticmethod
-    def _never(work: Work, box: Toolbox) -> str | None:
-        """Why nothing is changed in this window as it stands, whatever it would be."""
-        return limits.of_window(work.now or work.home, limits.full(box)) or limits.of_page(work.seen, limits.full(box))
-
-    def _scope(self, work: Work, what: str, forbidden: str | None, box: Toolbox) -> Scope:
-        window = work.now or work.home
-        # Whoever is asked for a yes to “Yes” is shown what the question is.
-        said, program = brief(_question(work), 110), called(window, box)
-        return Scope(
-            key=f"window:{window.app.casefold()}:{what}",
-            label=" · ".join(filter(None, [program, window.title, said, what]))[:240],
-            forbidden=self._off(box) or forbidden,
-            within=re.sub(r"[\\/]", " ", program),
-        )
-
-
-def _question(work: Work) -> str:
-    """What a dialog asks, when it is a small one that says something and wants a button."""
-    over = work.now is not None and (work.now.id != work.home.id or view.asks(work.seen))
-    if not over or view.for_a_file(work.seen) or len(work.listed) > 6:
-        return ""
-    return " ".join(" ".join(one.name.split()) for one in work.seen if one.role == "text")
 
 
 def _lines(work: Work) -> set[str]:
@@ -234,7 +166,7 @@ class WriteParams(Params):
         return "\n".join(self.lines).replace("\r\n", "\n")
 
 
-class WindowWrite(_Change[WriteParams]):
+class WindowWrite(Change[WriteParams]):
     name = "window.write"
     summary = (
         "Write text into a field or a page of the window you have read. `field` is its number in the list. `lines` is all "
@@ -326,14 +258,15 @@ class WindowWrite(_Change[WriteParams]):
         return Outcome(
             summary=f"Wrote into “{brief(control.label, 60)}”",
             data={"window": work.home.title, "field": control.name},
-            told=f"Written into “{control.label}”.\n{self._told(work, box)}",
+            told=f"Written into “{control.label}”.\n{told_of(work, box)}",
+            picture=await shown(work, box),
         )
 
     @staticmethod
     async def _on_a_new_page(work: Work, control: Control, box: Toolbox) -> Control:
         """Notepad opens with what was left in it the last time, and something new is not mixed with that."""
         await work.act(box, lambda window, _: box.hands.keys(window.id, "ctrl+n"))
-        if _question(work):
+        if question(work):
             raise ToolError(
                 "Nothing was written. The page holds something that is not saved, and the program asks what to do with it. "
                 "The user has to answer that."
@@ -391,7 +324,7 @@ class PressParams(Params):
     what: Named
 
 
-class WindowPress(_Change[PressParams]):
+class WindowPress(Change[PressParams]):
     name = "window.press"
     summary = (
         "Press something in the window you have read: a button, a menu, an entry, or a box to turn it on or off. `what` is "
@@ -430,7 +363,7 @@ class WindowPress(_Change[PressParams]):
         except ToolError:
             return self.risk
         if isinstance(meant, str):
-            loses = meant in _CONFIRMS and _LOSES.search(fold(_question(task.work)))
+            loses = meant in _CONFIRMS and LOSES.search(fold(question(task.work)))
             # Where people write to each other, these send what was written. A message cannot be taken back.
             window = task.work.now or task.work.home
             # They also press the button that pays or signs in, and run the line in a terminal.
@@ -439,15 +372,11 @@ class WindowPress(_Change[PressParams]):
             )
             ends = meant in ENDS_SOMETHING
             return Risk.DESTRUCTIVE if loses or sends or ends else Risk.LOW if meant in _HARMLESS else self.risk
-        if FINAL.search(fold(meant.label)) or _LOSES.search(fold(meant.label)) or limits.final(meant.label):
-            return Risk.DESTRUCTIVE
-        opens = meant.state in {"closed", "open"} or meant.role == "tab"
-        if limits.weighs(task.work.now or task.work.home) and not opens:
-            return Risk.DESTRUCTIVE
-        if _LOSES.search(fold(_question(task.work))) and not _IS_A_NO.search(fold(meant.label)):
-            return Risk.DESTRUCTIVE
         # A menu that opens and a page of an option window only show more of it.
-        return Risk.LOW if meant.state in {"closed", "open"} or meant.role == "tab" else self.risk
+        opens = meant.state in {"closed", "open"} or meant.role == "tab"
+        if final(task.work, meant.label, opens):
+            return Risk.DESTRUCTIVE
+        return Risk.LOW if opens else self.risk
 
     def scope(self, params: PressParams, box: Toolbox) -> Scope:
         work = at_work(box)
@@ -481,7 +410,7 @@ class WindowPress(_Change[PressParams]):
 
         file = work.file if view.for_a_file(work.seen) else None
         held = " ".join(one.value for one in work.listed if one.role in WRITABLE)
-        answers, lines = _question(work), _lines(work)
+        answers, lines = question(work), _lines(work)
         began = time.time()
         news = await work.act(box, press)
         if isinstance(meant, Control):
@@ -493,7 +422,7 @@ class WindowPress(_Change[PressParams]):
             if saved := await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace):
                 news = f"{news}, and {saved} is there"
         work.pressed.add(name)
-        if said := _question(work):
+        if said := question(work):
             work.refused = ahead.refuses(said)
         elif not answers:
             # Many programs write it into the window itself, beside the field.
@@ -512,7 +441,8 @@ class WindowPress(_Change[PressParams]):
         return Outcome(
             summary=f"Pressed “{brief(name, 60)}”",
             data={"window": work.home.title, "pressed": name, "news": news},
-            told=f"Pressed “{name}”.\n{self._told(work, box)}",
+            told=f"Pressed “{name}”.\n{told_of(work, box)}",
+            picture=await shown(work, box),
         )
 
     async def verify(self, params: PressParams, box: Toolbox, outcome: Outcome) -> list[Evidence]:
@@ -530,7 +460,7 @@ class SaveParams(Params):
     file: str = ""
 
 
-class WindowSave(_Change[SaveParams]):
+class WindowSave(Change[SaveParams]):
     name = "window.save"
     summary = (
         "Save what is written in the window you have read. `file` is the folder and the name for it, like "
@@ -611,7 +541,7 @@ class WindowSave(_Change[SaveParams]):
                 )
             saved = await self._under(file, work, box, began)
             news = f"{saved} is there, {saved.stat().st_size} bytes"
-        elif _question(work):
+        elif question(work):
             raise ToolError("It is not saved yet: the program asks something. Call window_read to see what.")
         else:
             if before and work.now and before.title.startswith("*") and not work.now.title.startswith("*"):
@@ -627,7 +557,7 @@ class WindowSave(_Change[SaveParams]):
         return Outcome(
             summary=f"Saved {saved.name}" if saved else "Pressed Ctrl + S",
             data={"window": work.home.title, "news": news, **({"path": str(saved)} if saved else {})},
-            told=f"{f'Saved as {saved}' if saved else news}.\n{self._told(work, box)}",
+            told=f"{f'Saved as {saved}' if saved else news}.\n{told_of(work, box)}",
         )
 
     @staticmethod
@@ -653,4 +583,4 @@ class WindowSave(_Change[SaveParams]):
         return [Evidence(ok=True, label=outcome.data["news"])]
 
 
-TOOLS: tuple[Tool[Any], ...] = (WindowRead(), WindowWrite(), WindowPress(), WindowSave())
+READING: tuple[Tool[Any], ...] = (WindowRead(), WindowWrite(), WindowPress(), WindowSave())

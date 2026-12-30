@@ -23,6 +23,9 @@ ORDERED_BY: ContextVar[str] = ContextVar("ordered_by", default="")
 # Whether the model at work reads long lists and texts without losing its way. The one that comes along holds eight
 # thousand tokens, and is given the short ones.
 ROOM: ContextVar[bool] = ContextVar("room_for_much", default=False)
+# Which answer of the model is being carried out. All the steps it asks for in one answer were thought out before the first
+# of them was done.
+ROUND: ContextVar[int] = ContextVar("round_of_the_task", default=0)
 
 if TYPE_CHECKING:
     from nexus.application.bus import Bus
@@ -70,6 +73,8 @@ class Outcome(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
     # What a model reads as the result, when one line is not enough. It is not stored.
     told: str = ""
+    # What a model that can see is shown beside it: its kind and its data, in base 64. It is not stored either.
+    picture: dict[str, str] | None = None
     # What `undo` needs. Its presence is what makes a step undoable.
     undo: dict[str, Any] | None = None
 
@@ -133,6 +138,10 @@ class Tool[P: Params](ABC):
     # anybody may have written, and whoever works in one has read it. That alone does not make these wait: what cannot
     # be taken back in a window is rated as such, and asked for.
     window: ClassVar[bool] = False
+    # What it looks at changes by itself: a page that is loading, a program at work. Asked for again, it looks again.
+    alive: ClassVar[bool] = False
+    # Only a model that can be shown a picture is told about it.
+    by_sight: ClassVar[bool] = False
     # What it does outlasts the task without being rated as a change: something remembered, a reminder.
     lasting: ClassVar[bool] = False
     # What came of it is said in its own words, whatever a small model makes of them. Of a page that was filled in one said
