@@ -5,6 +5,7 @@ a tab through that layer, Edge said yes and did nothing, so a tab is reached by 
 """
 
 import asyncio
+import contextlib
 import re
 import time
 from dataclasses import dataclass
@@ -100,8 +101,12 @@ async def closed(tab: Tab, box: Toolbox) -> bool:
     until = time.monotonic() + _PATIENCE
     while time.monotonic() < until:
         now = await _as_it_is(window, box)
-        if now is None or now.title != window.title or len(await asyncio.to_thread(of, window, box)) < before:
-            return True  # the next one may be a page of the same name
+        if now is None or now.title != window.title:
+            return True
+        # With the last tab the window goes as well, maybe while it is being read. The next look at the windows tells.
+        with contextlib.suppress(HandsError):
+            if len(await asyncio.to_thread(of, window, box)) < before:
+                return True  # the next one is a page of the same name
         await asyncio.sleep(0.1)
     return False
 

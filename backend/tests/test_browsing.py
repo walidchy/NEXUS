@@ -9,7 +9,7 @@ import pytest
 from nexus.domain.language.grammar import Grammar
 from nexus.domain.language.instant import plain
 from nexus.domain.language.types import Kind, Verb
-from nexus.infrastructure.hands import Control, Window
+from nexus.infrastructure.hands import Control, HandsError, Window
 from nexus.infrastructure.hosts import Application
 from nexus.tools.pages import is_browser, site_of
 from tests.desk import Desk, states
@@ -360,6 +360,27 @@ async def test_a_page_that_is_not_open_is_said_to_be_so(desk: Desk) -> None:
     hands = desk.nexus.box.hands = Browser(["Inbox - Gmail"])
     plan, answer = await desk.ask("close YouTube")
     assert states(plan) == [("app.close", "failed")] and "YouTube is not open" in answer and hands.done == []
+
+
+async def test_the_window_that_goes_with_its_last_tab_while_it_is_read_was_closed(desk: Desk) -> None:
+    class Going(Browser):
+        gone = False
+
+        def keys(self, window: int, combination: str) -> None:
+            super().keys(window, combination)
+            if combination == "ctrl+w":
+                # It is still in the list of windows, and has no answer any more.
+                self.pages[window], self.gone = ["lofi - YouTube"], True
+
+        def controls(self, window: int) -> list[Control]:
+            if self.gone:
+                self.pages[window] = []
+                raise HandsError("This window was closed.")
+            return super().controls(window)
+
+    desk.nexus.box.hands = Going(["lofi - YouTube"])
+    plan, _ = await desk.ask("close YouTube")
+    assert states(plan) == [("app.close", "done")]
 
 
 async def test_a_page_that_asks_first_is_still_open(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
