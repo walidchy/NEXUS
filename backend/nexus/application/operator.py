@@ -81,6 +81,8 @@ _REMEMBERED = 24
 _THREAD = (21, 6000)
 # Of how many requests it is kept what a model read for them, and for how many of them it goes on to the next request.
 _READ_OF, _READ_BESIDE = 8, 2
+# What these leave behind is what the next “it” means.
+_MAKES = frozenset({"files.folder", "files.write", "files.note", "files.copy", "files.move"})
 _SUGGESTION_SECONDS = 60.0
 # Places in the user's files that are shown below an answer.
 _QUOTED = 5
@@ -768,6 +770,7 @@ class Operator:
             return
         plan.reply = self._report(plan)
         self._plans.save(plan)
+        self._point_at_what_was_made(plan)
         if any(fact["key"] == "fact.weather.which_city" for step in plan.steps for fact in step.data.get("facts", [])):
             context = self._context.get(plan.conversation, Context())
             self._context[plan.conversation] = replace(context, asked_for_a_city=True)
@@ -786,6 +789,19 @@ class Operator:
                 self.enter(Phase.IDLE)
             else:
                 self._settle(plan.state is PlanState.COMPLETED)
+
+    def _point_at_what_was_made(self, plan: Plan) -> None:
+        """“Open it”, after a folder or a file was made, is that one. It was the place it had been put in: the Desktop."""
+        made = [
+            Path(str(step.data["path"]))
+            for step in plan.steps
+            if step.state in SATISFIED and step.tool in _MAKES and step.data.get("path")
+        ]
+        if not made:
+            return
+        before = self._context.get(plan.conversation, Context())
+        came = [Target(kind=Kind.PATH, id=str(path), label=path.name) for path in reversed(made)]
+        self._context[plan.conversation] = replace(before, recent=(*came, *before.recent)[:8])
 
     def _settle(self, well: bool) -> None:
         if self.lifecycle.phase not in RESTING:
