@@ -56,7 +56,7 @@ from nexus.application.second_look import (
     without_the_note,
 )
 from nexus.application.sums import added_up, asks_how_long, how_long, made_up, work_it_out
-from nexus.application.thread import beside
+from nexus.application.thread import OWN, beside
 from nexus.domain.clock import now
 from nexus.domain.language.days import counted
 from nexus.domain.language.glossary import unknown
@@ -341,15 +341,19 @@ class Agent:
         seen: dict[str, int] = {}
         failed: dict[str, int] = {}
         changes = 0
-        private = refused = False
+        refused = False
         looked_again: set[str] = set()
         sums = 0
         # The files that were read, and whether one was read in part: of a part of a table nothing may be added up.
         texts: dict[str, str] = {}
         parts = False
         # An answer given earlier in this conversation may quote a page that was read then.
-        earlier = told.outside = any(turn["content"].startswith(_QUOTE) for turn in task.history[:-1])
-        outside = False
+        earlier = any(turn["content"].startswith(_QUOTE) for turn in task.history[:-1])
+        # What was read for the last requests stands beside this one as it was read. It counts like something read now.
+        beside_it = [turn["content"] for turn in task.history if turn["role"] == "user"]
+        outside = any(_QUOTE in said for said in beside_it)
+        private = any(OWN in said for said in beside_it)
+        told.outside = earlier or outside
         rounds, seconds = (
             (MAX_ROUNDS, MAX_SECONDS) if task.model.needs_help else (MAX_ROUNDS_STRONG, MAX_SECONDS_STRONG)
         )

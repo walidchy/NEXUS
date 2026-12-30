@@ -27,7 +27,7 @@ from nexus.application.reckoned import reckoned
 from nexus.application.runner import Runner, public
 from nexus.application.say import closed, join, say
 from nexus.application.starters import told
-from nexus.application.thread import noted
+from nexus.application.thread import kept, noted
 from nexus.domain.clock import new_id, now, stamp
 from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
@@ -79,6 +79,8 @@ _REMEMBERED = 24
 # How much of a conversation goes to the model with a request: this many messages, and letters of each. The agent makes
 # it shorter for a model that can hold little.
 _THREAD = (21, 6000)
+# Of how many requests it is kept what a model read for them, and for how many of them it goes on to the next request.
+_READ_OF, _READ_BESIDE = 8, 2
 _SUGGESTION_SECONDS = 60.0
 # Places in the user's files that are shown below an answer.
 _QUOTED = 5
@@ -164,6 +166,8 @@ class Operator:
         self._done: dict[str, Plan] = {}
         # For a spoken task: what can be said of its answer before it is whole. See `telling`.
         self._telling: dict[str, list[str | None]] = {}
+        # What a model read for the last requests, by plan. Kept while NEXUS runs, and never written down.
+        self._read: dict[str, str] = {}
         # Plans that were begun with the first half of a sentence, and ended when the rest of it came.
         self._taken_back: set[str] = set()
         self._conversations, self._plans, self._audit, self._bus = conversations, plans, audit, bus
@@ -671,6 +675,10 @@ class Operator:
             told = await self._agent.work(plan, history, spoken, ahead.append)
         if self._was_half(plan):
             return
+        if read := kept(plan, self._planner.brings, quoted):
+            self._read[plan.id] = read
+            while len(self._read) > _READ_OF:
+                self._read.pop(next(iter(self._read)))
         well = not (told.problem or told.unfinished or told.stopped) and plan.state is not PlanState.CANCELLED
         plan.reply = self._agent.reply(plan, told, spoken)
         context = self._context.get(plan.conversation, Context())
@@ -919,6 +927,12 @@ class Operator:
             return self._answer(chat, say("undone", language, facts=facts).strip(), language)
         return self._answer(chat, say("nothing_to_undo", language), language)
 
+    def thread(self, within: float) -> str | None:
+        """The conversation that was last spoken or written in, if that was no longer than so many seconds ago. A talk is
+        one thread, whether a sentence of it was typed or said, and it is still there after NEXUS was started again."""
+        last = self._conversations.last()
+        return last[0] if last and last[1] > stamp(now() - timedelta(seconds=within)) else None
+
     def takes_back(self, text: str, chat: str | None) -> bool:
         """Whether “cancel that” is about what was just done, and not about something that still goes on."""
         return bool(_UNDOES.match(text)) and not self._runner.active and self._changed_just_now(chat or "")
@@ -932,12 +946,15 @@ class Operator:
         )
 
     def _history(self, chat: str, question: str) -> list[Turn]:
-        rows = [row for row in self._conversations.messages(chat, limit=_THREAD[0]) if row["text"]]
-        turns: list[Turn] = []
         # A strong model reads what was done as well as what was said. It stands before the next words of the user: in an
-        # answer, it would be taken for the way to answer.
+        # answer, it would be taken for the way to answer. And it reads twice as far back: a talk goes on for hours.
         strong = self._mind.model is not None and not self._mind.model.needs_help
-        plans, came = {plan.id: plan for plan in self._plans.of(chat, _THREAD[0])} if strong else {}, ""
+        far = _THREAD[0] * 2 - 1 if strong else _THREAD[0]
+        rows = [row for row in self._conversations.messages(chat, limit=far) if row["text"]]
+        turns: list[Turn] = []
+        plans, came = {plan.id: plan for plan in self._plans.of(chat, far)} if strong else {}, ""
+        # The newest first. What was read for the last two is still there as it was read.
+        fresh = [id for id in plans if id in self._read][:_READ_BESIDE]
         for row in rows:
             # The request itself is given whole. What came before it is there for the thread of the talk.
             said = row["text"] if row is rows[-1] else row["text"][: _THREAD[1]]
@@ -948,6 +965,7 @@ class Operator:
                 # An answer made from a web page may repeat what the page said, orders included.
                 turns.append({"role": "assistant", "content": quoted(said) if row["data"].get("outside") else said})
                 came = noted(plans[done]) if (done := row["data"].get("plan")) in plans else ""
+                came += f"\n{self._read[done]}" if done in fresh else ""
         return turns or [{"role": "user", "content": question}]
 
     async def look_for_projects(self) -> bool:

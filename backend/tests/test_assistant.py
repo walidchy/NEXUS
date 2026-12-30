@@ -496,6 +496,20 @@ async def test_the_conversation_goes_on_without_the_wake_phrase(room: Room) -> N
     assert room.shell.did("dismiss") == [(False,)], "the large window stays where the user left it"
 
 
+async def test_a_call_goes_on_where_the_talk_was_and_begins_a_new_one_after_half_a_day(room: Room) -> None:
+    """What was typed a moment ago is what “and tomorrow?” is about, and so is what was said before NEXUS was started
+    again. Each call began a talk of its own, in which nothing had been said yet."""
+    typed = await room.nexus.operator.submit("why is my computer slow?", None)
+    await room.nexus.operator.wait()
+    await awake(room)
+    await room.ask("how much RAM is free?")
+    assert room.assistant.view.conversation == typed.conversation
+    assert asked(room) == ["why is my computer slow?", "how much RAM is free?"]
+    # It is the store that knows where the talk was, and not the voice: so it is the same after a new start.
+    assert room.nexus.operator.thread(12 * 3600) == typed.conversation
+    assert room.nexus.operator.thread(0) is None, "what was said longer ago than that is another talk"
+
+
 def asked(room: Room) -> list[str]:
     chat = room.assistant.view.conversation or ""
     return [message["text"] for message in room.nexus.conversations.messages(chat) if message["role"] == "user"]
