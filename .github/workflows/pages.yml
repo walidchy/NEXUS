@@ -1,0 +1,32 @@
+name: A site for messages in a real browser
+on:
+  push:
+    branches: ['look/pages']
+permissions:
+  contents: read
+jobs:
+  pages:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[windows,dev]"
+      - name: No first questions of the browser
+        shell: pwsh
+        run: |
+          New-Item -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Force | Out-Null
+          Set-ItemProperty -Path HKLM:\SOFTWARE\Policies\Microsoft\Edge -Name HideFirstRunExperience -Value 1 -Type DWord
+      - run: pytest tests/test_windows_desktop.py -k "real_browser" -v -s -p no:cacheprovider
+        env:
+          NEXUS_DESKTOP_TESTS: '1'
