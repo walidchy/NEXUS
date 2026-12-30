@@ -317,7 +317,9 @@ class WindowWrite(_Change[WriteParams]):
         if control.long and texts.only_named(text, asked()):
             work.next = ahead.after_a_name(text, work.listed, asked())
         else:
-            work.next = ahead.after_writing(work.listed, box.places.home, asked(), files.folder_in(asked()), work.file)
+            # Notepad, and others like it, put a star before the name of what is not saved.
+            unsaved, folder = work.now is not None and work.now.title.startswith("*"), files.folder_in(asked())
+            work.next = ahead.after_writing(work.listed, box.places.home, asked(), folder, work.file, unsaved)
         return Outcome(
             summary=f"Wrote into “{brief(control.label, 60)}”",
             data={"window": work.home.title, "field": control.name},
