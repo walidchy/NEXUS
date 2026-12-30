@@ -247,9 +247,11 @@ def test_the_line_closes_when_nothing_more_is_said(library: Library) -> None:
     loudspeaker = SystemLoudspeaker()
     loudspeaker.play(tone(0.1, CD), CD, 1.0, lambda: None)
     line = library.lines[0]
-    for _ in range(14):
+    for second in range(64):
         if line.active:
             line.take(CD)
+        # A conversation waits for the next sentence that long, and the line is the same one when it comes.
+        assert line.active or second > 45
     assert not line.active
     assert len(loudspeaker.sent()) == 0
     loudspeaker.play(tone(0.1, CD), CD, 1.0, lambda: None)

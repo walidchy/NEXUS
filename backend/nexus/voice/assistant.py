@@ -283,6 +283,7 @@ class Assistant:
         self._stopped_at: float | None = None
         self._cut: float | None = None
         self._over_at = 0.0  # when the piece it says now will be over
+        self._late = 0  # how often the sound card had waited for a piece, when that was last written down
         self._goes_on = asyncio.Event()
         self._goes_on.set()
         # How often it stopped in this answer and nobody had spoken to it, and how often since the start what it stopped
@@ -1791,6 +1792,9 @@ class Assistant:
                 raise
             finally:
                 self._quiet_at = self._clock()
+                if (late := getattr(self._loudspeaker, "late", 0)) != self._late:
+                    self._recorder.note("sound", waited=late - self._late)
+                    self._late = late
             if self._cut is None:
                 return
             while playing:  # it lets go of each part that it had
