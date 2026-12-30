@@ -8,6 +8,10 @@ import io
 import re
 import time
 import wave
+from collections.abc import Sequence
+from functools import lru_cache
+from itertools import pairwise
+from pathlib import Path
 from typing import Any, ClassVar, Protocol
 
 import httpx
@@ -38,6 +42,10 @@ class Hearing(Protocol):
 
     def read(self, samples: np.ndarray, name: str) -> str: ...
 
+    def again(self, samples: np.ndarray, expected: Sequence[str]) -> str | None:
+        """The sound that was just read, read once more by somebody who expects to hear one of these. Nothing comes back when
+        that is much less likely than the first reading, or when nobody can say how likely it is."""
+
     def close(self) -> None: ...
 
 
@@ -50,10 +58,14 @@ class Parakeet:
     # What an Arabic accent makes of “Hey Jarvis” is “Hi jar fees” otherwise. In 500 sentences in which nobody said a
     # name, it wrote none, at 5 as at 3.
     _NAMES, _SOONER = "▁J ar vis/▁Ne x us", 4.0
+    # The same for what is expected of a second reading, and by how much less likely than the first one it may be. More than
+    # that, and “take a seat” becomes TikTok. Of 200 orders that five voices gave in two accents, three had 14 more right.
+    _HOPED, _NEARLY = 2.0, 4.5
 
     def __init__(self, downloads: Downloads) -> None:
         self._downloads = downloads
         self._recogniser: Any = None
+        self._sure = 0.0
 
     @property
     def loaded(self) -> bool:
@@ -80,12 +92,29 @@ class Parakeet:
         )
 
     def read(self, samples: np.ndarray, name: str) -> str:
+        text, self._sure = self._read(samples, self._NAMES)
+        return "" if _NOISE.match(text) else text
+
+    def again(self, samples: np.ndarray, expected: Sequence[str]) -> str | None:
+        # With nothing to expect, its own names are not expected either: “next song” was read as one of them.
+        hoped = [self._NAMES, *self._in_pieces(expected)] if expected else []
+        text, sure = self._read(samples, "/".join(hoped))
+        return text if sure >= self._sure - self._NEARLY else None
+
+    def _in_pieces(self, expected: Sequence[str]) -> list[str]:
+        """The names as this network writes them, at the beginning of a sentence and inside it."""
+        pieces = _pieces(self._downloads.path("parakeet") / "tokens.txt")
+        forms = dict.fromkeys(form for name in expected for form in (name, name[:1].lower() + name[1:]))
+        return [f"{' '.join(written)} :{self._HOPED}" for form in forms if (written := pieces.of(form))]
+
+    def _read(self, samples: np.ndarray, expected: str) -> tuple[str, float]:
+        """What was said, and how likely that is by the network's own account: 0 is certain, and below it less so."""
         self.load()
-        stream = self._recogniser.create_stream(self._NAMES)
+        stream = self._recogniser.create_stream(expected)
         stream.accept_waveform(RATE, np.concatenate([samples, np.zeros(RATE // 2, np.float32)]))  # room for the end
         self._recogniser.decode_stream(stream)
         text = " ".join(_STOP.sub("Stop", _ACCENT.sub("frontend", stream.result.text)).split())
-        return "" if _NOISE.match(text) else text
+        return text, float(sum(stream.result.ys_log_probs))
 
     def close(self) -> None:
         self._recogniser = None
@@ -99,6 +128,37 @@ _STOP = re.compile(r"(?i)\bст(?:[оа][пб]|о)\b")
 _NOISE = re.compile(
     r"(?i)^\W*(?:thank you(?: for watching)?|thanks for watching|you|bye|okay|oh|hm+|merci d'avoir regardé.*|\[.*\]|\(.*\)|♪.*)\W*$"
 )
+
+
+class _Pieces:
+    """Words in the pieces that a network writes them in. Two neighbours are joined, always the two that it learnt to join
+    first, and that is the order in which its list has them."""
+
+    def __init__(self, listed: Path) -> None:
+        written = (line.rstrip("\n").rpartition(" ") for line in listed.open(encoding="utf-8"))
+        self._first = {piece: int(number) for piece, _, number in written if number.isdigit()}
+
+    def of(self, words: str) -> list[str]:
+        """Nothing, for a name with a letter in it that the network does not know."""
+        found: list[str] = []
+        for word in words.split():
+            parts = ["▁", *word]
+            while len(parts) > 1:
+                pairs = [
+                    (self._first.get(one + other, len(self._first)), at)
+                    for at, (one, other) in enumerate(pairwise(parts))
+                ]
+                first, at = min(pairs)
+                if first == len(self._first):
+                    break
+                parts[at : at + 2] = [parts[at] + parts[at + 1]]
+            found += parts
+        return found if all(part in self._first for part in found) else []
+
+
+@lru_cache(maxsize=1)
+def _pieces(listed: Path) -> _Pieces:
+    return _Pieces(listed)
 
 
 class Fihria:
@@ -183,6 +243,9 @@ class Fihria:
             self.close()  # the next sentence starts it anew
             raise VoiceError("The hearing did not answer. Say it once more.") from error
         return " ".join(self._MARK.sub("", text, count=1).split())
+
+    def again(self, samples: np.ndarray, expected: Sequence[str]) -> str | None:
+        return None  # it does not say how likely what it writes is
 
     def close(self) -> None:
         engine, self._engine = self._engine, None

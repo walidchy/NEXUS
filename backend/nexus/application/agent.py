@@ -81,7 +81,7 @@ from nexus.providers.base import (
 from nexus.providers.local import LocalModel
 from nexus.security.audit import AuditTrail
 from nexus.security.places import Forbidden
-from nexus.tools.base import Registry, Toolbox, ToolError
+from nexus.tools.base import ROOM, Registry, Toolbox, ToolError
 from nexus.tools.shell import missed, table_it_cannot_read
 
 log = logging.getLogger(__name__)
@@ -303,6 +303,7 @@ class Agent:
             # Who could not answer a moment ago is not asked again while somebody stands in. With nobody there, the only
             # way to an answer is to ask.
             self._stand_in(task)
+            ROOM.set(not task.model.needs_help)
             await self._begin(task)
             if task.begins.answer:
                 told.text = say(task.begins.answer, plan.language)

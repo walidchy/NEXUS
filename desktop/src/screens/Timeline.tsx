@@ -63,7 +63,7 @@ function Plans() {
         <ul className="mb-8 flex flex-wrap gap-2" aria-label="Reminders">
           {upcoming.map((reminder) => (
             <li key={reminder.id} className="flex items-center gap-2.5 rounded-row border border-line bg-graphite py-1.5 pr-1.5 pl-3.5 text-body">
-              <BellRing size={16} className="text-cyan" aria-hidden />{reminder.title}<span className="num text-soft">{when(reminder.due_at ?? '')}</span>
+              <BellRing size={16} className="text-brass" aria-hidden />{reminder.title}<span className="num text-soft">{when(reminder.due_at ?? '')}</span>
               <IconButton icon={X} size={13} label="Remove this reminder" className="size-7" onClick={() => void attempt(api.remove(`/notifications/${reminder.id}`)).then(again)} />
             </li>
           ))}

@@ -84,6 +84,10 @@ _GENERIC = FILLER | frozenset(
         "folder",
     ]
 )
+# How a thing stands, and never what it is called: “the program that is open” was heard as OpenAI.
+_HOW_IT_STANDS = frozenset(
+    ["open", "opened", "opens", "close", "closed", "running", "started", "ouvert", "ouverte", "me7loul", "m7loul"]
+)
 _CLOSE_ENOUGH = 84.0
 _SAME_SCORE = 4.0
 _EXACT, _ONE_WORD, _SAME_SOUND, _SAME_BONES = 100.0, 90.0, 87.0, 85.0
@@ -149,6 +153,10 @@ class Names:
                         _add(self._words, word, entry)
         self._spelled, self._parts = tuple(self._joined), tuple(self._words)
 
+    def has(self, said: Sequence[str]) -> bool:
+        """Whether these words are a name as they stand, or the one word that tells a longer name: `docker`."""
+        return tuple(said) in self._whole or (len(said) == 1 and said[0] in self._words)
+
     def knows(self, key: str) -> bool:
         """Whether this one word is a name, spelled as it is or as it sounds."""
         return (key,) in self._whole or (len(key) >= 4 and bones(key) in self._bones)
@@ -185,7 +193,7 @@ class Names:
                 if entries := self._whole.get(window):
                     # Exact names win over everything, the longest first.
                     add(entries, _EXACT + 5.0 * size, start, start + size)
-                if window[0] in FILLER or window[-1] in FILLER or size > 4:
+                if window[0] in FILLER or window[-1] in FILLER or size > 4 or {*window} <= _HOW_IT_STANDS:
                     continue
                 joined = "".join(window)
                 if len(joined) < 4:

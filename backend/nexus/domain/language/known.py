@@ -203,7 +203,7 @@ PROGRAMS: tuple[Program, ...] = (
     Program(
         "code",
         "Visual Studio Code",
-        ("vs code", "vscode", "visual code", "code", "v s code", "vis code", "visual studio kod"),
+        ("vs code", "vscode", "visual code", "code", "v s code", "vis code", "visual studio kod", "vs"),
         ("code.exe",),
         role="editor",
     ),
@@ -232,7 +232,7 @@ PROGRAMS: tuple[Program, ...] = (
     Program("outlook-app", "Outlook", ("microsoft outlook",), ("outlook.exe", "olk.exe")),
     Program("onenote", "OneNote", ("one note",), ("onenote.exe",)),
     Program("teams-app", "Microsoft Teams", ("teams",), ("ms-teams.exe", "teams.exe")),
-    Program("photoshop", "Adobe Photoshop", ("photoshop", "photo shop"), ("photoshop.exe",)),
+    Program("photoshop", "Adobe Photoshop", ("photoshop",), ("photoshop.exe",)),
     Program("illustrator", "Adobe Illustrator", ("illustrator",), ("illustrator.exe",)),
     Program("premiere", "Adobe Premiere Pro", ("premiere", "premiere pro"), ("adobe premiere pro.exe",)),
     Program("after-effects", "Adobe After Effects", ("after effects",), ("afterfx.exe",)),

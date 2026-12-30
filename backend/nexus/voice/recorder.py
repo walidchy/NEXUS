@@ -50,9 +50,11 @@ class Recorder:
         folder: Path | None,
         trial: Callable[[], bool] = lambda: False,
         clock: Callable[[], float] = time.monotonic,
+        busy: Callable[[], float | None] = lambda: None,
     ) -> None:
-        """`folder` is where the lines go: None writes nothing, for a NEXUS that is being tested."""
-        self._folder, self._trial, self._clock = folder, trial, clock
+        """`folder` is where the lines go: None writes nothing, for a NEXUS that is being tested. `busy` tells how much of
+        the processor is at work, which is half of the answer when a turn took long."""
+        self._folder, self._trial, self._clock, self.busy = folder, trial, clock, busy
         self._run = f"{os.getpid()}-{int(time.time())}"
         self._ring: deque[Pcm] = deque(maxlen=round((_CLIP_BEFORE + _CLIP_AFTER) * RATE / BLOCK))
         self._clip_in: int | None = None

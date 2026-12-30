@@ -21,6 +21,7 @@ from nexus.application.operator import Operator, project_names
 from nexus.application.planner import Planner
 from nexus.application.reminders import Reminders
 from nexus.application.runner import Runner
+from nexus.application.timing import Speed
 from nexus.application.updates import Updates
 from nexus.domain.clock import now, stamp
 from nexus.infrastructure import hardware
@@ -284,11 +285,18 @@ def build(
     automations = operator.automations = Automations(database, bus, operator, briefing, notifications, audit, settings)
     voice = VoiceEngine(downloads, settings)
     voice.reads, voice.begun = operator.reads, operator.begun
+    voice.names, voice.meant = operator.names, operator.as_meant
     voice.owner.changed = lambda known: audit.write("voice.learned" if known else "voice.forgotten", {})
     shell = Shell()
     # Whoever goes to the computer because the phone sent them there finds the question in front of them.
     runner.on_desk = lambda: shell.summon("overlay")
-    recorder = Recorder(None if in_memory else paths.logs, lambda: heard_is_kept(settings.current.keep_heard_until))
+    recorder = Recorder(
+        None if in_memory else paths.logs,
+        lambda: heard_is_kept(settings.current.keep_heard_until),
+        busy=lambda: round(monitor.latest.cpu) if monitor.history else None,
+    )
+    speed = Speed(recorder, lambda: mind.model, lambda: monitor.latest, lambda: monitor.busiest(limit=6))
+    monitor.answers = speed.told
     assistant = Assistant(
         bus,
         settings,

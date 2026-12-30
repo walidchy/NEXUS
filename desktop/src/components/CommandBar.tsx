@@ -1,9 +1,11 @@
 import { AudioLines, ArrowUp, Mic, Square, X } from 'lucide-react'
 import { type SubmitEvent, useEffect, useRef, useState } from 'react'
+import { sentence } from '@/lib/format'
 import { BANDS, levels } from '@/lib/levels'
 import { hushVoice, isAwake, toggleEar, useVoice } from '@/lib/voice'
 import { change, open, order, toast, useStore, warm } from '@/state/store'
 import { cx, IconButton } from './ui'
+import { ways } from './Voice'
 
 /** The bars show the microphone itself, so a silent one is seen at once. */
 function Bars({ from }: { from: Float32Array }) {
@@ -80,8 +82,8 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
       onSubmit={(event) => void send(event)}
       className={cx(
         // The line to write on shows where the keyboard is by its own edge: the field inside it has none.
-        'glass flex h-14 items-center gap-2 rounded-card pr-2 pl-2 transition-colors',
-        listening ? 'border-cyan/60' : 'hover:border-line-strong has-[input:focus-visible]:border-cyan/70',
+        'glass flex h-13 items-center gap-2 rounded-bar px-1.5 transition-colors',
+        listening ? 'border-cyan/60' : 'hover:border-line-strong has-[input:focus-visible]:border-accent/60',
       )}
     >
       <IconButton
@@ -90,7 +92,7 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
         aria-pressed={listening || isAwake(assistant)}
         size={19}
         onClick={() => void microphone()}
-        className={cx('size-10 rounded-row', listening ? 'bg-cyan text-void hover:bg-cyan hover:text-void' : awake && 'text-cyan')}
+        className={cx('size-10 rounded-full', listening ? 'bg-cyan text-void hover:bg-cyan hover:text-void' : awake && 'text-cyan')}
       />
       {listening ? (
         <div className="flex flex-1 items-center gap-4 pl-1" role="status">
@@ -113,7 +115,7 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
             event.preventDefault()
           }}
           aria-label="What should NEXUS do?"
-          placeholder={awake ? 'Go on, I am listening' : 'Tell NEXUS what to do'}
+          placeholder={awake ? 'Or write it here' : assistant?.mode === 'sleeping' && ways(settings?.voice).length ? sentence(`${ways(settings?.voice).join(', ')}, or write here`) : 'Tell NEXUS what to do'}
           spellCheck={false}
           autoComplete="off"
           maxLength={20000}
@@ -131,7 +133,7 @@ export function CommandBar({ autoFocus = true }: { autoFocus?: boolean }) {
           type="submit"
           disabled={!text.trim() || sending}
           aria-label="Send"
-          className="press grid size-10 place-items-center rounded-row bg-ink text-void hover:bg-white disabled:bg-raised disabled:text-faint"
+          className="press grid size-10 place-items-center rounded-full bg-accent text-void hover:bg-accent-bright disabled:bg-transparent disabled:text-line-strong"
         >
           <ArrowUp size={19} strokeWidth={2.2} aria-hidden />
         </button>

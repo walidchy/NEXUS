@@ -68,3 +68,6 @@ export const plural = (count: number, one: string, many = `${one}s`): string => 
 
 const SERVICES: Record<string, string> = { postgresql: 'PostgreSQL', mysql: 'MySQL', mongodb: 'MongoDB', redis: 'Redis', docker: 'Docker', ollama: 'Ollama', rabbitmq: 'RabbitMQ' }
 export const service = (id: string): string => SERVICES[id] ?? id
+
+/** “call Sara”, as somebody said it, at the beginning of a line. */
+export const sentence = (text: string): string => text.charAt(0).toLocaleUpperCase() + text.slice(1)

@@ -106,7 +106,11 @@ class WebOpen(Tool[WebParams]):
     name = "web.open"
     instant = True
     risk = Risk.LOW
-    summary = "Show a web page to the user: open an http or https address in their browser. It reads nothing back."
+    summary = (
+        "Show a web page to the user: open an http or https address in their browser. It reads nothing back. To go on "
+        "in that page, to search there, press something or write, read the window of the browser with window_read "
+        "afterwards, when you have that tool."
+    )
     params = WebParams
     offered = True
     sends = True

@@ -1,7 +1,8 @@
 :root {
   color-scheme: dark;
-  --void: #07090b; --graphite: #0d1114; --raised: #182025; --line: #232d34; --line-strong: #35434c;
-  --ink: #e6eef2; --soft: #a3b3bd; --faint: #8496a1; --cyan: #41e4f4; --amber: #ffb84d; --red: #ff7a6b;
+  /* The colours of the window on the desk. Cyan is for what is alive, the accent for what is chosen or pressed. */
+  --void: #05060d; --graphite: #0a0c17; --raised: #181c30; --line: #232942; --line-strong: #3b4369;
+  --ink: #eceefb; --soft: #abb2d2; --faint: #8a92b8; --accent: #b9b3ff; --cyan: #41e4f4; --amber: #ffb84d; --red: #ff7a6b;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
@@ -23,7 +24,7 @@ b { color: var(--ink); font-weight: 600; }
 /* Where a page stands among the steps: the same bars the computer shows on its first day. */
 .steps { display: flex; gap: .4rem; margin: 0 0 1.5rem; padding: 0; list-style: none; }
 .steps li { width: 2.5rem; height: 2px; border-radius: 1px; background: var(--line-strong); }
-.steps li.done { background: var(--cyan); }
+.steps li.done { background: var(--accent); }
 
 .top { display: flex; align-items: center; gap: .55rem; margin-bottom: 1.6rem; min-height: 2rem; }
 .sign { display: grid; flex: none; }
@@ -42,10 +43,10 @@ input {
   width: 100%; height: 3.1rem; padding: 0 .9rem; border-radius: .8rem; border: 1px solid var(--line-strong);
   background: var(--graphite); color: var(--ink); font: inherit; outline: none;
 }
-input:focus-visible { border-color: var(--cyan); box-shadow: 0 0 0 3px rgb(65 228 244 / .18); }
+input:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(185 179 255 / .18); }
 input.code { font: 600 1.45rem/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; }
 button {
-  width: 100%; height: 3.1rem; margin-top: 1.4rem; border: 0; border-radius: .8rem; background: var(--cyan);
+  width: 100%; height: 3.1rem; margin-top: 1.4rem; border: 0; border-radius: .8rem; background: var(--accent);
   color: var(--void); font-family: inherit; font-size: 1rem; font-weight: 600;
 }
 button:disabled { opacity: .5; }
@@ -199,13 +200,13 @@ textarea {
   background: var(--graphite); color: var(--ink); font: inherit; line-height: 1.45; resize: none; outline: none;
 }
 textarea::placeholder { color: var(--faint); opacity: 1; }
-textarea:focus-visible { border-color: var(--cyan); }
+textarea:focus-visible { border-color: var(--accent); }
 button.send { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; margin: 0; border-radius: 50%; }
 button.send:disabled { opacity: 1; background: var(--raised); color: var(--faint); }
 button.side { display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; margin: 0 -.15rem 0 -.35rem; border-radius: 50%; background: transparent; color: var(--soft); }
 .side svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentcolor; stroke-width: 1.8; stroke-linecap: round; }
 .ask.file { border-color: var(--line-strong); }
-.ask.file .yes { background: var(--cyan); }
+.ask.file .yes { background: var(--accent); }
 .send svg { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentcolor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 button { transition: transform .14s cubic-bezier(.23, 1, .32, 1); }
 button:active:not(:disabled) { transform: scale(.97); }

@@ -114,19 +114,30 @@ export function seat({ number, orbit }: Pick<Satellite, 'number' | 'orbit'>, cou
   return [Math.cos(turn) * far * 1.08, Math.sin(turn) * far * 0.96, 0.35]
 }
 
-/** Below the smaller net the core draws less often, which is seen, so that step takes more to be sure of. */
+/** With the smaller net the core changes its look, so that step takes more to be sure of. */
 const LAST = { enough: 24, over: 10_000 } as const
 
 /**
  * `small` is for a core the size of a word: few nodes, and a heart that can be seen from across the room. `resting` and
  * `working` are pictures a second, and `lag` is when the computer cannot keep up with it (`pace.ts`).
+ *
+ * `steady` is the same picture as `balanced` with fewer points to it and half as often: for a graphics card that has to work
+ * for this more than it should.
  */
 export const PRESETS = {
-  small: { nodes: 240, dust: 0, samples: 4, density: 2, resting: 20, working: 40, lag: LAST },
-  eco: { nodes: 1400, dust: 500, samples: 2, density: 1, resting: 20, working: 30, lag: LAST },
-  least: { nodes: 1400, dust: 0, samples: 0, density: 0.75, resting: 10, working: 20, lag: LAST },
-  balanced: { nodes: 2800, dust: 1400, samples: 4, density: 1.5, resting: 30, working: 60, lag: { enough: 40, over: 3000 } },
+  small: { nodes: 240, dust: 0, density: 2, resting: 20, working: 40, lag: LAST },
+  balanced: { nodes: 2800, dust: 1400, density: 1.5, resting: 30, working: 60, lag: { enough: 40, over: 3000 } },
+  steady: { nodes: 2800, dust: 1400, density: 1, resting: 24, working: 30, lag: LAST },
+  eco: { nodes: 1400, dust: 500, density: 1, resting: 20, working: 30, lag: LAST },
+  least: { nodes: 1400, dust: 0, density: 0.75, resting: 10, working: 20, lag: LAST },
 } as const
 export type Preset = keyof typeof PRESETS
 /** What a computer takes that cannot keep up. The last ones have nothing below them. */
-export const LESS: Partial<Record<Preset, Preset>> = { balanced: 'eco', eco: 'least' }
+export const LESS: Partial<Record<Preset, Preset>> = { balanced: 'steady', steady: 'eco', eco: 'least' }
+
+/** Of every second, how many milliseconds the core may take of the graphics card, while a voice moves it and while it rests. */
+const SHARE = { working: 250, resting: 120 } as const
+
+/** Whether the card works too much for this core, when one picture takes so many milliseconds of it. */
+export const costly = (preset: Preset, each: number): boolean =>
+  each * PRESETS[preset].working > SHARE.working || each * PRESETS[preset].resting > SHARE.resting

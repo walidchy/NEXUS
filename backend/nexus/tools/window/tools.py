@@ -99,11 +99,12 @@ class _WindowTool[P: Params](Tool[P]):
         return None if on else "Operating other applications is off. Turn it on in Settings"
 
     @staticmethod
-    def _told(work: Work, box: Toolbox, letters: int = view.BESIDE) -> str:
+    def _told(work: Work, box: Toolbox, whole: bool = False) -> str:
         if work.now is None:
             return "The window is closed."
         work.told = True
-        return str(redact(view.written(work.now, called(work.now, box), work.seen, work.listed, letters)))
+        shown = view.letters(whole)
+        return str(redact(view.written(work.now, called(work.now, box), work.seen, work.listed, shown)))
 
 
 class ReadParams(Params):
@@ -114,9 +115,11 @@ class WindowRead(_WindowTool[ReadParams]):
     name = "window.read"
     risk = Risk.READ_ONLY
     summary = (
-        "Read the window of a program that is open: what it says, and its fields, buttons and menus, each with a number. "
-        "For a request about something in a program, like writing in Notepad, filling in a form or changing an option. "
-        "`app` is the name of the program."
+        "Read the window of a program that is open, or the page a browser shows: what it says, and its fields, buttons, "
+        "links and menus, each with a number. It is how you do in a program or on a site what the user would do there "
+        "with the mouse and the keyboard: write in Notepad, fill in a form, change an option, look for somebody on a "
+        "site and write to them, press what a page offers. `app` is the name of the program, like Notepad, WhatsApp or "
+        "Chrome."
     )
     params = ReadParams
 
@@ -141,7 +144,7 @@ class WindowRead(_WindowTool[ReadParams]):
         return Outcome(
             summary=f"Read the window of {called(work.home, box)}",
             data={"window": work.home.title, "listed": len(work.listed), **({"second": True} if second else {})},
-            told=self._told(work, box, view.WHOLE),
+            told=self._told(work, box, whole=True),
         )
 
 

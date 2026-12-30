@@ -19,6 +19,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `GET /api/conversations/{id}` | The messages of one conversation |  |
 | `DELETE /api/conversations/{id}` | Delete a conversation and its messages |  |
 | `POST /api/mind/warm` | Somebody is about to ask something. A model on this computer loads, and reads its instructions, now |  |
+| `GET /api/day/ahead` | What stands in the next twenty-four hours: reminders, orders at an hour, and appointments that were read already |  |
 
 ## Plans
 
@@ -216,6 +217,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `voice.changed` | What the voice of the service is doing: resting, listening, hearing, thinking or speaking, and what was heard and said. |
 | `voice.heard` | How loud the microphone is, as sixteen bands every 40 ms. Never the sound itself. |
 | `voice.said` | How loud the voice of NEXUS will be while it speaks a sentence, in the same bands. |
+| `nexus.rest` | A model ended the conversation, because the user did. The voice rests once the answer is said, and with `away` the windows close. |
 | `voice.trial` | What a trial of the wake phrases and the claps has counted so far. |
 | `phone.changed` | Phone Link changed: turned on or off, a phone asked to be paired, was paired or removed, or began or stopped watching. |
 | `phone.offered` | A file was laid ready for a phone, or that phone has it now. Only the phone has use for this. |

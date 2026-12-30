@@ -54,10 +54,10 @@ test('the first minute: a name, how much it asks, who thinks, and the command ce
   await page.getByLabel('Folder to look in').fill(`${home}/code`)
   await page.getByRole('button', { name: 'Look for projects' }).click()
   await expect(page.getByRole('heading', { name: 'Shop' }).first()).toBeVisible()
-  // The core and the line to write on. Nothing there tells the user what to say.
+  // The core and the line to write on: the readings, the microphone and "Send". Nothing there tells the user what to say.
   await page.getByRole('button', { name: 'Center' }).click()
   await expect(page.getByLabel('What should NEXUS do?')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Command center' }).getByRole('button')).toHaveCount(4)
+  await expect(page.getByRole('region', { name: 'Command center' }).getByRole('button')).toHaveCount(3)
   // The first run never opens the microphone: it is offered apart, in so many words.
   const saved = (await (await request.get('/api/settings', { headers: { authorization: `Bearer ${TOKEN}` } })).json()) as { voice: object; trust: string; desktop_control: boolean }
   expect(saved.voice).toMatchObject({ microphone: false, wake_word: false })

@@ -10,7 +10,7 @@ import os
 import sys
 import time
 import wave
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -222,10 +222,118 @@ def test_the_name_is_known_the_way_this_hearing_writes_it(heard: str, order: str
     ],
 )
 def test_what_the_other_hearing_writes_is_put_right(tmp_path: Path, written: str, read: str) -> None:
-    hearing, sound = Parakeet(Downloads(tmp_path, Bus())), np.zeros(RATE, np.float32)
-    stream = SimpleNamespace(accept_waveform=lambda rate, samples: None, result=SimpleNamespace(text=written))
-    hearing._recogniser = SimpleNamespace(create_stream=lambda names: stream, decode_stream=lambda stream: None)
-    assert hearing.read(sound, "") == read
+    assert parakeet(tmp_path, lambda expected: (written, 0.0)).read(np.zeros(RATE, np.float32), "") == read
+
+
+def parakeet(folder: Path, writes: Callable[[str], tuple[str, float]]) -> Parakeet:
+    """The hearing with a pretend network behind it. What that writes, and how sure it is, hangs on what it expects."""
+
+    def stream(expected: str) -> Any:
+        text, sure = writes(expected)
+        result = SimpleNamespace(text=text, ys_log_probs=[sure])
+        return SimpleNamespace(accept_waveform=lambda rate, samples: None, result=result)
+
+    hearing = Parakeet(Downloads(folder, Bus()))
+    hearing._recogniser = SimpleNamespace(create_stream=stream, decode_stream=lambda stream: None)
+    return hearing
+
+
+def in_pieces(folder: Path) -> None:
+    """A small list of pieces, in the order in which a network learnt to join them."""
+    where = Downloads(folder, Bus()).path("parakeet")
+    where.mkdir(parents=True)
+    letters = ["<unk>", *"▁SspotifCcheraxm"]
+    joined = ["po", "ti", "Ch", "ro", "me", "▁S", "▁Ch", "fy", "poti", "rome"]
+    lines = [f"{piece} {at}" for at, piece in enumerate([*joined, *dict.fromkeys(letters), "y"])]
+    (where / "tokens.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_a_second_reading_expects_the_names_in_the_pieces_that_the_network_writes(tmp_path: Path) -> None:
+    in_pieces(tmp_path)
+    told: list[str] = []
+
+    def writes(expected: str) -> tuple[str, float]:
+        told.append(expected)
+        return ("Close Chrome.", -3.0) if "▁Ch rome" in expected else ("Close crow.", -1.0)
+
+    hearing, sound = parakeet(tmp_path, writes), np.zeros(RATE, np.float32)
+    assert hearing.read(sound, "") == "Close crow."
+    assert hearing.again(sound, ("Spotify", "Chrome", "Übersee")) == "Close Chrome."
+    # Its own two names stay, a name is also expected inside a sentence, and one with a foreign letter is left out.
+    names, *pieces = told[1].split("/")[1:]
+    assert names == "▁Ne x us" and pieces == ["▁S poti fy :2.0", "▁ s poti fy :2.0", "▁Ch rome :2.0", "▁ c h rome :2.0"]
+
+
+@pytest.mark.parametrize(("sure", "taken"), [(-1.0, True), (-5.4, True), (-5.6, False), (-30.0, False)])
+def test_a_second_reading_counts_only_when_it_is_nearly_as_likely(tmp_path: Path, sure: float, taken: bool) -> None:
+    """“Take a seat” is TikTok for somebody who expects that, and by far less likely."""
+    in_pieces(tmp_path)
+    hearing = parakeet(tmp_path, lambda expected: ("TikTok.", sure) if ":2.0" in expected else ("Take a seat.", -1.0))
+    sound = np.zeros(RATE, np.float32)
+    hearing.read(sound, "")
+    assert hearing.again(sound, ("Chrome",)) == ("TikTok." if taken else None)
+
+
+class Twice:
+    """A hearing that reads one thing, and another one when it is told what to expect."""
+
+    pack, called, loaded = "ears", "Twice", True
+
+    def __init__(self, first: str, second: str | None, bare: str | None = None) -> None:
+        self.first, self.second, self.bare, self.expected = first, second, bare, list[tuple[str, ...]]()
+
+    def load(self) -> None: ...
+
+    def close(self) -> None: ...
+
+    def read(self, samples: np.ndarray, name: str) -> str:
+        return self.first
+
+    def again(self, samples: np.ndarray, expected: Sequence[str]) -> str | None:
+        self.expected.append(tuple(expected))
+        return self.second if expected else self.bare
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "understood", "times"),
+    [
+        ("Hope in the wind.", "Open WhatsApp.", "Open WhatsApp.", 1),
+        ("Got us a leap.", "Go to sleep.", "Go to sleep.", 1),
+        ("Hope in the wind.", "Hope in WhatsApp.", "Hope in the wind.", 1),  # that means nothing either
+        ("Hope in the wind.", None, "Hope in the wind.", 1),
+        ("Open YouTube.", "Open TikTok.", "Open YouTube.", 0),  # what is understood is not doubted
+        ("Stop.", "Spotify.", "Stop.", 0),
+        ("What do you think?", "Open WhatsApp.", "What do you think?", 0),  # a model answers that
+    ],
+)
+async def test_a_short_sentence_that_means_nothing_is_read_twice(
+    nexus: Nexus, first: str, second: str | None, understood: str, times: int
+) -> None:
+    ears = Twice(first, second)
+    nexus.voice._hearings["european"] = ears
+    nexus.downloads.ready = lambda pack: True  # type: ignore[method-assign]
+    heard = await nexus.voice.transcribe(np.zeros(RATE * 2, np.float32))
+    assert heard.text == understood and len(ears.expected) == times
+    assert all({"Go to sleep", "Stop", "WhatsApp", "YouTube"} <= {*expected} for expected in ears.expected)
+    # A long one is no order with a name in it.
+    ears.expected.clear()
+    await nexus.voice.transcribe(np.zeros(RATE * 4, np.float32))
+    assert not ears.expected
+
+
+async def test_next_song_is_not_its_name(nexus: Nexus) -> None:
+    """The hearing is told to expect “Nexus”, and wrote it for “next song” of one voice in fifteen."""
+    nexus.downloads.ready = lambda pack: True  # type: ignore[method-assign]
+    for bare, understood in (("Next song.", "Next song."), ("Next us.", "Nexus."), (None, "Nexus.")):
+        ears = nexus.voice._hearings["european"] = Twice("Nexus.", "Open Netflix.", bare)
+        assert (await nexus.voice.transcribe(np.zeros(RATE, np.float32))).text == understood
+        assert ears.expected == [()]
+
+
+async def test_what_was_heard_is_put_right_before_anybody_reads_it(nexus: Nexus) -> None:
+    nexus.downloads.ready = lambda pack: True  # type: ignore[method-assign]
+    nexus.voice._hearings["european"] = Twice("Close you.", None)
+    assert (await nexus.voice.transcribe(np.zeros(RATE, np.float32))).text == "Close YouTube."
 
 
 @pytest.mark.parametrize(

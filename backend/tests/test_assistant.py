@@ -714,6 +714,47 @@ async def test_go_to_sleep(room: Room) -> None:
     assert not room.nexus.conversations.recent(), "it is said to NEXUS, not an order for the computer"
 
 
+@pytest.mark.parametrize(
+    "said", ["Okay, go to sleep.", "You can go to sleep now.", "Good to sleep.", "Wakha, sir tn3ess."]
+)
+async def test_go_to_sleep_is_obeyed_however_it_is_said(room: Room, said: str) -> None:
+    await awake(room)
+    await room.ask("how much RAM is free?")
+    # It is said at the end of the day, softly, on the way out, and long after the last order.
+    room.assistant._level = 0.0
+    room.assistant._meant_until = 0.0
+    await room.ask(said)
+    assert room.mode is Mode.SLEEPING
+
+
+async def test_what_is_said_to_somebody_else_in_the_room_does_not_send_it_to_sleep(room: Room) -> None:
+    await awake(room)
+    await room.ask("how much RAM is free?")
+    room.assistant._level, room.assistant._meant_until = 0.0, 0.0
+    for said in ("Safi.", "That's it.", "C'est bon."):
+        await room.ask(said)
+        assert room.mode is Mode.LISTENING, said
+
+
+async def test_a_model_that_is_told_good_night_in_other_words_ends_the_talk_after_its_answer(room: Room) -> None:
+    from tests.fakes import ScriptedModel
+
+    room.nexus.mind.model = ScriptedModel([("nexus.rest", {})], "Good night, sir.")
+    room.nexus.settings.update({"trust": "full"})
+    await awake(room)
+    await room.ask("I think that will do for tonight, would you leave me now")
+    assert "Good night, sir." in room.engine.spoken[-1]
+    await room.until(Mode.SLEEPING)
+    assert room.shell.did("dismiss") == [(False,)]
+    # Called again, it listens on after an answer as it always does.
+    room.clock.now += 60
+    await room.hear(CALL)
+    await room.quiet(1)
+    await room.until(Mode.SPEAKING, Mode.LISTENING)
+    await room.ask("how much RAM is free?")
+    assert room.mode is Mode.LISTENING
+
+
 async def test_mute_closes_the_microphone_until_a_hand_opens_it(room: Room) -> None:
     await awake(room)
     await room.ask("Mute the microphone.")

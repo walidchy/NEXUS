@@ -10,6 +10,9 @@ describe('who keeps the computer busy', () => {
     expect(verdict(7, 0.4)).toBe('NEXUS takes 0.4% of the processor. The whole computer is at 7%.')
     expect(verdict(30, 12, { name: 'chrome', cpu: 14, own: false })).toBe('NEXUS takes 12% of the processor. The whole computer is at 30%.')
   })
+  it('is not said before it is known', () => {
+    expect(verdict(76, 4.6, { name: 'chrome', cpu: 0, own: false })).toBe('NEXUS takes 4.6% of the processor. The whole computer is at 76%.')
+  })
   it('may be NEXUS itself', () => {
     expect(verdict(92, 75, { name: 'NEXUS', cpu: 74, own: true })).toBe('NEXUS takes 75% of the processor, more than any other program. The whole computer is at 92%.')
   })

@@ -41,7 +41,7 @@ from nexus.settings import SettingsStore, Voice, WakePhrase
 from nexus.voice import chimes
 from nexus.voice.claps import Against, Claps
 from nexus.voice.coming import Coming
-from nexus.voice.commands import LANGUAGES, Word, command_of
+from nexus.voice.commands import LANGUAGES, Word, command_of, sends_away
 from nexus.voice.echo import Echo
 from nexus.voice.ending import AT_ONCE, patience, without_done
 from nexus.voice.engine import HALF_SURE, Session, VoiceEngine, VoiceError, addressed, after_wake_word, is_call
@@ -336,6 +336,8 @@ class Assistant:
         self._called_at = -_LONG_AGO
         # “Keep listening”, said in this conversation. It ends with the conversation.
         self._staying = False
+        # The answer that is being given is the last one: then NEXUS rests, or goes `away` with its windows.
+        self._rests: Literal["", "sleep", "away"] = ""
         self._by_form = 0
         # The last answer, for “repeat that”, and the plans whose end NEXUS still has to tell.
         self._said: tuple[str, Language] | None = None
@@ -389,6 +391,9 @@ class Assistant:
             event = await events.get()
             if event.type == "notification" and event.data["kind"] in _ASKED_FOR:
                 self._to_tell.append(event.data)
+            elif event.type == "nexus.rest" and self._awake:
+                # The model was told, in other words than the ones in the list, that this is all. It may still say good night.
+                self._rests = "away" if event.data["away"] or self._whole else "sleep"
             elif event.type in {"settings.changed", "downloads.changed"}:
                 try:
                     async with self._gate:
@@ -1025,7 +1030,9 @@ class Assistant:
             return Verdict(False, _ITS_OWN, void=True)
         if word == "yes" and over and self._too_early(sentence):
             return Verdict(False, "a yes before the question was asked", void=True)
-        if over and word in _ENDS:
+        if (over and word in _ENDS) or sends_away(order):
+            # Said softly, from across the room, or long after the last order: whoever sends it to sleep is obeyed. A
+            # television that says good night costs a call, and nothing more.
             return Verdict(True, "a word that ends something", order, word)
         soon = over or sentence.began <= self._meant_until
         invited = self._invited and (due or soon)
@@ -1384,6 +1391,7 @@ class Assistant:
             read_ms=sentence.read_ms,
             waited_ms=round(1000 * (now - sentence.ended)),
             pieces=len(sentence.parts),
+            cpu=self._recorder.busy(),
             chance=None if sentence.chance is None else round(sentence.chance, 2),
             language=heard.language,
             **self._recorder.said(heard.text),
@@ -1448,7 +1456,7 @@ class Assistant:
         if sentence:
             self._told(_plan_of(sentence.instead_of))  # the whole sentence is answered, and not this half of it
         self._last_wake = self._last_word = self._clock()
-        self._held_until, self._nudged = 0.0, False
+        self._held_until, self._nudged, self._rests = 0.0, False, ""
         self._change(Mode.THINKING, heard=order, language=language, said="")
         if word not in {"sleep", "away"}:
             self._show()
@@ -1485,6 +1493,10 @@ class Assistant:
         """Something was said while NEXUS worked, and the work went on. Its end is still to be told. Then it listens."""
         while self._watching and not self.view.asking:
             await self._see_through(self._watching[0], announced=True)
+        rests, self._rests = self._rests, ""
+        if rests and not self.view.asking:
+            await self.sleep(away=rests == "away")
+            return
         self._again(_ANSWER_WITHIN if self.view.asking else None)
 
     async def _obey(self, word: Word) -> None:
@@ -1777,7 +1789,12 @@ class Assistant:
                         if handed == at:
                             self._over_at = now
                             self._change(Mode.SPEAKING, said=said, language=language.value)
-                            self._recorder.note("audio", kind_of="speech", seconds=round(len(part) / rate, 2))
+                            self._recorder.note(
+                                "audio",
+                                kind_of="speech",
+                                seconds=round(len(part) / rate, 2),
+                                made_ms=round(1000 * sound.took),
+                            )
                         elif not playing:
                             # The computer was slower than it had been a moment ago.
                             self._recorder.note("gap", seconds=round(now - self._over_at, 2))

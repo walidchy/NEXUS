@@ -3,7 +3,7 @@ import { AudioLines, Ear, Mic, MicOff, Moon, TriangleAlert, Volume2 } from 'luci
 import { useEffect, useRef, useState } from 'react'
 import { BANDS, levels } from '@/lib/levels'
 import { QUICK } from '@/lib/motion'
-import type { Assistant, Lesson, VoiceMode, WakePhrase } from '@/lib/types'
+import type { Lesson, VoiceMode, WakePhrase } from '@/lib/types'
 import { callNexus, forgetVoice, isAwake, learnVoice, mute, rememberAsked, wasAsked } from '@/lib/voice'
 import { change, open, useStore } from '@/state/store'
 import { Button, cx } from './ui'
@@ -20,12 +20,13 @@ const MODES: Record<VoiceMode, { label: string; icon: typeof Mic; tone: string }
   error: { label: 'Microphone problem', icon: TriangleAlert, tone: 'text-amber' },
 }
 
-/** How NEXUS can be called right now, in words. */
-function calls(assistant: Assistant | null, voice: { wake_word: boolean; claps: boolean; phrases: WakePhrase[] } | undefined): string {
-  if (!assistant || !voice) return ''
-  const ways = [voice.wake_word && voice.phrases[0] ? `say “${PHRASES[voice.phrases[0]]}”` : '', voice.claps ? 'clap twice' : ''].filter(Boolean)
-  return ways.length ? ways.join(' or ') : 'press the microphone'
+/** The ways to call NEXUS that are on, in words. */
+export function ways(voice: { wake_word: boolean; claps: boolean; phrases: WakePhrase[] } | undefined): string[] {
+  return [voice?.wake_word && voice.phrases[0] ? `say “${PHRASES[voice.phrases[0]]}”` : '', voice?.claps ? 'clap twice' : ''].filter(Boolean)
 }
+
+/** How NEXUS can be called right now, in one sentence. */
+const calls = (voice: { wake_word: boolean; claps: boolean; phrases: WakePhrase[] } | undefined): string => ways(voice).join(' or ') || 'press the microphone'
 
 /** Sound as bars, read from `levels` on every frame and never through React. */
 export function Wave({ from, bars = 28, className }: { from: Float32Array; bars?: number; className?: string }) {
@@ -63,7 +64,7 @@ export function MicBadge() {
       <button
         type="button"
         onClick={() => open('settings', 'voice')}
-        title={assistant.problem || (assistant.mode === 'sleeping' ? `To call NEXUS, ${calls(assistant, settings.voice)}` : label)}
+        title={assistant.problem || (assistant.mode === 'sleeping' ? `To call NEXUS, ${calls(settings.voice)}` : label)}
         className={cx('flex h-7 items-center gap-2 rounded-l-control pr-2 pl-2 text-note hover:bg-raised', tone)}
       >
         <span className="relative grid place-items-center">
@@ -119,8 +120,10 @@ export function MyVoice() {
   )
 }
 
-/** What NEXUS hears and says while it is awake, above the line to write on. `brief` leaves the words to whoever shows them. */
-export function VoiceLine({ brief = false }: { brief?: boolean }) {
+/** What NEXUS hears and says while it is awake, above the line to write on. `brief` leaves the words to whoever shows them,
+ * and all that it offers. `quiet` leaves only the words, and says nothing at rest. `told` is for a place that says itself
+ * that NEXUS is listening. */
+export function VoiceLine({ brief = false, quiet = false, told = false }: { brief?: boolean; quiet?: boolean; told?: boolean }) {
   const assistant = useStore((state) => state.assistant)
   const voice = useStore((state) => state.settings?.voice)
   const native = useStore((state) => Boolean(state.voice?.native))
@@ -151,21 +154,21 @@ export function VoiceLine({ brief = false }: { brief?: boolean }) {
     <AnimatePresence initial={false}>
       {assistant && invited && (
         <motion.div key="invited" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={QUICK} className="pointer-events-auto mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 text-note" role="group" aria-label="Hands-free" data-voice-line="invited">
-          <Mic size={15} className="shrink-0 text-cyan" aria-hidden />
+          <Mic size={15} className="shrink-0 text-accent" aria-hidden />
           <span className="min-w-0 flex-1 basis-80 text-soft">Call NEXUS without touching anything? The microphone then stays open and waits for “Hey Jarvis”, “Wake up Jarvis” or two claps. Sound stays on this computer, and no sound is kept.</span>
-          <button type="button" onClick={() => answer(true)} className="press chosen shrink-0 rounded-control border px-2.5 py-1 text-note text-ink hover:bg-cyan/15">Turn on hands-free</button>
+          <button type="button" onClick={() => answer(true)} className="press chosen shrink-0 rounded-control border px-2.5 py-1 text-note text-ink hover:bg-accent/15">Turn on hands-free</button>
           <button type="button" onClick={() => answer(false)} className="press shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Not now</button>
         </motion.div>
       )}
       {assistant && offers && (
         <motion.div key="offered" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={QUICK} className="pointer-events-auto mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 text-note" role="group" aria-label="Learn my voice" data-voice-line="offered">
-          <AudioLines size={15} className="shrink-0 text-cyan" aria-hidden />
+          <AudioLines size={15} className="shrink-0 text-accent" aria-hidden />
           <span className="min-w-0 flex-1 basis-80 text-soft">Shall NEXUS learn your voice? You read three sentences aloud. It then hears you more surely, and a television less. What it learns stays on this computer, and one click in Settings removes it.</span>
-          <button type="button" onClick={() => learn(true)} className="press chosen shrink-0 rounded-control border px-2.5 py-1 text-note text-ink hover:bg-cyan/15">Learn my voice</button>
+          <button type="button" onClick={() => learn(true)} className="press chosen shrink-0 rounded-control border px-2.5 py-1 text-note text-ink hover:bg-accent/15">Learn my voice</button>
           <button type="button" onClick={() => learn(false)} className="press shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Not now</button>
         </motion.div>
       )}
-      {assistant && !invited && !offers && (awake || resting || assistant.mode === 'error') && (
+      {assistant && !invited && !offers && (awake || (resting && !quiet) || assistant.mode === 'error') && (
         <motion.div
           key={awake ? 'awake' : assistant.mode}
           initial={{ opacity: 0, y: 8 }}
@@ -179,16 +182,16 @@ export function VoiceLine({ brief = false }: { brief?: boolean }) {
         >
           {awake ? (
             <>
-              <Wave from={said ? levels.said : levels.heard} className={said ? 'text-blue' : 'text-cyan'} />
-              <span className="shrink-0 text-cyan">{MODES[assistant.mode].label}</span>
+              <Wave from={said ? levels.said : levels.heard} className={said ? 'text-accent' : 'text-cyan'} />
+              <span className={cx('shrink-0', told && assistant.mode === 'listening' ? 'sr-only' : said ? 'text-accent' : 'text-cyan')}>{MODES[assistant.mode].label}</span>
               {assistant.staying && <span className="shrink-0 rounded-tag border border-line px-1.5 py-0.5 text-micro text-soft" title="It listens until you say “go to sleep”">Stays awake</span>}
-              <span className="selectable min-w-0 flex-1 truncate text-soft">{assistant.problem || (brief ? (assistant.asking ? 'Say yes or no' : '') : said ? assistant.said : assistant.heard ? `“${assistant.heard}”` : assistant.asking ? 'Say yes or no' : 'Go on')}</span>
+              <span className="selectable min-w-0 flex-1 truncate text-soft">{assistant.problem || (brief || quiet ? (assistant.asking ? 'Say yes or no' : '') : said ? assistant.said : assistant.heard ? `“${assistant.heard}”` : assistant.asking ? 'Say yes or no' : 'Go on')}</span>
               <button type="button" onClick={() => void callNexus()} className="press pointer-events-auto shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Go to sleep</button>
             </>
           ) : assistant.mode === 'error' ? (
             <span className="flex items-center gap-2 text-amber"><TriangleAlert size={15} aria-hidden />{assistant.problem}</span>
           ) : (
-            <span className="flex items-center gap-2 text-soft"><Moon size={15} aria-hidden />Resting. To call NEXUS, {calls(assistant, voice)}.</span>
+            <span className="flex items-center gap-2 text-soft"><Moon size={15} aria-hidden />Resting. To call NEXUS, {calls(voice)}.</span>
           )}
         </motion.div>
       )}

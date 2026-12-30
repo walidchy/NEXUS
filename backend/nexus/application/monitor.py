@@ -2,11 +2,12 @@
 
 import asyncio
 import contextlib
+import itertools
 import logging
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from nexus.application.bus import Bus
 from nexus.domain.clock import now, stamp
@@ -14,6 +15,9 @@ from nexus.infrastructure import hardware
 from nexus.infrastructure.database.repositories import Metrics, Notifications
 from nexus.infrastructure.machine import Machine, ProcessView, Vitals, address
 from nexus.settings import SettingsStore
+
+if TYPE_CHECKING:
+    from nexus.application.timing import Timing
 
 log = logging.getLogger(__name__)
 HISTORY = 600
@@ -25,6 +29,8 @@ HOLD_SECONDS = 60
 READINGS_KEPT = timedelta(days=7)
 # Somebody sees the readings: once a second. Nobody is looking: every ten seconds is enough for alerts.
 WATCHED, UNWATCHED = 1.0, 10.0
+# So many readings share one look at what NEXUS takes itself, which costs more than all the rest of a reading.
+OWN_EVERY = 5
 CLEAR_MARGIN = 5.0
 # What a part of NEXUS is called when it is the one that keeps the computer busy.
 _PARTS = {"service": "its service", "model": "the model that runs on this computer", "window": "its window"}
@@ -85,6 +91,9 @@ class Monitor:
         self._minute: list[Vitals] = []
         self._minute_key = ""
         self.observers: list[Callable[[Vitals], None]] = []
+        # Why NEXUS itself is slow to answer. It is asked of the monitor with the rest, and known by somebody else.
+        self.answers: Callable[[], Awaitable[Timing]] | None = None
+        self._own: float | None = None
         self._hidden = 0
         self._back = asyncio.Event()
 
@@ -94,6 +103,7 @@ class Monitor:
 
     def sample(self) -> Vitals:
         vitals = self.machine.vitals()
+        vitals.own = self._own if self.watched else None
         self.history.append(vitals)
         return vitals
 
@@ -108,8 +118,12 @@ class Monitor:
         if self.watched:
             self._back.set()
 
+    def look_at_itself(self) -> None:
+        """What NEXUS takes, for the readings that follow."""
+        self._own = round(sum(part.cpu for part in self.machine.own()), 1)
+
     async def watch(self) -> None:
-        while True:
+        for reading in itertools.count():
             try:
                 vitals = await asyncio.to_thread(self.sample)
                 self._bus.publish("machine.vitals", vitals)
@@ -118,6 +132,8 @@ class Monitor:
                     await self._raise(name, value)
                 for observer in self.observers:
                     observer(vitals)
+                if self.watched and (self._own is None or reading % OWN_EVERY == 0):
+                    await asyncio.to_thread(self.look_at_itself)
             except Exception:
                 log.exception("A reading of the machine failed")
             # NEXUS listens to its own events all day. Only somebody who looks at the readings needs them every second,
@@ -200,6 +216,10 @@ class Monitor:
         return await asyncio.to_thread(self.machine.processes, limit, by)
 
     async def diagnose(self, topic: str) -> dict[str, Any]:
+        if topic == "nexus" and self.answers is not None:
+            timing = await self.answers()
+            facts = [{"key": f"speed.{timing.why}", "values": timing.values}]
+            return {"topic": topic, "summary": timing.text, "facts": facts, "timing": timing.model_dump()}
         vitals = await asyncio.to_thread(self.sample)
         by = "memory" if topic == "memory" else "cpu"
         top = await self.busiest(by)

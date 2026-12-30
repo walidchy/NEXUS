@@ -116,6 +116,15 @@ export interface Vitals {
   battery_minutes: number | null
   uptime: number
   processes: number
+  /** The part of `cpu` that NEXUS takes itself. Not known at the first reading. */
+  own?: number | null
+}
+
+/** Something that stands in the next twenty-four hours: what NEXUS shall remind of, do, or what a calendar holds. */
+export interface Mark {
+  at: string
+  title: string
+  kind: 'reminder' | 'order' | 'event'
 }
 
 export interface Process {
@@ -374,7 +383,23 @@ export interface Hardware {
   sound: { available: boolean; microphone?: { name: string; rate: number; latency_ms: number } | null; loudspeaker?: { name: string; rate: number; latency_ms: number } | null }
 }
 
+export type StageId = 'ending' | 'reading' | 'thinking' | 'voice'
+/** Where the time of the last answers went, and who is to blame for it. */
+export interface Timing {
+  turns: number
+  stages: { id: StageId; ms: number }[]
+  total_ms: number
+  /** Who thinks, when that is a service. */
+  service: string
+  journey_ms: number | null
+  lost: number
+  busy: number | null
+  why: 'unknown' | 'line' | 'computer' | 'itself' | 'service' | 'fine'
+  text: string
+}
+
 export interface Diagnosis {
+  timing: Timing | null
   hardware: Hardware
   processes: { service: number; window: number; model: number }
   voice: VoiceReport
@@ -395,7 +420,7 @@ export interface Diagnosis {
     steps: { title: string; tool: string; state: StepState; checked: boolean }[]
   } | null
   errors: { at: string; level: string; source: string; message: string }[]
-  usage: { cpu: number; memory: number; memory_used: number; memory_total: number; nexus_cpu: number; nexus_memory: number }
+  usage: { cpu: number; memory: number; memory_used: number; memory_total: number; nexus_cpu: number; nexus_memory: number; busiest: { name: string; cpu: number; own: boolean }[] }
 }
 
 export type Hears = 'european' | 'darija'

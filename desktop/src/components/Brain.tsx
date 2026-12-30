@@ -24,7 +24,7 @@ export function BetterMind() {
     <AnimatePresence initial={false}>
       {better && (busy || !away) && (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={QUICK} className="pointer-events-auto mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 text-note" role="group" aria-label="A better model">
-          {failed ? <TriangleAlert size={15} className="shrink-0 text-amber" aria-hidden /> : <Sparkles size={15} className="shrink-0 text-cyan" aria-hidden />}
+          {failed ? <TriangleAlert size={15} className="shrink-0 text-amber" aria-hidden /> : <Sparkles size={15} className="shrink-0 text-accent" aria-hidden />}
           {busy ? (
             <>
               <span className="min-w-0 flex-1 basis-80 text-soft" role="status">The better model is on its way. NEXUS goes on with the old one until it is here.</span>
@@ -35,7 +35,7 @@ export function BetterMind() {
               <span className="min-w-0 flex-1 basis-80 text-soft">
                 {failed ? live.error : `There is a model that answers faster and understands more. It is fetched once, ${bytes(better.bytes)}, and takes the place of the one you have.`}
               </span>
-              <button type="button" onClick={get} className="press chosen shrink-0 rounded-control border px-2.5 py-1 text-note text-ink hover:bg-cyan/15">{failed ? 'Try again' : 'Get it'}</button>
+              <button type="button" onClick={get} className="press chosen shrink-0 rounded-control border px-2.5 py-1 text-note text-ink hover:bg-accent/15">{failed ? 'Try again' : 'Get it'}</button>
               <button type="button" onClick={() => { later = true; setAway(true) }} className="press shrink-0 rounded-control px-2 py-1 text-note text-soft hover:bg-raised hover:text-ink">Later</button>
             </>
           )}

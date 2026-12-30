@@ -1,6 +1,7 @@
 """A sentence on its way into sound. What there is of it can be heard while the rest is made."""
 
 import asyncio
+import time
 
 import numpy as np
 
@@ -12,10 +13,15 @@ class Coming:
         self.samples: Wave = np.zeros(0, np.float32)
         self.rate = 1
         self.whole = False
+        # The seconds until there was something of it to hear.
+        self.took = 0.0
+        self._asked = time.perf_counter()
         # Set each time there is more of it, or nothing more to come.
         self.changed = asyncio.Event()
 
     def add(self, samples: Wave, rate: int) -> None:
+        if not len(self.samples):
+            self.took = time.perf_counter() - self._asked
         self.samples = np.concatenate([self.samples, samples]) if len(self.samples) else samples
         self.rate = rate
         self.changed.set()

@@ -44,7 +44,7 @@ export function Welcome() {
     <div className="relative h-full overflow-hidden">
       <div className="absolute inset-0 max-md:opacity-30 md:left-[38%]"><Core phase={busy ? 'executing' : 'idle'} labels={false} /></div>
       <div className="relative flex h-full max-w-xl flex-col justify-center px-12 max-md:px-6">
-        <ol className="mb-8 flex gap-1.5" aria-label={`Step ${step + 1} of ${STEPS}`}>{Array.from({ length: STEPS }, (_, index) => <li key={index} className={cx('h-0.5 w-10 rounded-full transition-colors duration-(--move)', index <= step ? 'bg-cyan' : 'bg-line-strong')} />)}</ol>
+        <ol className="mb-8 flex gap-1.5" aria-label={`Step ${step + 1} of ${STEPS}`}>{Array.from({ length: STEPS }, (_, index) => <li key={index} className={cx('h-0.5 w-10 rounded-full transition-colors duration-(--move)', index <= step ? 'bg-accent' : 'bg-line-strong')} />)}</ol>
         <motion.div key={step} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={MOVE}>
           {step === 0 && (
             <form onSubmit={(event: SubmitEvent) => { event.preventDefault(); void change({ interface: { name: name.trim() } }).then(next) }}>

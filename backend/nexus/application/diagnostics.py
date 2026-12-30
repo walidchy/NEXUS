@@ -33,7 +33,7 @@ State = Literal["ok", "warn", "bad", "off"]
 _STARTED = time.monotonic()
 _KEPT_ERRORS = 60
 # From this share of the processor on it is worth saying who takes it.
-_BUSY = 50.0
+_BUSY = 25.0
 _LOG_LINES = 400
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # The folder of any user, also in the short form Windows gives to long names: C:\\Users\\WALIDC~1.
@@ -248,12 +248,13 @@ async def report(app: "Nexus") -> dict[str, Any]:
         }
 
     vitals, own = app.monitor.latest, await asyncio.to_thread(app.monitor.machine.own)
-    busiest = await app.monitor.busiest(limit=4) if vitals.cpu >= _BUSY else []
+    timing = await app.monitor.answers() if app.monitor.answers else None
     heard = await asyncio.to_thread(recorder.read, app.recorder.file)
     return {
         "hardware": await asyncio.to_thread(hardware.probe),
         "processes": await asyncio.to_thread(hardware.processes),
         "brain": await _brain(app),
+        "timing": timing.model_dump() if timing else None,
         "voice": {
             **voice_report.summary(heard),
             # Until when the words NEXUS hears are written down too. Empty when they are not.
@@ -275,7 +276,7 @@ async def report(app: "Nexus") -> dict[str, Any]:
             "nexus_cpu": round(sum(part.cpu for part in own), 1),
             "nexus_memory": sum(part.memory_bytes for part in own),
             "nexus": [part.model_dump() for part in own],
-            "busiest": [{"name": row.name, "cpu": row.cpu, "own": row.own} for row in busiest],
+            "busiest": [row.model_dump() for row in timing.taking[:4]] if timing and vitals.cpu >= _BUSY else [],
         },
     }
 
@@ -337,6 +338,21 @@ def _usage_written(usage: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _timing_written(timing: dict[str, Any] | None) -> list[str]:
+    """Where the time of the last answers went, and what is to blame for it."""
+    if not timing:
+        return ["Not measured."]
+    lines = [timing["text"]]
+    if timing["stages"]:
+        took = ", ".join(f"{stage['id']} {stage['ms']} ms" for stage in timing["stages"])
+        lines.append(f"The middle of {timing['turns']} answers: {took}. In all {timing['total_ms']} ms.")
+    if timing["journey_ms"] is not None:
+        lines.append(f"To the service and back: {timing['journey_ms']} ms. Lost in the last hour: {timing['lost']}.")
+    if timing["busy"] is not None:
+        lines.append(f"The processor was {timing['busy']}% busy during these answers.")
+    return lines
+
+
 def written(found: dict[str, Any], log: Path) -> str:
     """The report as plain text, followed by the end of the log. Sanitised once more as a whole."""
     lines = [
@@ -349,6 +365,9 @@ def written(found: dict[str, Any], log: Path) -> str:
         "COMPUTER",
         *(f"  {line}" for line in _usage_written(found["usage"])),
         *(f"  {line}" for line in hardware.written(found["hardware"]).splitlines()),
+        "",
+        "WHERE THE TIME OF AN ANSWER GOES (the last day)",
+        *(f"  {line}" for line in _timing_written(found["timing"])),
         "",
         "BRAIN (the last seven days)",
         *(f"  {line}" for line in _brain_written(found["brain"])),

@@ -9,8 +9,10 @@ import asyncio
 import logging
 import sys
 import time
+from collections import deque
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import Any
 
 import httpx
 
@@ -39,11 +41,49 @@ def client(silence: float, headers: dict[str, str] | None = None, trust_env: boo
     )
 
 
+class Seen:
+    """What the line was like lately: how long a journey there and back takes, and how many answers were lost on it. It is
+    known from what NEXUS does anyway. Nothing is sent to find it out."""
+
+    _HOUR = 3600.0
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._journeys: deque[float] = deque(maxlen=9)
+        self._lost: deque[float] = deque(maxlen=99)
+        self._left = 0.0
+
+    async def follow(self, request: httpx.Request) -> None:
+        request.extensions = {**request.extensions, "trace": self._trace}
+
+    async def _trace(self, event: str, facts: dict[str, Any]) -> None:
+        # A connection stands after one journey there and back. The rest of what opens it is reckoning on both sides.
+        if event == "connection.connect_tcp.started":
+            self._left = self._clock()
+        elif event == "connection.connect_tcp.complete":
+            self._journeys.append(1000 * (self._clock() - self._left))
+
+    def was_lost(self) -> None:
+        self._lost.append(self._clock())
+
+    @property
+    def journey_ms(self) -> int | None:
+        """The middle one of the last journeys. A single slow one says nothing about the line."""
+        return round(sorted(self._journeys)[len(self._journeys) // 2]) if self._journeys else None
+
+    @property
+    def lost(self) -> int:
+        """How many answers had to be asked for once more, or never came, in the last hour."""
+        return sum(self._clock() - at < self._HOUR for at in self._lost)
+
+
 class Line:
     """The way to one service. It takes three journeys there and back to open, which on a weak line is half a second."""
 
     def __init__(self, client: httpx.AsyncClient, address: str) -> None:
         self._client, self._address, self._used = client, address, float("-inf")
+        self.seen = Seen()
+        client.event_hooks["request"].append(self.seen.follow)
 
     def used(self) -> None:
         self._used = time.monotonic()
@@ -79,8 +119,11 @@ async def begun(asked: AbstractAsyncContextManager[httpx.Response]) -> AsyncIter
         await asked.__aexit__(None, None, None)
 
 
-async def insisted(ask: Callable[[], AsyncIterator[str | Call]]) -> AsyncIterator[str | Call]:
-    """The answer to a request that is sent again when it was lost, or when the service is busy for a moment."""
+async def insisted(
+    ask: Callable[[], AsyncIterator[str | Call]], lost: Callable[[], None] = lambda: None
+) -> AsyncIterator[str | Call]:
+    """The answer to a request that is sent again when it was lost, or when the service is busy for a moment. `lost` is told
+    of each one that was."""
     began = time.monotonic()
     for pause in (*PAUSES, None):
         silent = True
@@ -90,6 +133,8 @@ async def insisted(ask: Callable[[], AsyncIterator[str | Call]]) -> AsyncIterato
                 yield piece
             return
         except ModelError as error:
+            if error.why == "offline":
+                lost()
             wait = error.wait if error.wait is not None else pause
             if (
                 not silent
