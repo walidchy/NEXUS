@@ -111,3 +111,85 @@ def test_what_leans_on_earlier_words_is_not_looked_for_word_by_word(said: str) -
 def test_a_song_with_such_a_word_in_its_name_is_a_song(said: str) -> None:
     grammar = Grammar(CATALOGUE)
     assert plain(grammar, grammar.read(said))
+
+
+# -- heard without its name -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "another one",
+        "no, the other one",
+        "not this one, the one by The Neighbourhood",
+        "the second one",
+        "the tab of index form",
+        "the index form one",
+        "no I mean the tab",
+        "that reference from before",
+        "same thing but in French",
+        "in Chrome, not Edge",
+        "لا الأخرى",
+        "ماشي هادي، ديال نيبرهود",
+        "هاديك الريفرنس اللي قلت ليك",
+        "الثانية",
+        "نفس الشي ولكن بالفرنسية",
+        "لا فالكروم",
+        "la, lakhra",
+        "non, l'autre",
+        "pas celle-là, la deuxième",
+        "la même chose en anglais",
+        "machi hadi, li 9bel mnha",
+        "that one",
+        "no no, the third one",
+        "wrong one",
+        "not that song, the slow one",
+        "the page about flights",
+        "on Spotify, not YouTube",
+        "لا، ديك الأولى",
+        "ماشي هاد الأغنية، ديك لي قبل",
+        "الأغنية اللي قلت ليك",
+        "encore une autre",
+        "non je parle de l'onglet",
+        "le fichier de Sara",
+    ],
+)
+async def test_a_correction_is_meant_for_nexus_without_its_name(talk: Talk, said: str) -> None:
+    """It was passed over as talk in the room, and NEXUS seemed not to hear."""
+    assert talk.nexus.operator.meant(said, talk.chat) == "", "nothing was said before it"
+    await talk.say("play Imagine by John Lennon")
+    assert talk.nexus.operator.meant(said, talk.chat) == "a question"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I want him to have all permission",
+        "I am going to eat",
+        "مشيت للسوق البارح",
+        "no, I don't think so",
+        "the other day I went to the market with my brother",
+        "I like the other one more",
+        "he said the same thing yesterday",
+        "c'est la même chose avec mon frère",
+        "on the other hand it was cold",
+        "the first one was better than the second one I think",
+        "هادي راه زوينة بزاف",
+        "the last time we met it was raining a lot in the city",
+        "no way, that was crazy",
+        "the other guy never came back",
+        "same here my friend",
+        "not today, maybe tomorrow",
+        "لا ما بغيتش نمشي معاك",
+        "هاداك خويا جا من فاس",
+        "non merci maman",
+        "la soupe est prête",
+        "but it was the last one",
+        "one moment please",
+        "the video of the wedding is so beautiful",
+        "khra",
+    ],
+)
+async def test_talk_in_the_room_is_none(talk: Talk, said: str) -> None:
+    await talk.say("play Imagine by John Lennon")
+    assert talk.nexus.operator.meant(said, talk.chat) == ""

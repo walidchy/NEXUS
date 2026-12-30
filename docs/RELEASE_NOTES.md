@@ -3,6 +3,7 @@
 ## New in 0.9.1
 
 - **It remembers what it has just done.** “Open YouTube and play one of The Neighbourhood's songs”, “play another one”, “close it”. The model that thinks reads what was done for your last request and which window is in front, and no longer looks for a song called “another one”.
+- **It hears you when you put it right.** “No, the other one”, “the one by The Neighbourhood”, «ماشي هادي»: said without its name, such words were passed over as talk in the room.
 - **It knows the tabs of your browser.** “Close the tab about the index form”, “go back to the GitHub tab”, “which tabs are open?” “Close YouTube” closes all of its tabs, and a new song takes away the page of the one before.
 - **Only the model you chose thinks.** With a key for Claude or another service, the model on your computer no longer steps in by itself. If you want that, turn it on under **Settings, Who thinks**. A weak connection is given more time.
 - **The core keeps its look.** It no longer turns into the flat picture behind other windows or after a hiccup of the graphics card.

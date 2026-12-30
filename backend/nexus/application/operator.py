@@ -31,6 +31,7 @@ from nexus.application.thread import noted
 from nexus.domain.clock import new_id, now, stamp
 from nexus.domain.language import Grammar
 from nexus.domain.language.closest import closest
+from nexus.domain.language.follow import goes_on
 from nexus.domain.language.grammar import Catalogue
 from nexus.domain.language.instant import ASKED_BACK, PLAIN
 from nexus.domain.language.instant import plain as read_whole
@@ -235,7 +236,11 @@ class Operator:
                 return "an order"
             # “The battery of my phone is dead” holds an order, and says something else.
             return ("a question" if self._mind.model is not None else "an order") if by_form else ""
-        return "a question" if goals or (self._mind.model is not None and by_form) else ""
+        if goals or (self._mind.model is not None and by_form):
+            return "a question"
+        # “No, the other one” is nothing by itself, and goes on with what was asked or done a moment ago.
+        begun = self._mind.model is not None and conversation is not None and conversation in self._context
+        return "a question" if begun and goes_on(text) else ""
 
     def catalogue(self, conversation: str | None = None, away: bool = False) -> Catalogue:
         projects = self._box.projects.all()
