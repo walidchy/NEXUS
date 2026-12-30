@@ -1,11 +1,11 @@
 import { CircleCheck, CircleMinus, CircleX, Download, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { Itself } from '@/components/Itself'
+import { Pace, Reading } from '@/components/Pace'
 import { standing } from '@/components/PlanCard'
-import { Button, Card, cx, Failure, Loading, Meter, Switch } from '@/components/ui'
-import { drawnBy, renderer } from '@/core/renderer'
+import { Button, Card, cx, Failure, Loading, Switch } from '@/components/ui'
 import { api } from '@/lib/api'
-import { bytes, PLAN_STATE, percent, when } from '@/lib/format'
+import { PLAN_STATE, when } from '@/lib/format'
 import { useBeat } from '@/lib/seen'
 import type { Diagnosis, PartState, Spread } from '@/lib/types'
 import { useLoad } from '@/lib/use'
@@ -23,11 +23,6 @@ const DAY = 24 * 3600 * 1000
 /** “420 ms, 1 300 ms at the slow end”, or that nothing was measured yet. */
 const took = (found: Spread | null): string => (found ? `${found.p50} ms, ${found.p95} ms at the slow end` : 'Not measured yet')
 
-/** One reading of the voice: what it is, and what it was. */
-function Reading({ name, children, warn = false }: { name: string; children: React.ReactNode; warn?: boolean }) {
-  return <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-0.5 border-t border-line py-2.5 text-body first:border-0 first:pt-1"><dt>{name}</dt><dd className={warn ? 'text-amber' : 'text-soft'}>{children}</dd></div>
-}
-
 const lasted = (seconds: number): string => (seconds < 90 ? `${seconds} s` : seconds < 5400 ? `${Math.round(seconds / 60)} min` : `${(seconds / 3600).toFixed(1)} h`)
 
 /** Every part and whether it works, the last order, recent errors, and a report that is safe to send. */
@@ -38,7 +33,7 @@ export default function Diagnostics() {
   const [saving, setSaving] = useState(false)
   if (found.state === 'loading') return <Loading what="Checking every part" />
   if (found.state === 'failed') return <Failure message={found.message} retry={reload} />
-  const { parts, last, errors, usage, version, system, uptime_seconds: uptime, voice, hardware, processes } = found.data
+  const { parts, last, errors, timing, usage, version, system, uptime_seconds: uptime, voice, hardware, processes } = found.data
   const card = hardware.graphics.map((graphics) => graphics.name + (graphics.memory_gb ? ` (${graphics.memory_gb} GB)` : '')).join(', ')
 
   const report = async (): Promise<void> => {
@@ -52,6 +47,7 @@ export default function Diagnostics() {
 
   return (
     <div className="grid gap-4">
+      <Pace timing={timing} usage={usage} />
       <Card title="Parts" aside={<span className="flex items-center gap-3"><span className="num text-soft max-sm:hidden">NEXUS {version}, {system}, up {lasted(uptime)}</span><Button small tone="ghost" icon={RefreshCw} onClick={reload}>Check again</Button></span>}>
         <ul>
           {parts.map((part) => {
@@ -67,14 +63,6 @@ export default function Diagnostics() {
         </ul>
       </Card>
       <Itself />
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card title="This computer">
-          <div className="grid gap-4 pt-1 text-body">
-            <div><div className="mb-2 flex justify-between"><span>Processor</span><span className="num text-soft">{percent(usage.cpu)}</span></div><Meter value={usage.cpu} label="Processor" /></div>
-            <div><div className="mb-2 flex justify-between"><span>Memory</span><span className="num text-soft">{bytes(usage.memory_used)} of {bytes(usage.memory_total)}</span></div><Meter value={usage.memory} label="Memory" /></div>
-            <p className={cx('border-t border-line pt-3.5 text-note text-pretty', renderer().processor ? 'text-amber' : 'text-soft')}>{drawnBy()}</p>
-          </div>
-        </Card>
         <Card title="Last order">
           {!last ? <p className="text-body text-soft">Nothing was asked yet.</p> : (
             <div className="grid gap-2.5 pt-1 text-body">
@@ -87,7 +75,6 @@ export default function Diagnostics() {
             </div>
           )}
         </Card>
-      </div>
       <Card title="Voice, from its flight recorder">
         <p className="max-w-read text-note text-pretty text-soft">Counted from what the voice wrote down about itself in the last seven days: every call, every sentence it read, what it took for itself, and how long each stage took. No sound is kept, and no words.</p>
         <dl className="mt-4">

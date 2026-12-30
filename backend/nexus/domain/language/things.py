@@ -285,6 +285,11 @@ class Things:
         """Whether the words point at a place without naming it."""
         return any(key in _THERE for key in said)
 
+    @staticmethod
+    def is_here(said: Sequence[str]) -> bool:
+        """Whether the words mean what the user looks at: “this”, « ça », “the window”."""
+        return any(key in _IT or key in _ALL_KIND_WORDS for key in said)
+
     # -- what is left -------------------------------------------------------------------------
 
     @staticmethod

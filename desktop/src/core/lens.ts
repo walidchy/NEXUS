@@ -1,6 +1,7 @@
 import {
-  Camera, HalfFloatType, Mesh, NoBlending, PlaneGeometry, type Scene, ShaderMaterial, Vector2, WebGLRenderTarget, type WebGLRenderer,
+  Camera, HalfFloatType, Mesh, NoBlending, PlaneGeometry, RGBFormat, type Scene, ShaderMaterial, UnsignedInt101111Type, Vector2, WebGLRenderTarget, type WebGLRenderer,
 } from 'three'
+import { renderer } from './renderer'
 
 const vertexShader = /* glsl */ `varying vec2 vPlace; void main() { vPlace = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`
 const pass = (fragmentShader: string, uniforms: ShaderMaterial['uniforms']): ShaderMaterial =>
@@ -10,13 +11,20 @@ const pass = (fragmentShader: string, uniforms: ShaderMaterial['uniforms']): Sha
 const LEVELS = 4
 
 /**
+ * Light in as few bits as show no steps. A graphics card without a memory of its own shares it with the processor, and
+ * what counts there is how much of it a picture moves: with four samples a pixel, twice the bits and a depth that nothing
+ * needs it was twelve times as much, for the same picture. Lines and lights are smooth by their shaders.
+ */
+const light = () => ({ depthBuffer: false, ...(renderer().small ? { type: UnsignedInt101111Type, format: RGBFormat } : { type: HalfFloatType }) })
+
+/**
  * The eye the core is seen with: strong light spreads, and colours part a little towards the edge. What comes
  * out is light alone, on a clear ground, so the core can stand on any surface of the window.
  */
 export class Lens {
-  private readonly sharp: WebGLRenderTarget
-  private readonly down = Array.from({ length: LEVELS }, () => new WebGLRenderTarget(2, 2, { type: HalfFloatType, depthBuffer: false }))
-  private readonly up = Array.from({ length: LEVELS - 1 }, () => new WebGLRenderTarget(2, 2, { type: HalfFloatType, depthBuffer: false }))
+  private readonly sharp = new WebGLRenderTarget(2, 2, light())
+  private readonly down = Array.from({ length: LEVELS }, () => new WebGLRenderTarget(2, 2, light()))
+  private readonly up = Array.from({ length: LEVELS - 1 }, () => new WebGLRenderTarget(2, 2, light()))
   private readonly sheet = new Mesh(new PlaneGeometry(2, 2))
   private readonly eye = new Camera()
   private readonly halve = pass(/* glsl */ `
@@ -53,9 +61,8 @@ export class Lens {
       gl_FragColor = vec4(c, max(c.r, max(c.g, c.b)));
     }`, { uPicture: { value: null }, uLight: { value: null }, uGlow: { value: 0.56 }, uPart: { value: 1 }, uRound: { value: 0 } })
 
-  constructor(samples: number, round = false) {
+  constructor(round = false) {
     this.finish.uniforms['uRound']!.value = Number(round)
-    this.sharp = new WebGLRenderTarget(2, 2, { type: HalfFloatType, samples })
     this.sheet.frustumCulled = false
   }
 

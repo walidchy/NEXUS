@@ -208,10 +208,11 @@ async def test_what_was_read_for_a_request_is_still_there_for_the_next_one(talk:
     await talk.say("look for flights to Paris", [("web.search", {"query": "flights to Paris"})], "The cheapest is 900.")
     await talk.say("and the second cheapest?", "Transavia, at 1100 dirhams.")
     assert "[Read for that, and still in front of you:" in talk.read and "Transavia 1100 MAD" in talk.read
-    # Words of strangers stay marked as such, and what follows them is held back as if they had been read just now.
+    # Words of strangers stay marked as such, and what follows them is held back as if they had been read just now. The
+    # user asks for no document here: one that they ask for, “save that in a note”, is written without a question.
     assert "<<<text from outside" in talk.read
     talk.service.script = [[("files.write", {"path": "Desktop/flights.txt", "text": "Transavia"})], "Not saved."]
-    reply = await talk.nexus.operator.submit("save that in a note", talk.chat, "voice")
+    reply = await talk.nexus.operator.submit("which of the two leaves earlier?", talk.chat, "voice")
     assert reply.plan is not None
     waits = None
     for _ in range(400):

@@ -147,6 +147,8 @@ def plain(grammar: Grammar, reading: Understanding) -> bool:
     # “Shut down the computer when the download is done” names no program that is called “when download done”.
     if any(things.is_unknown(goal.target) for goal in goals):
         return False
+    if goals and all(goal.target and (goal.target.kind, goal.target.id) == (Kind.MACHINE, "nexus") for goal in goals):
+        return True  # “Is it my Wi-Fi or my computer?”: every word of it was looked at before it was read as that
     # Which automation is meant is no concern of the answer: it names them all, and says where they are changed.
     listed = [goal for goal in goals if goal.verb is Verb.ABOUT and goal.text == "automations"]
     own = all(goal.verb in _OWN_WORDS | _NOTHING_ELSE or goal in [*motions, *listed] for goal in goals)

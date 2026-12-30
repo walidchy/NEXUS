@@ -149,6 +149,10 @@ class Names:
                         _add(self._words, word, entry)
         self._spelled, self._parts = tuple(self._joined), tuple(self._words)
 
+    def has(self, said: Sequence[str]) -> bool:
+        """Whether these words are a name as they stand, or the one word that tells a longer name: `docker`."""
+        return tuple(said) in self._whole or (len(said) == 1 and said[0] in self._words)
+
     def knows(self, key: str) -> bool:
         """Whether this one word is a name, spelled as it is or as it sounds."""
         return (key,) in self._whole or (len(key) >= 4 and bones(key) in self._bones)

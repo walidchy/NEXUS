@@ -10,6 +10,8 @@ from typing import Any
 ENDPOINT_MS = 600
 _AWAKE = {"listening", "hearing", "thinking", "speaking"}
 _WINDOW_WITHIN, _SOUND_WITHIN = 3.0, 5.0  # seconds after a call in which its window and its first sound count
+# Whoever waits longer than this, in milliseconds, waits for work to be done, and not for an answer.
+_TOO_LONG = 20_000
 
 
 def spread(values: Sequence[float]) -> dict[str, float | int] | None:
@@ -129,6 +131,41 @@ def summary(events: Iterable[dict[str, Any]]) -> dict[str, Any]:
             "memory_mb": round(sum(float(item.get("memory_mb", 0)) for item in rest) / len(rest)) if rest else None,
         },
     }
+
+
+def turns(events: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every sentence that was answered aloud, oldest first, and where its time went, in milliseconds: until NEXUS was sure
+    that it had ended, reading it, thinking, and making the voice. `cpu` is how busy the processor was."""
+    runs: dict[str, list[dict[str, Any]]] = {}
+    for event in events:
+        runs.setdefault(str(event.get("run", "")), []).append(event)
+    found = []
+    for run in runs.values():
+        for index, heard in enumerate(run):
+            if heard.get("kind") != "heard":
+                continue
+            turn = _until(run[index + 1 :], "heard")
+            decided = next((item for item in turn if item.get("kind") == "decision"), None)
+            spoken = next(
+                (item for item in turn if item.get("kind") == "audio" and item.get("kind_of") == "speech"), None
+            )
+            if not (decided and decided.get("to_nexus") and spoken) or "made_ms" not in spoken:
+                continue
+            read = float(heard.get("read_ms") or 0)
+            made = float(spoken["made_ms"])
+            answered = 1000 * (float(spoken.get("t", 0)) - float(decided.get("t", 0)))
+            if answered > _TOO_LONG:
+                continue  # it worked on something, and said so at the end
+            found.append(
+                {
+                    "ending": max(0.0, float(heard.get("waited_ms") or 0) - read),
+                    "reading": read,
+                    "thinking": max(0.0, answered - made),
+                    "voice": made,
+                    "cpu": heard.get("cpu"),
+                }
+            )
+    return found
 
 
 def _until(later: list[dict[str, Any]], kind: str) -> list[dict[str, Any]]:

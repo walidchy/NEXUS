@@ -1,6 +1,7 @@
 import pytest
 
 from nexus.voice.commands import _LONG, _WORDS, command_of
+from nexus.voice.engine import addressed
 
 
 @pytest.mark.parametrize(
@@ -86,7 +87,7 @@ def test_what_is_said_to_nexus_itself(said: str, means: str | None) -> None:
         ("Speak more slowy.", "slower"),
         ("Keep listenin.", "stay"),
         ("Answer in my langage.", "speak_same"),
-        ("Go to sleeep.", None),  # “go to sleep” is short: a guess there would be a guess
+        ("Go to sleeep.", "sleep"),  # short, and yet guessed: it costs a call to be wrong here, and nothing is lost
         ("Stop the musik", None),
         ("Now.", None),  # one letter from “no”, and far too short to guess
         ("Yess", None),
@@ -94,6 +95,55 @@ def test_what_is_said_to_nexus_itself(said: str, means: str | None) -> None:
 )
 def test_a_long_phrase_is_known_with_one_letter_wrong(heard: str, means: str | None) -> None:
     assert command_of(heard) == means
+
+
+@pytest.mark.parametrize(
+    ("said", "means"),
+    [
+        ("Okay, go to sleep.", "sleep"),
+        ("You can go to sleep now.", "sleep"),
+        ("Alright, you can go to sleep now, thank you.", "sleep"),
+        ("I said go to sleep!", "sleep"),
+        ("Jarvis, go to sleep now please", "sleep"),
+        ("No, that's all.", "sleep"),
+        ("Yes, that's all, thank you.", "sleep"),
+        ("Okay goodbye.", "sleep"),
+        ("D'accord, va dormir maintenant.", "sleep"),
+        ("Wakha, sir tn3ess daba.", "sleep"),
+        ("Okay stop.", "stop"),
+        ("No, stop it, man.", "stop"),
+        ("Can you just stop now?", "stop"),
+        ("Okay, be quiet.", "quiet"),
+        ("Well, turn off then.", "away"),
+        # What the hearing wrote for “go to sleep”, said by ten voices with an accent in a room that sounds.
+        ("Good to sleep.", "sleep"),
+        ("Gotosley.", "sleep"),
+        ("Jarvis Godosley.", "sleep"),
+        ("Go to slip.", "sleep"),
+        ("Got to sleep.", "sleep"),
+        ("Jarvistop.", "stop"),
+        ("Jarvis stopped.", "stop"),
+        ("Okay, stood.", "stop"),
+        # And what is something else, however near it is.
+        ("Go to Slack.", None),
+        ("Go to slide three.", None),
+        ("Go to the next slide.", None),
+        ("Go to sheet two.", None),
+        ("Go to school.", None),
+        ("Good to see you.", None),
+        ("Yes, that's it.", None),
+        ("Oui, c'est bon.", None),
+        ("Okay, open Chrome.", None),
+        ("Can you stop the music?", None),
+        ("You should close Chrome.", None),
+        ("How long did I sleep?", None),
+        ("Remind me to go to sleep.", None),
+        ("I want to go to sleep early tomorrow.", None),
+    ],
+)
+def test_what_ends_a_talk_is_known_whatever_is_said_around_it(said: str, means: str | None) -> None:
+    named = addressed(said)
+    assert command_of(named.order if named.name == "yes" else said) == means
 
 
 def test_one_wrong_letter_never_turns_a_phrase_into_another_word() -> None:

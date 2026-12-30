@@ -73,7 +73,8 @@ _SAID: dict[Word, str] = {
     "stop": """stop|stop it|stop there|stop that|enough|that's enough|cancel|cancel that|cancel it|cancel this|abort
         arrete|arrete toi|arrete ca|ca suffit|annule|annule ca
         7bes|wqef|w9ef|baraka|7bes dakchi|lghi|lghi dakchi|annuli|annuli dakchi
-        habas|hab es|habes|habis|habus|hubs|hbes|habess""",
+        habas|hab es|habes|habis|habus|hubs|hbes|habess
+        stopped|stopping|stoppy|stopy|stop king|stomp|stomp it|stob|stob it|stup|stap|stub|stoop|stock|stuck|stood|stall""",
     "halt": """stop everything|stop everything you started|stop all of it|stop it all|emergency stop|abort everything
         cancel everything
         arrete tout|arrete tout ce que tu as lance|stoppe tout|annule tout|arret d'urgence
@@ -143,6 +144,36 @@ _AROUND = (
     r"(?:please|now|nexus|jarvis|hey|can you|could you|s il te plait|stp|maintenant|tu peux|3afak|daba"
     r"|thank you|thanks|merci|chokran)"
 )
+# Neither does what people say around a word that ends something: “okay, you can go to sleep now”, “no, stop it, man”. By
+# ten voices in three accents “Okay, go to sleep” was heard sixty times out of sixty, and never obeyed.
+_LEADS = (
+    r"(?:ok|okay|k|alright|all right|right|well|so|oh|ah|hm+|yes|yeah|yep|no|and|then|but|just|now|please|hey|jarvis|nexus"
+    r"|you can(?: just)?|you may|you should|you could|you need to|you have to|can you|could you|will you|would you|go ahead and"
+    r"|i want you to|i need you to|i would like you to|i d like you to|i said|i told you to|let s|it s time to|time to|feel free to"
+    r"|d accord|bon|ben|alors|allez|oui|non|et|mais|s il te plait|tu peux|tu devrais|vous pouvez|je veux que tu|je t ai dit de"
+    r"|safi|wakha|yallah|iwa|ewa|la|daba|3afak|t9der|khassek|bghitek|golt lik|9elt lik|gelt lik)"
+)
+_TAILS = (
+    r"(?:ok|okay|now|right now|then|please|thanks|thank you|nexus|jarvis|sir|man|bro|buddy|mate|my friend|for now|for today"
+    r"|for tonight|for a while|a bit|a little|again|already|immediately|maintenant|merci|s il te plait|stp|un peu"
+    # “Now”, as an accent has it written.
+    r"|no|new|know|knew"
+    r"|pour l instant|pour aujourd hui|mon ami|frere|daba|chokran|3afak|chwiya|khoya|a khoya|sahbi|a sahbi|safi)"
+)
+_FIRST = re.compile(rf"^{_LEADS}\s")
+_LAST = re.compile(rf"\s{_TAILS}$")
+_ENDING = frozenset({"sleep", "away", "quiet", "stop", "halt", "mute"})
+# Behind a yes these say that something is right, and not that the talk is over: “yes, that's it”, « oui, c'est bon ».
+_AFFIRMED = frozenset(
+    {"that s it", "c est bon", "c est fini", "nothing", "rien", "safi", "safe", "rest", "close", "hide"}
+)
+_A_YES = re.compile(r"^(?:yes|yeah|yep|oui|ok|okay|wakha|d accord)\s")
+# What the hearing makes of “go to sleep” when it is said with an accent, softly, or from the other end of the room: “Good to
+# sleep”, “Gotosley”, “Go to slip”. A guess is right for this one: it costs a call, and nothing is lost by it.
+_LIKE_SLEEP = re.compile(
+    r"^(?:go+d?|got|gut|gotta|goto|good|god)\s?(?:t+o+|do|the|a|into)?\s?(?:the\s|a\s?)?s[lhw](?:e+a?|ea|i|ie|y)"
+    r"(?:p+|b|f|ve|y|i)?(?:ing|s|e|y)?$"
+)
 # What reply language each of these asks for. None is the language the user speaks.
 LANGUAGES: dict[str, str] = {"speak_en": "en", "speak_fr": "fr", "speak_ary": "ary", "speak_same": "auto"}
 
@@ -173,7 +204,36 @@ def command_of(text: str) -> Word | None:
     if word := find(plain):
         return word
     bare = re.sub(rf"^(?:{_AROUND}\s)+|(?:\s{_AROUND})+$", "", plain)
-    return find(bare) or _all_the_same(bare.split(), in_arabic) or (None if in_arabic else _nearly(bare))
+    word = find(bare) or _all_the_same(bare.split(), in_arabic)
+    return word or (None if in_arabic else _ends_it(plain) or _nearly(bare))
+
+
+def _ends_it(plain: str) -> Word | None:
+    """A word that ends something, with whatever people say before and behind it."""
+    todo, seen = [plain], set[str]()
+    while todo:
+        said = todo.pop()
+        if said in seen:
+            continue
+        seen.add(said)
+        word = _WORDS.get(said) or ("sleep" if _LIKE_SLEEP.match(said) else None)
+        if word in _ENDING and not (said in _AFFIRMED and _A_YES.match(plain)):
+            return word
+        # Either end may be the one that is too long: “now” leads, and it closes as well.
+        todo += [shorter for cut in (_LAST, _FIRST) if (shorter := cut.sub("", said)) != said]
+    return None
+
+
+# Said to somebody who can sleep, be turned off, or talks. “Safi” and “that's it” are said to everybody.
+_SENDS_AWAY = re.compile(
+    r"\bs[lhw]\w*|[td]os[lh]|\b(?:turn|switch|good ?night|good ?bye|quiet|talking|speaking|shut up|hush)\b"
+    r"|dormir|\bdors|rendors|coucher|veille|eteins|bonne nuit|tais|n3e?ss?|tfi|tefi|tsba7|sket|نعس|طفي|سكت"
+)
+
+
+def sends_away(text: str) -> bool:
+    """Whether it is sent to rest, told to go or to be quiet, in words that nobody says to anybody else in the room."""
+    return command_of(text) in {"sleep", "away", "quiet"} and bool(_SENDS_AWAY.search(fold(text)))
 
 
 def _nearly(plain: str) -> Word | None:

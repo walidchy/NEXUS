@@ -138,6 +138,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Ranger {count} fichiers dans {name}",
         "Nretteb {count} fichiers f {name}",
     ),
+    "nexus.rest": ("End the conversation", "Terminer la conversation", "N7bes l-hedra"),
     "memory.remember": ("Remember this", "Retenir ceci", "N3qel 3la hadchi"),
     "memory.forget": ("Forget this", "Oublier ceci", "Nnsa hadchi"),
     "remind.due": ("Reminder: {text}", "Rappel : {text}", "Ma tnsach: {text}"),
@@ -724,6 +725,44 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "Nothing unusual slows this computer down: processor {cpu}%, memory {memory}%.",
         "Rien d'anormal ne ralentit cet ordinateur : processeur {cpu} %, mémoire {memory} %.",
         "Ma kayn walo ghrib li kayt99el l-PC: processeur {cpu}%, RAM {memory}%.",
+    ),
+    # Why NEXUS itself was slow to answer: the line, the computer, the service, or its own work.
+    "speed.line": (
+        "It is your connection. It takes {journey} milliseconds to reach {service} and come back, and {lost} answers were "
+        "lost in the last hour.",
+        "C'est votre connexion. Il faut {journey} millisecondes pour joindre {service} et revenir, et {lost} réponses se "
+        "sont perdues dans la dernière heure.",
+        "Had chi mn la connexion dyalek. {journey} milliseconde bach twsel l {service} w terje3, w {lost} dyal jawabat "
+        "da3o f had sa3a.",
+    ),
+    "speed.computer": (
+        "It is this computer. Its processor was {busy}% busy, and I take {own}% of it. {most} takes the most: {share}%.",
+        "C'est cet ordinateur. Son processeur était occupé à {busy} %, et j'en prends {own} %. {most} en prend le plus : "
+        "{share} %.",
+        "Had chi mn l-PC. Processeur kan khddam b {busy}%, w ana kanakhod {own}% mnno. {most} howa li kayakhod kter: "
+        "{share}%.",
+    ),
+    "speed.service": (
+        "Most of the time is {service} thinking: {thinking} of {total} seconds. Your connection and this computer are fine.",
+        "Le plus long, c'est {service} qui réfléchit : {thinking} secondes sur {total}. Votre connexion et cet ordinateur "
+        "vont bien.",
+        "Had chi mn tefkir dyal {service}: {thinking} mn {total} tanya. La connexion w l-PC mezyanin.",
+    ),
+    "speed.itself": (
+        "Most of the time is my own work on this computer: hearing you and making my voice take {here} of {total} seconds.",
+        "Le plus long, c'est mon propre travail sur cet ordinateur : vous entendre et faire ma voix prend {here} secondes "
+        "sur {total}.",
+        "Had chi mn lkhdma dyali f had l-PC: nsem3ek w nhder kaykhdo {here} mn {total} tanya.",
+    ),
+    "speed.fine": (
+        "I answer {total} seconds after your last word. Neither your connection nor this computer slows me down.",
+        "Je réponds {total} secondes après votre dernier mot. Ni votre connexion ni cet ordinateur ne me ralentissent.",
+        "Mn b3d {total} tanya kanjawbek. La la connexion la l-PC ma kayt9lo 3liya.",
+    ),
+    "speed.unknown": (
+        "I do not know yet. Talk with me a few times, then ask again: I measure every answer.",
+        "Je ne le sais pas encore. Parlez-moi quelques fois, puis redemandez : je mesure chaque réponse.",
+        "Mazal ma 3reftch. Ila hderti m3aya chi merrat w 3awedti sewweltini, n9der ngoulha lik.",
     ),
     "cause.cpu": (
         "The processor is at {value}%, mostly because of {name}.",

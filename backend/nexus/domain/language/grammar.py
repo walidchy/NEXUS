@@ -1037,6 +1037,9 @@ class Grammar:
         if known and verb is not Verb.STOP:
             return _Read([goal.model_copy(update={"target": known.target})])
         if closes and said and not set(said) & lex.PROJECT_WORDS:
+            if not self.things.is_here(said):
+                # What is heard of “close YouTube” is “close you”. It closes nothing.
+                return _Read.why(source, "unknown_target", goal)
             # “Close this”, « ferme ça », when nothing was opened: what the user is looking at.
             return _Read.goal(Verb.CONTROL, source, text="close this")
         if verb is Verb.STOP and not set(said) & lex.PROJECT_WORDS:
@@ -1116,7 +1119,11 @@ class Grammar:
         return _FOR_A_WINDOW[order.motion].format(name) if name else spoken
 
     def _program(self, said: Sequence[Word], name: str) -> str:
-        """The name a running program goes by. In Arabic letters it is only a sound: `كروم` is `chrome`."""
+        """The name a running program goes by. In Arabic letters it is only a sound: `كروم` is `chrome`. And spelled out,
+        `V S Code`, it is written in pieces."""
+        spelled = [word.key for word in said if len(word.key) == 1]
+        if len(spelled) > 1 and len(found := self.things.apps([word.key for word in said])) == 1:
+            return found[0].named.label.casefold()
         if not any(arabic.is_arabic(word.text) for word in said):
             return name
         return self.things.program(name.split()) or name
