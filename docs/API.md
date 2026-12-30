@@ -19,6 +19,7 @@ An error is `{"detail": "a sentence for the user"}` with status 401 (no key), 40
 | `GET /api/conversations/{id}` | The messages of one conversation |  |
 | `DELETE /api/conversations/{id}` | Delete a conversation and its messages |  |
 | `POST /api/mind/warm` | Somebody is about to ask something. A model on this computer loads, and reads its instructions, now |  |
+| `GET /api/day/ahead` | What stands in the next twenty-four hours: reminders, orders at an hour, and appointments that were read already |  |
 
 ## Plans
 

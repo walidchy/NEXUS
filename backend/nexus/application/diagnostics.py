@@ -32,6 +32,8 @@ State = Literal["ok", "warn", "bad", "off"]
 
 _STARTED = time.monotonic()
 _KEPT_ERRORS = 60
+# From this share of the processor on it is worth saying who takes it.
+_BUSY = 25.0
 _LOG_LINES = 400
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 # The folder of any user, also in the short form Windows gives to long names: C:\\Users\\WALIDC~1.
@@ -274,7 +276,7 @@ async def report(app: "Nexus") -> dict[str, Any]:
             "nexus_cpu": round(sum(part.cpu for part in own), 1),
             "nexus_memory": sum(part.memory_bytes for part in own),
             "nexus": [part.model_dump() for part in own],
-            "busiest": [row.model_dump() for row in timing.taking[:4]] if timing else [],
+            "busiest": [row.model_dump() for row in timing.taking[:4]] if timing and vitals.cpu >= _BUSY else [],
         },
     }
 

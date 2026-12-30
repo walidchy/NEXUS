@@ -32,6 +32,8 @@ class Vitals(BaseModel):
     battery_minutes: int | None = None
     uptime: int
     processes: int
+    # The part of `cpu` that NEXUS takes itself, with its window and its models. Looked up now and then.
+    own: float | None = None
 
 
 class ProcessView(BaseModel):

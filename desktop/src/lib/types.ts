@@ -116,6 +116,15 @@ export interface Vitals {
   battery_minutes: number | null
   uptime: number
   processes: number
+  /** The part of `cpu` that NEXUS takes itself. Not known at the first reading. */
+  own?: number | null
+}
+
+/** Something that stands in the next twenty-four hours: what NEXUS shall remind of, do, or what a calendar holds. */
+export interface Mark {
+  at: string
+  title: string
+  kind: 'reminder' | 'order' | 'event'
 }
 
 export interface Process {
