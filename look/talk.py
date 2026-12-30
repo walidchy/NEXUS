@@ -13,6 +13,9 @@ from pathlib import Path
 
 import numpy as np
 import sounddevice as sd
+
+sys.path.insert(0, str(Path(__file__).parent))
+import cpu
 from PIL import ImageGrab
 
 OUT = Path("out"); OUT.mkdir(exist_ok=True)
@@ -216,6 +219,8 @@ def conversation(shows: str) -> None:
     window = subprocess.Popen([str(WINDOW)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     book = Recorder(); book.at = len(book.file.read_text(encoding="utf-8").splitlines()) if book.file.is_file() else 0
     recording: list[np.ndarray] = []
+    watch, marks = cpu.Watch(OUT).begin(), [(time.time(), "starts")]
+    mark = lambda name: marks.append((time.time(), name))
 
     def step(name: str, act, first: float = 4.0, then: float = 8.0) -> None:
         ended = act()
@@ -224,15 +229,18 @@ def conversation(shows: str) -> None:
 
     try:
         until("the window", lambda: nexus().get("whole"), 60)
-        time.sleep(12)
+        time.sleep(25); mark("window open"); time.sleep(30)
         for line in book.new(): say("     ", line["kind"], {k: v for k, v in line.items() if k not in {"at", "t", "run", "kind"}})
         whole = nexus().get("whole")
         say("on the screen:", seen()); picture(f"{shows}-0-started")
         if whole: user.PostMessageW(whole["handle"], 0x0010, 0, 0)  # WM_CLOSE: it goes on near the clock
         until("the window to go", lambda: "whole" not in nexus(), 15)
+        time.sleep(3); mark("window closed"); cpu.stacks(OUT, f"{shows}-rest", 20); time.sleep(30)
         somebody_works_in_notepad()
         say("closed:", seen())
         ear = sd.InputStream(samplerate=RATE, channels=1, dtype="int16", callback=lambda data, *_: recording.append(data.copy())); ear.start()
+        mark("talk")
+        cpu.stacks(OUT, f"{shows}-talk", 90)
         step("1-claps", clap)
         if shows == "small": writes_on("two")
         step("2-time", lambda: speak("What time is it?"))
@@ -278,6 +286,11 @@ def conversation(shows: str) -> None:
         step("a-breath", lambda: speak("Hey Jarvis, open my downloads."), 7.0, 6.0); say("  and then:", seen())
         ear.stop(); ear.close()
     finally:
+        watch.end()
+        try:
+            cpu.told(watch, book.file, say, shows, marks)
+        except Exception as error:
+            say("the processor could not be told:", repr(error))
         if recording:
             with wave.open(str(OUT / f"{shows}.wav"), "wb") as file:
                 file.setnchannels(1); file.setsampwidth(2); file.setframerate(RATE); file.writeframes(np.concatenate(recording).tobytes())
