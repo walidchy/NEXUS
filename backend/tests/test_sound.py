@@ -329,3 +329,45 @@ def test_without_such_a_line_the_microphone_is_open_all_the_same(
     assert not opened_twice()[1]
     monkeypatch.setattr(Library, "systems", ("ALSA", "JACK", "PulseAudio"))
     assert not opened_twice()[1]
+
+
+@pytest.mark.parametrize("rate", [CD, 24_000])
+def test_what_follows_is_heard_without_a_gap(library: Library, rate: int) -> None:
+    """A sentence comes in parts. Put together again they are the sentence, also in what is told to the canceller."""
+    loudspeaker, over = SystemLoudspeaker(), []
+    whole = tone(0.6, rate)
+    parts = np.split(whole, [rate // 5, rate // 2])
+    loudspeaker.play(parts[0], rate, 1.0, lambda: over.append(1))
+    line, told = library.lines[0], []
+    for index, frames in enumerate((331, 882, 17, 1200, 640) * 14):
+        if index == 3:
+            loudspeaker.follow(parts[1], rate, 1.0, lambda: over.append(2))
+            loudspeaker.follow(parts[2], rate, 1.0, lambda: over.append(3))
+        line.take(frames)
+        told.append(loudspeaker.sent())
+    begin = int(np.flatnonzero(line.heard)[0]) - int(np.flatnonzero(whole)[0])
+    assert np.abs(line.heard[begin : begin + len(whole)] - whole).max() < 1e-6
+    assert over == [1, 2, 3] and len(library.lines) == 1
+    slower, out = at_16k(line.heard, rate), np.concatenate(told)
+    assert float(np.sqrt(((out - slower[: len(out)])[: len(slower)] ** 2).mean())) < 0.01
+
+
+def test_what_comes_too_late_begins_at_once(library: Library) -> None:
+    loudspeaker, over = SystemLoudspeaker(), []
+    loudspeaker.play(tone(0.1, CD), CD, 1.0, lambda: over.append(1))
+    line = library.lines[0]
+    for _ in range(30):
+        line.take(CD // 100)
+    assert over == [1]
+    loudspeaker.follow(tone(0.1, CD), CD, 1.0, lambda: over.append(2))
+    assert line.take(CD // 50).any()
+
+
+def test_stop_ends_what_was_to_follow_as_well(library: Library) -> None:
+    loudspeaker, over = SystemLoudspeaker(), []
+    loudspeaker.play(tone(0.5, CD), CD, 1.0, lambda: over.append(1))
+    loudspeaker.follow(tone(0.5, CD), CD, 1.0, lambda: over.append(2))
+    library.lines[0].take(CD // 10)
+    loudspeaker.stop()
+    assert over == [1, 2] and not library.lines[0].take(CD).any()
+    assert not loudspeaker.sent()[RATE // 10 + 1 :].any()
