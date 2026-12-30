@@ -5,6 +5,7 @@ The programs are pretend ones that paint what they show. A real page that paints
 
 import base64
 import io
+import json
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -319,6 +320,18 @@ async def test_something_is_pulled_from_one_place_to_another(at: Desks) -> None:
     plan, _ = await through(desk, GAME, see(), mouse(150, 120, "the seven", "drag", to_x=550, to_y=320))
     assert board.mouse == [("drag", 150, 120), ("to", 550, 320)]
     assert plan.steps[-1].title == "Drag “Seven” in Board"
+
+
+async def test_its_pointer_goes_there_while_every_window_of_nexus_is_closed(at: Desks) -> None:
+    """The large window drew it, and that one is closed when NEXUS is called from near the clock. So nobody saw where it was
+    about to press. Now the service tells the shell itself, and before that, that something will be used soon."""
+    desk, out = at(Board(Spot("Seven", 100, 100))), io.StringIO()
+    desk.nexus.shell.attach(out)
+    await through(desk, GAME, see(), mouse(150, 120))
+    first, second = [told for line in out.getvalue().splitlines() if "point" in (told := json.loads(line))["do"]]
+    assert first == {"do": "point_soon"}
+    # The window begins at 40 and 30, and a point has a ring of 36 around it.
+    assert second == {"do": "point", "left": 172, "top": 132, "width": 36, "height": 36, "glides": True}
 
 
 async def test_a_press_that_changes_nothing_is_not_said_to_have_worked(at: Desks) -> None:

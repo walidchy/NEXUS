@@ -683,6 +683,11 @@ class WindowsHands(Hands):
             for handle, style in before.items():
                 user32.SetWindowLongW(handle, _MORE_STYLE, style)
 
+    def animates(self) -> bool:
+        on = wintypes.BOOL(True)
+        user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)  # “Animation effects”, in the settings of Windows
+        return bool(on.value)
+
     def pointer(self) -> tuple[int, int]:
         point = wintypes.POINT()
         user32.GetCursorPos(ctypes.byref(point))

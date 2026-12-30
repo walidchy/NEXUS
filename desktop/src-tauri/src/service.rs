@@ -65,11 +65,25 @@ pub enum Ask {
         open: bool,
         watching: u32,
     },
+    /// Something on the screen will be used in a moment.
+    PointSoon,
+    /// This is about to be used: the pointer of NEXUS goes there.
+    Point(Place),
     /// The user has confirmed an update that the service has downloaded and checked.
     Install {
         path: PathBuf,
         sha256: String,
     },
+}
+
+/// Something on the screen, in its points, and whether the pointer may be seen on its way there.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+pub struct Place {
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub glides: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -394,6 +408,8 @@ mod tests {
                {\"do\": \"microphone\", \"open\": true, \"mode\": \"sleeping\"}\n{\"do\": \"dismiss\"}\n\
                {\"do\": \"dismiss\", \"everything\": true}\n\
                {\"do\": \"phone\", \"open\": true, \"watching\": 1}\n\
+               {\"do\": \"point_soon\"}\n\
+               {\"do\": \"point\", \"left\": -20, \"top\": 30, \"width\": 80, \"height\": 24, \"glides\": true}\n\
                {\"do\": \"summon\", \"view\": \"full\"}\n{\"do\": \"summon\", \"view\": \"aside\"}\n"[..],
             |ask| asked.borrow_mut().push(ask),
         );
@@ -413,6 +429,14 @@ mod tests {
                     open: true,
                     watching: 1
                 },
+                Ask::PointSoon,
+                Ask::Point(Place {
+                    left: -20,
+                    top: 30,
+                    width: 80,
+                    height: 24,
+                    glides: true
+                }),
                 Ask::Summon { view: View::Full },
                 Ask::Summon { view: View::Aside }
             ]

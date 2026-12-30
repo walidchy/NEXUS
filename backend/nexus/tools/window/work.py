@@ -90,6 +90,8 @@ class Work:
         nothing of itself never comes to rest: for a picture of it, one look is enough.
         """
         until = time.monotonic() + _COMES * box.hands.pace
+        if box.shell:
+            box.shell.point_soon()
         while True:
             try:
                 home = _find(name, box, until)
