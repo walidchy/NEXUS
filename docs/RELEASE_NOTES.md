@@ -1,5 +1,18 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
+## New in 1.0
+
+- **Full access is your whole computer.** With it NEXUS works in every window the way you would: a chat such as WhatsApp, TikTok or Gmail in the browser, a terminal, VS Code, the Explorer, the settings of Windows. It asks once before what cannot be taken back: sending a message, paying, signing in, a line in a terminal, a change of what protects the computer. Passwords and card numbers stay yours to type, and a program that keeps passwords stays closed. Choose it under **Settings, How much it asks**.
+- **“What is on my screen?” reads the window behind NEXUS.** It read its own window, and said that NEXUS was in front.
+- **George begins sooner.** The English voice says the beginning of a sentence while the rest of it is still being made. On a slow computer it waits a little longer before it begins, so that no piece comes late.
+- **It does not stop in the middle of a word any more.** In the first second of an answer it took its own voice for yours. And “Nothing was running.” no longer sends it to rest, because “nothing” is also a word for that.
+- **“Give me my briefing” begins at once.** A connection to the weather that did not come about made it wait eight seconds. It is tried again after three, and a forecast that was asked for a moment ago is not fetched twice.
+- **“Louder”, “a bit quieter”, “play the next one”** are done at once, without a model.
+- **A plain question gets a plain answer.** The time, the weather or the memory are answered in one line, without a card of steps, and the core stays where it is. In the conversation your words are not repeated above each plan.
+- **“Close YouTube” with its last tab** no longer ends in “Something unexpected went wrong”.
+
+**What nobody has tried.** The installed program was talked to on a Windows machine of GitHub, through a sound card that plays into its own microphone. Nobody has listened to the voice in pieces, no real key of Claude was used, and no chat was worked in by a real model: what Claude makes of a window of TikTok or WhatsApp has to be seen on a real computer.
+
 ## New in 0.9.1
 
 - **It remembers what it has just done.** “Open YouTube and play one of The Neighbourhood's songs”, “play another one”, “close it”. The model that thinks reads what was done for your last request and which window is in front, and no longer looks for a song called “another one”.
