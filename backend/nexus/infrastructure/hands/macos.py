@@ -412,21 +412,24 @@ class MacHands(Hands):
             return
         # Some controls only react to a real click.
         self._front(window)
-        place = self._into_sight(window, element) if control.beyond and element is not None else control.center
+        place = self._into_sight(window, control) if control.beyond and element is not None else control.center
         _is_there(window, place)
         self._click(place)
 
-    def _into_sight(self, window: int, element: Any) -> tuple[int, int]:
+    def _into_sight(self, window: int, control: Control) -> tuple[int, int]:
         """Turn the wheel over what holds this until it can be seen, and say where it is then."""
-        around = element
-        while around is not None and _get(around, "AXRole") != "AXScrollArea":
-            around = _get(around, "AXParent")
-        seen = _area(_tell(around)) if around is not None else None
-        for _ in range(30 if seen else 0):
-            assert seen is not None
-            area = _area(_tell(element))
-            if area is None:
-                break
+        element, seen = self._elements[control.id], None
+        looks = 3
+        for _ in range(30):
+            seen = seen or _around(element)
+            area = _area(_tell(element)) if seen else None
+            if seen is None or area is None:
+                # The list was drawn anew, and has another row in the place of this one.
+                element, looks = self._again(window, control) if looks else None, looks - 1
+                if element is None:
+                    break
+                seen = None
+                continue
             middle = int(area.left + area.right) // 2, int(area.top + area.bottom) // 2
             if seen.top + 8 <= middle[1] < seen.bottom - 8:
                 return middle
@@ -438,6 +441,16 @@ class MacHands(Hands):
             Quartz.CGEventPost(Quartz.kCGHIDEventTap, turn)
             time.sleep(0.12)
         raise HandsError("That is out of sight, and could not be brought into it.")
+
+    def _again(self, window: int, control: Control) -> Any:
+        """What stands for this control now. Whoever has a list of the window keeps the one they have."""
+        kept = self._elements
+        try:
+            same = (control.role, control.name, control.key)
+            found = next((one for one in self.look(window) if (one.role, one.name, one.key) == same), None)
+            return self._elements.get(found.id) if found else None
+        finally:
+            self._elements = kept
 
     @staticmethod
     def _activate(element: Any, control: Control) -> bool:
@@ -853,6 +866,13 @@ def _inside(element: Any, told: dict[str, Any]) -> Any:
         if not failed and len(seen) < count <= _A_SHORT_LIST:
             return _get(element, "AXRows") or seen
     return seen or told.get("AXChildren") or ()
+
+
+def _around(element: Any) -> _Area | None:
+    """The part of the window in which this can be seen, if it is in one that scrolls."""
+    while element is not None and _get(element, "AXRole") != "AXScrollArea":
+        element = _get(element, "AXParent")
+    return _area(_tell(element)) if element is not None else None
 
 
 def _area(told: dict[str, Any]) -> _Area | None:

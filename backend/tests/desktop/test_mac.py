@@ -139,13 +139,20 @@ def test_a_file_is_chosen_and_opened_in_the_finder(hands: Hands, tmp_path: Path)
     hands.close(window.id)
 
 
-def test_a_page_of_the_settings_that_is_further_down_is_opened(hands: Hands) -> None:
+@pytest.mark.parametrize("anew", [False, True], ids=["as-it-was", "drawn-anew"])
+def test_a_page_of_the_settings_that_is_further_down_is_opened(hands: Hands, anew: bool) -> None:
+    """The list of the settings is drawn anew now and then, and the row that was found before is gone."""
     with ended_afterwards("system settings"):
         subprocess.run(["/usr/bin/open", "-a", "System Settings"], check=True, timeout=30)
         window = window_of(hands, "system settings")
         time.sleep(4)
         row = find_control(hands.look(window.id), "Privacy & Security", frozenset({"treeitem"}))
         assert row.beyond
+        if anew:
+            from ApplicationServices import AXUIElementCreateApplication
+
+            elements = hands._elements  # type: ignore[attr-defined]
+            elements[row.id] = AXUIElementCreateApplication(2**22)  # of a program that is not there
         hands.press(window.id, row)
         time.sleep(2)
         assert hands.active(window.id).title == "Privacy & Security"
