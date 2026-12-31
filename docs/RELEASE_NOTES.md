@@ -1,5 +1,15 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
+## New in 1.2
+
+- **NEXUS for a Mac.** `NEXUS.dmg` is the same assistant, for a chip by Apple and macOS 14 or newer. It hears its name and two claps, speaks, opens and closes programs, works in their windows, reads what is on the screen when you ask, and goes on in the bar at the top when its window is closed. Things have the names of a Mac there: the Finder, TextEdit, the trash, Option+Shift+Space.
+- **macOS stops it the first time.** No account at Apple stands behind NEXUS. Choose **Done**, and not “Move to Trash”. Then open **System Settings, Privacy & Security**, go down to its end, and press **Open Anyway**, there and in the question that follows.
+- **What macOS asks, and why.** Whether NEXUS may hear you, work in other programs, and see a window: each question comes with the first thing that needs it, and NEXUS says what for. After an update macOS takes it for another program. Then it asks these again, and once for the password of your Mac, before it hands out a key that you have saved.
+- **The first steps fit a small screen,** on Windows too. The button to go on was below the edge of the window.
+- **“Open VS Code”, where it is not installed,** says so. It no longer offers another program that is called nearly like it.
+
+**What nobody has tried.** The program was installed on Macs of GitHub, used through its windows, and talked to through a sound device that plays into its own microphone. Nobody has used it on a Mac of their own yet: with its microphone, with a headset, with a key for Claude, with a model on its own graphics, or after a real update.
+
 ## New in 1.1
 
 - **It asks less of your computer.** On one Windows machine, with the same talk, the window takes half of what it took in 1.0 while it is open and nothing happens, and a quarter less while NEXUS listens. Making the voice costs what it did. **Machine** shows what part of the processor NEXUS takes itself.
@@ -104,21 +114,31 @@
 
 ## Install
 
+**On Windows**
+
 1. Download `NEXUS-Setup.exe` below and open it.
 2. The installer is not signed yet, so Windows may say “Windows protected your PC”. Choose **More info**, then **Run anyway**. You can compare the file with `NEXUS-Setup.exe.sha256` first.
-3. Tell NEXUS your name and where your projects are.
+3. Tell NEXUS your name and how much it may do without asking.
 
 Windows 10 (1809) or newer, 64-bit. No administrator rights are needed.
+
+**On a Mac**
+
+1. Download `NEXUS.dmg` below, open it, and drag NEXUS into **Applications**.
+2. Open it from there. macOS says that it was not opened. Choose **Done**, then open **System Settings, Privacy & Security**, and press **Open Anyway** at its end and in the question that follows.
+3. Tell NEXUS your name and how much it may do without asking, and answer what macOS asks for it.
+
+A chip by Apple (M1 or newer), and macOS 14 or newer.
 
 Voice and the built-in language model are optional downloads inside NEXUS, under **Settings**.
 
 ## Update
 
-Open the new `NEXUS-Setup.exe` over the version you have. It asks once and updates in place. Settings, memory, automations and downloaded models stay where they are, in a folder of their own. From 0.2 on, **Settings, Updates** finds the next version and installs it after you said yes.
+From 0.2 on, **Settings, Updates** finds the next version and installs it after you said yes. On Windows you can also open the new `NEXUS-Setup.exe` over the version you have, and on a Mac drag the new NEXUS over the old one. Settings, memory, automations and downloaded models stay where they are, in a folder of their own.
 
 ## Good to know
 
-- `Ctrl+Alt+Space` opens NEXUS over any application. `Esc` twice, or `Ctrl+Alt+Backspace` from anywhere, stops everything.
-- Closing the window keeps NEXUS in the tray. Quit from the tray icon.
-- On the Windows machine of GitHub it is ready three to four seconds after the first click (2.6 to 4.0 seconds in the last five builds). At rest, the window and the service together use about 415 MB of memory and less than 1% of the processor. Waiting for its name costs about 2% of one processor core.
+- `Ctrl+Alt+Space` opens NEXUS over any application, and `Option+Shift+Space` on a Mac. `Esc` twice stops everything, or `Backspace` in the place of `Space` from anywhere.
+- Closing the window keeps NEXUS in the tray, or in the bar at the top of a Mac. Quit from its icon there.
+- On the Windows machine of GitHub it is ready three to four seconds after the first click (2.6 to 4.0 seconds in the last five builds). At rest, the window and the service together use about 415 MB of memory and less than 1% of the processor. Waiting for its name costs about 2% of one processor core. On the Macs of GitHub it is ready in two to five seconds, and uses about the same memory.
 - What works and what does not yet is in [PROGRESS.md](https://github.com/walidchy/NEXUS/blob/main/PROGRESS.md).
