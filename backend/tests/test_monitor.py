@@ -142,6 +142,24 @@ def test_started_from_a_terminal_there_is_no_window(monkeypatch: pytest.MonkeyPa
     assert {pid: part for pid, (part, _) in machine.own_processes().items()} == {4: "service", 5: "model"}
 
 
+def test_a_helper_on_a_mac_has_the_name_of_its_program(monkeypatch: pytest.MonkeyPatch) -> None:
+    """“com.apple.WebKit.WebContent uses the most” is no answer for anybody. It was a page in Safari."""
+    named = {
+        "Google Chrome": "Google Chrome",
+        "Google Chrome Helper (Renderer)": "Google Chrome",
+        "Code Helper (Plugin)": "Code",
+        "com.apple.WebKit.WebContent": "Safari",
+        "plugin-container": "Safari",
+        "node": "node",  # started from a terminal, for which macOS holds that one responsible
+    }
+    monkeypatch.setattr(machine.psutil, "Process", lambda pid: Pretend(pid, "Safari"))
+    monkeypatch.setattr(machine, "_responsible", lambda pid: 700)
+    monkeypatch.setattr(machine.sys, "platform", "darwin")
+    assert {name: machine._program(name, 7) for name in named} == named
+    monkeypatch.setattr(machine.sys, "platform", "win32")
+    assert machine._program("Steam Helper", 7) == "Steam Helper"
+
+
 def test_what_nexus_takes_is_a_share_of_the_whole_computer(monkeypatch: pytest.MonkeyPatch) -> None:
     engine, service = Pretend(5, "llama-server.exe"), Pretend(4, "nexus-service.exe")
     service._children = (engine,)
