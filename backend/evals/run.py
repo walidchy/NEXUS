@@ -12,6 +12,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import keyring
+from keyring.backends import fail
+
 from evals.post import ANSWERS, FEED, KEY, ME, POST, Post
 from evals.real import ended_afterwards, real_host
 from evals.screen import ScreenHost
@@ -77,7 +80,9 @@ async def _answer(nexus: Nexus, world: World, approve: bool) -> None:
 
 async def one(task: Task, model: LanguageModel | None, folder: Path | None = None, control: bool = False) -> Result:
     """One task from a fresh folder to its check. `control` is for somebody who has turned “Desktop control” on."""
-    base = folder or Path(tempfile.mkdtemp(prefix="nexus-eval-"))
+    # The password of the pretend mailbox stays in memory, and does not go to the real keys of whoever runs this.
+    keyring.set_keyring(fail.Keyring())
+    base = folder or Path(tempfile.mkdtemp(prefix="nexus-eval-")).resolve()
     home = base / "home"
     furnish(home)
     began = time.perf_counter()
@@ -166,7 +171,8 @@ async def every(
     results = []
     # One folder for every task, emptied in between: a model on this computer keeps what it has read of its
     # instructions as long as they do not change, and the path of the user's folder is part of them.
-    base = Path(tempfile.gettempdir()) / "nexus-eval"
+    # On a Mac the way there leads through a link, and a folder has to have one name only.
+    base = Path(tempfile.gettempdir()).resolve() / "nexus-eval"
     for task in tasks:
         if (only and task.id not in only and task.kind not in only) or (but and task.kind in but):
             continue
