@@ -1,4 +1,4 @@
-name: The model that comes along, on a Mac
+name: The model that comes along, on the processor of a Mac
 on:
   push:
     branches: ['look/mac-mind']
@@ -8,42 +8,22 @@ concurrency:
   group: look-mac-mind
   cancel-in-progress: true
 jobs:
-  darija:
-    name: The hearing for Darija
-    runs-on: macos-15
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: backend
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: backend/pyproject.toml
-      - run: pip install -q -e ".[voice,documents,vision,mac,dev]"
-      - run: python ../scripts/packs.py models ears-darija voice
-      - run: |
-          ls -la models/engine/engine | head -70
-          models/engine/engine/llama-server --version 2>&1 | head
-          models/engine/engine/llama-server --list-devices 2>&1 | head -20
-          xattr -l models/engine/engine/llama-server; codesign -dv models/engine/engine/llama-server 2>&1 | head -5
-      - run: pytest tests/test_hearing.py -k real -v -s
-        env:
-          NEXUS_TEST_MODELS: ${{ github.workspace }}/backend/models
-          PYTHONUTF8: '1'
   tasks:
-    name: The model that comes along, at work
+    name: At work (${{ matrix.part }})
     runs-on: macos-15
-    timeout-minutes: 75
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1]
     defaults:
       run:
         working-directory: backend
         shell: bash
     env:
       PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+      GGML_METAL_DEVICES: '0'
       NEXUS_HOME: ${{ github.workspace }}/backend/home
     steps:
       - uses: actions/checkout@v7
@@ -54,27 +34,14 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -q -e ".[voice,documents,vision,mac,dev]"
       - run: python ../scripts/packs.py home/models mind-quick
-      - name: One word, by itself
-        run: |
-          sysctl -n machdep.cpu.brand_string hw.memsize hw.perflevel0.physicalcpu hw.perflevel1.physicalcpu || true
-          engine=home/models/engine/engine/llama-server
-          "$engine" --list-devices 2>&1 | tail -5
-          for layers in auto 0; do
-            echo "== layers on the graphics: $layers"
-            "$engine" --model home/models/mind/*.gguf --host 127.0.0.1 --port 8099 --ctx-size 8192 --parallel 1 --jinja --no-webui --no-warmup --n-gpu-layers $layers > server-$layers.log 2>&1 &
-            server=$!
-            for i in $(seq 1 120); do curl -sf http://127.0.0.1:8099/health > /dev/null && break; sleep 1; done; echo "ready after $i s"
-            curl -s --max-time 240 http://127.0.0.1:8099/v1/chat/completions -H 'content-type: application/json' -d '{"messages":[{"role":"user","content":"Name three cities of Morocco, and say one sentence about each of them."}],"max_tokens":160,"chat_template_kwargs":{"enable_thinking":false}}' | python -c 'import json,sys; a=json.load(sys.stdin); print(a["choices"][0]["message"]["content"]); print(a.get("timings"))' || true
-            ps -o rss,%cpu,command -p $server | cut -c1-80 || true
-            grep -i "offload\|metal\|device\|error\|failed\|threads" server-$layers.log | head -20 || true
-            kill $server; wait $server || true
-          done
-      - run: python -m evals --builtin mind-quick --but safety --out tasks.json
+      - run: |
+          tasks=$(python -c "from evals.tasks import TASKS; print(*[one.id for one in TASKS if one.kind != 'safety'][${{ matrix.part }}::2])")
+          python -m evals --builtin mind-quick --only $tasks --out tasks.json 2>&1 | tee tasks.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mind
+          name: mind-${{ matrix.part }}
           path: |
             backend/tasks.json
-            backend/server-*.log
-          retention-days: 3
+            backend/tasks.log
+          retention-days: 5
