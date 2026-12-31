@@ -25,7 +25,7 @@ from nexus.tools.base import ROUND, Outcome, Params, Tool, Toolbox, ToolError
 from nexus.tools.desktop import mark
 from nexus.tools.window import limits
 from nexus.tools.window.beside import Beside
-from nexus.tools.window.steps import Change, WindowTool, can_see, final, handed_on, shown, told_of
+from nexus.tools.window.steps import Change, WindowTool, can_see, final, handed_on, puts_in, shown, told_of
 from nexus.tools.window.work import NOTHING_SEEN, TASK, Aim, Task, Work, alike, at_work, called
 
 _DID: dict[str, str] = {
@@ -93,10 +93,9 @@ class WindowSee(WindowTool[SeeParams]):
         TASK.set(task)
         if before:
             work.goes_on_from(before)
-        second = before is not None and before.home.app != work.home.app
         return Outcome(
             summary=f"Looked at the window of {called(work.home, box)}",
-            data={"window": work.home.title, **({"second": True} if second else {})},
+            data={"window": work.home.title, "program": work.home.app.casefold()},
             told=_beside(work, box),
             picture=handed_on(work),
         )
@@ -162,6 +161,11 @@ class WindowMouse(Change[MouseParams]):
         # Nobody but the model says what this is, in a window where a press may send, pay or sign in.
         unknown = not work.aim.names and (limits.talks(window) or limits.asks(work.seen))
         return Risk.DESTRUCTIVE if unknown else self.risk
+
+    def carries(self, params: MouseParams) -> bool:
+        task = TASK.get()
+        aim = task.work.aim if task and task.work else None
+        return any(puts_in(name) for name in (params.what, *(aim.names if aim else ())))
 
     def scope(self, params: MouseParams, box: Toolbox) -> Scope:
         work = at_work(box)
@@ -292,6 +296,9 @@ class WindowType(Change[TypeParams]):
         task = TASK.get()
         weighs = task is not None and task.work is not None and limits.weighs(task.work.now or task.work.home)
         return Risk.DESTRUCTIVE if weighs else self.risk
+
+    def carries(self, params: TypeParams) -> bool:
+        return True
 
     def scope(self, params: TypeParams, box: Toolbox) -> Scope:
         work = at_work(box)

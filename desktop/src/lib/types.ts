@@ -547,6 +547,5 @@ export interface Events {
   'voice.said': { seconds: number; levels: number[][]; after?: number }
   'voice.trial': Trial
   'phone.changed': PhoneLink
-  'desktop.target': { label: string; left: number; top: number; width: number; height: number }
 }
 export type LiveEvent = { [Type in keyof Events]: { type: Type; at: string; data: Events[Type] } }[keyof Events]

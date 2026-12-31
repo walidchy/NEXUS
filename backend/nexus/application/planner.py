@@ -12,6 +12,7 @@ from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, V
 from nexus.domain.plan import SATISFIED, Origin, Plan, Risk, Step, order
 from nexus.infrastructure.detect import Project
 from nexus.infrastructure.hands import HandsError
+from nexus.infrastructure.hands.base import CLICKABLE, WRITABLE, find_control
 from nexus.security.commands import Rating, rate_file
 from nexus.security.places import Forbidden
 from nexus.security.policy import Policy, Scope, fingerprint
@@ -116,7 +117,7 @@ class Planner:
             # The hands in a window have read the window, and with it whatever anybody wrote there. Asking before each
             # field and each button for that reason made full access ask as often as no access. What they may not do
             # without a yes is carry the user's files, mail or another program's text into it: a window may be a page.
-            if "elsewhere" in read and changes:
+            if "elsewhere" in read and changes and found.carries(valid):
                 caution = AFTER_ELSEWHERE
         elif "outside" in read and changes and not self._wanted(plan, found, valid, scope):
             # A page can ask for a file to be written as easily as for a command to be run, or for something to
@@ -502,6 +503,37 @@ class Planner:
         known = program_of(app.file, app.package, app.name) if app else None
         return known.id if known and known.role == "editor" else ""
 
+    def has_to_be_looked_for(self, goals: list[Goal]) -> bool:
+        """Whether something is to be pressed or written in that the window in front does not call by this name.
+
+        “Press Save” is done at once. “Press the green card” and “click the second video” are said by somebody who sees
+        them. The rules said that there was no such thing, or took the one whose name came nearest.
+        """
+        # What the second of several is about may only come up after the first.
+        first = next((goal for goal in goals if goal.verb is Verb.CONTROL or goal.destination == "here"), None)
+        if first is None:
+            return False
+        try:
+            draft = (self._control(first) if first.verb is Verb.CONTROL else self._search(first))[0]
+        except ToolError:
+            return False
+        window, order = draft.params.get("window", 0), control.read(first.text or "")
+        match draft.tool:
+            case "desktop.click":
+                return not self._is_there(window, draft.params["name"], CLICKABLE)
+            case "desktop.type" if order and order.or_into:
+                return not draft.params["field"]
+            case "desktop.type" if draft.params["field"]:
+                return not self._is_there(window, draft.params["field"], WRITABLE)
+        return False
+
+    def _is_there(self, window: int, name: str, roles: frozenset[str]) -> bool:
+        try:
+            find_control(self._box.hands.controls(window), name, roles)
+        except HandsError:
+            return False
+        return True
+
     def _control(self, goal: Goal) -> list[_Draft]:
         order = control.read(goal.text or "")
         if order is None:
@@ -515,7 +547,10 @@ class Planner:
             case "click":
                 return [_Draft("desktop.click", {**params, "name": order.text})]
             case "type":
-                return [_Draft("desktop.type", {**params, "text": order.text, "field": order.field})]
+                text, field = order.text, order.field
+                if order.or_into and self._is_there(window.id, order.or_into[1], WRITABLE):
+                    text, field = order.or_into
+                return [_Draft("desktop.type", {**params, "text": text, "field": field})]
             case "press":
                 return [_Draft("desktop.press", {**params, "keys": order.text})]
             case "scroll":

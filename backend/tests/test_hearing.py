@@ -274,6 +274,14 @@ def test_a_second_reading_counts_only_when_it_is_nearly_as_likely(tmp_path: Path
     assert hearing.again(sound, ("Chrome",)) == ("TikTok." if taken else None)
 
 
+def test_a_breath_is_no_okay_in_the_second_reading_either(tmp_path: Path) -> None:
+    """The network writes “Okay.” when it hears breathing. The first reading leaves that out, and the second one made a yes of
+    it: “okay, stop”, with its end said softly, would have allowed what NEXUS asked for."""
+    in_pieces(tmp_path)
+    hearing, sound = parakeet(tmp_path, lambda expected: ("Okay.", -1.0)), np.zeros(RATE, np.float32)
+    assert hearing.read(sound, "") == "" and hearing.again(sound, ("Chrome",)) is None
+
+
 class Twice:
     """A hearing that reads one thing, and another one when it is told what to expect."""
 

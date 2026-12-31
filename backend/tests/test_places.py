@@ -81,10 +81,8 @@ def test_windows_knows_where_they_are() -> None:
 async def test_a_model_knows_what_is_only_turned_off(desk: Desk) -> None:
     """Asked to write to somebody in a window, it said that it had no way to do that, to a user who had never seen the switch."""
     box = desk.nexus.box
-    told = brief(box)
-    assert "“Use other applications for me”" in told and "“Read the screen when I ask”" in told
+    assert "Turned off in Settings, Advanced: using other programs and seeing the screen." in brief(box)
     desk.nexus.settings.update({"desktop_control": True})
-    told = brief(box)
-    assert "“Use other applications for me”" not in told and "“Read the screen when I ask”" in told
+    assert "Turned off in Settings, Advanced: seeing the screen." in brief(box)
     desk.nexus.settings.update({"vision": True})
     assert "Turned off" not in brief(box)

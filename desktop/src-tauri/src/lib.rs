@@ -86,18 +86,6 @@ fn shortcuts(keys: State<'_, Mutex<Keys>>) -> Taken {
     keys.lock().map(|keys| keys.taken).unwrap_or_default()
 }
 
-#[tauri::command]
-async fn show_ring(
-    app: AppHandle,
-    left: i32,
-    top: i32,
-    width: i32,
-    height: i32,
-    glide: bool,
-) -> Result<(), String> {
-    pointer::show(&app, left, top, width, height, glide).map_err(|error| error.to_string())
-}
-
 /// What the page of the pointer has to draw now.
 #[tauri::command]
 fn aim() -> Option<pointer::Aim> {
@@ -116,6 +104,8 @@ fn obey(app: &AppHandle, ask: Ask) {
             tray::microphone(app, open, &mode);
         }
         Ask::Phone { open, watching } => tray::phone(app, open, watching),
+        Ask::PointSoon => pointer::prepare(app),
+        Ask::Point(place) => pointer::point(app, place),
         Ask::Configure {
             shortcut,
             stop_shortcut,
@@ -205,7 +195,6 @@ pub fn run() {
             open_main,
             leave,
             shortcuts,
-            show_ring,
             aim
         ])
         .setup(move |app| {

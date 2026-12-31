@@ -23,12 +23,17 @@ class Order(BaseModel):
     amount: int = 1
     # The words to type were given as they are: in quotes, for a field, or after a verb that means nothing else.
     exact: bool = False
+    # “Hello in Subject”: the last words are the name of a field, if the window has one that is called so.
+    or_into: tuple[str, str] | None = None
 
 
 _CLICK = r"(?:click(?: on)?|tap|select|clique(?:r)?(?: sur)?|appuie sur le bouton|kliki(?: 3la)?|clicki(?: 3la)?|brek 3la|werrek 3la)"
 _TYPE = r"(?:type|write|enter|tape|écris|ecris|saisis|kteb|tapi)"
 _KEYS_ONLY = re.compile(r"(?:type|enter|tape|saisis|tapi)\b", re.IGNORECASE)
 _INTO = r"(?:in|into|in the|dans|f|fi)"
+_ENDS_IN = re.compile(
+    rf"^(?P<text>.+)\s{_INTO}\s+(?:the |le |la |l')?(?P<place>\S+(?:\s+\S+){{0,3}})$", re.IGNORECASE | re.DOTALL
+)
 _PRESS = r"(?:press|hit|appuie sur|presse|werrek)"
 _KEYS = {
     "enter": "enter",
@@ -241,6 +246,9 @@ def read(text: str) -> Order | None:
                 Order(motion="press", text=key) if key else Order(motion="click", text=_unquote(_ARTICLE.sub("", said)))
             )
         if motion == "type":
+            # The mark at the end of a sentence is no part of a word, and does not come along with them.
+            if half := re.match(r"^[\"“«]\s*([^\"”»]+)$", said):
+                return Order(motion="type", text=half[1].strip(), exact=True)
             quoted = re.match(rf"^[\"“«]\s*(.+?)\s*[\"”»](?:\s+{_INTO}\s+(?P<field>.+))?$", said, re.DOTALL)
             if quoted:
                 field = _field(quoted.group("field"))
@@ -255,7 +263,13 @@ def read(text: str) -> Order | None:
             )
             if split:
                 return Order(motion="type", text=split.group(1), field=_field(split.group(2)), exact=True)
-            return Order(motion="type", text=said, exact=_KEYS_ONLY.match(clause) is not None)
+            ends = _ENDS_IN.match(said)
+            return Order(
+                motion="type",
+                text=said,
+                exact=_KEYS_ONLY.match(clause) is not None,
+                or_into=(ends["text"], ends["place"]) if ends else None,
+            )
         return Order(motion=motion, text=_unquote(_ARTICLE.sub("", said)))
     return None
 

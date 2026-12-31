@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from nexus.infrastructure.database.repositories import Projects
     from nexus.infrastructure.hands import Hands
     from nexus.infrastructure.hosts import Application, Host
+    from nexus.infrastructure.shell import Shell
     from nexus.infrastructure.supervisor import Supervisor
     from nexus.infrastructure.vision import Vision
     from nexus.infrastructure.web import Web
@@ -103,6 +104,8 @@ class Toolbox:
     data_folder: Any = None
     # The phones that are paired, once they can be reached: see `tools/phone.py`.
     phones: "Phones | None" = None
+    # What draws on the screen where the hands are about to be. Nothing, in a terminal.
+    shell: "Shell | None" = None
     _places: "tuple[Any, Places] | None" = field(default=None, repr=False)
 
     @property
@@ -159,6 +162,10 @@ class Tool[P: Params](ABC):
     def describe(self) -> str:
         """The sentence a model reads to decide whether this is the tool it needs."""
         return self.summary
+
+    def carries(self, params: P) -> bool:
+        """For a step in a window: whether it puts words there, which may have been read somewhere else."""
+        return False
 
     def available(self, box: "Toolbox") -> bool:
         """Whether a model should hear of this tool now. One that is switched off is not offered."""

@@ -356,10 +356,6 @@ export function receive(event: LiveEvent): void {
     case 'voice.trial':
       set({ trial: event.data })
       break
-    case 'desktop.target':
-      // The small window hears the same event. Only the main one draws.
-      if (!new URLSearchParams(location.search).has('overlay')) void shell.ring(event.data)
-      break
   }
 }
 

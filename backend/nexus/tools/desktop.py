@@ -15,6 +15,7 @@ from nexus.infrastructure.hands import Control, HandsError, Window
 from nexus.infrastructure.hands.base import CLICKABLE, UNWANTED, WRITABLE, find_control
 from nexus.security.policy import Scope
 from nexus.security.redaction import holds_secret
+from nexus.tools.apps import program_named
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 
 # A click on one of these sends, spends, deletes or installs. It is confirmed every single time.
@@ -84,17 +85,9 @@ async def do[T](box: Toolbox, work: Callable[[], T]) -> T:
 
 
 def mark(box: Toolbox, control: Control) -> None:
-    """The overlay draws a ring around what is about to be used."""
-    box.bus.publish(
-        "desktop.target",
-        {
-            "label": control.name,
-            "left": control.left,
-            "top": control.top,
-            "width": control.width,
-            "height": control.height,
-        },
-    )
+    """The pointer of NEXUS goes to what is about to be used, and a ring comes around it."""
+    if box.shell:
+        box.shell.point(control.left, control.top, control.width, control.height, box.hands.animates())
 
 
 class WindowParams(Params):
@@ -117,7 +110,7 @@ class _DesktopTool[P: WindowParams](Tool[P]):
             forbidden = "NEXUS does not operate terminals, password managers or security windows"
         return Scope(
             key=f"app:{params.app.casefold()}",
-            label=f"{params.app} · {params.title}"[:160],
+            label=f"{program_named(params.app, box)} · {params.title}"[:160],
             forbidden=forbidden,
         )
 
@@ -141,7 +134,7 @@ class DesktopClick(_DesktopTool[ClickParams]):
     params = ClickParams
 
     def title(self, params: ClickParams, box: Toolbox, language: Language) -> str:
-        return say(self.name, language, name=params.name, app=params.app)
+        return say(self.name, language, name=params.name, app=program_named(params.app, box))
 
     def risk_of(self, params: ClickParams) -> Risk:
         return Risk.DESTRUCTIVE if FINAL.search(fold(params.name)) else Risk.SENSITIVE
@@ -176,7 +169,7 @@ class DesktopType(_DesktopTool[TypeParams]):
 
     def title(self, params: TypeParams, box: Toolbox, language: Language) -> str:
         shown = params.text if len(params.text) < 60 else params.text[:57] + "…"
-        return say(self.name, language, text=shown, app=params.app)
+        return say(self.name, language, text=shown, app=program_named(params.app, box))
 
     async def run(self, params: TypeParams, box: Toolbox) -> Outcome:
         if holds_secret(params.text):
@@ -208,7 +201,9 @@ class DesktopPress(_DesktopTool[PressParams]):
     params = PressParams
 
     def title(self, params: PressParams, box: Toolbox, language: Language) -> str:
-        return say(self.name, language, keys=params.keys.replace("+", " + ").title(), app=params.app)
+        return say(
+            self.name, language, keys=params.keys.replace("+", " + ").title(), app=program_named(params.app, box)
+        )
 
     async def run(self, params: PressParams, box: Toolbox) -> Outcome:
         if params.keys not in SHORTCUTS:
@@ -228,7 +223,7 @@ class DesktopScroll(_DesktopTool[ScrollParams]):
     params = ScrollParams
 
     def title(self, params: ScrollParams, box: Toolbox, language: Language) -> str:
-        return say(self.name, language, app=params.app)
+        return say(self.name, language, app=program_named(params.app, box))
 
     async def run(self, params: ScrollParams, box: Toolbox) -> Outcome:
         await do(box, lambda: box.hands.scroll(params.window, max(-10, min(10, params.amount))))
@@ -246,7 +241,7 @@ class DesktopWindow(_DesktopTool[MotionParams]):
     params = MotionParams
 
     def title(self, params: MotionParams, box: Toolbox, language: Language) -> str:
-        return say(f"desktop.{params.motion}", language, app=params.app)
+        return say(f"desktop.{params.motion}", language, app=program_named(params.app, box))
 
     async def run(self, params: MotionParams, box: Toolbox) -> Outcome:
         await do(box, lambda: box.hands.show(params.window, params.motion))
@@ -268,7 +263,7 @@ class DesktopClose(_DesktopTool[CloseWindowParams]):
     params = CloseWindowParams
 
     def title(self, params: CloseWindowParams, box: Toolbox, language: Language) -> str:
-        return say("desktop.close_tab" if params.tab else self.name, language, app=params.app)
+        return say("desktop.close_tab" if params.tab else self.name, language, app=program_named(params.app, box))
 
     async def run(self, params: CloseWindowParams, box: Toolbox) -> Outcome:
         if params.tab:
@@ -295,7 +290,7 @@ class DesktopRead(_DesktopTool[WindowParams]):
     params = WindowParams
 
     def title(self, params: WindowParams, box: Toolbox, language: Language) -> str:
-        return say(self.name, language, app=params.app)
+        return say(self.name, language, app=program_named(params.app, box))
 
     async def run(self, params: WindowParams, box: Toolbox) -> Outcome:
         try:

@@ -33,6 +33,7 @@ from nexus.domain.plan import Plan, PlanState, Risk, Step, StepState
 from nexus.infrastructure.hands import Control
 from nexus.providers.local import BESIDE
 from nexus.tools.window import MOST, ahead, limits
+from nexus.tools.window.steps import puts_in
 from nexus.tools.window.work import TASK
 from tests.desk import Desk, states
 from tests.fakes import FakeWeb, ScriptedModel
@@ -81,10 +82,12 @@ def save(file: str = "") -> list[Any]:
     return [("window.save", {"file": file} if file else {})]
 
 
-async def through(desk: Desk, asked: str, *script: Any, answer: str = "once") -> tuple[Plan, list[str]]:
+async def through(
+    desk: Desk, asked: str, *script: Any, answer: str = "once", go_on: bool = False
+) -> tuple[Plan, list[str]]:
     """The whole task, with every question answered. Returns the plan and what was asked, as the user read it."""
     desk.plays(*script, "That is all.")
-    id = await desk.begin(asked)
+    id = await desk.begin(asked, go_on)
     questions: list[str] = []
     while (plan := desk.nexus.runner.find(id)) is not None:
         if plan.waiting:
@@ -660,6 +663,54 @@ async def test_what_one_program_shows_is_not_carried_into_another_without_a_yes(
         read("Contacts"),
         write(1, "4471"),
         answer="refuse",
+    )
+    assert states(plan)[-1] == ("window.write", "refused") and plan.steps[-1].reason == AFTER_ELSEWHERE
+
+
+async def test_only_what_puts_words_there_is_asked_for_after_the_users_files(at: Desks, home: Path) -> None:
+    """A button carries nothing away. “Ajouter” was asked for because a note had been read before, and so was every other
+    press in a window."""
+    (home / "Documents" / "notes.txt").write_text("the code of the gate is 4471")
+    paper = Paper()
+    plan, questions = await through(
+        at(paper),
+        "look at my notes, and then see to what is missing in Paper",
+        [("files.read", {"path": "Documents/notes.txt"})],
+        read("Paper"),
+        press("f6"),
+        press("ctrl+v"),
+        answer="refuse",
+    )
+    assert states(plan)[2:] == [("window.press", "done"), ("window.press", "refused")]
+    assert len(questions) == 1 and plan.steps[-1].reason == AFTER_ELSEWHERE and "ctrl+v" not in paper.pressed
+
+
+@pytest.mark.parametrize(
+    ("said", "carries"),
+    [
+        *[(said, True) for said in ("ctrl+v", "shift+ctrl+v", "shift+insert", "shift+a", "Paste", "Coller", "لصق")],
+        *[(said, False) for said in ("enter", "ctrl+s", "shift+tab", "f5", "Add + more", "Envoyer", "Next", "Copy")],
+    ],
+)
+def test_which_keys_and_buttons_put_something_in(said: str, carries: bool) -> None:
+    assert puts_in(said) is carries
+
+
+async def test_the_window_of_the_request_before_is_not_somewhere_else(at: Desks) -> None:
+    """“What is in Contacts?”, and then “add Sara to it”. What was read for the first request stands beside the second one, and
+    that made each field of the same window a question."""
+    letter = Program("Letter", [*text("Dear Sara, the code of the gate is 4471."), Widget("button", "OK")])
+    letter.app = "letter"
+    contacts = Contacts()
+    desk = at(contacts, letter)
+    desk.model.needs_help = False  # type: ignore[misc]
+    await through(desk, "what is in the window of Contacts?", read("Contacts"))
+    plan, questions = await through(desk, "add Sara Alami there", read("Contacts"), write(1, "Sara Alami"), go_on=True)
+    assert states(plan)[-1] == ("window.write", "done") and questions == []
+    # What another program showed is another matter, also one request later.
+    await through(desk, "what does the letter in Letter say?", read("Letter"), go_on=True)
+    plan, questions = await through(
+        desk, "put the code there", read("Contacts"), write(2, "4471"), answer="refuse", go_on=True
     )
     assert states(plan)[-1] == ("window.write", "refused") and plan.steps[-1].reason == AFTER_ELSEWHERE
 

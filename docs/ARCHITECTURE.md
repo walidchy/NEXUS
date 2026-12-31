@@ -159,6 +159,8 @@ stateDiagram-v2
 
 **Two hearings, one at a time.** Parakeet reads 25 European languages in a moment and has never seen an Arabic letter. fihrIA-ASR reads Moroccan Darija with French and English words in it, and needs more memory. The user says once what they speak. No sound is read by both, and none is sent anywhere to find out which language it is.
 
+**A short order is read twice when it means nothing.** With an accent, “close Chrome” is read as “close crow” and “open ChatGPT” as “open chat DP”. A sentence of at most three seconds that means nothing is read again by the same network, which this time expects the names of the programs, sites and projects of this computer. That reading counts only when it means something and is nearly as likely as the first (`voice/hearing.py`). What is still left is compared with those names by its sound (`domain/language/heard.py`). Everything else stays as it was heard, so that no sentence becomes an order that it was not.
+
 **The end of a sentence is heard, not counted.** A fixed silence is either too short for somebody who thinks or too long for everybody else. A small network (Smart Turn, `voice/ending.py`) says after every pause how much the voice sounded as if it had finished, and NEXUS waits longer the less it did. What comes after the pause belongs to the same sentence, also when NEXUS has begun to think about the first half.
 
 **The voice begins with the first sentence.** An answer is made aloud while it is still being written, one sentence at a time, and the first one is asked to be short. What stands before it is taken out of the way: the line to a service is opened while the user speaks, the models of the voice stay in memory where there is room, and while somebody waits, Windows is asked for the fast cores (`infrastructure/pace.py`), because it gives a program without a window the slow ones.
@@ -181,7 +183,13 @@ stateDiagram-v2
 
 **“Type it in the search bar” is a search.** Whoever says that wants to see what is found. So NEXUS opens the page of results of the site that was named, that was just opened, or that the browser in front shows by its title (`domain/language/searching.py`, `tools/pages.py`), and types nothing. Only the search field of another program is written into.
 
-**Buttons are read, not seen.** Windows describes buttons and fields to screen readers. NEXUS uses the same description, so it finds “Save” by its name without video, and works without a graphics card.
+**Buttons are read, and seen only where nothing can be read.** Windows describes buttons and fields to screen readers. NEXUS uses the same description, so it finds “Save” by its name, which is surer and faster than any picture and works with every model. A game, a drawing or a page that paints itself describes nothing. There a model that can see is shown the window, and names a point in the picture (`tools/window/sight.py`). A picture is sent as large as every model takes it in without making it smaller, so a point in it is a point on the screen, and it goes only with a step that needs it.
+
+**A point is looked up before it is pressed.** A model that points says “the menu”, and may be wrong. So the service asks the program what stands at that place, and where the program says nothing, reads the few words around it on this computer (`infrastructure/vision.py`), which takes a tenth of a second and not the three that a whole screen takes. The name that is found decides about the question, and goes into the fingerprint of the step: another name there is another step.
+
+**One answer is one look.** A model may ask for several steps in one answer. All of them were thought out for the window as it was shown before that answer, so a number or a point means that window (`Work.pictured`, `ROUND`), and when one step fails, those after it are not carried out. Older pictures stay in the conversation until there are eighteen of them, because the service has bound its thoughts to them and reads them again for a tenth of the price. Then all but the last three go at once.
+
+**The pointer is a picture.** It glides to what is about to be used, so that somebody who looks on can follow, and the mouse stays where the user has it (`desktop/src-tauri/src/pointer.rs`). The service tells the shell where, and not a page, because every window of NEXUS may be closed at that time. It acts 350 ms later, and does not wait for the drawing.
 
 **A model reads a window as a short list.** A dialog of Windows has fifty controls, and the model on a laptop holds eight thousand tokens. So `tools/window` gives it what the window says and at most thirty lines with numbers, and after each step a sentence in NEXUS's own words about what can come next. That sentence is what brings a small model to the end of a task. It is a suggestion: each step it leads to is planned, decided, checked and logged like any other.
 
@@ -194,6 +202,12 @@ stateDiagram-v2
 **The desktop is the one on the screen.** With OneDrive it is not in the user's folder, and on a French Windows it is called `Bureau` there. NEXUS asks Windows where the six usual folders are (`infrastructure/folders.py`), and `Desktop/list.txt` from a sentence or from a model leads there.
 
 **The menu has five places.** Center, Conversation, Projects, History, Settings. The machine opens from its readings in the Center, what NEXUS may do is a part of History, and memory and automations are cards of Settings, because they hold only what somebody asked for.
+
+**Whoever is slow is named.** “Is it my Wi-Fi or my computer?” cannot be seen from outside. The recorder has the times of every stage of a turn, the line knows how long a journey to the service takes and what was lost on it, and the monitor how busy the processor was and with whose work. `application/timing.py` puts them together into one sentence, for whoever asks aloud and for Diagnostics. Nothing is measured for it that was not measured before.
+
+**The first screen is a dial.** Around the core stands a circle of twenty-four hours, with noon on top. It holds what is known without asking anybody: the hour, what is due in the next day (`application/ahead.py`), and two arcs for the processor and the memory, with the part of NEXUS itself in the colour of the core. Under it stands one large line, which says what is going on: what was heard, what is being done, what is said. There are no cards on it, because each of them would be a second thing to look at (`desktop/src/components/Dial.tsx`, `screens/Center.tsx`).
+
+**The core costs what it is worth.** Its lines and lights are smooth by their shaders, so it needs neither several samples of a point nor a depth, and eleven bits for a colour show no steps. That is a twelfth of the memory traffic for the same picture, and it counts on a laptop, where the graphics card shares its memory with the processor (`desktop/src/core/lens.ts`). The card is asked now and then how long it works on one picture (`cost.ts`). Where that is more than a quarter of every second, the same picture is drawn with fewer points and half as often. In a window that nobody sees it is not drawn at all.
 
 **The window can die.** Closing its pipe ends the service, and the service ends the local model with it. Programs the user asked for are stopped by name when NEXUS quits.
 

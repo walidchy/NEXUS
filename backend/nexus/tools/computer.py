@@ -17,7 +17,7 @@ from nexus.domain.clock import now, stamp
 from nexus.domain.language.types import Language
 from nexus.domain.plan import Evidence, Risk
 from nexus.infrastructure.hosts import HostError, Turned
-from nexus.infrastructure.vision import picture_of_the_screen
+from nexus.infrastructure.vision import VisionError, picture_of_the_screen
 from nexus.security.policy import Scope
 from nexus.tools.base import Fact, Outcome, Params, Tool, Toolbox, ToolError
 
@@ -196,7 +196,10 @@ class ComputerDo(Tool[ComputerParams]):
         if path.exists():
             raise ToolError(f"{path.name} is there already. Choose another name.")
         path.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(picture_of_the_screen, path)
+        try:
+            await asyncio.to_thread(picture_of_the_screen, path)
+        except VisionError as error:
+            raise ToolError(str(error)) from error
         return Outcome(
             summary=f"Saved {path.name}",
             data={"path": str(path), "seen": path.is_file()},

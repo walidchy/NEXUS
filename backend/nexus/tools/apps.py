@@ -32,6 +32,14 @@ def installed(name: str, box: Toolbox) -> list[Application]:
     return [app for app in box.applications if app.id in found]
 
 
+def program_named(file: str, box: Toolbox) -> str:
+    """What people call the program of this file: “msedge” is Microsoft Edge."""
+    whole = f"{file.casefold()}.exe"
+    known = program_of(whole, "", "")
+    there = next((app.name for app in box.applications if app.file == whole), known.name if known else "")
+    return there or file[:1].upper() + file[1:]
+
+
 # What a model reads about the parameter that names a browser.
 NAMED = "the browser the user named, like Chrome. Else empty: the one they use for everything"
 

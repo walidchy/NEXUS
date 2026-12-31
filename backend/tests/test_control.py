@@ -125,6 +125,60 @@ async def test_a_place_and_a_plain_order_need_none(desk: Desk, say: str, opened:
     assert desk.model.asked == [] and any(opened in what for what in desk.host.opened)
 
 
+@pytest.mark.parametrize(
+    "say",
+    [
+        *(
+            "press the green card",
+            "click on the second video",
+            "click the first result",
+            "type hello in the search box",
+        ),
+        *("type hello in the comment field", "type hello in Reply", "écris bonjour dans le champ Nom"),
+    ],
+)
+async def test_what_the_window_does_not_call_so_is_for_a_model_that_looks(desk: Desk, say: str) -> None:
+    """“I see nothing called “green card” in this window”, to somebody who had it in front of them. Found on Windows with the
+    whole program: a model that could see was there, and was not asked."""
+    desk.nexus.settings.update({"desktop_control": True, "trust": "full", "trust_chosen": True})
+    desk.model.needs_help = False  # type: ignore[misc]
+    desk.plays("It is in the cart.")
+    _, answer = await desk.ask(say)
+    assert answer == "It is in the cart." and desk.hands.done == []
+
+
+@pytest.mark.parametrize(
+    ("say", "does"),
+    [
+        ("click Save draft", ("press", "Save draft")),
+        # It typed “hello in Subject”.
+        ("type hello in Subject", ("write", "hello")),
+        ("type hello in the subject field", ("write", "hello")),
+        ("type “I live in Rabat”", ("write", "I live in Rabat")),
+        ("type hello there", ("write", "hello there")),
+    ],
+)
+async def test_what_the_window_does_call_so_is_done_at_once(desk: Desk, say: str, does: tuple[str, str]) -> None:
+    desk.nexus.settings.update({"desktop_control": True, "trust": "full", "trust_chosen": True})
+    desk.model.needs_help = False  # type: ignore[misc]
+    await desk.ask(say)
+    assert desk.hands.done == [does] and desk.model.asked == []
+
+
+async def test_without_such_a_model_the_words_are_typed_as_they_were_said(desk: Desk) -> None:
+    """There is no field called “Rabat” in this window."""
+    desk.nexus.settings.update({"desktop_control": True, "trust": "full", "trust_chosen": True})
+    await desk.ask("type I live in Rabat")
+    await desk.ask("type hello in Subject")
+    assert desk.hands.done == [("write", "I live in Rabat"), ("write", "hello")] and desk.model.asked == []
+
+
+async def test_a_small_model_is_not_sent_looking(desk: Desk) -> None:
+    desk.nexus.settings.update({"desktop_control": True, "trust": "full", "trust_chosen": True})
+    _, answer = await desk.ask("press the green card")
+    assert "nothing called “green card”" in answer and desk.model.asked == []
+
+
 async def test_without_a_window_to_type_in_it_says_so(nexus: Nexus, hands: FakeHands) -> None:
     hands.open.clear()
     reply = await nexus.operator.submit("tape « bonjour » dans le champ Nom")

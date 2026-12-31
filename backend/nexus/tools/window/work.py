@@ -10,9 +10,9 @@ from pathlib import Path
 
 from nexus.domain.language.text import keys
 from nexus.infrastructure.hands import Control, Drawn, HandsError, Window
-from nexus.infrastructure.vision import Look
+from nexus.infrastructure.vision import Look, VisionError
 from nexus.security.places import Forbidden
-from nexus.tools.apps import installed
+from nexus.tools.apps import installed, program_named
 from nexus.tools.base import ROUND, Toolbox, ToolError
 from nexus.tools.desktop import do
 from nexus.tools.window import limits, view
@@ -90,6 +90,8 @@ class Work:
         nothing of itself never comes to rest: for a picture of it, one look is enough.
         """
         until = time.monotonic() + _COMES * box.hands.pace
+        if box.shell:
+            box.shell.point_soon()
         while True:
             try:
                 home = _find(name, box, until)
@@ -140,7 +142,10 @@ class Work:
         self.pictured()
         await asyncio.to_thread(self.glance, box)
         hidden = [one for one in self.seen if limits.of_field(one) and not one.beyond]
-        self.look = await box.vision.look(box.hands, (self.now or self.home).id, hidden)
+        try:
+            self.look = await box.vision.look(box.hands, (self.now or self.home).id, hidden)
+        except VisionError as error:
+            raise ToolError(str(error)) from error
         return self.look
 
     def _place(self, box: Toolbox) -> Window:
@@ -266,6 +271,12 @@ def at_work(box: Toolbox) -> Work:
     return task.work
 
 
+def at_work_in() -> str:
+    """The program whose window this task works in, by its file. Nothing, before it has looked at one."""
+    task = TASK.get()
+    return task.work.home.app.casefold() if task and task.work else ""
+
+
 def asked() -> str:
     """The request, as the model on this computer was given it. A strong model needs no reminder."""
     task = TASK.get()
@@ -280,8 +291,7 @@ def asked_about() -> str:
 
 def called(window: Window, box: Toolbox) -> str:
     """The name people know the program by, and not that of its file."""
-    file = f"{window.app.casefold()}.exe"
-    return next((app.name for app in box.applications if app.file == file), window.app[:1].upper() + window.app[1:])
+    return program_named(window.app, box)
 
 
 def _find(name: str, box: Toolbox, until: float) -> Window:

@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from nexus.application.bus import Bus
 from nexus.infrastructure import hardware
-from nexus.tools.base import ToolError
 
 if TYPE_CHECKING:
     from nexus.infrastructure.hands import Control, Drawn, Hands
@@ -27,6 +26,10 @@ if TYPE_CHECKING:
 _SIDE, _SQUARE, _SQUARES = 1568, 28, 1568
 # Letters stay sharp at this, and a window takes 40 to 90 kilobytes. It is sent again with every step.
 _FORMAT, _KIND, _QUALITY = "WEBP", "image/webp", 80
+
+
+class VisionError(Exception):
+    """Something cannot be looked at or read, in words for the user."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,13 +93,13 @@ class ScreenCamera:
             import mss
             import numpy as np
         except ImportError as error:
-            raise ToolError("Screen reading is not installed.") from error
+            raise VisionError("Screen reading is not installed.") from error
         try:
             with mss.mss() as screen:
                 shot = screen.grab(screen.monitors[1])
                 picture = np.asarray(shot, dtype=np.uint8)[:, :, :3]
         except Exception as error:
-            raise ToolError("The screen could not be captured on this computer.") from error
+            raise VisionError("The screen could not be captured on this computer.") from error
         return picture, first.title if first is not None else front_window()
 
 
@@ -106,13 +109,13 @@ def picture_of_the_screen(path: Path) -> None:
         import mss
         import mss.tools
     except ImportError as error:
-        raise ToolError("Pictures of the screen are not installed.") from error
+        raise VisionError("Pictures of the screen are not installed.") from error
     try:
         with mss.mss() as screen:
             shot = screen.grab(screen.monitors[0])
             mss.tools.to_png(shot.rgb, shot.size, output=str(path))
     except Exception as error:
-        raise ToolError("The screen could not be captured on this computer.") from error
+        raise VisionError("The screen could not be captured on this computer.") from error
 
 
 def front_window() -> str | None:
@@ -155,7 +158,7 @@ class RapidReader:
             try:
                 from rapidocr import RapidOCR
             except ImportError as error:
-                raise ToolError("Screen reading is not installed.") from error
+                raise VisionError("Screen reading is not installed.") from error
             # All cores for this would leave none for whatever is on the screen.
             threads = {"EngineConfig.onnxruntime.intra_op_num_threads": hardware.hands()}
             self._engine = RapidOCR(params={**self._ASKED, **threads})
@@ -186,7 +189,7 @@ class Vision:
     async def read(self) -> ScreenReading:
         """Capture once, read the text, drop the picture. The interface shows when this happens."""
         if not self._settings.current.vision:
-            raise ToolError("Screen reading is off. Turn it on in Settings.")
+            raise VisionError("Screen reading is off. Turn it on in Settings.")
         self._bus.publish("vision.capture", {"active": True})
         try:
             picture, window = await asyncio.to_thread(self._camera.capture)
@@ -199,7 +202,7 @@ class Vision:
     async def look(self, hands: "Hands", window: int, hidden: "Iterable[Control]" = ()) -> Look:
         """A picture of this window for a model that can see. What is `hidden` is black in it."""
         if not self._settings.current.vision:
-            raise ToolError("Screen reading is off. Turn it on in Settings.")
+            raise VisionError("Screen reading is off. Turn it on in Settings.")
         self._bus.publish("vision.capture", {"active": True})
         try:
             return await asyncio.to_thread(_look, hands, window, tuple(hidden))
@@ -213,7 +216,7 @@ class Vision:
             return ""
         try:
             words = self._reader.read(part.points, words=True)
-        except ToolError:
+        except VisionError:
             return ""
         return _label(words, at[0] - part.left, at[1] - part.top)
 
@@ -250,7 +253,7 @@ def _look(hands: "Hands", window: int, hidden: "tuple[Control, ...]") -> Look:
         hands.show(window, "focus")
         drawn = hands.picture(window)
     if drawn is None:
-        raise ToolError("This window gives no picture of itself.")
+        raise VisionError("This window gives no picture of itself.")
     for one in hidden:
         top, left = one.top - drawn.top, one.left - drawn.left
         drawn.points[max(0, top) : max(0, top + one.height), max(0, left) : max(0, left + one.width)] = 0
@@ -262,7 +265,7 @@ def for_a_model(drawn: "Drawn") -> Look:
     try:
         from PIL import Image
     except ImportError as error:
-        raise ToolError("Pictures of the screen are not installed.") from error
+        raise VisionError("Pictures of the screen are not installed.") from error
 
     points = drawn.points
     height, width = points.shape[:2]
