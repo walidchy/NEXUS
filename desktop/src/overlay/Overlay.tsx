@@ -59,8 +59,6 @@ export function Overlay() {
   const seen = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    document.documentElement.style.background = 'transparent'
-    document.body.style.background = 'transparent'
     void start()
     return stop
   }, [])
@@ -230,8 +228,6 @@ const ARRIVES = 0.22
 export function Ring() {
   const [aim, setAim] = useState<Aim | null>(null)
   useEffect(() => {
-    document.documentElement.style.background = 'transparent'
-    document.body.style.background = 'transparent'
     const stop = shell.onAim(setAim)
     return () => void stop.then((end) => end())
   }, [])

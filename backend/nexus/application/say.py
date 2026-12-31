@@ -4,10 +4,10 @@ Titles describe a step before it runs, so they are written as orders. Replies de
 verified, so they are written in the past or the present.
 """
 
-import sys
 from datetime import date, datetime
 
 from nexus.domain.clock import now
+from nexus.domain.language.known import HERE
 from nexus.domain.language.types import Language
 
 EN, FR, ARY = Language.ENGLISH, Language.FRENCH, Language.DARIJA
@@ -1234,7 +1234,7 @@ _ROLES = {
 }
 
 
-_ON_A_MAC = sys.platform == "darwin"
+_ON_A_MAC = HERE == "darwin"
 
 
 def say(key: str, language: Language, **values: object) -> str:

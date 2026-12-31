@@ -1,13 +1,12 @@
 """Orders for the application in front: click, type, press, scroll, switch window."""
 
 import re
-import sys
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from nexus.domain.language import arabic
-from nexus.domain.language.known import PROGRAMS
+from nexus.domain.language.known import HERE, PROGRAMS
 from nexus.domain.language.text import fold, words
 from nexus.domain.language.text import keys as keys_of
 from nexus.domain.language.verbs import bones
@@ -115,7 +114,7 @@ ENDS_SOMETHING = frozenset(
     {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+q", "shift+delete", "ctrl+shift+delete", "ctrl+f4"}
 )
 # With Command in the place of Ctrl a Mac does more with them: it throws a file away, or logs the user out.
-if sys.platform == "darwin":
+if HERE == "darwin":
     ENDS_SOMETHING |= {
         *("ctrl+backspace", "ctrl+alt+backspace", "ctrl+shift+backspace", "ctrl+alt+shift+backspace"),
         *("ctrl+shift+q", "ctrl+alt+shift+q", "ctrl+alt+q", "ctrl+alt+w", "ctrl+alt+esc", "ctrl+alt+shift+esc"),

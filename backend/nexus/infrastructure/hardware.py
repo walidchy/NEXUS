@@ -9,6 +9,7 @@ import ctypes
 import functools
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 from collections.abc import Callable
@@ -26,6 +27,18 @@ def system() -> str:
     if sys.platform == "darwin":
         return f"macOS {platform.mac_ver()[0]}"
     return f"{platform.system()} {platform.release()}"
+
+
+@functools.cache
+def name() -> str:
+    """What this computer is called. The owner of a Mac gave it a name, and the network has another one made of it."""
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            asked = ["/usr/sbin/scutil", "--get", "ComputerName"]
+            given = subprocess.run(asked, capture_output=True, text=True, timeout=3, check=True).stdout.strip()
+            if given:
+                return given
+    return socket.gethostname().removesuffix(".local")
 
 
 def _known_to_the_mac(name: str) -> bytes:
