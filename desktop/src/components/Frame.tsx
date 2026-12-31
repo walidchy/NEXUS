@@ -109,20 +109,20 @@ export function TitleBar() {
   const { mac, key, fullScreen } = useSystem()
   return (
     // On a Mac the three buttons of the system stand at the left, and the bar leaves them their room.
-    <header data-tauri-drag-region className={cx('group/top relative z-40 flex h-11 shrink-0 items-center justify-between pr-1.5', mac && inTauri ? 'pl-21' : 'pl-3')}>
-      <div className={quiet}>
+    <header data-tauri-drag-region className={cx('group/top relative z-40 flex h-11 shrink-0 items-center justify-between gap-4 pr-1.5', mac && inTauri ? 'pl-21' : 'pl-3')}>
+      <div className={cx(quiet, 'min-w-0')}>
         {link === 'live' && !firstRun && (
           <IconButton icon={bar ? PanelLeftClose : PanelLeftOpen} label={`${bar ? 'Close' : 'Open'} the side bar (${key('B')})`} aria-expanded={bar} onClick={() => showBar(!bar)} />
         )}
         {!bare && (
-          <div className="pointer-events-none ml-1 flex items-center gap-2.5">
-            <Glyph size={20} />
+          <div className="pointer-events-none ml-1 flex min-w-0 items-center gap-2.5">
+            <span className="shrink-0"><Glyph size={20} /></span>
             <span className="wide text-note font-semibold tracking-wide">NEXUS</span>
             {machine && <span className="ml-2 max-w-56 truncate text-meta text-faint max-sm:hidden">{machine.host}</span>}
           </div>
         )}
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
         {watching && <span className="mr-2 flex items-center gap-2 text-note text-amber"><span className="size-2 rounded-full bg-amber" aria-hidden />Looking at the screen</span>}
         {phones.length > 0 && (
           <button type="button" onClick={() => open('settings', 'phone')} className="mr-1 flex h-7 items-center gap-1.5 rounded-control px-2 text-note text-cyan hover:bg-raised" title="A paired phone sees what NEXUS is doing">

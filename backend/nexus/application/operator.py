@@ -1085,7 +1085,9 @@ class Operator:
             return self._answer(chat, say("chat.no_model", language), language)
         details: dict[str, Any] = {"unclear": [item.model_dump(mode="json") for item in unclear]}
         reply = join([self.explain(item, language) for item in unclear])
-        if nearest := self._nearest(text):
+        # A program that people know and that is not here was meant, and none that is called nearly like it.
+        meant = any(item.reason == "missing" for item in unclear)
+        if not meant and (nearest := self._nearest(text)):
             self._suggested = _Suggested(chat, nearest, time.monotonic() + _SUGGESTION_SECONDS)
             details["suggestion"] = nearest
             reply = say("chat.did_you_mean", language, order=nearest)

@@ -1,5 +1,15 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
+## New in 1.2
+
+- **NEXUS for a Mac.** `NEXUS.dmg` is the same assistant, for a chip by Apple and macOS 14 or newer. It hears its name and two claps, speaks, opens and closes programs, works in their windows, reads what is on the screen when you ask, and goes on in the bar at the top when its window is closed. Things have the names of a Mac there: the Finder, TextEdit, the trash, Option+Shift+Space.
+- **macOS stops it the first time.** No account at Apple stands behind NEXUS. Choose **Done**, and not “Move to Trash”. Then open **System Settings, Privacy & Security**, go down to its end, and press **Open Anyway**, there and in the question that follows.
+- **What macOS asks, and why.** Whether NEXUS may hear you, work in other programs, and see a window: each question comes with the first thing that needs it, and NEXUS says what for. After an update macOS takes it for another program. Then it asks these again, and once for the password of your Mac, before it hands out a key that you have saved.
+- **The first steps fit a small screen,** on Windows too. The button to go on was below the edge of the window.
+- **“Open VS Code”, where it is not installed,** says so. It no longer offers another program that is called nearly like it.
+
+**What nobody has tried.** The program was installed on Macs of GitHub, used through its windows, and talked to through a sound device that plays into its own microphone. Nobody has used it on a Mac of their own yet: with its microphone, with a headset, with a key for Claude, or after a real update.
+
 ## New in 1.1
 
 - **It asks less of your computer.** On one Windows machine, with the same talk, the window takes half of what it took in 1.0 while it is open and nothing happens, and a quarter less while NEXUS listens. Making the voice costs what it did. **Machine** shows what part of the processor NEXUS takes itself.

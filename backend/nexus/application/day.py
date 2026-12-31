@@ -22,6 +22,7 @@ from nexus.infrastructure import weather
 from nexus.infrastructure.calendars import CalendarError, Event, between, parsed
 from nexus.infrastructure.mailbox import Letter, Mailbox, MailboxError, Server, Wanted, server_of
 from nexus.infrastructure.web import Web, WebError
+from nexus.security.keychain import LOCKED
 from nexus.security.secrets import SecretStore
 from nexus.settings import SettingsStore
 
@@ -125,7 +126,10 @@ class Day:
 
     def _box(self) -> Mailbox:
         chosen = self._settings.current.day
-        password = self._secrets.get(_mail_key(chosen.mail, chosen.mail_server)) if chosen.mail else None
+        name = _mail_key(chosen.mail, chosen.mail_server) if chosen.mail else ""
+        password = self._secrets.get(name) if name else None
+        if name and not password and self._secrets.locked(name):
+            raise NotConnected(LOCKED.format(what="the key of your mailbox"), "fact.day.locked")
         if not password:
             message = "No mailbox is connected yet. It takes a minute, in Settings, under Your day."
             raise NotConnected(message, "fact.mail.connect")
@@ -281,6 +285,8 @@ class Day:
         if kept and time.monotonic() - kept[0] < _FEED_SECONDS:
             return kept[1]
         address = self._secrets.get(_calendar_key(id))
+        if address is None and self._secrets.locked(_calendar_key(id)):
+            raise NotConnected(LOCKED.format(what="the address of your calendar"), "fact.day.locked")
         if address is None:
             message = f"The address of the calendar “{name}” is gone. Connect it again in Settings."
             raise NotConnected(message, "fact.day.gone", name=name)

@@ -28,12 +28,13 @@ TOLD = (
     (
         "The first time, macOS stops it",
         "No account at Apple stands behind NEXUS. Choose *Done*, and not Move to Trash. Then open *System Settings*, "
-        "*Privacy & Security*, and press *Open Anyway*.",
+        "*Privacy & Security*, go down to its end, and press *Open Anyway*, there and in the question that follows.",
     ),
     (
         "La première fois, macOS l’arrête",
-        "Aucun compte chez Apple n’est derrière NEXUS. Choisissez *Terminé*, et pas Placer dans la corbeille. Puis "
-        "ouvrez *Réglages Système*, *Confidentialité et sécurité*, et cliquez sur *Ouvrir quand même*.",
+        "Aucun compte chez Apple n’est derrière NEXUS. Choisissez *Terminé*, et pas Placer dans la corbeille. Puis, "
+        "dans *Réglages Système*, *Confidentialité et sécurité*, tout en bas, cliquez sur *Ouvrir quand même*, là et "
+        "dans la question qui suit.",
     ),
 )
 
@@ -91,10 +92,10 @@ def marks() -> Image.Image:
     y = ICONS[0][1]
     line((276, y), (383, y), tone=ACCENT, width=1.5)
     line((375, y - 9), (384, y), (375, y + 9), tone=ACCENT, width=1.5)
-    line((40, 239), (WIDE - 40, 239), tone=LINE, width=1)
+    line((40, 234), (WIDE - 40, 234), tone=LINE, width=1)
     for left, (heading, text) in zip((40, 346), TOLD, strict=True):
-        pen.text((left * FINE, 270 * FINE), heading, INK, font(14, 640), anchor="ls")
-        written(pen, text, left, 293, 274)
+        pen.text((left * FINE, 264 * FINE), heading, INK, font(14, 640), anchor="ls")
+        written(pen, text, left, 286, 274)
     return picture
 
 

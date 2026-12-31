@@ -22,6 +22,7 @@ const CHOICES: { value: Provider; label: string }[] = [
 const THEN: Record<Why, string> = {
   credit: 'Add credit on its site, then press Try again.',
   key: 'Check that the whole key was copied, and paste it once more.',
+  locked: '',
   busy: 'It is asked again with your next request.',
   offline: 'It is asked again with your next request.',
   request: '',
@@ -166,8 +167,8 @@ export function WhoThinks() {
       </div>
       {rest && (
         <div className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-row border border-amber/35 bg-amber/8 px-3.5 py-3" role="status">
-          <p className="selectable min-w-0 flex-1 basis-80 text-body text-pretty break-words">{rest.problem} <span className="text-soft">{mind.spare ? `${mind.spare} answers in its place. It is asked again in ${minutes(rest.seconds)}.` : 'It is asked again with your next request.'}</span></p>
-          <Button small disabled={asking} onClick={() => void again()}>{asking ? 'Asking' : 'Try again'}</Button>
+          <p className="selectable min-w-0 flex-1 basis-80 text-body text-pretty break-words">{rest.problem}{(mind.spare || rest.why !== 'locked') && <span className="text-soft"> {mind.spare ? `${mind.spare} answers in its place. It is asked again in ${minutes(rest.seconds)}.` : 'It is asked again with your next request.'}</span>}</p>
+          <Button small disabled={asking} onClick={() => void again()}>{asking ? 'Asking' : rest.why === 'locked' ? 'Ask me again' : 'Try again'}</Button>
         </div>
       )}
       <p className={cx('flex items-start gap-2 border-t border-line pt-3.5 text-body text-pretty', stays ? 'text-soft' : 'text-amber')}>

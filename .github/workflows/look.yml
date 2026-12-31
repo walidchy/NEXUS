@@ -25,12 +25,6 @@ jobs:
           for app in "Google Chrome" "Microsoft Edge" Firefox; do sudo xattr -r -d com.apple.quarantine "/Applications/$app.app" || true; done
           defaults write com.apple.TextEdit ApplePersistenceIgnoreState -bool true
           defaults write -g NSQuitAlwaysKeepsWindows -bool false
-      - run: python look/page.py 2>&1 | tee "$RUNNER_TEMP/page.txt"
-        timeout-minutes: 5
-      - run: pytest tests/desktop -vv -k "message_is_written" --durations=5 --tb=short 2>&1 | tee "$RUNNER_TEMP/first.txt"
-        working-directory: backend
-        env:
-          NEXUS_DESKTOP_TESTS: '1'
       - run: pytest tests/desktop -v -x --maxfail=50 --tb=short --durations=12 -o faulthandler_timeout=120 2>&1 | tee "$RUNNER_TEMP/tests.txt"
         working-directory: backend
         env:
@@ -45,6 +39,4 @@ jobs:
             ${{ runner.temp }}/out/*.png
             ${{ runner.temp }}/end.png
             ${{ runner.temp }}/tests.txt
-            ${{ runner.temp }}/page.txt
-            ${{ runner.temp }}/first.txt
           retention-days: 3
