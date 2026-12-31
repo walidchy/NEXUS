@@ -8,7 +8,7 @@ export const shell = {
   async maximise(): Promise<void> {
     if (inTauri) await (await import('@tauri-apps/api/window')).getCurrentWindow().toggleMaximize()
   },
-  /** Over everything, the bar of Windows as well, or a window again. */
+  /** Over everything, the bars of the system as well, or a window again. */
   async fullScreen(full: boolean): Promise<void> {
     if (inTauri) await (await import('@tauri-apps/api/window')).getCurrentWindow().setFullscreen(full)
   },

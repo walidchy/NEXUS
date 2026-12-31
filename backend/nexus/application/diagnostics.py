@@ -85,7 +85,8 @@ def _own_names() -> list[tuple[re.Pattern[str], str]]:
     names: list[tuple[str, str]] = []
     with contextlib.suppress(KeyError, OSError):
         names.append((getpass.getuser(), "<user>"))
-    names.append((socket.gethostname(), "<computer>"))
+    known = socket.gethostname()  # and on a Mac as “….local” in its own network
+    names += [(name, "<computer>") for name in {hardware.name(), known, known.removesuffix(".local")}]
     for name, label in names:
         # A short or ordinary word as a name would blank out half of every sentence.
         if len(name) >= 4 and name.lower() not in {"root", "user", "admin", "home", "nexus", "localhost"}:
@@ -262,7 +263,7 @@ async def report(app: "Nexus") -> dict[str, Any]:
         },
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
         "version": __version__,
-        "system": f"{platform.system()} {platform.release()}",
+        "system": hardware.system(),
         "uptime_seconds": round(time.monotonic() - _STARTED),
         "parts": parts,
         "last": last,

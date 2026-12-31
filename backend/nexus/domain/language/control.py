@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from nexus.domain.language import arabic
-from nexus.domain.language.known import PROGRAMS
+from nexus.domain.language.known import HERE, PROGRAMS
 from nexus.domain.language.text import fold, words
 from nexus.domain.language.text import keys as keys_of
 from nexus.domain.language.verbs import bones
@@ -113,6 +113,12 @@ ANY_KEYS = re.compile(rf"(?:(?:ctrl|alt|shift)\+){{1,3}}(?:[a-z0-9]|{_NAMED_KEY}
 ENDS_SOMETHING = frozenset(
     {"alt+f4", "ctrl+w", "ctrl+shift+w", "ctrl+q", "shift+delete", "ctrl+shift+delete", "ctrl+f4"}
 )
+# With Command in the place of Ctrl a Mac does more with them: it throws a file away, or logs the user out.
+if HERE == "darwin":
+    ENDS_SOMETHING |= {
+        *("ctrl+backspace", "ctrl+alt+backspace", "ctrl+shift+backspace", "ctrl+alt+shift+backspace"),
+        *("ctrl+shift+q", "ctrl+alt+shift+q", "ctrl+alt+q", "ctrl+alt+w", "ctrl+alt+esc", "ctrl+alt+shift+esc"),
+    }
 
 # Orders that name no key, for the one that every browser and the file manager know.
 _PAGE = r"(?:(?: to)? (?:the |this )?(?:previous |last )?page| one page)"

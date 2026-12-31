@@ -5,6 +5,7 @@ import { Button, Card, cx, Switch } from '@/components/ui'
 import { api, call } from '@/lib/api'
 import { when } from '@/lib/format'
 import { allowed, MAY } from '@/lib/phone'
+import { useSystem } from '@/lib/system'
 import type { PhoneLink, PhoneMay, PhoneRow } from '@/lib/types'
 import { attempt, seePhone, useStore } from '@/state/store'
 
@@ -172,6 +173,7 @@ function Row({ row }: { row: PhoneRow }) {
 /** Phone Link: one door on the home network, off until it is turned on here. */
 export default function Phone() {
   const phone = useStore((state) => state.phone)
+  const { firewall } = useSystem()
   const [adding, setAdding] = useState<'trust' | 'pair' | null>(null)
   const [busy, setBusy] = useState(false)
   const [renewing, setRenewing] = useState(false)
@@ -214,7 +216,7 @@ export default function Phone() {
           onChange={(wanted) => void turn(wanted)}
         />
         <div className="border-t border-line pt-3.5 text-note" role="status" aria-live="polite" data-phone={phone.state}>
-          {!phone.enabled && <p className="text-soft">The first time, Windows asks whether NEXUS may be reached from your network. Say yes for private networks: without it a phone finds nothing.</p>}
+          {!phone.enabled && <p className="text-soft">{firewall}</p>}
           {on && <p className="flex flex-wrap items-center gap-x-2 text-soft"><span className="size-1.5 rounded-full bg-cyan" aria-hidden />Open at <span className="num text-ink">{phone.address}</span> on {phone.card}, and only on this network{phone.exact ? '' : ', which NEXUS knows by its addresses only'}. Anywhere else it stays closed.</p>}
           {phone.enabled && !on && (
             <div className="flex flex-wrap items-center gap-3">

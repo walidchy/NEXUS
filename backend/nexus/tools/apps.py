@@ -6,7 +6,7 @@ from pydantic import Field
 from rapidfuzz import fuzz, process
 
 from nexus.application.say import say
-from nexus.domain.language.known import OF_A_PROGRAM, program_of
+from nexus.domain.language.known import OF_A_PROGRAM, everyday, program_of
 from nexus.domain.language.names import Named, Names
 from nexus.domain.language.text import fold, keys
 from nexus.domain.language.types import Kind, Language
@@ -23,10 +23,10 @@ def installed(name: str, box: Toolbox) -> list[Application]:
     exact = [app for app in box.applications if app.id == name]
     if exact:
         return exact
+    known = everyday(box.applications)
     names = Names(
-        Named.of(Kind.APP, app.id, app.name, [known.name, *known.also] if known else [])
+        Named.of(Kind.APP, app.id, app.name, [one.name, *one.also] if (one := known.get(app.id)) else [])
         for app in box.applications
-        for known in [program_of(app.file, app.package, app.name)]
     )
     found = {match.named.id for match in names.matches(list(keys(name)))}
     return [app for app in box.applications if app.id in found]
@@ -34,9 +34,10 @@ def installed(name: str, box: Toolbox) -> list[Application]:
 
 def program_named(file: str, box: Toolbox) -> str:
     """What people call the program of this file: “msedge” is Microsoft Edge."""
-    whole = f"{file.casefold()}.exe"
-    known = program_of(whole, "", "")
-    there = next((app.name for app in box.applications if app.file == whole), known.name if known else "")
+    stem = file.casefold().removesuffix(".exe")
+    known = program_of(stem, "", "")
+    there = next((app.name for app in box.applications if app.file and app.file.removesuffix(".exe") == stem), "")
+    there = there or (known.name if known else "")
     return there or file[:1].upper() + file[1:]
 
 

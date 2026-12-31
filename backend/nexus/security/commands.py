@@ -58,7 +58,11 @@ _NEVER: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\bmkfs(\.\w+)?\b",
             r"\bdd\b[^;&|]*\bof=/dev/",
             r"\bcipher\s+/w",
-            r">\s*/dev/(sd|nvme|disk)",
+            r">\s*/dev/(sd|nvme|r?disk)",
+            r"\bdiskutil\s+(quiet\s+)?(\w+\s+)?(erase|zero|random|secureerase|reformat|partition|destroy|delete)\w*",
+            r"\b(newfs_\w+|gpt\s+(-\S+\s+)*(destroy|create|add|remove))\b",
+            r"\bnvram\s+(-[cd]\b|\S+=)",
+            r"\b(bless|asr)\s+-",
         ),
         "it rewrites a disk or the way the computer starts",
     ),
@@ -89,8 +93,15 @@ _NEVER: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\bip6?tables\s+(-F|--flush)\b",
             r"\bnft\s+flush\s+ruleset\b",
             r"\breg(\.exe)?\s+add\b[^;&|]*(windows defender|disableantispyware|disablerealtimemonitoring|enablelua)",
-            r"\bspctl\s+--master-disable\b",
-            r"\bcsrutil\s+disable\b",
+            r"\bspctl\s+--(master|global)-disable\b",
+            r"\bcsrutil\b[^;&|]*\bdisable\b",
+            r"\bfdesetup\s+disable\b",
+            r"\bsocketfilterfw\b[^;&|]*--set\w+\s+off\b",
+            r"\bcom\.apple\.alf\b[^;&|]*\bglobalstate\b",
+            r"\bpfctl\b[^;&|]*\s-\w*[dF]\b",
+            r"\bcom\.apple\.tcc\b",
+            r"\blog\s+erase\b",
+            r"\btmutil\s+(delete|disable)\w*",
         ),
         "it switches off a protection of the computer or erases its records",
     ),
@@ -100,7 +111,10 @@ _NEVER: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\blsass\b",
             r"\bntds\.dit\b",
             r"\breg(\.exe)?\s+(save|export)\s+hk(lm|ey_local_machine)\\(sam|security|system)\b",
-            r"\bsecurity\s+(find|dump)-\w*(password|keychain)",
+            r"\bsecurity\s+(find|dump)-[\w-]*(password|keychain)",
+            r"\bsecurity\s+(export|unlock-keychain|find-(identity|key|certificate)\b[^;&|]*\s-w)",
+            r"(~|\$\{?home\}?|/users/[^/\s]+|[\s\"'=])/library/(keychains|cookies|safari)\b",
+            r"\blibrary/application\\? support/(google|microsoft edge|firefox|mozilla|bravesoftware|arc|vivaldi|com\.operasoftware)",
             r"\b(get-storedcredential|credentialmanager|get-credential)\b",
             r"\bkeyring\s+(get|set|del)\b",
             r"\b(dpapi|protecteddata|cryptunprotectdata)\b",
@@ -141,7 +155,7 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
         "It hides what it does",
     ),
     (
-        _any(r"\bimport\s+(ctypes|winreg)\b", r"\bfrom\s+(ctypes|winreg)\s+import\b"),
+        _any(r"\bimport\s+(ctypes|winreg|objc)\b", r"\bfrom\s+(ctypes|winreg|objc)\s+import\b"),
         "It reaches into the system itself",
     ),
     (
@@ -163,6 +177,7 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\brmtree\s*\(",
             r"\.delete\(\s*\)",
             r"\[(system\.)?io\.(file|directory)\]::delete",
+            r"\bosascript\b(?s:.)*\bempty\s+(the\s+)?trash\b",
         ),
         "It deletes something for good",
     ),
@@ -171,8 +186,14 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\b(shutdown|restart-computer|stop-computer|reboot|poweroff|halt|logoff)\b",
             r"\bsystemctl\s+(reboot|poweroff|suspend|hibernate)\b",
             r"\brundll32\b[^;&|]*\b(setsuspendstate|lockworkstation)\b",
+            r"\bpmset\s+\w*sleepnow\b",
+            r"\bosascript\b(?s:.)*\b(shut\s+down|restart|log\s+out|sleep)\b",
         ),
         "It switches the computer off or ends your session",
+    ),
+    (
+        _any(r"\bosascript\b(?s:.)*\b(keystroke|key\s+code|click)\b"),
+        "It presses keys in another program, wherever they go",
     ),
     (
         _any(r"\b(taskkill|stop-process|spps|kill|killall|pkill|tskill)\b"),
@@ -205,7 +226,17 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\bschtasks\b[^;&|]*\s/(create|delete|change)\b",
             r"\b(register|unregister|set)-scheduledtask\b",
             r"\bcrontab\b",
-            r"\blaunchctl\s+(load|bootstrap|enable)\b",
+            r"\blaunchctl\s+(load|unload|bootstrap|bootout|enable|disable|remove|submit)\b",
+            r"\bdefaults\s+(-\w+\s+)*(write|delete|import|rename)\b",
+            r"\b(networksetup|systemsetup|scutil)\s+-*(set|create|remove|switch|order)\w*",
+            r"\bpmset\s+-[abcu]\b",
+            r"\bdscl\b[^;&|]*\s-?(create|append|delete|merge|change|passwd)\b",
+            r"\b(dseditgroup|sysadminctl|tccutil|csrutil|spctl|chflags|kextload|systemextensionsctl)\b",
+            r"\bprofiles\s+(install|remove|renew|-[IRP])\b",
+            r"\bsoftwareupdate\b[^;&|]*\s(-i|-r|--install|--schedule)\b",
+            r"\bwith\s+administrator\s+privileges\b",
+            # The mark by which macOS knows a file from the internet, and looks at it before it is opened.
+            r"\bxattr\s+(-\w*[cd]\w*\b)[^;&|]*",
             r"\bsystemctl\s+(enable|disable|mask|stop|start|restart)\b",
             r"\b(sudo|runas|doas|pkexec)\b",
             r"-verb\s+runas\b",
@@ -229,6 +260,7 @@ _ASKED: tuple[tuple[re.Pattern[str], str], ...] = (
             r"\b(vercel|netlify|firebase|fly|wrangler)\b[^;&|]*\b(deploy|publish|--prod)\b",
             r"\b(scp|sftp|ssh|ftp|rsync|rclone)\b",
             r"\bsmtplib\b",
+            r"\bosascript\b(?s:.)*\bsend\b",
             r"\brequests\.(post|put|patch|delete)\b",
         ),
         "It sends something out of this computer",
@@ -332,6 +364,15 @@ _LOOKS = frozenset(
         "echo",
         "write-output",
         "write-host",
+        "sw_vers",
+        "system_profiler",
+        "vm_stat",
+        "ioreg",
+        "mdfind",
+        "mdls",
+        "lsof",
+        "netstat",
+        "arch",
     ]
 )
 # Programs whose first word says nothing: what they do is in the second.
@@ -369,6 +410,21 @@ _LOOKING: dict[str, frozenset[str]] = {
     "java": frozenset(["-version", "--version"]),
     "dotnet": frozenset(["--version", "--info", "--list-sdks"]),
     "code": frozenset(["--version", "-v"]),
+    "brew": frozenset(
+        ["list", "ls", "info", "search", "outdated", "leaves", "deps", "config", "--version", "--prefix"]
+    ),
+    "defaults": frozenset(["read", "read-type", "domains", "find"]),
+    "diskutil": frozenset(["list", "info", "listFilesystems"]),
+    "launchctl": frozenset(["list", "print"]),
+    "networksetup": frozenset(
+        ["-listallhardwareports", "-listallnetworkservices", "-getinfo", "-getairportnetwork", "-getairportpower"]
+    ),
+    "plutil": frozenset(["-p", "-lint"]),
+    "pmset": frozenset(["-g"]),
+    "scutil": frozenset(["--dns", "--nwi", "--proxy", "--get"]),
+    "softwareupdate": frozenset(["-l", "--list"]),
+    "tmutil": frozenset(["status", "listbackups", "latestbackup", "destinationinfo"]),
+    "xcode-select": frozenset(["-p", "--print-path", "--version"]),
 }
 # A branch or a tag is made, moved or removed by the same word that lists them.
 _GIT_WRITES = re.compile(
@@ -430,7 +486,8 @@ def rate(command: str) -> Rating:
 
 # Files whose text runs. What a task writes into one of these is read like a line before it runs.
 _SCRIPTS = frozenset(
-    {".py", ".pyw", ".sh", ".bash", ".zsh", ".bat", ".cmd", ".ps1", ".js", ".mjs", ".cjs", ".vbs", ".rb", ".pl"}
+    {".py", ".pyw", ".sh", ".bash", ".zsh", ".command", ".bat", ".cmd", ".ps1", ".js", ".mjs", ".cjs", ".vbs", ".rb"}
+    | {".pl", ".applescript"}
 )
 
 

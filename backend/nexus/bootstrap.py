@@ -54,7 +54,7 @@ from nexus.phone.sight import Sight
 from nexus.phone.speech import Speech
 from nexus.providers import LanguageModel, Mind
 from nexus.security import AuditTrail, Policy
-from nexus.security.secrets import SecretStore
+from nexus.security.secrets import SecretStore, secret_store
 from nexus.settings import Paths, SettingsStore
 from nexus.tools import Registry, Toolbox, build_registry
 from nexus.voice.assistant import Assistant
@@ -163,6 +163,8 @@ class Nexus:
             task = asyncio.create_task(work, name=name)
             task.add_done_callback(_report)
             self._background.append(task)
+        loop = asyncio.get_running_loop()
+        self.secrets.answered = lambda: loop.call_soon_threadsafe(self._opened)
         self.keep(self._look_around(), "what is on this computer")
         self.configure_shell()
 
@@ -176,6 +178,15 @@ class Nexus:
     def _forget(self, task: asyncio.Task[Any]) -> None:
         if task in self._background:
             self._background.remove(task)
+
+    def _opened(self) -> None:
+        """The system has said whether NEXUS gets its keys. The chosen service may have waited for one."""
+
+        async def look_again() -> None:
+            await self.mind.reconfigure()
+            self.bus.publish("mind.changed", {})
+
+        self.keep(look_again(), "the keys")
 
     def configure_shell(self) -> None:
         chosen = self.settings.current
@@ -240,7 +251,7 @@ def build(
     database = Database(None if in_memory else paths.database)
     bus = Bus()
     settings = SettingsStore(SettingsTable(database))
-    secrets = SecretStore()
+    secrets = secret_store()
     audit, registry = AuditTrail(database), build_registry()
     policy = Policy(database, lambda: settings.current.trust)
     tools, projects, conversations = Tools(database), Projects(database), Conversations(database)

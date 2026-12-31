@@ -43,6 +43,14 @@ documents = ["pypdf>=5"]
 # Pillow comes with what reads the screen, and writes the picture of a window for a model that sees.
 vision = ["mss>=9", "onnxruntime>=1.20", "pillow>=11", "rapidocr>=3.10"]
 windows = ["comtypes>=1.4; sys_platform == 'win32'"]
+# How a Mac is asked for its windows, its buttons and its switches.
+mac = [
+    "pyobjc-framework-applicationservices>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-avfoundation>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-cocoa>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-quartz>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-security>=11; sys_platform == 'darwin'",
+]
 dev = [
     "hypothesis>=6.112",
     "mypy>=1.13",
@@ -100,5 +108,8 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["sherpa_onnx.*", "pypdf.*", "send2trash.*", "mss.*", "rapidocr.*", "comtypes.*", "onnxruntime.*", "sounddevice.*"]
+module = [
+    "AppKit", "ApplicationServices", "AVFoundation", "Foundation", "Quartz", "Security", "objc",
+    "comtypes.*", "mss.*", "onnxruntime.*", "pypdf.*", "rapidocr.*", "send2trash.*", "sherpa_onnx.*", "sounddevice.*",
+]
 ignore_missing_imports = true

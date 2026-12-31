@@ -6,7 +6,7 @@ What a model is asked, and what it is never allowed to do by itself, is in `appl
 import asyncio
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,12 +14,13 @@ import psutil
 
 from nexus.domain.services import SERVICES, address_of, key_name, service_at, whose
 from nexus.infrastructure.downloads import PACKS, PARTS, Downloads, Pack
-from nexus.providers.base import LanguageModel, ModelError, Offer, Turn, Why
+from nexus.providers.base import Call, LanguageModel, ModelError, Offer, Turn, Why
 from nexus.providers.choice import USUAL, context_for, idle_for, sensible, suited
 from nexus.providers.claude import Claude
 from nexus.providers.local import LocalModel
 from nexus.providers.ollama import Ollama
 from nexus.providers.openai import OpenAICompatible
+from nexus.security.keychain import LOCKED
 from nexus.security.secrets import SecretStore
 from nexus.settings import ModelChoice, SettingsStore
 
@@ -52,6 +53,27 @@ class Rest:
     until: float
     # Whether the user has been told. That happens once for each reason, and not before every answer.
     told: bool = False
+
+
+class Shut(LanguageModel):
+    """In the place of a service whose key the system has not handed out yet. It says so to every request."""
+
+    private, needs_help = False, False
+
+    def __init__(self, called: str) -> None:
+        self.label = self.called = called
+
+    def problem(self) -> ModelError:
+        return ModelError(LOCKED.format(what=f"the key of {self.called}"), "locked")
+
+    async def ready(self) -> bool:
+        return False
+
+    async def converse(
+        self, turns: list[Turn], tools: list[Offer], limit: int = 800, *, spoken: bool = False, last: bool = False
+    ) -> AsyncIterator[str | Call]:
+        raise self.problem()
+        yield ""
 
 
 class Mind:
@@ -105,17 +127,27 @@ class Mind:
         if self._fixed:
             return
         chosen = self._settings.current.model
-        signature = (chosen.provider, chosen.url, chosen.name, chosen.embedder, self._key(chosen))
+        key, locked = self._key(chosen), self._locked(chosen)
+        signature = (chosen.provider, chosen.url, chosen.name, chosen.embedder, key, locked)
         if signature != self._chosen:
             self._chosen, self._rest = signature, None
             self.model = self._made(chosen)
+            if isinstance(self.model, Shut):
+                self.gave_up(self.model.problem())
 
     def _key(self, chosen: ModelChoice) -> str | None:
         online = chosen.provider in {*SERVICES, "service"}
         return self._secrets.get(key_name(chosen.provider, chosen.url)) if online else None
 
+    def _locked(self, chosen: ModelChoice) -> bool:
+        online = chosen.provider in {*SERVICES, "service"}
+        return online and self._secrets.locked(key_name(chosen.provider, chosen.url))
+
     def _made(self, chosen: ModelChoice) -> LanguageModel | None:
         key = self._key(chosen)
+        if self._locked(chosen):
+            known = SERVICES.get(chosen.provider)
+            return Shut(known.called if known else chosen.name)
         match chosen.provider:
             case "local":
                 return self._built_in(PACKS.get(chosen.name) or PACKS[suited(_memory()).pack])
@@ -213,7 +245,9 @@ class Mind:
         return None
 
     async def again(self) -> dict[str, Any]:
-        """“Try again”: somebody has bought credit, or the line is back."""
+        """“Try again”: somebody has bought credit, the line is back, or the system may ask for the key once more."""
+        if isinstance(self.model, Shut):
+            self._secrets.ask()
         return self._told(await self.ask_a_word())
 
     def _told(self, problem: ModelError | None) -> dict[str, Any]:
@@ -288,7 +322,7 @@ class Mind:
             return
         same = self._rest is not None and self._rest.told and self._rest.why == error.why
         told = same or self._clock() - self._told_at.get(error.why, float("-inf")) < _TOLD_FOR
-        wait = _LONG if error.why in {"credit", "key"} else _SHORT
+        wait = _LONG if error.why in {"credit", "key", "locked"} else _SHORT
         self._rest = Rest(error.why, str(error), self._clock() + wait, told)
         log.info("The chosen model rests for %.0f seconds: %s", wait, error.why)
         self._lost = self._lost + 1 if error.why == "offline" else 0
@@ -379,7 +413,7 @@ class Mind:
             "awake": model.awake if isinstance(model, LocalModel) else None,
             # Which services have a key. The keys themselves are never told.
             "keys": [name for name, service in SERVICES.items() if self._secrets.has(service.key)],
-            "key_saved": self._key(chosen) is not None,
+            "key_saved": self._key(chosen) is not None or self._locked(chosen),
             # The chosen service could not answer: why, for how long it is left alone, and who answers meanwhile.
             "resting": rest
             and {"why": rest.why, "problem": rest.problem, "seconds": round(rest.until - self._clock())},

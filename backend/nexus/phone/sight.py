@@ -5,7 +5,6 @@ elsewhere in NEXUS does not reach a phone until somebody writes it here. A phone
 One that may give orders reads whole answers, and sees what a step touches: nobody can say yes to what they do not see.
 """
 
-import socket
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +17,7 @@ from nexus.application.say import say
 from nexus.domain.language import Language
 from nexus.domain.language.text import unmarked
 from nexus.domain.plan import Plan
+from nexus.infrastructure import hardware
 from nexus.infrastructure.database.repositories import Conversations
 from nexus.phone.parcels import Offer
 from nexus.security.redaction import redact
@@ -134,7 +134,7 @@ class Sight:
         latest = self._conversations.last()
         chat = (self._thread(phone) if phone else None) or (latest[0] if latest else None)
         picture: dict[str, Any] = {
-            "computer": socket.gethostname(),
+            "computer": hardware.name(),
             "orders": orders,
             "voice": view.mode.value,
             "phase": self._operator.lifecycle.phase.value,

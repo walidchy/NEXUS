@@ -26,7 +26,7 @@ from nexus.voice.engine import RATE, VoiceError, after_wake_word, is_call
 from nexus.voice.hearing import Parakeet
 
 ENGINE = """#!{python}
-import http.server, json, os, sys
+import http.server, json, os, socketserver, sys
 port = int(sys.argv[sys.argv.index("--port") + 1])
 log = open({log!r}, "a", buffering=1)
 print(json.dumps({{"argv": sys.argv[1:], "pid": os.getpid()}}), file=log)
@@ -47,7 +47,11 @@ class Engine(http.server.BaseHTTPRequestHandler):
             return self.answer(500)
         self.answer(200, json.dumps({{"choices": [{{"message": {{"content": text}}}}]}}).encode())
 
-http.server.ThreadingHTTPServer(("127.0.0.1", port), Engine).serve_forever()
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):  # without the name of the computer, for which a Mac asks the network for half a minute
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+Server(("127.0.0.1", port), Engine).serve_forever()
 """
 
 

@@ -1,9 +1,10 @@
 import { Download, Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Allowed } from '@/components/Allowed'
 import { Automations } from '@/components/Automations'
 import { Memories } from '@/components/Memories'
 import { PackRow, usePacks } from '@/components/Packs'
-import { ALWAYS, chosen, Trust } from '@/components/Trust'
+import { Always, chosen, Trust } from '@/components/Trust'
 import { Button, Card, Choices, cx, FIELD, Loading, Row, Screen, Switch } from '@/components/ui'
 import { MyVoice, PHRASES, Wave } from '@/components/Voice'
 import { WhoThinks } from '@/components/WhoThinks'
@@ -12,6 +13,7 @@ import { api } from '@/lib/api'
 import { bytes, percent, place, when } from '@/lib/format'
 import { levels } from '@/lib/levels'
 import { shell, type Taken } from '@/lib/shell'
+import { useSystem } from '@/lib/system'
 import type { Backup, Hears, Missed, Person, WakePhrase } from '@/lib/types'
 import { useLoad } from '@/lib/use'
 import { speak } from '@/lib/voice'
@@ -168,19 +170,21 @@ function Kept() {
 /** Everything most people set once: who they are, how much NEXUS asks, who thinks, the voice, what it remembers and what it does by itself. */
 function Essentials() {
   const settings = useStore((state) => state.settings)!
+  const { mac, start } = useSystem()
   const [name, setName] = useState(settings.interface.name)
   return (
     <div className="grid gap-4">
       <Card>
         <div className="divide-y divide-line">
           <Row label="Your name" detail="NEXUS uses it to greet you."><input value={name} onChange={(event) => setName(event.target.value)} onBlur={() => name !== settings.interface.name && void change({ interface: { name } })} aria-label="Your name" maxLength={40} className={cx(FIELD, 'w-64')} /></Row>
-          <Switch on={settings.start_with_system} label="Start with Windows" detail="NEXUS starts in the tray, without a window, and waits to be called." onChange={(on) => void change({ start_with_system: on })} />
+          <Switch on={settings.start_with_system} {...start} onChange={(on) => void change({ start_with_system: on })} />
         </div>
       </Card>
       <Card title="How much it asks">
         <Trust level={settings.trust} onChange={(level) => void change(chosen(level))} />
-        <p className="mt-4 max-w-read text-note text-pretty text-soft">{ALWAYS}</p>
+        <Always className="mt-4 max-w-read" />
       </Card>
+      {mac && <Card title="What macOS lets it do"><Allowed /></Card>}
       <WhoThinks />
       <Hearing />
       <YourDay />
@@ -196,6 +200,7 @@ const SAID = ['Stop talking', 'Cancel that', 'Stop everything you started', 'Kee
 
 function Keys() {
   const settings = useStore((state) => state.settings)!
+  const { key, fullScreen, shortcut: example } = useSystem()
   const [shortcut, setShortcut] = useState(settings.shortcut)
   const [stop, setStop] = useState(settings.stop_shortcut)
   const taken = useTaken()
@@ -203,9 +208,9 @@ function Keys() {
     <Card title="Language and keys">
       <div className="divide-y divide-line">
         <Row label="Answers in" detail="Automatic follows the language you used."><Choices label="Answers in" value={settings.interface.reply_in} onChange={(reply_in) => void change({ interface: { reply_in } })} options={[{ value: 'auto', label: 'Automatic' }, { value: 'en', label: 'English' }, { value: 'fr', label: 'Français' }, { value: 'ary', label: 'Darija' }]} /></Row>
-        <Row label="Call NEXUS over any application" detail={taken?.call ? <span className="text-amber">{TAKEN}</span> : 'A key with Ctrl, Alt or Shift, such as Ctrl+Alt+Space.'}><input value={shortcut} onChange={(event) => setShortcut(event.target.value)} onBlur={() => shortcut.trim() && shortcut !== settings.shortcut && void change({ shortcut: shortcut.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut" maxLength={40} spellCheck={false} className={cx(FIELD, 'num w-64')} /></Row>
-        <Row label="Stop everything, from any application" detail={taken?.stop ? <span className="text-amber">{TAKEN}</span> : 'Every plan ends, what NEXUS started is stopped, and it stops talking. It works with the window closed.'}><input value={stop} onChange={(event) => setStop(event.target.value)} onBlur={() => stop.trim() && stop !== settings.stop_shortcut && void change({ stop_shortcut: stop.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut to stop everything" maxLength={40} spellCheck={false} className={cx(FIELD, 'num w-64')} /></Row>
-        <Row label="In the window"><p className="text-note text-soft"><kbd className="num text-ink">Ctrl K</kbd> order, <kbd className="num text-ink">Ctrl B</kbd> side bar, <kbd className="num text-ink">F11</kbd> only the core, on the whole screen, <kbd className="num text-ink">Esc Esc</kbd> stop everything</p></Row>
+        <Row label="Call NEXUS over any application" detail={taken?.call ? <span className="text-amber">{TAKEN}</span> : example}><input value={shortcut} onChange={(event) => setShortcut(event.target.value)} onBlur={() => shortcut.trim() && shortcut !== settings.shortcut && void change({ shortcut: shortcut.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut" maxLength={40} spellCheck={false} className={cx(FIELD, 'num w-72')} /></Row>
+        <Row label="Stop everything, from any application" detail={taken?.stop ? <span className="text-amber">{TAKEN}</span> : 'Every plan ends, what NEXUS started is stopped, and it stops talking. It works with the window closed.'}><input value={stop} onChange={(event) => setStop(event.target.value)} onBlur={() => stop.trim() && stop !== settings.stop_shortcut && void change({ stop_shortcut: stop.trim() }).then((saved) => saved && toast('Saved.'))} onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()} aria-label="Shortcut to stop everything" maxLength={40} spellCheck={false} className={cx(FIELD, 'num w-72')} /></Row>
+        <Row label="In the window"><p className="text-note text-soft"><kbd className="num text-ink">{key('K')}</kbd> order, <kbd className="num text-ink">{key('B')}</kbd> side bar, <kbd className="num text-ink">{fullScreen}</kbd> only the core, on the whole screen, <kbd className="num text-ink">Esc Esc</kbd> stop everything</p></Row>
       </div>
     </Card>
   )
@@ -336,8 +341,7 @@ function Stored() {
 /** What few people change, and what is set once for a reason. Nothing here is needed to use NEXUS. */
 function Advanced() {
   const settings = useStore((state) => state.settings)!
-  const machine = useStore((state) => state.machine)
-  const windows = machine?.system.startsWith('Windows') ?? false
+  const { name, hands } = useSystem()
   return (
     <div className="grid gap-4">
       <Keys />
@@ -345,7 +349,7 @@ function Advanced() {
       <Models />
       <Card title="What it may use">
         <div className="divide-y divide-line">
-          <Switch on={settings.desktop_control} disabled={!windows} label="Use other applications for me" detail={windows ? 'NEXUS presses buttons and types by name, through the accessibility layer of Windows, and with full access also by sight. A pointer of its own goes to what it is about to use. Move the mouse or press Escape twice to stop it.' : 'This works on Windows only.'} onChange={(on) => void change({ desktop_control: on })} />
+          <Switch on={settings.desktop_control} disabled={!hands} label="Use other applications for me" detail={hands ? `NEXUS presses buttons and types by name, through the accessibility layer of ${name}, and with full access also by sight. A pointer of its own goes to what it is about to use. Move the mouse or press Escape twice to stop it.` : 'This works on Windows and on a Mac.'} onChange={(on) => void change({ desktop_control: on })} />
           <Switch on={settings.vision} label="Read the screen when I ask" detail="A picture is taken when you say so, read on this computer and thrown away. With full access, a model that can see is shown the window it works in, and with a service that picture leaves this computer. A mark is shown while it looks." onChange={(on) => void change({ vision: on })} />
           <Switch on={settings.alerts.enabled} label="Tell me when something is wrong" detail="A processor or a memory that stays full for a minute, a disk that is nearly full, a battery that runs low. A short peak stays quiet." onChange={(enabled) => void change({ alerts: { enabled } })} />
         </div>
