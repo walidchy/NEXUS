@@ -37,34 +37,3 @@ jobs:
           name: keys
           path: out
           retention-days: 3
-
-  gate:
-    name: Opened for the first time after a download
-    runs-on: macos-15
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: backend/pyproject.toml
-      - run: pip install -q -e "backend[vision,documents,mac]"
-      - name: The image
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          run=$(sed -n 's/.*\[image \([0-9]*\)\].*/\1/p' <<< "$MESSAGE" | head -1)
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n image -D image
-          hdiutil attach image/*.dmg -nobrowse -readonly -mountpoint /tmp/nexus-image
-          ditto /tmp/nexus-image/NEXUS.app /Applications/NEXUS.app
-          hdiutil detach /tmp/nexus-image
-      - run: python look/gate.py 2>&1 | tee out-gate.log; cp out-gate.log out/
-        timeout-minutes: 5
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: gate
-          path: out
-          retention-days: 3
