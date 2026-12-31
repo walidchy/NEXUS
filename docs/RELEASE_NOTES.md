@@ -1,18 +1,21 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
-## New in 1.0
+## New in 1.1
 
-- **Full access is your whole computer.** With it NEXUS works in every window the way you would: a chat such as WhatsApp, TikTok or Gmail in the browser, a terminal, VS Code, the Explorer, the settings of Windows. It asks once before what cannot be taken back: sending a message, paying, signing in, a line in a terminal, a change of what protects the computer. Passwords and card numbers stay yours to type, and a program that keeps passwords stays closed. Choose it under **Settings, How much it asks**.
-- **“What is on my screen?” reads the window behind NEXUS.** It read its own window, and said that NEXUS was in front.
-- **George begins sooner.** The English voice says the beginning of a sentence while the rest of it is still being made. On a slow computer it waits a little longer before it begins, so that no piece comes late.
-- **It stopped itself in the middle of a word.** In the first second of an answer it took its own voice for yours: on the test machine in 9 answers of 30, and in none of 26 now. And “Nothing was running.” no longer sends it to rest, although “nothing” is also a word for that.
-- **“Give me my briefing” begins after a second.** A connection to the weather that did not come about made it wait nine. It is tried again after three, and a forecast that was asked for a moment ago is not fetched twice.
-- **“Louder”, “a bit quieter”, “play the next one”** are done at once, without a model.
-- **A plain question gets a plain answer.** The time, the weather or the memory are answered in one line, without a card of steps, and the core stays where it is. In the conversation your words are not repeated above each plan. The menu of Settings stays in place while the page moves.
-- **“In Notepad, write a shopping list”** is given to the model instead of being typed word for word, and a small model that says it added something to a list it only read is sent back to do it.
-- **“Close YouTube” with its last tab** no longer ends in “Something unexpected went wrong”.
+- **It asks less of your computer.** On one Windows machine, with the same talk, the window takes half of what it took in 1.0 while it is open and nothing happens, and a quarter less while NEXUS listens. Making the voice costs what it did. **Machine** shows what part of the processor NEXUS takes itself.
+- **“Go to sleep”, and it goes.** The small window stayed on the screen when your mouse lay near it, and swallowed your clicks in a large empty part around it. Now it leaves, and every click beside it is for the program below.
+- **“Okay, go to sleep.” “You can go to sleep now.”** It obeys now, however you put it, softly or with an accent. With synthetic voices in three accents, 1.0 passed over one such sentence in three, and it is one in twenty now.
+- **It does what you said.** “Close Chrome”, heard as “close crow”, and “open ChatGPT”, heard as “open chat DP”, are put right with the names of the programs, sites and projects of your computer. And “close it” with a French accent is no longer “closing”.
+- **It no longer falls silent for nobody.** On a busy computer the sound stumbles now and then. After that NEXUS took its own voice for somebody else's, stopped in the middle of a sentence, and once took a sound of its own for a “yes”. Now it knows its voice again at once.
+- **Speak over it, or right after it.** An order over its voice is carried out also after it stopped for nothing once, and what you begin before its last word is heard from your first one. And where the hearing writes nothing any more after a pause, the rest of your sentence is read once more.
+- **With full access and Claude it sees.** A game, a drawing or a page that paints itself says nothing of itself to other programs. NEXUS now shows such a window to Claude as a picture, clicks, drags, scrolls and types there, and a pointer of its own shows you where it is about to press. It needs **Read the screen when I ask** under **Settings, Advanced**, which choosing full access turns on. A picture goes to Claude only with a step that needs it.
+- **It works in windows without a question for each step.** With full access it fills in a form in one go. It still asks before it sends, pays, signs in or deletes, and before it puts your own data into another window than the one it came from. What stands on the button decides that, and not what the model calls it. After your “yes” it no longer says that this needs a click on the screen, while it does it.
+- **It keeps the thread.** A call goes on in the talk you used last, spoken or typed, and “it” is the file or folder that was just made. “Go back to the first one”, “log in” and “fill in the form” need no name while it listens on.
+- **“Why are you so slow?”** It tells whether it is your connection, the service, your computer or NEXUS itself. **Settings, Diagnostics** shows the four parts of a wait.
+- **“Open my downloads” comes in front.** The folder opened behind your other windows, and nothing was to be seen of it.
+- **A new first screen.** The day is a circle around the core, noon on top, with what is due on it, and one large line says what is going on. The core is the same.
 
-**What nobody has tried.** The installed program was talked to on a Windows machine of GitHub, through a sound card that plays into its own microphone. Nobody has listened to the voice in pieces, no real key of Claude was used, and no chat was worked in by a real model: what Claude makes of a window of TikTok or WhatsApp has to be seen on a real computer.
+**What nobody has tried.** The installed program was talked to and filmed on Windows machines of GitHub, through a sound card that plays into its own microphone, and a program with real eyes for colours played Claude there. No real key of Claude was used, nobody has listened to the voice, and what it costs on a laptop has to be seen on one.
 
 ## New in 0.9.1
 
@@ -90,6 +93,7 @@
 
 ## Before that
 
+- **1.0: the first full version.** Full access is the whole computer: chats, terminals and editors too, with one question before what cannot be taken back. “What is on my screen?” reads the window behind NEXUS, George begins sooner, and it no longer stops for its own voice.
 - **0.8: it listens the way a person does.** It waits until you have finished, needs its name once, and hears short words. It does the whole of what you say with one yes, speaks with George, a British voice, and takes orders from the phone.
 - **0.7: who thinks is yours to choose.** Claude, OpenAI, Gemini or another service with one key, and the model on your computer when it cannot answer. Spoken Darija, “Fi9 Jarvis”, a call that is looked at twice, the switches of the computer, automations made by saying them, and a window with five places where there were ten.
 - **0.6: three questions, one screen.** A first run of three questions, the settings on one screen, a memory that holds only what you ask for, and conversations that end after 30 days.

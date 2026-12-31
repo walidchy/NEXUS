@@ -662,31 +662,57 @@ over. What that showed was mended, and it was run again.
 | “In Notepad, write a list” was typed as it stood, and a small model said “I have added milk to your list” after only reading it | A place followed by something to write is for a model. A claim that a list was changed, where nothing was changed and that was asked for, is not believed, and the model is sent back | `test_control.py`, `test_agent.py` |
 | A card of steps for “what time is it”, and the request written twice | A look that is over is one line in the conversation, and on the first screen its answer stands over the line to write on while the core stays where it is. The words of a request are not repeated above its plan. The menu of Settings stays in place while the long page moves | `conversation.test.tsx` |
 
+### It does what was said, and asks less of the computer (1.1.0)
+
+A day of use with 1.0 brought back the first four rows. The rest was found by talking with the installed program on Windows
+machines of GitHub, through a sound card that plays into its own microphone, while the screen was filmed.
+
+| Found | What was behind it, and what was done | Proof |
+| :-- | :-- | :-- |
+| The processor seems to be taken whole while it works | One Windows machine of GitHub without a graphics card had the same talk with 1.0.0 as people got it, and then with this version, installed over it. In percent of one of its four cores, before and now: with the window open and nothing to do 14 to 15 and 8, listening 15 to 23 and 12 to 15, at rest with the window closed 6 and 5 to 6, speaking 95 to 126 and 105 to 111. So the window costs half of what it did, because the core is drawn with a twelfth of the memory traffic, and less often where a graphics card has to work for it. Making the voice costs what it did, and so does the memory: 650 MB with the window open, 1.4 to 1.5 GB in a talk. **Machine** shows what part of the processor NEXUS takes. **On a laptop nobody has measured it** | `cost.test.ts`, `test_day.py`, the comparison of 31 December |
+| “Go to sleep” is not heard sometimes | “Okay, go to sleep” and “You can go to sleep now” meant nothing to it, however well they were heard. Of 210 such sentences by ten voices with an English, a French and an Arabic accent, in a simulated room with noise, 1.0 passed over 73, and now it is 11. Of 270 other sentences one is taken for good night: “Go to slide three” | `test_voice_commands.py`, `test_assistant.py`; the count is made with the real hearing and synthetic voices |
+| It does something else than what was said | “Close Chrome” was heard as “close crow”, and “open ChatGPT” as “open chat DP”. A short sentence that means nothing is read a second time, with the names of this computer in mind, and what is left is compared with those names by its sound. Orders with such a name that come out right: with an Arabic accent 153 of 200 before and 176 now, with an English one 146 and 161, with a French one 32 and 46 of 100. None of 400 other sentences became an order | `test_hearing.py`, `test_heard.py` |
+| Is it the Wi-Fi or the computer? | Nobody could tell. NEXUS now can: “Why are you so slow?” names the connection, the service, the computer or NEXUS itself, and **Diagnostics** shows the four parts of a wait and who has the processor | `test_timing.py`, `speed.test.tsx` |
+| It loses the thread | A call goes on in the talk that was used last, spoken or typed. A strong model keeps what it read for the last requests, and “it” is the folder or file that was just made | `test_thread.py`, `test_mind.py` |
+| It asks for every field and button | With full access a form is filled in without a question for each step. What sends, pays, signs in or deletes is still asked, and so is putting the user's own data into another window than the one it came from | `test_window_tools.py`, `test_windows_desktop.py` in a real browser |
+| “Press the green card”, in a page that paints itself: “I see nothing called green card” | Such a page, a game or a drawing says nothing of itself to other programs. A model that can see is shown the window now and names a point in the picture. The service looks up what stands there, and that name decides whether the user is asked. A pointer of its own glides there first. **Only Claude is shown pictures, and no real key was used:** in the trial a program played Claude, with real eyes for colours | `test_sight.py`, `test_windows_desktop.py` at 100 and 150%, the trials of 30 and 31 December |
+| It falls silent in the middle of an answer, and nobody spoke | On a busy computer the sound card has to wait for its next piece now and then, or the microphone loses one. From then on its voice came back at another time than the one it knew, and for up to three seconds it took it for somebody else's. Now it looks whether the way through the room explains what it hears at another time, and goes on from there. The sound of two talks on a Windows machine, 11 minutes, was kept and played again through both: before, its own voice was somebody else's four times, and now never, and the two “stop” that were said were noticed by both. In measured rooms, with one such stumble of 10 to 200 ms: 21 times in 32 before, and none now. A word over its voice is noticed as soon as it was, 0.3 s after it begins. In the talk after that, with two of four cores taken by other programs for half of it, the sound card stumbled twice in 47 answers, and NEXUS fell silent for the two “stop” and for nothing else | `test_echo.py`, the trials of 31 December |
+| It does something nobody asked for, in the middle of its answer | The first sound of its own “The page…” had come back as “Yeah”, and went to the model as a request. A yes over an answer that asks nothing is nothing now, and a piece of its own sentence is known as its own when words are missing in it | `test_assistant.py` |
+| “Close it” is passed over | With a French accent the last sound is lost, and what is written down is “closing”, “closy” or “posi”. Of a hundred such orders (close, open, pause, play and stop it) 6 came out right with that accent, and now 56. With an English and an Arabic one it is 93 and 87, as before | `test_heard.py`, counted with the real hearing and synthetic voices |
+| What is said over its voice, or right after it, is passed over | Four causes. When it had fallen silent for its own voice, what somebody said next was taken for more of its own words. After that it took only its name and “stop” for the rest of the answer, and no order. What was begun before its last word was cut in two. And after a pause the hearing sometimes writes nothing any more: 5 of 96 sentences lost their second half | `test_assistant.py`, `test_hearing.py`, the trials |
+| “Download”, its own word come back, opened the folder a second time | A sentence of its own that was cut off in the middle of a word is known as its own now | `test_assistant.py` |
+| “Go to sleep”, and its line stays on the screen | The small window is 760 by 580 points large and mostly empty. A mouse that lay anywhere in the empty part held it, as if somebody were using it, and every click there was swallowed. Now only what is seen of it is a window for the mouse, and whoever sends NEXUS to rest sees it go, wherever the mouse lies | `overlay.test.tsx`, `check-install.ps1`, a click by hand in the trial of 31 December |
+| “Yes”, and “this one needs a click on the screen”, while it did it | After a yes a window is looked at once more, to see that nothing has changed. For as long as that took, the step still counted as one that waits, and the yes as one that had not been enough. It said so, and never told how it ended | `test_assistant.py`, a film of the trial |
+| “Open my downloads”: “Done”, and nothing to be seen | File Explorer runs already, and Windows keeps what such a program shows behind the window in use. What NEXUS opens may come in front now. Other programs and pages came in front before, too | `test_windows_desktop.py` on Windows Server and Windows 11 |
+| “Go back to the first one”, “log in”, “fill in the form”, « va à la page suivante » | Said without its name while it listened on, they were passed over as talk in the room | `test_request.py`, `test_control.py` |
+| The first screen | A dial: the day is the circle around the core, noon on top, with what is due in the next day on it. One large line says what is going on, and there are no cards. The core is the same | `center.test.tsx`, `dial.test.tsx`, `e2e/journeys.spec.ts` |
+
 ### To check on a real computer
 
 Install the newest version over the one that is there (Settings, Updates). Then:
 
-1. Ask something, and see how long it takes from your last word to the first sound. If it is still late,
-   **Settings, Diagnostics, Save a report** holds the time of every stage, without sound and without words.
-2. “Hey Jarvis, open YouTube and search for …” in one breath. “Play some music.” “Close YouTube.” “Close this tab.”
-3. Say “stop” while it talks, and then something else.
-4. **Settings, Voice, Learn my voice**: three sentences. Then call it as always.
-5. Close the side bar (Ctrl+B), take the whole screen (F11), and look whether the words leave.
-6. **Settings, Phone.** Allow the iPhone to switch the computer off and to exchange files. Speak into it, lock the
+1. Work in a program, and talk with NEXUS meanwhile. **Machine** shows what part of the processor it takes itself. If the
+   computer still feels slow, ask “why are you so slow?”, and keep **Settings, Diagnostics, Save a report**: it holds the
+   time of every stage, without sound and without words.
+2. “Okay, go to sleep.” “You can go to sleep now.” “Stop” while it talks. An order while it talks.
+3. “Close Chrome.” “Open ChatGPT.” “What's the weather in Rabat?” The words it heard are on the screen.
+4. With Claude and full access, in a page or a game that paints itself: “press the green card”, “click the second video”.
+   Its pointer has to land where it was meant. `Esc` twice ends it.
+5. With full access and a service as the brain: “open WhatsApp and tell … that I am on my way.” It has to show the
+   message and wait for a yes before it sends.
+6. **Settings, Voice, Learn my voice**: three sentences. Then call it as always.
+7. **Settings, Phone.** Allow the iPhone to switch the computer off and to exchange files. Speak into it, lock the
    computer from it, send a photo to the computer and “send me my CV” to the phone.
-7. **Settings, Your day.** A mailbox with a password for apps, a calendar with its secret address, the city. “Give me my
+8. **Settings, Your day.** A mailbox with a password for apps, a calendar with its secret address, the city. “Give me my
    briefing.” “What do I have tomorrow?” “Answer … that Thursday is fine”: read it before you say yes.
-8. “Remind me in 10 minutes to …” “Open Spotify at …” “What are my reminders?”
-9. “Open Notepad, write a shopping list, and save it on my desktop.”
-10. With full access and a service as the brain: “open WhatsApp and tell … that I am on my way.” It has to show the
-    message and wait for a yes before it sends. “What is on my screen?” with another window behind NEXUS.
+9. “Remind me in 10 minutes to …” “Open Spotify at …” “What are my reminders?”
 
 To measure the model itself on the laptop, from the source: `cd backend`, then
 `python -m evals --builtin mind-quick`. It takes its tasks in a folder of its own and touches nothing else.
 
 ### What comes next
 
-1. 1.0 is used every day on a real computer and a real phone, and what does not hold is mended.
+1. 1.1 is used every day on a real computer and a real phone, and what does not hold is mended.
 2. After that: orders that repeat (“every night, zip my documents”) made by the model. The rules know them for plain
    orders only.
 
@@ -694,10 +720,14 @@ To measure the model itself on the laptop, from the source: `cd backend`, then
 
 ## Known limits
 
-- **Its name stops NEXUS in the middle of a sentence only when its own voice is quiet in the microphone.** With
-  headphones the name was heard on 48 calls of 48. With the loudspeaker coming back a tenth as loud, on 46 of 48.
-  Half as loud, as from a laptop with its volume up: on 17 of 48 at the loudness of that voice, 29 of 48 twice as
-  loud, 40 of 48 four times as loud. The stop key, Escape and the button stop it always.
+- **Speaking over NEXUS was never measured on a real laptop.** It takes its own voice out of its microphone. Where a
+  loudspeaker is so poor that this fails, it falls silent for its own voice once or twice and goes on. From then on it
+  reads what was said before it stops, which takes about a second. The stop key, Escape and the button stop it always.
+- **“Stop” is heard better than anything else that means it.** With three accents and noise in the room: “stop” 29 times
+  in 30, “stop talking” 26, “Jarvis, stop” 23, “be quiet” 18. While NEXUS speaks, a word or two that it cannot read stop
+  it as well.
+- **Only Claude is shown a window as a picture.** The other services and the model on the computer work in windows that
+  say what is in them, which is most.
 - **Spoken Darija has to be chosen.** Settings, Voice, I speak. The two hearings do not listen at the same time, so whoever chose Darija can use French and English words in it, and a whole sentence in English is heard less well.
 - **No real key of a service was used** by a test: not of Claude, not of OpenAI, not of Gemini.
 - **A look inside the files ends after ten seconds.** With many PDFs the oldest are left out, and NEXUS says how many.
