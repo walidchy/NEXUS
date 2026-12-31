@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        at: [1, 2, 3, 4, 5, 6, 7, 8]
+        at: [1, 2, 3, 4, 5]
     runs-on: windows-11-arm
     timeout-minutes: 20
     defaults:
@@ -34,7 +34,7 @@ jobs:
             Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
             Start-Sleep 5
           }
-      - run: pytest tests/desktop/test_start_menu.py -v -s --tb=line -p no:faulthandler
+      - run: pytest tests/desktop -v --tb=short -p no:faulthandler
         env:
           NEXUS_DESKTOP_TESTS: '1'
           PYTHONUTF8: '1'

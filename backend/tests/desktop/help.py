@@ -53,8 +53,12 @@ def ended(running: "subprocess.Popen[bytes]") -> None:
 @contextlib.contextmanager
 def showing(program: list[str], folder: Path, form: str) -> Iterator[Path]:
     """One of the forms of `forms.cs` and `forms.py`. What is kept in it is written into this folder."""
+    hands, until = current_hands(), time.monotonic() + 30
+    before = {window.id for window in hands.windows()}
     running = subprocess.Popen([*program, str(folder), form])
     time.sleep(2)
+    while {window.id for window in hands.windows()} <= before and time.monotonic() < until:
+        time.sleep(0.2)  # the first start of a program that was built a moment ago takes its time
     try:
         yield folder
     finally:
