@@ -105,8 +105,9 @@ def test_a_window_comes_in_front_of_the_start_menu_and_of_the_one_before(program
             time.sleep(0.05)
         assert user32.GetForegroundWindow() != before.id, "the Start menu did not open"
         hands.show(window.id, "focus")
-        time.sleep(1)
-        assert user32.GetForegroundWindow() == hands.target().id == window.id
+        for _ in range(2):  # at once, and still a second later
+            assert user32.GetForegroundWindow() == hands.target().id == window.id
+            time.sleep(1)
 
 
 @pytest.mark.skipif(

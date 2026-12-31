@@ -34,7 +34,7 @@ jobs:
             Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
             Start-Sleep 5
           }
-      - run: pytest tests/desktop/test_start_menu.py tests/desktop/test_windows.py tests/desktop/test_programs.py -k 'menu or folder' -v -s --tb=short -p no:faulthandler
+      - run: pytest tests/desktop/test_start_menu.py tests/desktop -v -s --tb=short -p no:faulthandler
         env:
           NEXUS_DESKTOP_TESTS: '1'
           PYTHONUTF8: '1'
