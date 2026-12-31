@@ -8,10 +8,12 @@ So all keys are in one entry, which makes it one question for an update and not 
 entry of this version's own, and nobody is asked about that.
 """
 
+import contextlib
 import json
 import subprocess
 import sys
 import threading
+from collections.abc import Iterator
 from secrets import token_hex
 from typing import Any, NamedTuple, Protocol
 
@@ -34,8 +36,9 @@ class Keychain(Protocol):
         """The keys in it. Without `ask`, nothing where the user would have to be asked. With it this waits for the answer,
         and nothing means no."""
 
-    def write(self, keys: dict[str, str]) -> bool:
-        """Put them into a new entry that belongs to this version."""
+    def write(self, keys: dict[str, str], ask: bool = False) -> bool:
+        """Put them into a new entry that belongs to this version. It takes a question only where the keychain is locked, or
+        where there is none. Without `ask` that is a no."""
 
     def remove(self, entry: Entry) -> None: ...
 
@@ -43,6 +46,18 @@ class Keychain(Protocol):
 class MacKeychain:
     def __init__(self) -> None:
         self._quiet = threading.Lock()
+
+    @contextlib.contextmanager
+    def _silent(self) -> Iterator[None]:
+        """What takes a question fails in here at once. This holds for the whole program, so it is one moment."""
+        import Security as mac
+
+        with self._quiet:
+            mac.SecKeychainSetUserInteractionAllowed(False)
+            try:
+                yield
+            finally:
+                mac.SecKeychainSetUserInteractionAllowed(True)
 
     def entries(self) -> list[Entry]:
         import Security as mac
@@ -52,7 +67,8 @@ class MacKeychain:
             mac.kSecMatchLimit: mac.kSecMatchLimitAll,
             mac.kSecReturnAttributes: True,
         }
-        failed, found = mac.SecItemCopyMatching(every, None)
+        with self._silent():
+            failed, found = mac.SecItemCopyMatching(every, None)
         if failed or not found:
             return []
         newest = sorted(found, key=lambda one: one[mac.kSecAttrModificationDate].timeIntervalSince1970(), reverse=True)
@@ -66,19 +82,11 @@ class MacKeychain:
             mac.kSecMatchLimit: mac.kSecMatchLimitOne,
             mac.kSecReturnData: True,
         }
-        if ask:
+        with contextlib.nullcontext() if ask else self._silent():
             failed, found = mac.SecItemCopyMatching(wanted, None)
-        else:
-            with self._quiet:
-                # For the whole program, and for this moment.
-                mac.SecKeychainSetUserInteractionAllowed(False)
-                try:
-                    failed, found = mac.SecItemCopyMatching(wanted, None)
-                finally:
-                    mac.SecKeychainSetUserInteractionAllowed(True)
         return None if failed else {str(name): str(key) for name, key in json.loads(bytes(found)).items()}
 
-    def write(self, keys: dict[str, str]) -> bool:
+    def write(self, keys: dict[str, str], ask: bool = False) -> bool:
         import Security as mac
 
         new = {
@@ -87,13 +95,16 @@ class MacKeychain:
             mac.kSecAttrComment: json.dumps(sorted(keys)),
             mac.kSecValueData: json.dumps(keys).encode(),
         }
-        failed, _ = mac.SecItemAdd(new, None)
+        with contextlib.nullcontext() if ask else self._silent():
+            failed, _ = mac.SecItemAdd(new, None)
         return not failed
 
     def remove(self, entry: Entry) -> None:
         import Security as mac
 
-        if mac.SecItemDelete(_ours(entry.account)):
+        with self._silent():
+            failed = mac.SecItemDelete(_ours(entry.account))
+        if failed:
             # It is not ours. The tool of macOS may delete it, and shows nothing of what is in it.
             words = ["/usr/bin/security", "delete-generic-password", "-s", SERVICE, "-a", entry.account]
             subprocess.run(words, stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False)

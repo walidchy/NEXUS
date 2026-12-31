@@ -12,6 +12,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+import keyring
+from keyring.backends import fail
+
 from evals.post import ANSWERS, FEED, KEY, ME, POST, Post
 from evals.real import ended_afterwards, real_host
 from evals.screen import ScreenHost
@@ -77,6 +80,8 @@ async def _answer(nexus: Nexus, world: World, approve: bool) -> None:
 
 async def one(task: Task, model: LanguageModel | None, folder: Path | None = None, control: bool = False) -> Result:
     """One task from a fresh folder to its check. `control` is for somebody who has turned “Desktop control” on."""
+    # The password of the pretend mailbox stays in memory, and does not go to the real keys of whoever runs this.
+    keyring.set_keyring(fail.Keyring())
     base = folder or Path(tempfile.mkdtemp(prefix="nexus-eval-"))
     home = base / "home"
     furnish(home)

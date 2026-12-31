@@ -107,8 +107,8 @@ class OnAMac(SecretStore):
         with self._lock:
             self._look()
             if self._keys is None and not self._asks:
-                self._asks, self._refused = True, False
-                threading.Thread(target=self._wait, name="the keychain asks", daemon=True).start()
+                self._refused = False
+                self._apart(self._wait)
 
     def _look(self) -> None:
         """Read the entry, if that takes no question."""
@@ -149,15 +149,41 @@ class OnAMac(SecretStore):
         return self._named <= self._later.keys()
 
     def _open_with(self, keys: "dict[str, str | None] | dict[str, str]") -> bool:
-        """From now on these are the keys, with what was changed meanwhile. They go into an entry of their own."""
+        """From now on these are the keys, with what was changed meanwhile."""
         self._keys = {name: key for name, key in {**keys, **self._later}.items() if key is not None}
         self._later, self._named = {}, frozenset(self._keys)
+        if self._asks:
+            return False  # whoever waits there keeps these as well
+        if self._keep(self._keys):
+            return True
+        self._apart(self._keep_after_a_question)
+        return False
+
+    def _keep(self, keys: dict[str, str], ask: bool = False) -> bool:
+        """Put them into an entry of their own, and let the ones before it go."""
         before = self._chain.entries()
-        if not self._chain.write(self._keys):
+        if not self._chain.write(keys, ask):
             return False
         for entry in before:
             self._chain.remove(entry)
         return True
+
+    def _keep_after_a_question(self) -> None:
+        """The keychain is locked, or macOS finds none, and asks the user about it. Until then the keys are used as they are."""
+        kept, keys = True, self._keys
+        while kept:
+            kept = self._keep(keys or {}, ask=True)
+            with self._lock:
+                if not kept or keys == self._keys:
+                    self._asks = False
+                    break
+                keys = self._keys  # changed while the question stood
+        if not kept:
+            log.info("The keychain did not take the keys, so they are gone when NEXUS closes")
+
+    def _apart(self, waits: Callable[[], None]) -> None:
+        self._asks = True
+        threading.Thread(target=waits, name="the keychain asks", daemon=True).start()
 
 
 def _stated(name: str) -> str | None:
