@@ -15,6 +15,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import replace
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import AppKit
@@ -78,8 +79,10 @@ _ASKED = (
 )
 _A_POINT, _A_SIZE, _AN_ERROR = 1, 2, 5
 # The program answers nothing while a menu of its is open, and the menu is open all the same.
-_BUSY = _STILL_STARTING = -25204
+_BUSY = -25204
 _PATIENCE, _MOST, _LETTERS = 12.0, 4000, 6000
+# Seconds a browser is given to describe its page, and seconds after which one that has stopped is told again.
+_TO_WAKE, _DOZES = 5.0, 20.0
 # So many rows are read of a list that is longer than its place. And so far from a field its name may stand, in points.
 _A_SHORT_LIST = 60
 _BESIDE, _TOUCH = 60, 6
@@ -142,7 +145,7 @@ class MacHands(Hands):
         # A program that hangs keeps nobody waiting for longer than this.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 3.0)
         self._elements: dict[int, Any] = {}
-        self._woken: set[int] = set()
+        self._woken: dict[int, float] = {}
         self._names: dict[int, str] = {}
         self._minimised: tuple[float, list[Window]] = (float("-inf"), [])
         self._beneath_another = 0
@@ -228,15 +231,16 @@ class MacHands(Hands):
         """Browsers, and programs that are made like one, describe their pages only to who says that it needs them."""
         if process in self._woken:
             return
-        program = AXUIElementCreateApplication(process)
-        asked = [
-            AXUIElementSetAttributeValue(program, name, True)
-            for name in ("AXManualAccessibility", "AXEnhancedUserInterface")
-        ]
-        if _STILL_STARTING not in asked:
-            self._woken.add(process)
-        if not all(asked):
-            time.sleep(0.5)
+        program, until = AXUIElementCreateApplication(process), time.monotonic() + _TO_WAKE
+        ways = "AXManualAccessibility", "AXEnhancedUserInterface"
+        while _BUSY in [AXUIElementSetAttributeValue(program, way, True) for way in ways]:
+            if time.monotonic() > until:
+                return  # it is still starting
+            time.sleep(0.2)
+        self._woken[process] = time.monotonic()
+        # Chrome says that it knows neither of the two, and begins two seconds after it was told.
+        while _is_made_of_pages(process) and not _describes_its_page(process) and time.monotonic() < until:
+            time.sleep(0.1)
 
     def _program(self, process: int) -> str:
         """The name by which NEXUS knows the program, in small letters: `google chrome`."""
@@ -327,7 +331,7 @@ class MacHands(Hands):
 
     def _read(self, window: int) -> list[Control]:
         """The tree of the window, read from top to bottom, and the menus of its program behind it."""
-        element = self._element(window)
+        element, process, page = self._element(window), _process(window), False
         # A sheet has to be answered before anything else in the window can be used.
         first = _topmost(element)
         self._elements = {}
@@ -342,19 +346,33 @@ class MacHands(Hands):
             if role in _FRAME or kind in _OF_THE_WINDOW or not role:
                 continue
             area = _area(told)
+            page = page or (role == "AXWebArea" and bool(told.get("AXChildren")))
             if role in {"AXScrollArea", "AXWebArea"} and area:
                 seen_through = seen_through.within(area)
             if role not in _CLOSED:
                 waiting += ((child, seen_through) for child in reversed(_inside(one, told)))
             self._add(found, one, told, area, seen_through)
+        if not page and self._dozes(process):
+            return self._read(window)
         found = [_called_by_what_is_beside(one, found) for one in found]
         if _get(first, "AXIdentifier") == _OPENS and (area := _area(_tell(first))):
             # The panel that opens a file has no field for its name, and takes one all the same.
             place = int(area.left), int(area.top), int(area.right - area.left), int(area.bottom - area.top)
             self._elements[len(self._elements)] = first
             found.insert(0, Control(len(self._elements) - 1, "File name", "edit", True, False, *place, key=_OPENS))
-        self._menus(found, _process(window))
+        self._menus(found, process)
         return found
+
+    def _dozes(self, process: int) -> bool:
+        """A browser stops describing its pages when nobody has asked for a while. Then it is told once more."""
+        dozes = (
+            time.monotonic() - self._woken.get(process, 0) > _DOZES
+            and _is_made_of_pages(process)
+            and not _describes_its_page(process)
+        )
+        if dozes:
+            del self._woken[process]
+        return dozes
 
     def _add(self, found: list[Control], element: Any, told: dict[str, Any], area: _Area | None, seen: _Area) -> None:
         control = _described(len(self._elements), element, told, area)
@@ -764,6 +782,29 @@ def _with_the_keys(process: int) -> Any:
 
 def _sheets_of(window: Any) -> list[Any]:
     return [one for one in _get(window, "AXChildren") or () if _get(one, "AXRole") == "AXSheet"]
+
+
+def _is_made_of_pages(process: int) -> bool:
+    """Whether this is Chrome, one of its relatives, or a program that shows a page in a window of its own. Each of them
+    brings along a helper that draws the pages."""
+    running = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(process)
+    place = running.bundleURL() if running is not None else None
+    if place is None:
+        return False
+    parts = Path(str(place.path())) / "Contents/Frameworks"
+    helper = "*Helper (Renderer).app"
+    return any(any(parts.glob(where)) for where in (helper, f"*.framework/Versions/*/Helpers/{helper}"))
+
+
+def _describes_its_page(process: int) -> bool:
+    waiting, looked = _windows_of(process)[:1], 0
+    while waiting and looked < 400:
+        one, looked = waiting.pop(0), looked + 1
+        inside = _get(one, "AXChildren") or ()
+        if _get(one, "AXRole") == "AXWebArea":
+            return bool(inside)
+        waiting += inside
+    return False
 
 
 def _on_a_page_of_the_web(element: Any) -> bool:

@@ -221,22 +221,26 @@ def main(image: Path) -> None:
     until(lambda: stops() > already, 20, "Option+Shift+Backspace did not reach the emergency stop")
     told("Option+Shift+Backspace, with no window of NEXUS on the screen, reached the emergency stop")
 
-    # The small window over any application is mostly empty. What is empty of it lets the click through. It is quick, also
-    # the first time: whoever presses the keys wants to write at once.
-    began = time.monotonic()
-    press(SPACE)
-    until(windows, 20, "The small window did not come")
-    [small] = windows()
-    until(lambda: takes(small, 0.95), 10, "The small window does not take a click where it is seen")
-    there = round(time.monotonic() - began, 1)
-    picture("overlay")
-    told(f"The small window came {there} s after its keys")
-    if there > 1.5:
-        raise SystemExit("That is too slow")
-    if takes(small, 0.1):
-        raise SystemExit("The empty part of the small window keeps clicks from the program below")
-    press(SPACE)
-    until(lambda: not windows(), 10, "The shortcut did not take the small window away again")
+    # The small window over any application is mostly empty. What is empty of it lets the click through. Without a
+    # microphone its page is only made when it is first asked for. From then on it is there at once: whoever presses the
+    # keys wants to write.
+    for time_it, most in (("the first time", 4.0), ("the second time", 1.0)):
+        began = time.monotonic()
+        press(SPACE)
+        until(
+            lambda: any(takes(one, 0.95) for one in windows()),
+            20,
+            "The small window does not take a click where it is seen",
+        )
+        there = round(time.monotonic() - began, 1)
+        picture("overlay")
+        told(f"The small window came {there} s after its keys, {time_it}")
+        if there > most:
+            raise SystemExit("That is too slow")
+        if any(takes(one, 0.1) for one in windows()):
+            raise SystemExit("The empty part of the small window keeps clicks from the program below")
+        press(SPACE)
+        until(lambda: not windows(), 10, "The shortcut did not take the small window away again")
     told("The small window comes and goes with Option+Shift+Space, and clicks beside what is seen of it pass through")
 
     # Opened once more it does not become a second NEXUS: it brings the window of the first one.

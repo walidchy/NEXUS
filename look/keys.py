@@ -1,21 +1,20 @@
-"""One entry for each version: read the one of the version before once, with a yes, and keep an own one."""
-import ctypes, sys, time
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent))
-import api
-SAYS = {0: "ok", -25300: "not found", -128: "denied", -25293: "auth failed", -25308: "interaction not allowed", -25244: "not the owner"}
-def ask(function, name, **more):
-    more = {"kSecClass": api.k_("kSecClassGenericPassword"), "kSecAttrService": "NEXUS", **({"kSecAttrAccount": name} if name else {}), **more}
-    began = time.monotonic(); data = ctypes.c_void_p()
-    status = function(api.create_query(**more), ctypes.byref(data)) if function is not api.SecItemDelete else function(api.create_query(**more))
-    return status, SAYS.get(status, "?"), round(time.monotonic() - began, 3), data
-def quiet(on): api._sec.SecKeychainSetUserInteractionAllowed(ctypes.c_ubyte(0 if on else 1))
-for step in sys.argv[1:]:
-    what, _, rest = step.partition(":"); name, _, value = rest.partition("=")
-    if what == "add": print(step, ask(api.SecItemAdd, name, kSecValueData=value, kSecAttrComment='["claude", "mail"]')[:3], flush=True)
-    if what == "quiet": quiet(True)
-    if what == "loud": quiet(False)
-    if what == "get":
-        status, says, took, data = ask(api.SecItemCopyMatching, name, kSecMatchLimit=api.k_("kSecMatchLimitOne"), kSecReturnData=True)
-        print(step, status, says, took, api.cfstr_to_str(data) if not status else "", flush=True)
-    if what == "delete": print(step, ask(api.SecItemDelete, name)[:3], flush=True)
+"""The real code with the keychain, run by programs with three signatures, and a real yes."""
+import sys, threading, time
+sys.path[:0] = ["backend", "look"]
+import Security as mac
+from nexus.security.keychain import MacKeychain
+from nexus.security.secrets import OnAMac
+import press
+who, step = sys.argv[1:3]
+chain = MacKeychain(); store = OnAMac(chain); told = threading.Event(); store.answered = told.set
+def show(what, value): print(f"   {who}: {what}: {value}", flush=True)
+def took(what, work): began = time.monotonic(); value = work(); show(what, f"{value!r} in {time.monotonic() - began:.3f} s"); return value
+took("entries", lambda: [(e.account, sorted(e.names)) for e in chain.entries()])
+took("has claude", lambda: store.has("claude_key")); took("has openai", lambda: store.has("openai_key")); took("locked", lambda: store.locked("claude_key"))
+if step == "fill": took("set", lambda: store.set("claude_key", "secret-1")); took("set", lambda: store.set("mail a@b.c", "secret-2"))
+if step in {"yes", "no"}:
+    took("get", lambda: store.get("claude_key")); took("get again", lambda: store.get("claude_key"))
+    press.answer(f"{who}-{step}", step == "yes"); show("answered", told.wait(5)); took("locked", lambda: store.locked("claude_key"))
+if step == "no": took("a new key", lambda: store.set("claude_key", "secret-3")); took("the mail goes", lambda: store.remove("mail a@b.c"))
+took("get", lambda: store.get("claude_key")); took("mail", lambda: store.get("mail a@b.c"))
+took("entries", lambda: [(e.account, sorted(e.names)) for e in chain.entries()])
