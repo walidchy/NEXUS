@@ -443,12 +443,13 @@ class MacHands(Hands):
         raise HandsError("That is out of sight, and could not be brought into it.")
 
     def _again(self, window: int, control: Control) -> Any:
-        """What stands for this control now. Whoever has a list of the window keeps the one they have."""
+        """What stands for this control now, or nothing where two are called alike: nobody could say which of them was meant.
+        Whoever has a list of the window keeps the one they have."""
         kept = self._elements
         try:
             same = (control.role, control.name, control.key)
-            found = next((one for one in self.look(window) if (one.role, one.name, one.key) == same), None)
-            return self._elements.get(found.id) if found else None
+            found = [one for one in self.look(window) if (one.role, one.name, one.key) == same]
+            return self._elements.get(found[0].id) if len(found) == 1 else None
         finally:
             self._elements = kept
 
