@@ -121,6 +121,14 @@ def settled(count: int, patience: float = 8) -> list[str]:
     return [name.partition(" - ")[0] for name in seen]
 
 
+def looked_at(title: str, patience: float = 10) -> str:
+    """What the window in front is called, once it is this one: a browser that was just started may open another over it."""
+    hands, until = current_hands(), time.monotonic() + patience
+    while title not in hands.target().title and time.monotonic() < until:
+        time.sleep(0.3)
+    return hands.target().title
+
+
 # -- NEXUS, and a model that is played --------------------------------------------------------------
 
 

@@ -114,21 +114,31 @@
 
 ## Install
 
+**On Windows**
+
 1. Download `NEXUS-Setup.exe` below and open it.
 2. The installer is not signed yet, so Windows may say “Windows protected your PC”. Choose **More info**, then **Run anyway**. You can compare the file with `NEXUS-Setup.exe.sha256` first.
-3. Tell NEXUS your name and where your projects are.
+3. Tell NEXUS your name and how much it may do without asking.
 
 Windows 10 (1809) or newer, 64-bit. No administrator rights are needed.
+
+**On a Mac**
+
+1. Download `NEXUS.dmg` below, open it, and drag NEXUS into **Applications**.
+2. Open it from there. macOS says that it was not opened. Choose **Done**, then open **System Settings, Privacy & Security**, and press **Open Anyway** at its end and in the question that follows.
+3. Tell NEXUS your name and how much it may do without asking, and answer what macOS asks for it.
+
+A chip by Apple (M1 or newer), and macOS 14 or newer.
 
 Voice and the built-in language model are optional downloads inside NEXUS, under **Settings**.
 
 ## Update
 
-Open the new `NEXUS-Setup.exe` over the version you have. It asks once and updates in place. Settings, memory, automations and downloaded models stay where they are, in a folder of their own. From 0.2 on, **Settings, Updates** finds the next version and installs it after you said yes.
+From 0.2 on, **Settings, Updates** finds the next version and installs it after you said yes. On Windows you can also open the new `NEXUS-Setup.exe` over the version you have, and on a Mac drag the new NEXUS over the old one. Settings, memory, automations and downloaded models stay where they are, in a folder of their own.
 
 ## Good to know
 
-- `Ctrl+Alt+Space` opens NEXUS over any application. `Esc` twice, or `Ctrl+Alt+Backspace` from anywhere, stops everything.
-- Closing the window keeps NEXUS in the tray. Quit from the tray icon.
-- On the Windows machine of GitHub it is ready three to four seconds after the first click (2.6 to 4.0 seconds in the last five builds). At rest, the window and the service together use about 415 MB of memory and less than 1% of the processor. Waiting for its name costs about 2% of one processor core.
+- `Ctrl+Alt+Space` opens NEXUS over any application, and `Option+Shift+Space` on a Mac. `Esc` twice stops everything, or `Backspace` in the place of `Space` from anywhere.
+- Closing the window keeps NEXUS in the tray, or in the bar at the top of a Mac. Quit from its icon there.
+- On the Windows machine of GitHub it is ready three to four seconds after the first click (2.6 to 4.0 seconds in the last five builds). At rest, the window and the service together use about 415 MB of memory and less than 1% of the processor. Waiting for its name costs about 2% of one processor core. On the Macs of GitHub it is ready in two to five seconds, and uses about the same memory.
 - What works and what does not yet is in [PROGRESS.md](https://github.com/walidchy/NEXUS/blob/main/PROGRESS.md).

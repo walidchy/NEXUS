@@ -5,7 +5,11 @@ Both turn sound into text on this computer, and hold their model in memory only 
 
 import base64
 import io
+import logging
+import platform
 import re
+import struct
+import sys
 import time
 import wave
 from collections.abc import Sequence
@@ -19,9 +23,11 @@ import numpy as np
 
 from nexus.infrastructure import hardware
 from nexus.infrastructure.downloads import Downloads
+from nexus.infrastructure.gguf import as_half_floats
 from nexus.infrastructure.leash import Leash
 from nexus.infrastructure.llama import Engine, EngineError, launch
 
+log = logging.getLogger(__name__)
 RATE = 16_000
 
 
@@ -162,6 +168,23 @@ def _pieces(listed: Path) -> _Pieces:
     return _Pieces(listed)
 
 
+def _for_this_chip(weights: Path) -> Path:
+    """The weights that take in the sound, in numbers that this processor multiplies quickly. A chip by Apple gets the same
+    ones as half floats, made once: it needs a quarter of the time for a sentence then."""
+    halves = weights.with_name(weights.name.replace("BF16", "F16"))
+    if halves.is_file():
+        return halves
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        return weights
+    try:
+        as_half_floats(weights, halves)
+    except (OSError, ValueError, struct.error):
+        log.warning("The weights for Darija stay as they came", exc_info=True)
+        return weights
+    weights.unlink()
+    return halves
+
+
 class Fihria:
     """fihrIA-ASR, made for Darija as it is spoken: Moroccan, with French and English words in one sentence.
 
@@ -198,7 +221,8 @@ class Fihria:
                 self._leash,
                 folder / "fihria-asr-0.6b-Q4_K_M.gguf",
                 2048,
-                *("--mmproj", str(folder / "mmproj-fihria-asr-0.6b-BF16.gguf"), "--no-mmproj-offload"),
+                *("--mmproj", str(_for_this_chip(folder / "mmproj-fihria-asr-0.6b-BF16.gguf")), "--no-mmproj-offload"),
+                graphics=False,
             )
         except EngineError as error:
             raise VoiceError(f"The hearing did not start: {error}.") from error

@@ -181,6 +181,8 @@ stateDiagram-v2
 
 **On a Mac the microphone and the loudspeaker ask for pieces of one size.** A headset is a single device for both. When the loudspeaker wanted another size there, the sound library gave up the microphone, and it was gone with every first word of NEXUS (`_pieces` in `infrastructure/sound.py`).
 
+**What hears Darija gets other numbers on a chip by Apple.** Its weights come as “bfloat16”, for which the engine has no fast way there. NEXUS writes them once as half floats, which take the same room and are the same numbers but for the last digit of very small ones, and a sentence takes a quarter of the time (`infrastructure/gguf.py`, `_for_this_chip` in `voice/hearing.py`).
+
 **A browser is told that somebody reads it.** Chrome and its relatives describe a page only to who asks for that, and on a Mac they begin two seconds later. So the hands wait for the page at the first look, and tell the browser once more when it has stopped describing its pages (`_wake` in `hands/macos.py`).
 
 **After an update the keychain of a Mac takes NEXUS for a stranger.** It opens an entry only for the program that wrote it, and tells programs apart by their signature. Whoever else reads it waits until the user has typed the password of the Mac, and until then nobody in that program can use the keychain at all. A service that read its key at the start would hang there. So all keys lie in one entry, which makes it one question. One thread waits for the answer, and meanwhile a key is not missing but locked, which every part that needs one can say. What comes back goes into an entry of the new version's own (`security/keychain.py`, `secrets.py`).

@@ -83,18 +83,34 @@ def windows() -> list[dict[str, float]]:
     ]
 
 
-def takes(window: dict[str, float], down: float) -> bool:
-    """Whether a click in the middle of this window, so far down from its upper edge, is for it."""
-    high = AppKit.NSScreen.screens()[0].frame().size.height
-    place = AppKit.NSMakePoint(
-        window["X"] + window["Width"] / 2, high - window["Y"] - window["Height"] * down
-    )  # counted from the lower edge
-    Quartz.CGEventPost(
-        Quartz.kCGHIDEventTap,
-        Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventMouseMoved, (place.x, high - place.y), 0),
+def drawn(window: dict[str, float]) -> bool:
+    """Whether anything is to be seen in this window. The small one is there a moment before its page is."""
+    picture = Quartz.CGWindowListCreateImage(
+        Quartz.CGRectNull,
+        Quartz.kCGWindowListOptionIncludingWindow,
+        int(window["Number"]),
+        Quartz.kCGWindowImageBoundsIgnoreFraming | Quartz.kCGWindowImageNominalResolution,
     )
-    time.sleep(0.15)  # NEXUS looks where the mouse is sixteen times a second
-    return bool(AppKit.NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber_(place, 0) == window["Number"])
+    if picture is None:
+        return False
+    points = bytes(Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(picture)))
+    return any(points[3::4])  # how much each point covers
+
+
+def click(window: dict[str, float], down: float) -> None:
+    """In the middle of this window, so far down from its upper edge."""
+    place = window["X"] + window["Width"] / 2, window["Y"] + window["Height"] * down
+    for kind in (Quartz.kCGEventMouseMoved, Quartz.kCGEventLeftMouseDown, Quartz.kCGEventLeftMouseUp):
+        event = Quartz.CGEventCreateMouseEvent(None, kind, place, Quartz.kCGMouseButtonLeft)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+        time.sleep(0.15)  # NEXUS looks where the mouse is sixteen times a second
+    time.sleep(0.5)
+
+
+def with_the_keyboard() -> str:
+    """The program that gets what is typed now."""
+    AppKit.NSRunLoop.currentRunLoop().runUntilDate_(AppKit.NSDate.dateWithTimeIntervalSinceNow_(0.1))
+    return str(AppKit.NSWorkspace.sharedWorkspace().frontmostApplication().localizedName())
 
 
 def press(key: int) -> None:
@@ -225,24 +241,33 @@ def main(image: Path) -> None:
     # The small window over any application is mostly empty. What is empty of it lets the click through. Without a
     # microphone its page is only made when it is first asked for. From then on it is there at once: whoever presses the
     # keys wants to write.
+    below = Path(tempfile.mkdtemp()) / "below.txt"
+    below.write_text("A window that lies below.", encoding="utf-8")
+    run("open", "-a", "TextEdit", str(below))
+    until(lambda: with_the_keyboard() == "TextEdit", 30, "TextEdit did not come")
+    time.sleep(2)
     for time_it, most in (("the first time", 4.0), ("the second time", 1.0)):
         began = time.monotonic()
         press(SPACE)
-        until(
-            lambda: any(takes(one, 0.95) for one in windows()),
-            20,
-            "The small window does not take a click where it is seen",
-        )
+        until(lambda: any(map(drawn, windows())), 20, "Nothing is seen of the small window")
         there = round(time.monotonic() - began, 1)
-        picture("overlay")
         told(f"The small window came {there} s after its keys, {time_it}")
         if there > most:
             raise SystemExit("That is too slow")
-        if any(takes(one, 0.1) for one in windows()):
-            raise SystemExit("The empty part of the small window keeps clicks from the program below")
+        time.sleep(0.5)
+        picture("overlay")
+        [small] = windows()
+        click(small, 0.95)
+        if (whose := with_the_keyboard()) != WINDOW:
+            raise SystemExit(f"A click on what is seen of the small window went to {whose}")
+        click(small, 0.1)
+        if (whose := with_the_keyboard()) != "TextEdit":
+            raise SystemExit(f"The empty part of the small window keeps clicks from the program below: {whose}")
         press(SPACE)
         until(lambda: not windows(), 10, "The shortcut did not take the small window away again")
-    told("The small window comes and goes with Option+Shift+Space, and clicks beside what is seen of it pass through")
+    for editor in named("TextEdit"):
+        editor.kill()
+    told("The small window comes and goes with Option+Shift+Space. It takes a click where it is seen, and no other one")
 
     # Opened once more it does not become a second NEXUS: it brings the window of the first one.
     for words in (["open", str(APPLICATION)], ["open", "-n", str(APPLICATION)]):

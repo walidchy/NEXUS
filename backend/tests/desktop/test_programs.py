@@ -28,6 +28,7 @@ from tests.desktop.help import (
     at_work_in,
     browsing,
     carry_out,
+    looked_at,
     on_a_desktop,
     once_in_front,
     page_of,
@@ -164,6 +165,7 @@ async def test_the_search_bar_is_that_of_the_page_in_a_real_browser(tmp_path: Pa
     with browsing(EDGE, tmp_path, "cats - YouTube"):
         hands = current_hands()
         assert settled(1) == ["cats"], [(window.app, window.title) for window in hands.windows()]
+        assert "YouTube" in looked_at("YouTube"), [(window.app, window.title) for window in hands.windows()]
         assert is_browser(hands.target()), [(window.app, window.title) for window in hands.windows()]
         await carry_out(desk, "type lofi in the search bar")
     assert desk.box.host.opened == ["https://www.youtube.com/results?search_query=lofi"]  # type: ignore[attr-defined]

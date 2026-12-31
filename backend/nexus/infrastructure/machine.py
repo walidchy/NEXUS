@@ -74,6 +74,8 @@ class PortView(BaseModel):
 # The program of the window: as it is installed, and as it is built from the source.
 _WINDOW = frozenset({"nexus", "nexus-desktop"})
 _ENGINE = "llama-server"
+# What draws pages on a Mac, for Safari and every window with a page in it, and for Firefox.
+_PAGES, _FIREFOX = "com.apple.WebKit", "plugin-container"
 # Seconds between the two looks that make a share of the processor out of a sum of seconds. After a longer time the
 # last look says nothing about this moment any more.
 _APART, _STALE = 0.5, 12.0
@@ -100,14 +102,28 @@ def _pages_of(window: psutil.Process) -> list[psutil.Process]:
     """On a Mac the system starts what draws the pages of a window, and only it knows for which window that was."""
     if sys.platform != "darwin":
         return []
-    responsible = getattr(ctypes.CDLL(None), "responsibility_get_pid_responsible_for_pid", None)
-    if responsible is None:
-        return []
     return [
         process
         for process in psutil.process_iter(["name"])
-        if (process.info["name"] or "").startswith("com.apple.WebKit") and responsible(process.pid) == window.pid
+        if (process.info["name"] or "").startswith(_PAGES) and _responsible(process.pid) == window.pid
     ]
+
+
+def _responsible(pid: int) -> int:
+    """The process that macOS holds responsible for this one."""
+    asked = getattr(ctypes.CDLL(None), "responsibility_get_pid_responsible_for_pid", None)
+    return int(asked(pid)) if asked else pid
+
+
+def _program(name: str, pid: int) -> str:
+    """The program a process belongs to, by the name that people know. On a Mac its helpers have names of their own: most say
+    whose they are, “Google Chrome Helper (Renderer)”, and for what draws the pages of Safari macOS is asked."""
+    if sys.platform == "darwin" and " Helper" in name:
+        return name.partition(" Helper")[0]
+    if sys.platform == "darwin" and name.startswith((_PAGES, _FIREFOX)):
+        with contextlib.suppress(psutil.Error):
+            return psutil.Process(_responsible(pid)).name()
+    return name
 
 
 def _children(process: psutil.Process, recursive: bool = False) -> list[psutil.Process]:
@@ -252,10 +268,13 @@ class Machine:
             cpu = 0.0
             with contextlib.suppress(psutil.Error):
                 cpu = kept.cpu_percent() / threads
+            name = info["name"].removesuffix(".exe")
+            if grouped:
+                name = "NEXUS" if process.pid in own else _program(name, process.pid)
             rows.append(
                 ProcessView(
                     pid=process.pid,
-                    name="NEXUS" if process.pid in own and grouped else info["name"].removesuffix(".exe"),
+                    name=name,
                     cpu=round(cpu, 1),
                     memory=round(info["memory_percent"] or 0, 1),
                     memory_bytes=info["memory_info"].rss if info["memory_info"] else 0,
