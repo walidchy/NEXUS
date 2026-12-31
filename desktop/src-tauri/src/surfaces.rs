@@ -5,8 +5,9 @@
 //! page: it would go on drawing all day for nobody.
 
 use std::{
+    collections::BTreeMap,
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -14,14 +15,23 @@ use std::{
 
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, window::Color,
+    WebviewWindowBuilder, Window, utils::config::BackgroundThrottlingPolicy, window::Color,
 };
 
-use crate::service::{Service, View};
+use crate::{
+    beside,
+    service::{Service, View},
+};
 
 pub const MAIN: &str = "main";
-const OVERLAY: &str = "overlay";
+pub const OVERLAY: &str = "overlay";
 const OVERLAY_SIZE: (f64, f64) = (760.0, 580.0);
+const MAIN_SIZE: (f64, f64) = (1320.0, 840.0);
+/// So much of the screen stays free around it, so that it is seen to be a window.
+const AROUND: f64 = 32.0;
+/// A page that nobody sees draws nothing, and goes on listening. A Mac would stop it altogether, and it would only begin
+/// when its window is already there.
+const UNSEEN: BackgroundThrottlingPolicy = BackgroundThrottlingPolicy::Throttle;
 
 /// Windows are made on a thread of their own: on Windows, making one inside an event stops the program.
 fn apart(app: &AppHandle, work: fn(&AppHandle) -> tauri::Result<()>) {
@@ -31,6 +41,45 @@ fn apart(app: &AppHandle, work: fn(&AppHandle) -> tauri::Result<()>) {
             eprintln!("A window could not be shown: {error}");
         }
     });
+}
+
+/// The small windows whose pages have not begun yet, each with the word that it has missed meanwhile. A Mac begins a page
+/// only when its window is seen, so until then the window is there, with nothing in it.
+static EARLY: Mutex<BTreeMap<String, Option<&'static str>>> = Mutex::new(BTreeMap::new());
+
+fn early() -> MutexGuard<'static, BTreeMap<String, Option<&'static str>>> {
+    EARLY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether somebody sees this window, and it is not only there so that its page begins.
+fn is_seen(window: &WebviewWindow) -> bool {
+    let begins = matches!(early().get(window.label()), Some(None));
+    !begins && window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+}
+
+/// Says a word to the page of a small window. One that has not begun yet is told as soon as it asks.
+pub fn say(window: &WebviewWindow, word: &'static str) -> tauri::Result<()> {
+    if let Some(missed) = early().get_mut(window.label()) {
+        *missed = Some(word);
+        return Ok(());
+    }
+    window.emit(word, ())
+}
+
+/// Somebody sees this window now, whether its page has begun or not.
+pub fn expected(window: &WebviewWindow) {
+    if let Some(missed) = early().get_mut(window.label()) {
+        *missed = Some("aim");
+    }
+}
+
+/// The page of a small window has begun and listens. It learns what it has missed, and with nothing missed its window rests.
+pub fn begun(window: &WebviewWindow) -> tauri::Result<Option<&'static str>> {
+    let missed = early().remove(window.label());
+    if missed == Some(None) {
+        vanish(window)?;
+    }
+    Ok(missed.flatten())
 }
 
 /// The page is awake before its window is there, so the window never comes up empty.
@@ -84,9 +133,7 @@ pub fn tell(app: &AppHandle) {
         let hidden = [MAIN, OVERLAY]
             .iter()
             .filter_map(|name| app.get_webview_window(name))
-            .filter(|window| {
-                !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false)
-            })
+            .filter(|window| !is_seen(window))
             .count();
         if *told != Some(hidden) && app.state::<Arc<Service>>().hidden_windows(hidden).is_ok() {
             *told = Some(hidden);
@@ -143,18 +190,57 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
         appear(&window)?;
         return window.set_focus();
     }
-    let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+    in_the_dock(app, true);
+    let (width, height) = room(app);
+    let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("NEXUS")
-        .inner_size(1320.0, 840.0)
-        .min_inner_size(900.0, 620.0)
+        .inner_size(width, height)
+        .min_inner_size(width.min(900.0), height.min(620.0))
         .center()
-        .decorations(false)
-        .background_color(Color(7, 9, 11, 255))
-        .build()?;
+        .background_throttling(UNSEEN)
+        .background_color(Color(7, 9, 11, 255));
+    // The page draws the bar on top. On a Mac the three buttons of the system stay in it, where everybody looks for them.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(LogicalPosition::new(16.0, 22.0))
+        .accept_first_mouse(true);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    let window = builder.build()?;
     tell(app);
     // Called by voice while somebody works in another program, it would open behind that one.
     window.set_focus()
 }
+
+/// How large the window opens: as it is meant to be, or as the screen of a small laptop allows.
+fn room(app: &AppHandle) -> (f64, f64) {
+    let screen = app.primary_monitor().ok().flatten();
+    screen.map_or(MAIN_SIZE, |screen| {
+        let free = screen
+            .work_area()
+            .size
+            .to_logical::<f64>(screen.scale_factor());
+        (
+            MAIN_SIZE.0.min(free.width - AROUND),
+            MAIN_SIZE.1.min(free.height - AROUND),
+        )
+    })
+}
+
+/// On a Mac NEXUS stands in the Dock while its window is open. Closed, it goes on in the bar at the top, and nowhere else.
+#[cfg(target_os = "macos")]
+pub fn in_the_dock(app: &AppHandle, there: bool) {
+    let _ = app.set_activation_policy(if there {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn in_the_dock(_: &AppHandle, _: bool) {}
 
 /// By voice, for whoever chose the whole window: it comes with the page on which NEXUS is seen to hear, and the small
 /// one, which shows the same, goes.
@@ -205,101 +291,64 @@ pub fn floating(app: &AppHandle, name: &str, page: &str) -> tauri::Result<Webvie
         .skip_taskbar(true)
         .resizable(false)
         .shadow(false)
+        .transparent(true)
+        .background_throttling(UNSEEN)
         .visible(false);
-    #[cfg(not(target_os = "macos"))]
-    let builder = builder.transparent(true);
+    // Whichever desktop the user is on.
+    #[cfg(target_os = "macos")]
+    let builder = builder.visible_on_all_workspaces(true);
+    early().insert(name.to_owned(), None);
     let window = builder.build()?;
-    // Made hidden, its page would be drawn all the same.
-    vanish(&window)?;
+    if cfg!(target_os = "macos") {
+        window.set_ignore_cursor_events(true)?;
+        // The keyboard stays where it is.
+        window.set_focusable(false)?;
+        appear(&window)?;
+        window.set_focusable(true)?;
+    } else {
+        // Made hidden, its page would be drawn all the same.
+        vanish(&window)?;
+    }
     Ok(window)
 }
 
 /// By hand, with the shortcut: it takes the keyboard, because the user is about to write or speak.
 fn toggle_overlay(app: &AppHandle) -> tauri::Result<()> {
     let window = floating(app, OVERLAY, "index.html?overlay")?;
-    if window.is_visible()? {
+    if is_seen(&window) {
         return vanish(&window);
     }
     place(app, &window)?;
     appear(&window)?;
+    beside::watch(&window);
     window.set_focus()?;
-    window.emit("overlay", ())
+    say(&window, "overlay")
 }
 
 /// By voice: it appears without taking the keyboard from the program the user is in.
 fn call_overlay(app: &AppHandle) -> tauri::Result<()> {
     let window = floating(app, OVERLAY, "index.html?overlay")?;
-    if !window.is_visible()? {
+    if !is_seen(&window) {
         place(app, &window)?;
         window.set_focusable(false)?;
         appear(&window)?;
+        beside::watch(&window);
         window.set_focusable(true)?;
     }
-    window.emit("called", ())
-}
-
-/// The small window is always as large as it may ever have to be, and most of it is empty. What is empty is no part of
-/// it: a click there is for the program below, and a mouse that lies there does not hold the window.
-pub fn fit(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
-    if window.label() != OVERLAY {
-        return Ok(());
-    }
-    let size = window.inner_size()?;
-    let used = LogicalSize::new(0.0, height)
-        .to_physical::<u32>(window.scale_factor()?)
-        .height;
-    shape(
-        window,
-        size.width,
-        size.height.saturating_sub(used),
-        size.height,
-    )
-}
-
-/// Gives the window this shape: its whole width, from one height to another. Outside of it Windows draws nothing and
-/// looks for the window below.
-#[cfg(windows)]
-fn shape(window: &WebviewWindow, width: u32, top: u32, bottom: u32) -> tauri::Result<()> {
-    let own = window.hwnd()?;
-    let failed = |error: winsafe::co::ERROR| std::io::Error::other(error.to_string());
-    let points = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
-    let mut done = Ok(());
-    // Windows is asked for its windows because only it can make a handle that is safe to use.
-    let _ = winsafe::EnumWindows(|found| {
-        if found.ptr() != own.0 {
-            return true;
-        }
-        done = winsafe::HRGN::CreateRectRgn(winsafe::RECT {
-            left: 0,
-            top: points(top),
-            right: points(width),
-            bottom: points(bottom),
-        })
-        .and_then(|mut area| {
-            found.SetWindowRgn(&area, true)?;
-            // It belongs to the window from now on.
-            let _ = area.leak();
-            Ok(())
-        });
-        false
-    });
-    done.map_err(|error| failed(error).into())
-}
-
-#[cfg(not(windows))]
-fn shape(_: &WebviewWindow, _: u32, _: u32, _: u32) -> tauri::Result<()> {
-    Ok(())
+    say(&window, "called")
 }
 
 fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     window.set_size(LogicalSize::new(OVERLAY_SIZE.0, OVERLAY_SIZE.1))?;
     if let Some(screen) = window.current_monitor()?.or(app.primary_monitor()?) {
         let scale = screen.scale_factor();
-        let size = screen.size().to_logical::<f64>(scale);
-        let origin = screen.position().to_logical::<f64>(scale);
+        // Without the taskbar, or the Dock.
+        let free = screen.work_area();
+        let size = free.size.to_logical::<f64>(scale);
+        let origin = free.position.to_logical::<f64>(scale);
         window.set_position(LogicalPosition::new(
             origin.x + (size.width - OVERLAY_SIZE.0) / 2.0,
-            origin.y + size.height - OVERLAY_SIZE.1 - 64.0,
+            origin.y + size.height - OVERLAY_SIZE.1 - 16.0,
         ))?;
     }
     Ok(())

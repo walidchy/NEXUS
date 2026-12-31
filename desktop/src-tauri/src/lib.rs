@@ -1,6 +1,7 @@
 //! The desktop shell. It owns the windows, the tray, the shortcut and the life of the service.
 //! Everything NEXUS decides or does happens in the service, never here.
 
+mod beside;
 mod pointer;
 mod service;
 mod surfaces;
@@ -80,10 +81,19 @@ fn leave(window: WebviewWindow) -> Result<(), String> {
     surfaces::vanish(&window).map_err(|error| error.to_string())
 }
 
+/// The page of a small window listens now. It is told what it has missed.
+#[tauri::command]
+fn begun(window: WebviewWindow) -> Result<Option<&'static str>, String> {
+    surfaces::begun(&window).map_err(|error| error.to_string())
+}
+
 /// So much of the small window is used now, counted from its lower edge in points of the page.
 #[tauri::command]
 fn fit(window: WebviewWindow, height: f64) -> Result<(), String> {
-    surfaces::fit(&window, height).map_err(|error| error.to_string())
+    if window.label() != surfaces::OVERLAY {
+        return Ok(());
+    }
+    beside::fit(&window, height).map_err(|error| error.to_string())
 }
 
 /// For a window that opens after the keys were registered, and so missed the news.
@@ -166,7 +176,7 @@ fn configure(app: &AppHandle, shortcut: &str, stop_shortcut: &str, start_with_sy
 pub fn run() {
     let service = Service::new();
     let ending = Arc::clone(&service);
-    tauri::Builder::default()
+    let nexus = tauri::Builder::default()
         // A second start brings the first window to the front instead.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             surfaces::show_main(app);
@@ -199,6 +209,7 @@ pub fn run() {
             restart_service,
             pick_folder,
             open_main,
+            begun,
             leave,
             fit,
             shortcuts,
@@ -214,7 +225,12 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::Resized(_) => surfaces::resized(window),
-            WindowEvent::Destroyed => surfaces::tell(window.app_handle()),
+            WindowEvent::Destroyed => {
+                if window.label() == surfaces::MAIN {
+                    surfaces::in_the_dock(window.app_handle(), false);
+                }
+                surfaces::tell(window.app_handle());
+            }
             // Only the large window closes, which gives its memory back. NEXUS goes on near the clock, and closed
             // means quiet: its voice stops and the conversation is over.
             WindowEvent::CloseRequested { .. } if window.label() == surfaces::MAIN => {
@@ -229,13 +245,34 @@ pub fn run() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("NEXUS could not open a window")
-        .run(move |_, event| match event {
+        .expect("NEXUS could not open a window");
+    // On a Mac it is in the Dock while its window is open, and before that in the bar at the top alone.
+    #[cfg(target_os = "macos")]
+    let nexus = {
+        let mut nexus = nexus;
+        nexus.set_activation_policy(tauri::ActivationPolicy::Accessory);
+        nexus
+    };
+    nexus.run(move |app, event| {
+        opened_again(app, &event);
+        match event {
             // The last window was closed. Quitting is something else, and has its own place in the menu.
             RunEvent::ExitRequested {
                 code: None, api, ..
             } => api.prevent_exit(),
             RunEvent::Exit => ending.stop(),
             _ => {}
-        });
+        }
+    });
 }
+
+/// On a Mac its sign in the Dock was pressed, or it was opened once more.
+#[cfg(target_os = "macos")]
+fn opened_again(app: &AppHandle, event: &RunEvent) {
+    if let RunEvent::Reopen { .. } = event {
+        surfaces::show_main(app);
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn opened_again(_: &AppHandle, _: &RunEvent) {}
