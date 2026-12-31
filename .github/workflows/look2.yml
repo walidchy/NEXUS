@@ -1,4 +1,4 @@
-name: The hearing for Darija, on a Mac
+name: The hearing for Darija, as it is now
 on:
   push:
     branches: ['look/mac-darija']
@@ -9,9 +9,21 @@ concurrency:
   cancel-in-progress: true
 jobs:
   darija:
-    name: Sixteen orders
-    runs-on: macos-15
+    name: One order (${{ matrix.system }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, system: windows }
+          - { os: macos-15, system: mac }
+    defaults:
+      run:
+        working-directory: backend
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -19,16 +31,9 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: backend/pyproject.toml
-      - run: pip install -q -e "backend[voice,documents,vision,mac,dev]"
-      - run: python scripts/packs.py models ears-darija voice
-      - run: python look/darija.py models out 2>&1 | tee darija.log; cp darija.log out/
-        shell: bash
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: darija
-          path: |
-            out/*.wav
-            out/*.json
-            out/*.log
-          retention-days: 3
+      - run: pip install -q -e ".[voice,documents,vision,${{ matrix.system }},dev]"
+      - run: python ../scripts/packs.py models ears-darija voice
+      - run: pytest tests/test_hearing.py tests/test_gguf.py -k "real or gguf" -v -s
+        env:
+          NEXUS_TEST_MODELS: ${{ github.workspace }}/backend/models
+      - run: ls -la models/ears/fihria

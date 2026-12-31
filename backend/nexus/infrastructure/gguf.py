@@ -23,7 +23,7 @@ class Tensor(NamedTuple):
     kind: int
     kind_at: int
     """Where in the file its kind is written."""
-    count: int
+    size: int
     """How many numbers it has."""
     at: int
     """Where in the file they begin."""
@@ -57,23 +57,30 @@ def tensors(file: BinaryIO) -> list[Tensor]:
 def as_half_floats(source: Path, target: Path) -> None:
     """The same weights with half floats in place of “bfloat16”. What is too large for a half float stays what it was."""
     partial = target.with_name(target.name + ".part")
-    shutil.copyfile(source, partial)
-    with partial.open("r+b") as file:
-        for one in tensors(file):
-            if one.kind != _BF16:
-                continue
-            file.seek(one.at)
-            numbers = np.frombuffer(file.read(2 * one.count), np.uint16)
-            # It is the upper half of an ordinary float.
-            with np.errstate(over="ignore"):
-                halves = (numbers.astype(np.uint32) << 16).view(np.float32).astype(np.float16)
-            if len(halves) != one.count or not np.isfinite(halves).all():
-                continue
-            file.seek(one.at)
-            file.write(halves.tobytes())
-            file.seek(one.kind_at)
-            file.write(struct.pack("<I", _F16))
-    partial.replace(target)
+    try:
+        shutil.copyfile(source, partial)
+        with partial.open("r+b") as file:
+            for one in tensors(file):
+                if one.kind == _BF16:
+                    _halve(file, one)
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def _halve(file: BinaryIO, one: Tensor) -> None:
+    file.seek(one.at)
+    numbers = np.frombuffer(file.read(2 * one.size), np.uint16)
+    # It is the upper half of an ordinary float.
+    with np.errstate(over="ignore"):
+        halves = (numbers.astype(np.uint32) << 16).view(np.float32).astype(np.float16)
+    if len(halves) != one.size:
+        raise ValueError("This file of weights ends too early.")
+    if np.isfinite(halves).all():
+        file.seek(one.at)
+        file.write(halves.tobytes())
+        file.seek(one.kind_at)
+        file.write(struct.pack("<I", _F16))
 
 
 def _read(file: BinaryIO, form: str) -> tuple[int, ...]:
@@ -96,4 +103,6 @@ def _value(file: BinaryIO, kind: int) -> bytes:
             for _ in range(count):
                 _value(file, inner)
         return b""
+    if kind not in _BYTES:
+        raise ValueError(f"This file of weights says something of an unknown kind: {kind}.")
     return file.read(_BYTES[kind])
