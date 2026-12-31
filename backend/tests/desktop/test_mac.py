@@ -18,10 +18,11 @@ from nexus.bootstrap import Nexus
 from nexus.infrastructure.hands import Control, Hands, Window, current_hands
 from nexus.infrastructure.hands.base import CLICKABLE, find_control
 from nexus.infrastructure.hosts.macos import MacHost
+from nexus.infrastructure.machine import Machine
 from nexus.security import keychain
 from nexus.security.secrets import OnAMac
 from nexus.tools.window import view
-from tests.desktop.help import on_a_mac, showing
+from tests.desktop.help import CHROME, browsing, on_a_mac, showing
 
 pytestmark = on_a_mac
 OF_THE_USER = str(Path.home())  # as it is now: a test has a home of its own
@@ -138,13 +139,20 @@ def test_a_file_is_chosen_and_opened_in_the_finder(hands: Hands, tmp_path: Path)
     hands.close(window.id)
 
 
-def test_a_page_of_the_settings_that_is_further_down_is_opened(hands: Hands) -> None:
+@pytest.mark.parametrize("anew", [False, True], ids=["as-it-was", "drawn-anew"])
+def test_a_page_of_the_settings_that_is_further_down_is_opened(hands: Hands, anew: bool) -> None:
+    """The list of the settings is drawn anew now and then, and the row that was found before is gone."""
     with ended_afterwards("system settings"):
         subprocess.run(["/usr/bin/open", "-a", "System Settings"], check=True, timeout=30)
         window = window_of(hands, "system settings")
         time.sleep(4)
         row = find_control(hands.look(window.id), "Privacy & Security", frozenset({"treeitem"}))
         assert row.beyond
+        if anew:
+            from ApplicationServices import AXUIElementCreateApplication
+
+            elements = hands._elements  # type: ignore[attr-defined]
+            elements[row.id] = AXUIElementCreateApplication(2**22)  # of a program that is not there
         hands.press(window.id, row)
         time.sleep(2)
         assert hands.active(window.id).title == "Privacy & Security"
@@ -175,6 +183,21 @@ async def test_the_programs_of_this_mac_are_found_and_the_sound_is_set() -> None
     assert found["Safari"].package == about["CFBundleIdentifier"]
     assert await host.set_volume("set", 40) == 40
     assert await host.set_volume("up", 10) == 50
+
+
+def test_what_uses_the_memory_is_called_as_people_call_it(tmp_path: Path) -> None:
+    """A page of a browser is a process of its own, with a name that nobody knows."""
+    (page := tmp_path / "page.html").write_text("<title>cats</title><h1>cats</h1>", encoding="utf-8")
+    machine, until = Machine(), time.monotonic() + 40
+    with ended_afterwards("safari"), browsing(CHROME, tmp_path, "cats"):
+        subprocess.run(["/usr/bin/open", "-a", "Safari", str(page)], check=True, timeout=30)
+        while time.monotonic() < until:
+            rows = {row.name: row.count for row in machine.processes(1000, "memory")}
+            if rows.get("Safari", 0) > 1 and rows.get("Google Chrome", 0) > 1:
+                break
+            time.sleep(0.5)
+        assert rows.get("Safari", 0) > 1 and rows.get("Google Chrome", 0) > 1, rows
+        assert not [name for name in rows if " Helper" in name], rows
 
 
 def test_keys_lie_in_one_entry_of_the_real_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
