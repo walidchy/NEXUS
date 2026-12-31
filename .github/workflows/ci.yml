@@ -72,9 +72,16 @@ jobs:
           NEXUS_DESKTOP_TESTS: '1'
 
   mac:
-    name: Operating real programs of a Mac
-    runs-on: macos-15
+    name: Operating real programs of a Mac (${{ matrix.system }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The machines with macOS 27 are called after the Xcode on them.
+        include:
+          - { os: macos-15, system: macOS 15 }
+          - { os: xcode-27, system: macOS 27 }
     defaults:
       run:
         working-directory: backend

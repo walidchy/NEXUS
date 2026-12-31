@@ -4,6 +4,9 @@
 
 It is for a computer that is made for this and thrown away: it writes into Applications and ends every NEXUS that runs.
 What it saw is written beside where it was started: check-install.json, and a picture for each part.
+
+With `--blind` nothing has to be seen of a page. The machines of GitHub with macOS 27 have pretend graphics with which
+WebKit draws nothing but plain areas, in Safari as well. There the clicks alone say where the small window is.
 """
 
 import json
@@ -171,7 +174,7 @@ def ends(why: str) -> None:
     until(lambda: not named(SERVICE), 15, f"The service outlived NEXUS, which {why}")
 
 
-def main(image: Path) -> None:
+def main(image: Path, blind: bool) -> None:
     install(image)
     told(f"Installed from {image.name}, {image.stat().st_size / 2**20:.1f} MB")
     began = time.monotonic()
@@ -249,12 +252,12 @@ def main(image: Path) -> None:
     for time_it, most in (("the first time", 4.0), ("the second time", 1.0)):
         began = time.monotonic()
         press(SPACE)
-        until(lambda: any(map(drawn, windows())), 20, "Nothing is seen of the small window")
+        until(lambda: windows() if blind else any(map(drawn, windows())), 20, "Nothing is seen of the small window")
         there = round(time.monotonic() - began, 1)
         told(f"The small window came {there} s after its keys, {time_it}")
         if there > most:
             raise SystemExit("That is too slow")
-        time.sleep(0.5)
+        time.sleep(3 if blind else 0.5)
         picture("overlay")
         [small] = windows()
         click(small, 0.95)
@@ -284,4 +287,4 @@ def main(image: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), "--blind" in sys.argv[2:])
