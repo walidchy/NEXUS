@@ -12,7 +12,7 @@ from nexus.domain.language.types import Goal, Kind, Language, Target, Unclear, V
 from nexus.domain.plan import SATISFIED, Origin, Plan, Risk, Step, order
 from nexus.infrastructure.detect import Project
 from nexus.infrastructure.hands import HandsError
-from nexus.infrastructure.hands.base import CLICKABLE, WRITABLE, find_control
+from nexus.infrastructure.hands.base import CLICKABLE, WRITABLE, Window, find_control
 from nexus.security.commands import Rating, rate_file
 from nexus.security.places import Forbidden
 from nexus.security.policy import Policy, Scope, fingerprint
@@ -536,18 +536,35 @@ class Planner:
             return False
         return True
 
+    def _window_of(self, said: str) -> Window:
+        """The window of a program, whatever people call it."""
+        meant = control.program(said)
+        for window in self._box.hands.windows():
+            if meant and program_of(f"{window.app}.exe".casefold(), "", window.app) == meant:
+                return window
+        return self._box.hands.target(said)
+
     def _control(self, goal: Goal) -> list[_Draft]:
         order = control.read(goal.text or "")
         if order is None:
             raise ToolError(f"I cannot do that yet: “{goal.source}”.")
+        name = order.text
         try:
-            window = self._box.hands.target(order.text if order.motion == "focus" else "")
+            window = (
+                self._window_of(order.app)
+                if order.app
+                else self._box.hands.target(name if order.motion == "focus" else "")
+            )
+            # “Press 7 in Calculator” is about that program, unless a button in front is called so.
+            named = control.in_a_program(name) if order.motion == "click" else None
+            if named and not self._is_there(window.id, name, CLICKABLE):
+                name, window = named[0], self._window_of(named[1])
         except HandsError as error:
             raise ToolError(str(error)) from error
         params: dict[str, Any] = {"window": window.id, "app": window.app, "title": window.title}
         match order.motion:
             case "click":
-                return [_Draft("desktop.click", {**params, "name": order.text})]
+                return [_Draft("desktop.click", {**params, "name": name})]
             case "type":
                 text, field = order.text, order.field
                 if order.or_into and self._is_there(window.id, order.or_into[1], WRITABLE):

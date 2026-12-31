@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from nexus.domain.language import arabic
-from nexus.domain.language.known import HERE, PROGRAMS
+from nexus.domain.language.known import HERE, PROGRAMS, Program
 from nexus.domain.language.text import fold, words
 from nexus.domain.language.text import keys as keys_of
 from nexus.domain.language.verbs import bones
@@ -25,6 +25,8 @@ class Order(BaseModel):
     exact: bool = False
     # “Hello in Subject”: the last words are the name of a field, if the window has one that is called so.
     or_into: tuple[str, str] | None = None
+    # The program whose window is meant. Empty for the one in front.
+    app: str = ""
 
 
 _CLICK = r"(?:click(?: on)?|tap|select|clique(?:r)?(?: sur)?|appuie sur le bouton|kliki(?: 3la)?|clicki(?: 3la)?|brek 3la|werrek 3la)"
@@ -33,6 +35,9 @@ _KEYS_ONLY = re.compile(r"(?:type|enter|tape|saisis|tapi)\b", re.IGNORECASE)
 _INTO = r"(?:in|into|in the|dans|f|fi)"
 _ENDS_IN = re.compile(
     rf"^(?P<text>.+)\s{_INTO}\s+(?:the |le |la |l')?(?P<place>\S+(?:\s+\S+){{0,3}})$", re.IGNORECASE | re.DOTALL
+)
+_IN_ONE = re.compile(
+    r"^(?P<what>.+)\s(?:in|on|inside|dans|sur|f|fi)\s+(?:the |le |la |l')?(?P<app>\S.*)$", re.IGNORECASE
 )
 _PRESS = r"(?:press|hit|appuie sur|presse|werrek)"
 _KEYS = {
@@ -247,10 +252,12 @@ def read(text: str) -> Order | None:
         if motion in {"minimise", "maximise"}:
             return Order(motion=motion, text="" if _THIS.match(said) else said)
         if motion == "press":
-            key = _KEYS.get(fold(_ARTICLE.sub("", said))) or _combination(said)
-            return (
-                Order(motion="press", text=key) if key else Order(motion="click", text=_unquote(_ARTICLE.sub("", said)))
-            )
+            if key := _key(said):
+                return Order(motion="press", text=key)
+            what, app = in_a_program(said) or ("", "")
+            if key := _key(what):
+                return Order(motion="press", text=key, app=app)
+            return Order(motion="click", text=_unquote(_ARTICLE.sub("", said)))
         if motion == "type":
             # The mark at the end of a sentence is no part of a word, and does not come along with them.
             if half := re.match(r"^[\"“«]\s*([^\"”»]+)$", said):
@@ -280,6 +287,20 @@ def read(text: str) -> Order | None:
     return None
 
 
+def in_a_program(said: str) -> tuple[str, str] | None:
+    """`7 in calculator` → `7` and `calculator`. Only what NEXUS knows as a program is one."""
+    match = _IN_ONE.match(said)
+    return (_unquote(match["what"]), match["app"]) if match and program(match["app"]) else None
+
+
+def program(said: str) -> Program | None:
+    return _PROGRAMS.get(keys_of(said))
+
+
+def _key(said: str) -> str | None:
+    return _KEYS.get(fold(_ARTICLE.sub("", said))) or _combination(said)
+
+
 def _in_latin(clause: str) -> str:
     """`كتب سلام` → `kteb سلام`: the words that open the order as the patterns spell them, the rest untouched."""
     if not arabic.is_arabic(clause):
@@ -304,7 +325,7 @@ def _unquote(text: str) -> str:
     return text.strip().strip("\"“”«»'").strip()
 
 
-_PROGRAMS = frozenset(keys_of(name) for program in PROGRAMS for name in (program.name, *program.also))
+_PROGRAMS = {keys_of(name): program for program in PROGRAMS for name in (program.name, *program.also)}
 
 
 def _field(text: str | None) -> str:

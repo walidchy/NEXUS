@@ -4,7 +4,8 @@ import time
 import pytest
 
 from nexus.bootstrap import Nexus
-from nexus.domain.language.control import SHORTCUTS, read
+from nexus.domain.language.control import SHORTCUTS, in_a_program, read
+from nexus.infrastructure.hands.base import Control
 from tests.desk import Desk
 from tests.fakes import FakeHands
 
@@ -67,6 +68,19 @@ def test_scrolling(say: str, amount: int) -> None:
 )
 def test_other_sentences_are_left_alone(say: str) -> None:
     assert read(say) is None
+
+
+@pytest.mark.parametrize(
+    ("say", "both"),
+    [
+        ("7 in calculator", ("7", "calculator")),
+        ("Sign in on Google Chrome", ("Sign in", "Google Chrome")),
+        ("7 dans la calculatrice", ("7", "calculatrice")),
+        *((said, None) for said in ("the first video on the page", "Sign in", "Start in the game", "in calculator")),
+    ],
+)
+def test_what_is_a_program_and_what_belongs_to_the_name(say: str, both: tuple[str, str] | None) -> None:
+    assert in_a_program(say) == both
 
 
 def test_no_shortcut_closes_a_program_or_leaves_the_desktop() -> None:
@@ -180,6 +194,34 @@ async def test_a_small_model_is_not_sent_looking(desk: Desk) -> None:
     desk.nexus.settings.update({"desktop_control": True, "trust": "full", "trust_chosen": True})
     _, answer = await desk.ask("press the green card")
     assert "nothing called “green card”" in answer and desk.model.asked == []
+
+
+@pytest.mark.parametrize(
+    ("say", "window", "what"),
+    [
+        ("press Save draft in Chrome", 8, {"name": "Save draft"}),
+        ("clique sur « Save draft » dans Google Chrome", 8, {"name": "Save draft"}),
+        ("press enter in Chrome", 8, {"keys": "enter"}),
+        ("press Save draft", 7, {"name": "Save draft"}),
+        # A button in front that is called so as a whole is the one that is meant.
+        ("press Keep in Chrome", 7, {"name": "Keep in Chrome"}),
+    ],
+)
+async def test_a_program_that_is_named_is_the_one_that_is_meant(
+    desk: Desk, say: str, window: int, what: dict[str, str]
+) -> None:
+    """“Press 7 in calculator” was looked for as the name of one button."""
+    desk.nexus.settings.update({"desktop_control": True, "trust": "full", "trust_chosen": True})
+    desk.hands.items.append(Control(5, "Keep in Chrome", "button", left=10, top=70, width=90, height=20))
+    plan, _ = await desk.ask(say)
+    assert plan is not None
+    assert plan.steps[0].params.items() >= {"window": window, **what}.items()
+
+
+async def test_a_program_that_is_not_open_is_not_worked_in(desk: Desk) -> None:
+    desk.nexus.settings.update({"desktop_control": True, "trust": "full", "trust_chosen": True})
+    _, answer = await desk.ask("press 7 in calculator")
+    assert "calculator" in answer and desk.hands.done == []
 
 
 async def test_without_a_window_to_type_in_it_says_so(nexus: Nexus, hands: FakeHands) -> None:
