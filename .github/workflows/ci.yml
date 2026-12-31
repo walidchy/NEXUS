@@ -18,7 +18,8 @@ jobs:
   service:
     name: Service (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    # On Windows the tests take 24 minutes, and on a slow day of the machine some more.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
