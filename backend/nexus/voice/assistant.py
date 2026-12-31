@@ -777,7 +777,14 @@ class Assistant:
         if self._beside or (begins and (self._went_on or self._fooled >= _FOOLED)):
             if self._beside is None:
                 self._beside, self._beside_at = await self._new_session(), None
-            change, finished = await asyncio.to_thread(self._beside.feed, block.tobytes())
+            ear = self._beside
+            change, finished = await asyncio.to_thread(ear.feed, block.tobytes())
+            if self._beside is not ear:
+                if finished and self._session is ear:
+                    self._add(
+                        finished, now - ear.quiet
+                    )  # NEXUS has come to its end meanwhile, and listens with this ear
+                return
             if change is not None:
                 self._beside_at = now if change else None
             if finished:

@@ -980,6 +980,29 @@ async def test_who_begins_before_it_has_come_to_its_end_is_heard_from_the_first_
     assert room.nexus.box.host.opened == ["google chrome"]
 
 
+async def test_an_order_that_ends_with_its_last_word_is_heard(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both in the same block of sound: the ear is looked at in a thread, and NEXUS falls silent meanwhile."""
+
+    class Slow(FakeSession):
+        def feed(self, data: bytes) -> tuple[bool | None, list[np.ndarray]]:
+            change, finished = super().feed(data)
+            if finished:
+                room.assistant._loop.call_soon_threadsafe(room.loudspeaker.skip)
+                time.sleep(0.2)
+            return change, finished
+
+    await speaking(room)
+    await its_own_words(room)
+    monkeypatch.setattr(room.engine, "session", lambda mode, louder=1.0: Slow())
+    room.engine.next.append("open Chrome")
+    await room.hear(*[SPEECH] * 8)
+    room.loudspeaker.takes = 0.0
+    await room.hear(0)
+    await room.settle()
+    await room.answered()
+    assert room.nexus.box.host.opened == ["google chrome"]
+
+
 async def test_what_is_read_after_its_last_word_counts_too(room: Room) -> None:
     """The hearing needs a moment. NEXUS had come to its end meanwhile, and the order was thrown away."""
     await speaking(room)
