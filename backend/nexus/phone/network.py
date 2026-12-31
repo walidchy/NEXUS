@@ -10,10 +10,12 @@ import hashlib
 import ipaddress
 import json
 import logging
+import re
 import socket
 import struct
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -99,7 +101,9 @@ class Network:
                 return _router_windows(card)
             if sys.platform.startswith("linux"):
                 return _router_linux(card)
-        except (OSError, ValueError, AttributeError):
+            if sys.platform == "darwin":
+                return _router_mac(card)
+        except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
             log.info("The router of %s could not be read", card.name, exc_info=True)
         return None
 
@@ -173,6 +177,20 @@ def _router_windows(card: Card) -> str | None:  # pragma: no cover - Windows onl
     if asked or length.value != 6:
         return None
     return ":".join(f"{part:02x}" for part in hardware[:6])
+
+
+def _router_mac(card: Card, ask: Callable[..., str] | None = None) -> str | None:
+    ask = ask or _said
+    hop = re.search(r"gateway: (\S+)", ask("/sbin/route", "-n", "get", "default"))
+    if hop is None or not card.holds(hop[1]):
+        return None
+    # It writes the numbers of an address without the zeros in front: `0:1c:42:0:0:18`.
+    found = re.search(r" at ([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5}) ", ask("/usr/sbin/arp", "-n", hop[1]))
+    return ":".join(part.zfill(2) for part in found[1].split(":")) if found else None
+
+
+def _said(*words: str) -> str:
+    return subprocess.run(words, capture_output=True, text=True, timeout=5, check=False).stdout
 
 
 def _router_linux(card: Card, folder: Path = Path("/proc/net")) -> str | None:

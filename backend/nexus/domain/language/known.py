@@ -4,6 +4,7 @@ This is a list of names, not of sentences. A site that is missing can still be o
 program that is missing is still found under the name it has in the system's own list.
 """
 
+import os
 import sys
 from dataclasses import dataclass, replace
 
@@ -479,7 +480,8 @@ def programs_on(system: str) -> tuple[Program, ...]:
     return (*_OF_A_MAC[:1], *(_moved(program) for program in _ON_WINDOWS if program.id in _THERE), *_OF_A_MAC[1:])
 
 
-PROGRAMS = programs_on(sys.platform)
+# The tests sit at a computer with Windows, whichever one they run on.
+PROGRAMS = programs_on(os.environ.get("NEXUS_PROGRAMS_OF", sys.platform))
 
 # The addresses that open a program instead of a page. NEXUS writes them itself, and opens no other kind.
 OF_A_PROGRAM = tuple(program.search.partition(":")[0] + ":" for program in PROGRAMS if program.search)
@@ -506,6 +508,13 @@ def program_of(file: str, package: str, name: str, among: tuple[Program, ...] = 
         if file and program.role != "shell" and file in {one.removesuffix(".exe") for one in program.files}:
             return program
     return next((program for program in among if program.name.casefold() == name), None)
+
+
+def called(package: str, file: str) -> str:
+    """The name by which a program is found again on a Mac. Several run as `Electron`, or as nothing anybody would know, and
+    their identifier says who they are."""
+    known = program_of("", package, "") if package else None
+    return known.files[0] if known and known.files else file.casefold()
 
 
 def site(id: str) -> Site | None:

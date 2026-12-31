@@ -25,6 +25,9 @@ use crate::{
 pub const MAIN: &str = "main";
 pub const OVERLAY: &str = "overlay";
 const OVERLAY_SIZE: (f64, f64) = (760.0, 580.0);
+const MAIN_SIZE: (f64, f64) = (1320.0, 840.0);
+/// So much of the screen stays free around it, so that it is seen to be a window.
+const AROUND: f64 = 32.0;
 
 /// Windows are made on a thread of their own: on Windows, making one inside an event stops the program.
 fn apart(app: &AppHandle, work: fn(&AppHandle) -> tauri::Result<()>) {
@@ -147,10 +150,11 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
         return window.set_focus();
     }
     in_the_dock(app, true);
+    let (width, height) = room(app);
     let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("NEXUS")
-        .inner_size(1320.0, 840.0)
-        .min_inner_size(900.0, 620.0)
+        .inner_size(width, height)
+        .min_inner_size(width.min(900.0), height.min(620.0))
         .center()
         .background_color(Color(7, 9, 11, 255));
     // The page draws the bar on top. On a Mac the three buttons of the system stay in it, where everybody looks for them.
@@ -166,6 +170,21 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
     tell(app);
     // Called by voice while somebody works in another program, it would open behind that one.
     window.set_focus()
+}
+
+/// How large the window opens: as it is meant to be, or as the screen of a small laptop allows.
+fn room(app: &AppHandle) -> (f64, f64) {
+    let screen = app.primary_monitor().ok().flatten();
+    screen.map_or(MAIN_SIZE, |screen| {
+        let free = screen
+            .work_area()
+            .size
+            .to_logical::<f64>(screen.scale_factor());
+        (
+            MAIN_SIZE.0.min(free.width - AROUND),
+            MAIN_SIZE.1.min(free.height - AROUND),
+        )
+    })
 }
 
 /// On a Mac NEXUS stands in the Dock while its window is open. Closed, it goes on in the bar at the top, and nowhere else.

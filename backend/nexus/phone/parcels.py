@@ -10,6 +10,7 @@ sees the name, and asks for the pieces of what lies ready for it.
 import contextlib
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -232,7 +233,11 @@ class Parcels:
 
 
 def _from_elsewhere(path: Path) -> None:
-    """Windows warns before it opens a program that carries this mark, as for one from the internet."""
+    """The system warns before it opens a program that carries this mark, as for one from the internet."""
     if sys.platform == "win32":
         with contextlib.suppress(OSError):
             Path(f"{path}:Zone.Identifier").write_text("[ZoneTransfer]\nZoneId=3\n", encoding="ascii")
+    if sys.platform == "darwin":
+        mark = f"0081;{int(time.time()):08x};NEXUS;"
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["/usr/bin/xattr", "-w", "com.apple.quarantine", mark, str(path)], timeout=10, check=False)

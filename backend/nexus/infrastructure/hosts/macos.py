@@ -14,6 +14,7 @@ from itertools import chain
 from pathlib import Path
 from typing import Any, ClassVar
 
+from nexus.domain.language.known import called
 from nexus.infrastructure.hosts.base import Application, Host, HostError, Turned
 
 log = logging.getLogger(__name__)
@@ -253,7 +254,7 @@ def described(app: Path) -> Application:
     with contextlib.suppress(OSError, ValueError, plistlib.InvalidFileException):
         about = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
     runs, package = str(about.get("CFBundleExecutable") or ""), str(about.get("CFBundleIdentifier") or "")
-    return Application(app.stem.casefold(), app.stem, str(app), runs.casefold(), package)
+    return Application(app.stem.casefold(), app.stem, str(app), called(package, runs), package)
 
 
 # The name under which a shut down for later waits.
