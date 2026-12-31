@@ -44,6 +44,24 @@ _WANTS = re.compile(
     r"|in (?:english|french|arabic|spanish|german|italian|short|(?:more )?detail|other words|(?:one|two|a few) \w+)\b"
     r"|en (?:anglais|francais|arabe|espagnol|allemand|italien|resume|bref|detail|une? \w+|deux \w+|quelques \w+)\b"
 )
+# What is asked of whoever works in a window for the user. Where one of these words is said to people as well, what follows
+# it tells: “pick up the phone”, “use your hands”, “go to your room”, « retourne à la maison ».
+_SHOWN = (
+    r"(?:next|previous|first|second|third|last|other|top|bottom|start|beginning|end|page|site|website|list|menu|search"
+    r"|results?|home ?page|settings|profile|account|channel|inbox|cart|tab)\b"
+)
+_IN_A_WINDOW = re.compile(
+    r"(?:press|click|tap|type|scroll|swipe|select|fill (?:in|out|it|the)|log (?:me )?(?:in|out)|sign (?:me )?(?:in|out|up)"
+    r"|skip|refresh|reload|zoom|tick|untick|uncheck|accept|decline|drag|paste|upload|reply|subscribe|unsubscribe"
+    r"|pick(?! up)|use (?:the|this|that|it)|try (?:again|it again|another|the)"
+    r"|go (?:back(?! to (?:your|bed|work|school)\b)|forward))\b"
+    rf"|go to (?:the |my |that )?(?:very )?{_SHOWN}"
+    r"|(?:clique|appuie|tape|defile|selectionne|remplis|connecte|deconnecte|actualise|recharge|zoome|dezoome|coche|decoche"
+    r"|accepte|refuse|colle|utilise|reessaie|reessaye|reponds|abonne)(?:z|ez)?\b"
+    r"|passe (?:la|cette) (?:pub|publicite|video|suivante)\b"
+    r"|(?:reviens|retourne|va|descends|remonte) (?:en arriere|en haut|en bas|(?:a la|au|dans la) (?:page|premiere?|deuxieme"
+    r"|second|seconde|derniere?|precedente?|suivante?|debut|fin|liste|menu|site|recherche|resultats?|panier|profil))\b"
+)
 
 
 # The same in Darija, in one spelling: in Arabic letters it is written by its consonants. What may stand first,
@@ -60,7 +78,9 @@ _WANTS_IN_DARIJA = frozenset(
         "kteb zid kemmel beddel 7eyyed mse7 sawb sob sayeb 9elleb l9a 7ell sedd khdem chghel tle9 7bes tfi ch3el 3awed terjem "
         "lkhes chre7 goul werrini 9ra 7seb sifet nsekh 7ewwel sme3ni fekkerni jme3 9ad resem 3tini 3tani khtaser fsser "
         "kopi copyi modifi corrigi testi commiti pushi installi telechargi supprimi ajouti generi analysi resumi enregistri "
-        "verifi programmi deployi demari lansi creyi continui organisi traduisi expliqui"
+        "verifi programmi deployi demari lansi creyi continui organisi traduisi expliqui "
+        # In a window: press, choose, fill in, and the French ones as they are said.
+        "wrek brek kliki khtar 3emmer skippi scrolli selectionni validi accepti refusi zoomi actualisi rafrechi konekti"
     )
 )
 # “Bghitek tkteb…”, “t9der t3tini…”, “khassek tbeddel…”: a wish, said to whoever listens.
@@ -68,7 +88,7 @@ _WISHES_IN_DARIJA = frozenset(keys("bghitek bghitk t9der te9der khassek khasek m
 
 
 # Without a digit in them, only these words are Darija for certain.
-_FOR_CERTAIN = frozenset({"kemmel", "kmel", "kml", "zid", "zidi"})
+_FOR_CERTAIN = frozenset({"kemmel", "kmel", "kml", "zid", "zidi", "khtar", "wrek", "kliki", "skippi", "scrolli"})
 _ENDS = ("liya", "hom", "ha", "ho", "li", "h", "")
 
 
@@ -98,7 +118,7 @@ def said_to_an_assistant(sentence: str) -> bool:
         return False
     # The hearing writes a question mark where the voice went up. “Où” without its accent is another word.
     asked = text.endswith("?") or sentence.strip().casefold().startswith("où ")
-    return asked or bool(_ASKS.match(text) or _WANTS.match(text))
+    return asked or bool(_ASKS.match(text) or _WANTS.match(text) or _IN_A_WINDOW.match(text))
 
 
 # A question about what is or was, and nothing to do. “Can you make a folder?” asks for a folder.

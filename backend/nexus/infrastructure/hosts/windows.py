@@ -26,6 +26,24 @@ _LOOKS_AGAIN = 60.0
 _START_APPS = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"
 
 
+def _may_come_in_front() -> None:
+    """Let what is opened now come in front of what the user works in.
+
+    Windows gives that choice only to the program from which the last input came, and to one that has just been started. A
+    folder is shown by a program that runs already: it came up behind everything, and nothing was to be seen of it. The
+    mouse that moves by nothing is input, and whoever may choose the window in front may let any other program do it."""
+    if sys.platform == "win32":
+        ctypes.windll.user32.mouse_event(0x0001, 0, 0, 0, 0)
+        ctypes.windll.user32.AllowSetForegroundWindow(0xFFFFFFFF)
+
+
+async def _start(what: str) -> None:
+    """Open this as a double click does."""
+    if sys.platform == "win32":
+        _may_come_in_front()
+        await asyncio.to_thread(os.startfile, what)
+
+
 class WindowsHost(Host):
     name = "windows"
     files_label = "File Explorer"
@@ -36,11 +54,19 @@ class WindowsHost(Host):
         self._installed: dict[str, str] = {}
         self._looked = float("-inf")
 
+    async def spawn(self, argv: list[str], cwd: Path | None = None) -> int:
+        _may_come_in_front()
+        return await super().spawn(argv, cwd)
+
+    async def open_address(self, address: str, browser: Application | None = None) -> None:
+        _may_come_in_front()
+        await super().open_address(address, browser)
+
     async def open_path(self, path: Path) -> None:
         if sys.platform != "win32":
             raise HostError("This only works on Windows.")
         try:
-            await asyncio.to_thread(os.startfile, str(path))
+            await _start(str(path))
         except OSError as error:
             raise HostError(f"Windows could not open {path.name}: {error.strerror}.") from error
 
@@ -110,7 +136,7 @@ class WindowsHost(Host):
             if sys.platform != "win32":
                 raise HostError("This only works on Windows.")
             try:
-                await asyncio.to_thread(os.startfile, where)
+                await _start(where)
             except OSError as error:
                 raise HostError(f"Windows could not open {application.name}: {error.strerror}.") from error
         else:
@@ -170,7 +196,7 @@ class WindowsHost(Host):
         if sys.platform != "win32" or not address.startswith("mailto:"):
             raise HostError("This is not an e-mail.")
         try:
-            await asyncio.to_thread(os.startfile, address)
+            await _start(address)
         except OSError as error:
             raise HostError("No mail program is set up on this computer.") from error
 

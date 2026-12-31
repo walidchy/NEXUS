@@ -79,6 +79,7 @@ _YIELDS = 8.0  # seconds that NEXUS waits with its answer, at most, while the us
 _OWN_WORDS = 15.0  # seconds in which a sentence that sounds like its own is taken for its echo, if it began over it
 _OVER = 1.0  # seconds after its last sound in which what begins may still be its own voice
 _THE_SAME = 75  # from this likeness on, out of a hundred, two readings hold the same words
+_HALF_A_WORD = 5  # letters from which on the beginning of a word of its own is one: “yes” does not begin “yesterday”
 # Somebody speaks while NEXUS does. How sure it has to be to stop for them, how long it waits for a first word when it
 # stopped, and how many words may be a “stop” that the hearing did not understand.
 _SOMEBODY, _NOBODY, _A_FEW = 0.93, 1.2, 2
@@ -293,9 +294,12 @@ class Assistant:
         # How often it stopped in this answer and nobody had spoken to it, and how often since the start what it stopped
         # for was its own voice.
         self._went_on = self._fooled = 0
-        # After it stopped for nothing once, it goes on speaking and only listens to what is said beside it.
+        # After it stopped for nothing once, it goes on speaking and only listens to what is said beside it. When somebody
+        # began to, and whether what it stopped for in this answer was said by others to each other.
         self._beside: Session | None = None
+        self._beside_at: float | None = None
         self._reading_beside: asyncio.Task[None] | None = None
+        self._others = False
         # While the next sentence is still being made nothing is played, and any speech is somebody else's.
         self._between: Session | None = None
         # Reminders that are due and a briefing at its hour, until nobody is speaking.
@@ -772,8 +776,10 @@ class Assistant:
         begins = listens and other > _SOMEBODY
         if self._beside or (begins and (self._went_on or self._fooled >= _FOOLED)):
             if self._beside is None:
-                self._beside = await self._new_session()
-            _, finished = await asyncio.to_thread(self._beside.feed, block.tobytes())
+                self._beside, self._beside_at = await self._new_session(), None
+            change, finished = await asyncio.to_thread(self._beside.feed, block.tobytes())
+            if change is not None:
+                self._beside_at = now if change else None
             if finished:
                 self._beside = None
                 if self._reading_beside is None or self._reading_beside.done():
@@ -809,25 +815,29 @@ class Assistant:
         return session
 
     async def _read_beside(self, sentence: Sentence) -> None:
-        """What was said while NEXUS went on speaking. Only its name or a word that ends something reaches it there."""
+        """What was said while NEXUS went on speaking. Its name reaches it there, a word that ends something, and an order. A
+        question does too, unless it has just heard others talk to each other: they and a television ask all the time. For a
+        yes it has to be silent, or called by its name."""
         try:
             sentence.heard = await self._engine.transcribe(np.concatenate(sentence.parts))
         except VoiceError:
             return
         async with self._gate:
-            if self._reading_beside is not asyncio.current_task() or self.view.mode is not Mode.SPEAKING:
-                return  # it was called by its name meanwhile, or is done
+            speaks = self.view.mode is Mode.SPEAKING
+            if self._reading_beside is not asyncio.current_task() or not (speaks or self._waits):
+                return  # it was called by its name meanwhile, or somebody has gone on
             verdict = self._judge(sentence)
-            if verdict.to_nexus and (verdict.word in _ENDS or verdict.why.startswith("its name")):
+            certain = not speaks or (verdict.word != "yes" and not (verdict.by_form and self._others))
+            if verdict.to_nexus and (certain or verdict.why.startswith("its name")):
                 self._decide(sentence, self._clock())
             else:
                 self._recorder.note("decision", to_nexus=False, why=verdict.why or "beside its voice", did="nothing")
 
     def _decide_over(self, sentence: Sentence, verdict: Verdict) -> bool:
         """NEXUS stopped for this, or heard it beside its own voice. Returns whether that was all."""
-        if verdict.to_nexus and not verdict.call:
-            return False
         stopped, words = self._stopped_at is not None, len(sentence.heard.text.split()) if sentence.heard else 0
+        if (verdict.to_nexus and not verdict.call) or not (stopped or self.view.mode is Mode.SPEAKING):
+            return False
         # What takes no longer than a word or two is one, also where the hearing made four of it. If it made nothing of it,
         # it counts when somebody was heard after NEXUS had fallen silent: that was not its own voice.
         spoke_on = stopped and self._somebody_at - (self._stopped_at or 0.0) >= _RINGS
@@ -844,6 +854,7 @@ class Assistant:
             self._again(_ANSWER_WITHIN if self.view.asking else None)
         elif stopped:
             self._fooled += verdict.why == _ITS_OWN
+            self._others = self._others or not verdict.void
             self._recorder.note("goes on")
             self._stopped_at, self._session = None, None
             self._went_on += 1
@@ -907,6 +918,11 @@ class Assistant:
                 await self._sleep()
             else:
                 await self._rest_models(now)
+
+    @property
+    def _waits(self) -> bool:
+        """Whether nothing is being said to it, or by it."""
+        return self.view.mode in {Mode.LISTENING, Mode.THINKING} and self._sentence is None
 
     @property
     def _idle(self) -> Mode:
@@ -1285,6 +1301,17 @@ class Assistant:
             return  # the user is already saying the next thing, and is heard to the end of it
         self._session = None
         self._change(Mode.LISTENING)
+        self._hear_on()
+
+    def _hear_on(self) -> None:
+        """NEXUS falls silent while somebody speaks beside it. They began before it had come to its end, as people do, and
+        nothing of what they say is lost."""
+        beside, since, self._beside = self._beside, self._beside_at, None
+        if beside and self._sentence is None and (since is not None or beside.talking):
+            now = self._spoke_at = self._clock()
+            self._session = beside
+            self._sentence = Sentence(since or now, shown=(self.view.heard, self.view.said), over=True)
+            self._change(Mode.HEARING)
 
     # -- a turn of the conversation -----------------------------------------------------------
 
@@ -1310,7 +1337,7 @@ class Assistant:
         for task in (turn, beside):
             if task and task is not asyncio.current_task() and not task.done():
                 task.cancel()
-        self._stopped_at, self._beside, self._between, self._went_on = None, None, None, 0
+        self._stopped_at, self._beside, self._between, self._went_on, self._others = None, None, None, 0, False
         self._goes_on.set()
         self._quit_lesson()
 
@@ -1473,7 +1500,11 @@ class Assistant:
             return False
         lately = [said for at, said in self._voiced if now - at <= _OWN_WORDS]
         if len(heard) < 12:
-            return any(re.search(rf"\b{re.escape(heard.strip(' .!?,'))}\b", said) for said in lately)
+            words = heard.strip(" .!?,")
+            # It fell silent in the middle of a word: “Here is an” was “Here is NEW YEAR MIX”, and “Download” “Downloads”.
+            begins = len(words.split()) > 2 and any(fuzz.ratio(words, said[: len(words) + 1]) >= 80 for said in lately)
+            ends = "" if len(words) >= _HALF_A_WORD else r"\b"
+            return begins or any(re.search(rf"\b{re.escape(words)}{ends}", said) for said in lately)
         return any(fuzz.partial_ratio(heard, said) >= 85 for said in lately)
 
     def _opens_its_own(self, order: str) -> bool:
@@ -1707,6 +1738,7 @@ class Assistant:
     def _thinks(self, **changes: Any) -> None:
         """At work, and nothing to say yet. Whoever is speaking meanwhile is seen to be heard."""
         self._change(self.view.mode if self.view.mode is Mode.HEARING else Mode.THINKING, **changes)
+        self._hear_on()
 
     def _in_pieces(self, text: str, language: str, first: bool) -> list[tuple[str, int]]:
         """What is made at a time. Nobody hears anything before the first piece is there, so where the voice is slow that is a
