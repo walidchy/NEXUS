@@ -1,70 +1,39 @@
-name: The keychain of a Mac
+name: The sound of a Mac
 on:
   push:
-    branches: ['look/mac-keys']
+    branches: ['look/mac-sound']
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: look-mac-keys
+  group: look-mac-sound
   cancel-in-progress: true
 jobs:
-  keys:
-    name: Keys after an update
+  sound:
+    name: A microphone and a loudspeaker
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install -q pyobjc-framework-Quartz
-      - name: The image
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MESSAGE: ${{ github.event.head_commit.message }}
+      - run: pip install -q sounddevice numpy
+      - name: A sound device that plays into its own microphone
         run: |
-          run=$(sed -n 's/.*\[image \([0-9]*\)\].*/\1/p' <<< "$MESSAGE" | head -1)
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n image -D image
-          hdiutil attach image/*.dmg -nobrowse -readonly -mountpoint /tmp/nexus-image
-          ditto /tmp/nexus-image/NEXUS.app /Applications/NEXUS.app
-          hdiutil detach /tmp/nexus-image
-      - run: bash look/keys.sh 2>&1 | tee out-keys.log; cp out-keys.log out/
-        timeout-minutes: 5
+          brew install --cask blackhole-2ch
+          brew install switchaudio-osx
+          sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod || sudo killall coreaudiod
+          sleep 4
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 2ch"
+          osascript -e 'set volume output volume 60' -e 'set volume input volume 100'
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access where service like '%Microphone%'" || true
+      - run: mkdir -p out; python look/sound.py 2>&1 | tee out/sound.txt
+        timeout-minutes: 6
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: keys
-          path: out
-          retention-days: 3
-
-  gate:
-    name: Opened for the first time after a download
-    runs-on: macos-15
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: backend/pyproject.toml
-      - run: pip install -q -e "backend[vision,documents,mac]"
-      - name: The image
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          run=$(sed -n 's/.*\[image \([0-9]*\)\].*/\1/p' <<< "$MESSAGE" | head -1)
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n image -D image
-          hdiutil attach image/*.dmg -nobrowse -readonly -mountpoint /tmp/nexus-image
-          ditto /tmp/nexus-image/NEXUS.app /Applications/NEXUS.app
-          hdiutil detach /tmp/nexus-image
-      - run: python look/gate.py 2>&1 | tee out-gate.log; cp out-gate.log out/
-        timeout-minutes: 5
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: gate
+          name: sound
           path: out
           retention-days: 3
