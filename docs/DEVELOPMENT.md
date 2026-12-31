@@ -36,7 +36,7 @@ python scripts/reference.py --check
 - Tests with PostgreSQL and Redis run when these programs are installed, and are skipped otherwise.
 - `NEXUS_TEST_MODELS=<folder>` also runs the speech tests with the real models. `python scripts/packs.py <folder> voice ears-darija` fetches them the way the program does.
 - The workflow **Models on Windows** is started by hand on GitHub. It reads a sentence in Darija on a real Windows, and gives the model that comes along the 77 tasks of [`backend/evals`](../backend/evals/README.md) that are not about safety, with the real PowerShell and pretend applications, and three more in the real Notepad. No push runs any of it.
-- `NEXUS_DESKTOP_TESTS=1` lets the tests in `tests/desktop` use the mouse and keyboard. CI runs them on Windows Server and on a Mac, and the workflow **Programs of Windows 11** runs them there when something changed that they are about: its Notepad is another program. On a Mac the program that runs them needs a yes for **Accessibility** and **Screen Recording**.
+- `NEXUS_DESKTOP_TESTS=1` lets the tests in `tests/desktop` use the mouse and keyboard. CI runs them on Windows Server and on a Mac, the workflow **The newest macOS** repeats them on macOS 27 with what the CI has built, and the workflow **Programs of Windows 11** runs them there when something changed that they are about: its Notepad is another program. On a Mac the program that runs them needs a yes for **Accessibility** and **Screen Recording**.
 - `NEXUS_WORDS_OF=win32` or `darwin` lets a test read sentences as on that system, wherever it runs. The tests are written for the names of Windows, and `tests/test_mac.py` for those of a Mac.
 - No test calls an outside service.
 
