@@ -1,0 +1,39 @@
+name: The first call of the small window
+on:
+  push:
+    branches: ['look/mac-small']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: look-mac-small
+  cancel-in-progress: true
+jobs:
+  small:
+    name: The first call
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - run: pip install -q psutil pyobjc-framework-Cocoa pyobjc-framework-Quartz
+      - name: The image of the run in the message
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          run=$(sed -n 's/.*\[image \([0-9]*\)\].*/\1/p' <<< "$MESSAGE" | head -1)
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n image -D image
+          hdiutil attach image/*.dmg -nobrowse -readonly -mountpoint /tmp/nexus-image
+          ditto /tmp/nexus-image/NEXUS.app /Applications/NEXUS.app
+          hdiutil detach /tmp/nexus-image
+      - run: mkdir -p out && python look/small.py 18 2>&1 | tee out/small.log
+        timeout-minutes: 12
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: small
+          path: out
+          retention-days: 3
