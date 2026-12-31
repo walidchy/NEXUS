@@ -25,6 +25,7 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -e "backend[windows,vision,dev]"
       - name: End what a new Windows asks first
+        if: matrix.runner == 'windows-11-arm'  # on a server the runner itself is in that terminal
         shell: pwsh
         run: |
           1..4 | ForEach-Object {
