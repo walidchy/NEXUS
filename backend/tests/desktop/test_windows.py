@@ -3,7 +3,6 @@
 It moves the real mouse and keyboard, so it runs only where that is expected.
 """
 
-import os
 import subprocess
 import sys
 import time
@@ -21,21 +20,27 @@ from tests.fakes import ScriptedModel
 pytestmark = on_windows
 
 
+# Windows keeps the first answer it has given to a program, and the tests before this one had a pretend user. So a program
+# of its own asks here.
+ASKS = r"""
+import os
+from pathlib import Path
+from nexus.infrastructure.hands import current_hands
+hands, home = current_hands(), Path(os.path.realpath(Path.home()))
+print(*(hands.folder(name, home) for name in ("Desktop", "Documents", "Music")), sep="\n")
+"""
+
+
 def test_windows_knows_where_the_desktop_is(tmp_path: Path) -> None:
     """With OneDrive it is not the folder of that name. The machines of GitHub have none, so only the question is tried."""
-    asked, hands = (
-        "[Environment]::GetFolderPath('Desktop'); [Environment]::GetFolderPath('MyDocuments')",
-        current_hands(),
-    )
+    asked = "[Environment]::GetFolderPath('Desktop'); [Environment]::GetFolderPath('MyDocuments')"
     with signed_in():
-        said = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", asked], capture_output=True, text=True, check=True
+        windows, nexus = (
+            subprocess.run(words, capture_output=True, text=True, check=True).stdout.split("\n")
+            for words in (["powershell", "-NoProfile", "-Command", asked], [sys.executable, "-c", ASKS])
         )
-        desktop, documents = (Path(line.strip()) for line in said.stdout.splitlines()[:2])
-        home = Path(os.path.realpath(Path.home()))
-        assert (hands.folder("Desktop", home), hands.folder("Documents", home)) == (desktop, documents)
-        assert hands.folder("Music", home) is None
-    assert hands.folder("Desktop", tmp_path) is None, "a pretend user has pretend folders"
+    assert [line.strip() for line in nexus[:3]] == [*(line.strip() for line in windows[:2]), "None"]
+    assert current_hands().folder("Desktop", tmp_path) is None, "a pretend user has pretend folders"
 
 
 async def test_a_window_that_has_no_answer_for_a_moment_is_asked_again(
