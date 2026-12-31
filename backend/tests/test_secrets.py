@@ -3,6 +3,8 @@ it may read what the version before has kept."""
 
 import asyncio
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -31,6 +33,8 @@ class Chain:
     answer: threading.Event = field(default_factory=threading.Event)
     says: bool = True
     stands: bool = False
+    # Whether the user has locked it. macOS then asks for its password, and what is in it can still be seen by name.
+    shut: bool = False
 
     def free(self) -> None:
         assert not self.stands, "as long as the question stands, this would wait with it"
@@ -46,14 +50,20 @@ class Chain:
             return dict(keys)
         if not ask:
             return None
-        self.asked.append(entry.account)
-        self.stands = True
-        assert self.answer.wait(5), "nobody answered"
-        self.stands = False
-        return dict(keys) if self.says else None
+        return dict(keys) if self._question(entry.account) else None
 
-    def write(self, keys: dict[str, str]) -> bool:
+    def _question(self, about: str) -> bool:
+        self.asked.append(about)
+        self.stands = True
+        answered = self.answer.wait(5)  # some tests are over before that
+        self.stands = False
+        return answered and self.says
+
+    def write(self, keys: dict[str, str], ask: bool = False) -> bool:
         self.free()
+        if self.shut and not (ask and self._question("the keychain itself")):
+            return False
+        self.shut = False
         entry = Entry(f"keys {len(self.entries_)} {self.version}", frozenset(keys))
         self.entries_.append((self.version, entry, dict(keys)))
         return True
@@ -64,6 +74,13 @@ class Chain:
 
     def updated(self, version: str = "1.2.1") -> "Chain":
         return replace(self, version=version, asked=[], answer=threading.Event())
+
+
+def until(true: Callable[[], object]) -> None:
+    ends = time.monotonic() + 5
+    while not true():
+        assert time.monotonic() < ends, "it did not come to that"
+        time.sleep(0.005)
 
 
 def opened(chain: Chain) -> tuple[OnAMac, threading.Event]:
@@ -169,6 +186,37 @@ def test_all_of_them_replaced_while_the_question_stands_are_kept_after_a_no(chai
     assert told.wait(5)
     again, _ = opened(after)
     assert (again.get(CLAUDE), again.has(MAIL)) == ("sk-two", False)
+
+
+def test_nobody_waits_while_macos_asks_before_a_key_is_saved() -> None:
+    """The keychain was locked, and the whole of NEXUS stood still until its password was typed."""
+    chain = Chain(shut=True)
+    store, _ = opened(chain)
+    assert store.set(CLAUDE, "sk-one") is False, "it is not kept for good yet"
+    assert store.get(CLAUDE) == "sk-one", "and can be used"
+    until(lambda: chain.stands)
+    assert store.set(MAIL, "word") is False
+    assert (store.get(MAIL), store.locked(MAIL), chain.asked) == ("word", False, ["the keychain itself"])
+    chain.answer.set()
+    until(lambda: chain.entries_ and chain.entries_[-1][2].keys() == {CLAUDE, MAIL})
+    until(lambda: len(chain.entries_) == 1 and not store._asks)
+    again, _ = opened(chain)
+    assert (again.get(CLAUDE), again.get(MAIL)) == ("sk-one", "word")
+    assert len(chain.asked) == 1
+
+
+def test_a_keychain_that_stays_shut_is_asked_about_again_with_the_next_change_only() -> None:
+    chain = Chain(shut=True, says=False)
+    chain.answer.set()
+    store, _ = opened(chain)
+    assert store.set(CLAUDE, "sk-one") is False
+    until(lambda: chain.asked and not store._asks)
+    assert store.get(CLAUDE) == "sk-one", "as long as NEXUS is open"
+    assert (chain.entries_, chain.asked) == ([], ["the keychain itself"])
+    chain.says = True
+    assert store.set(CLAUDE, "sk-two") is False
+    until(lambda: len(chain.entries_) == 1)
+    assert chain.entries_[0][2] == {CLAUDE: "sk-two"}
 
 
 def test_a_key_from_the_surroundings_comes_first(chain: Chain, monkeypatch: pytest.MonkeyPatch) -> None:
