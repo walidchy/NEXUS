@@ -30,7 +30,7 @@ if window:
     for c in controls: print("   ", c.role, repr(c.name[:140]), c.box if hasattr(c, "box") else "", c.beyond)
     button = next((c for c in controls if c.name.startswith("Open Anyway")), None)
     if button:
-        try: hands.press(window.id, button.key)
+        try: hands.press(window.id, button)
         except Exception as e: print("press:", type(e).__name__, e)
         time.sleep(4); shot("4-anyway"); seen()
         for w in hands.windows()[:3]:
