@@ -1149,6 +1149,38 @@ async def test_a_yes_out_of_its_own_mouth_allows_nothing(room: Room, shop: str) 
     assert not any(step.allowed for step in plan.steps)
 
 
+async def test_a_yes_is_enough_where_a_window_takes_its_time(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What stands on a button is looked up once more before the press. Meanwhile NEXUS said that this one needs a click on the
+    screen, and then it pressed. Seen in a film of the installed program."""
+    from tests.fakes import FakeHands, ScriptedModel
+
+    hands = room.nexus.box.hands
+    assert isinstance(hands, FakeHands)
+    room.nexus.settings.update({"desktop_control": True, "trust": "full", "trust_chosen": True})
+    room.nexus.mind.model = ScriptedModel(
+        [("window.read", {})], [("window.press", {"what": "Send"})], "Your draft is on its way."
+    )
+    await awake(room)
+    room.engine.next.append("would you get my draft out of the door")
+    await room.quiet(0.5)
+    await room.hear(SPEECH, SPEECH, SPEECH, 0)
+    async with asyncio.timeout(10):
+        while not room.assistant.view.asking:
+            await asyncio.sleep(0.01)
+    await room.until(Mode.LISTENING)
+    looks = room.nexus.runner._confirm_unchanged
+
+    def slowly(*step: Any) -> None:
+        time.sleep(0.4)
+        looks(*step)
+
+    monkeypatch.setattr(room.nexus.runner, "_confirm_unchanged", slowly)
+    spoken = len(room.engine.spoken)
+    await room.ask("Yes.")
+    assert hands.done == [("press", "Send")]
+    assert room.engine.spoken[spoken:] == ["Your draft is on its way."]
+
+
 async def the_question(room: Room) -> None:
     """NEXUS has said what it needs a permission for, and is in the words that ask for it."""
     room.loudspeaker.skip()
