@@ -11,7 +11,7 @@ on:
       - backend/nexus/tools/window/**
       - backend/nexus/tools/desktop.py
       - backend/evals/**
-      - backend/tests/test_windows_desktop.py
+      - backend/tests/desktop/**
       - .github/workflows/windows11.yml
   workflow_dispatch:
 
@@ -48,7 +48,7 @@ jobs:
           }
           Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName, MainWindowTitle | Format-Table
           Get-AppxPackage Microsoft.WindowsNotepad | Select-Object Name, Version | Format-Table
-      - run: pytest tests/test_windows_desktop.py -v
+      - run: pytest tests/desktop -v
         env:
           NEXUS_DESKTOP_TESTS: '1'
           # The console of the runner knows no Arabic letters, and what was read is printed when a test fails.

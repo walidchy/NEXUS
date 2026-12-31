@@ -96,13 +96,17 @@ def running(names: tuple[str, ...]) -> dict[int, str]:
 def folders() -> list[str]:
     """The folders the Finder shows, by their path."""
     script = """
-    set found to {}
-    tell application "Finder" to repeat with one in Finder windows
-        set end of found to POSIX path of (target of one as alias)
-    end repeat
+    tell application "Finder"
+        set found to {}
+        repeat with one in (get every Finder window)
+            set end of found to POSIX path of (target of one as alias)
+        end repeat
+    end tell
     set AppleScript's text item delimiters to linefeed
     return found as text"""
     said = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=30, check=False)
+    if said.returncode:
+        raise Wrong(f"the Finder did not say what it shows: {said.stderr.strip()}")
     return [line.rstrip("/") for line in said.stdout.splitlines() if line.strip()]
 
 

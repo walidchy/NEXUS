@@ -139,7 +139,7 @@ def _again(control: Control, seen: Iterable[Control]) -> Control:
 
 
 def _by_key(keys: Collection[str], seen: Iterable[Control]) -> Control:
-    """The control that Windows itself has named like this."""
+    """The control that the system itself has named like this."""
     found = next((one for one in seen if one.key in keys), None)
     if found is None:
         raise HandsError("The dialog for the file is not there any more.")
@@ -593,11 +593,12 @@ class WindowSave(Change[SaveParams]):
             box.hands.fill(window.id, str(file), _by_key(view.FILE_FIELD, seen))
 
         def go_on(window: Window, seen: list[Control]) -> None:
-            box.hands.press(window.id, _by_key({view.GO_ON}, seen))
+            box.hands.press(window.id, _by_key(view.GO_ON, seen))
 
         await work.act(box, fill)
-        names = [texts.squeezed(one.value) for one in work.seen if one.key in view.FILE_FIELD]
-        if texts.squeezed(str(file)) not in names:
+        # A Mac shows the folder beside it, and the name perhaps without its ending.
+        taken = {texts.squeezed(name) for name in (str(file), file.name, file.stem)}
+        if not any(texts.squeezed(one.value) in taken for one in work.seen if one.key in view.FILE_FIELD):
             raise ToolError("It is not saved: the program did not take the name. Call window_read to see its window.")
         await work.act(box, go_on)
         if saved := await asyncio.to_thread(files.comes, file, began, ANSWERS * box.hands.pace):

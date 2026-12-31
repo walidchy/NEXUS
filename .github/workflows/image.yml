@@ -1,0 +1,80 @@
+name: Image for a Mac
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build, install and start it on a Mac
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Package the service
+        run: |
+          pip install -e "backend[voice,documents,vision,mac]" pyinstaller
+          pyinstaller backend/packaging/nexus.spec --noconfirm --distpath backend/packaging/dist --workpath backend/packaging/build
+      - name: The packaged service answers
+        run: |
+          export NEXUS_HOME="$RUNNER_TEMP/nexus-check"
+          service=backend/packaging/dist/nexus-service/nexus-service
+          "$service" version
+          "$service" doctor
+          "$service" do --dry-run "why is my computer slow?"
+          # The detectors of the voice are files beside the code. This fails when one was left out of the build.
+          "$service" selftest
+      # A Mac has no Python of its own. The scripts NEXUS writes run with the one that comes along.
+      - name: The Python that comes along runs a script
+        run: |
+          cp backend/packaging/check.py "$RUNNER_TEMP/check.py"
+          backend/packaging/dist/nexus-service/nexus-python "$RUNNER_TEMP/check.py"
+
+      - run: npm ci
+        working-directory: desktop
+      - name: Check the shell
+        working-directory: desktop/src-tauri
+        run: |
+          mkdir -p ../dist
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build the image
+        working-directory: desktop
+        env:
+          # The Finder arranges what one sees when the image is opened, also here.
+          TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
+        run: npx tauri build --config src-tauri/tauri.release.macos.json
+
+      - name: Install it and start it
+        run: python scripts/macos/check_install.py desktop/src-tauri/target/release/bundle/dmg/*.dmg
+      - name: Ten orders of an ordinary day, in the installed program
+        run: python scripts/macos/check_commands.py
+      - name: An update, and one that cannot be used
+        run: python scripts/macos/check_update.py desktop/src-tauri/target/release/bundle/dmg/*.dmg
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: NEXUS-image
+          path: |
+            desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            check-*.json
+            check-*.png
+          retention-days: 30

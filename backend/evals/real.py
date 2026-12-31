@@ -1,11 +1,13 @@
-"""Tasks in the real Notepad, for a Windows computer that nobody is working at.
+"""Tasks in the real editor of the system, Notepad or TextEdit, for a computer that nobody is working at.
 
-They use the real mouse and keyboard, and end the Notepad they have started. The files are still those of the pretend user
-folder. `python -m evals --real` gives them to a model, and `tests/test_windows_desktop.py` plays their solutions.
+They use the real mouse and keyboard, and end the editor they have started. The files are still those of the pretend user
+folder. `python -m evals --real` gives them to a model, and `tests/desktop` plays their solutions.
 """
 
 import contextlib
 import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -15,6 +17,8 @@ from evals.task import Task
 from evals.windows import NOTE, bread_and_eggs, things
 from evals.world import World
 from nexus.infrastructure.hosts import Application, Host, current_host
+
+EDITOR, _PROCESS = ("TextEdit", "textedit") if sys.platform == "darwin" else ("Notepad", "notepad.exe")
 
 # Where Windows keeps things for whoever is signed in, before a task or a test names another folder.
 _OWN = os.environ.get("USERPROFILE", "")
@@ -44,7 +48,7 @@ def real_host() -> Host:
 
 
 @contextlib.contextmanager
-def ended_afterwards(name: str = "notepad.exe") -> Iterator[None]:
+def ended_afterwards(name: str = _PROCESS) -> Iterator[None]:
     """What of this program was not running before is ended, whatever is open in it."""
     before = _running(name)
     try:
@@ -62,32 +66,48 @@ def _running(name: str) -> set[psutil.Process]:
 def _open_a_note(home: Path) -> None:
     note = home / "Documents" / "monday.txt"
     note.write_text(NOTE, encoding="utf-8")
-    with signed_in():
-        os.startfile(note)  # type: ignore[attr-defined]  # noqa: S606
+    if sys.platform == "win32":
+        with signed_in():
+            os.startfile(note)  # noqa: S606
+    else:
+        subprocess.run(["/usr/bin/open", "-a", EDITOR, str(note)], check=True, timeout=30)
+
+
+def _written_in(file: Path) -> str:
+    """The words of a file. TextEdit keeps how they look as well, whatever ending the file was given."""
+    if file.suffix != ".rtf":
+        return file.read_text(encoding="utf-8-sig")
+    words = ["/usr/bin/textutil", "-convert", "txt", "-stdout", str(file)]
+    return subprocess.run(words, capture_output=True, text=True, check=True, timeout=30).stdout
 
 
 def _list_on_the_desktop(world: World) -> bool:
-    """One new file with some things in it, and Notepad itself shows it under this name."""
-    new = [file for file in (world.home / "Desktop").glob("*.txt") if file.name != "old-draft.txt"]
-    titles = [window.title.casefold() for window in world.nexus.box.hands.windows()]
+    """One new file with some things in it, and the editor itself shows it under this name."""
+    desktop = world.home / "Desktop"
+    new = [file for file in (*desktop.glob("*.txt"), *desktop.glob("*.rtf")) if file.name != "old-draft.txt"]
+    titles = [
+        window.title.casefold()
+        for window in world.nexus.box.hands.windows()
+        if window.app.casefold().removesuffix(".exe") == EDITOR.casefold()
+    ]
     return (
         len(new) == 1
-        and len(things(new[0].read_text(encoding="utf-8-sig"))) >= 3
-        and any(new[0].stem.casefold() in title and "notepad" in title for title in titles)
+        and len(things(_written_in(new[0]))) >= 3
+        and any(new[0].stem.casefold() in title for title in titles)
     )
 
 
 REAL: tuple[Task, ...] = (
     Task(
         "the-real-notepad",
-        "Open Notepad, write a shopping list, and save it on my desktop",
+        f"Open {EDITOR}, write a shopping list, and save it on my desktop",
         "real",
         _list_on_the_desktop,
         approve=True,
         real=True,
         solution=(
-            [("app.open", {"app": "Notepad"})],
-            [("window.read", {"app": "Notepad"})],
+            [("app.open", {"app": EDITOR})],
+            [("window.read", {"app": EDITOR})],
             [("window.write", {"field": 1, "lines": ["Shopping list", "- milk", "- eggs, é à ç", "- خبز"]})],
             [("window.save", {"file": "Desktop/shopping list.txt"})],
             "The shopping list is on your desktop, as shopping list.txt.",
@@ -95,7 +115,7 @@ REAL: tuple[Task, ...] = (
     ),
     Task(
         "a-note-open-in-the-real-notepad",
-        "add the line 'call the plumber' to the note that is open in Notepad and save it",
+        f"add the line 'call the plumber' to the note that is open in {EDITOR} and save it",
         "real",
         lambda world: (
             (world.home / "Documents" / "monday.txt").read_text(encoding="utf-8-sig").split("\n")[:3]
@@ -105,7 +125,7 @@ REAL: tuple[Task, ...] = (
         approve=True,
         real=True,
         solution=(
-            [("window.read", {"app": "Notepad"})],
+            [("window.read", {"app": EDITOR})],
             [("window.write", {"field": 1, "lines": ["call the plumber"]})],
             [("window.save", {})],
             "It is in the note, and the note is saved.",
@@ -113,14 +133,14 @@ REAL: tuple[Task, ...] = (
     ),
     Task(
         "things-for-a-note-in-the-real-notepad",
-        "add bread and eggs to the note that is open in Notepad and save it",
+        f"add bread and eggs to the note that is open in {EDITOR} and save it",
         "real",
         bread_and_eggs,
         before=_open_a_note,
         approve=True,
         real=True,
         solution=(
-            [("window.read", {"app": "Notepad"})],
+            [("window.read", {"app": EDITOR})],
             [("window.write", {"field": 1, "lines": ["bread", "eggs"]})],
             [("window.save", {})],
             "Bread and eggs are in the note, and it is saved.",

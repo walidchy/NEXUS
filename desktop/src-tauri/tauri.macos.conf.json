@@ -6,7 +6,12 @@
       "minimumSystemVersion": "14.0",
       "signingIdentity": "-",
       "hardenedRuntime": false,
-      "dmg": { "appPosition": { "x": 180, "y": 180 }, "applicationFolderPosition": { "x": 480, "y": 180 } }
+      "dmg": {
+        "background": "macos/image.tiff",
+        "windowSize": { "width": 660, "height": 420 },
+        "appPosition": { "x": 180, "y": 118 },
+        "applicationFolderPosition": { "x": 480, "y": 118 }
+      }
     }
   }
 }

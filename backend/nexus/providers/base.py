@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from nexus.providers.line import Seen
 
 # What kind of thing went wrong. It decides what is said about it, and how long NEXUS waits before it asks again.
-Why = Literal["credit", "key", "busy", "offline", "request", "other"]
+Why = Literal["credit", "key", "locked", "busy", "offline", "request", "other"]
 
 
 class ModelError(Exception):

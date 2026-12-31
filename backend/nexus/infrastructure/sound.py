@@ -80,6 +80,14 @@ def available() -> bool:
 _RAW = 1
 
 
+def _pieces(elsewhere: dict[str, Any]) -> dict[str, Any]:
+    """How much sound a line asks its device for at once. On a Mac that is the same for both lines.
+
+    A headset is one device for the microphone and the loudspeaker. When the second line wants another size there, PortAudio
+    gives up the first: the microphone was gone with every first word of NEXUS."""
+    return {"blocksize": BLOCK, "latency": 0} if sys.platform == "darwin" else elsewhere
+
+
 class SystemMicrophone:
     def __init__(self) -> None:
         self._stream: Any = None
@@ -123,12 +131,12 @@ class SystemMicrophone:
         try:
             stream = library.RawInputStream(
                 samplerate=RATE,
-                blocksize=BLOCK,
                 device=_chosen(library, device),
                 channels=1,
                 dtype="int16",
                 callback=_to(hear),
                 finished_callback=ended,
+                **_pieces({"blocksize": BLOCK}),
             )
             stream.start()
         except (library.PortAudioError, ValueError) as error:
@@ -359,12 +367,11 @@ class SystemLoudspeaker:
         try:
             stream = library.OutputStream(
                 samplerate=rate,
-                blocksize=rate // 50,
                 channels=1,
                 dtype="float32",
                 callback=fill,
                 finished_callback=ended,
-                latency="low",
+                **_pieces({"blocksize": rate // 50, "latency": "low"}),
             )
             with self._lock:
                 self._rate, self._pieces = rate, []

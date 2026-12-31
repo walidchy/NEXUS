@@ -34,6 +34,7 @@ from nexus.phone.parcels import Declined, Parcels
 from nexus.phone.speech import Speech
 from nexus.phone.welcome import Welcome
 from nexus.security.audit import AuditTrail
+from nexus.security.keychain import LOCKED
 from nexus.security.secrets import SecretStore
 
 log = logging.getLogger(__name__)
@@ -46,7 +47,7 @@ _EVERY = 5.0
 _TOGETHER = 1.5
 # How long an answer of the system about a network is believed: asking starts a program each time.
 _BELIEVED = {True: 300.0, False: 10.0, None: 300.0}
-State = Literal["off", "on", "no_network", "public", "elsewhere", "port", "identity"]
+State = Literal["off", "on", "no_network", "public", "elsewhere", "port", "identity", "locked"]
 # What a phone may be allowed besides watching. Without the first there is none of the others.
 May = Literal["order", "power", "files"]
 _WORDS: dict[State, str] = {
@@ -60,6 +61,7 @@ _WORDS: dict[State, str] = {
     "elsewhere": "This is another network than the one where Phone Link was turned on. It stays closed here.",
     "port": "Another program is using the port of Phone Link.",
     "identity": "The key of the certificate is not in the credential store of this computer any more.",
+    "locked": LOCKED.format(what="the key of its certificate"),
 }
 
 
@@ -389,7 +391,7 @@ class PhoneLink:
             identity = None
         if identity is None:
             await self._shut()
-            self._state = "identity"
+            self._state = "locked" if self._secrets.locked(_SECRET) else "identity"
             return
         card = await asyncio.to_thread(self._network.usual)
         if card is None:
@@ -450,7 +452,7 @@ class PhoneLink:
             return self._identity
         secret = self._secrets.get(_SECRET)
         if not secret:
-            raise LinkError(_WORDS["identity"])
+            raise LinkError(_WORDS["locked" if self._secrets.locked(_SECRET) else "identity"])
         try:
             self._identity = Identity.restore(self._kept.identity, secret)
         except IdentityError as error:
