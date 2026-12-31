@@ -29,7 +29,7 @@ jobs:
           hdiutil attach image/*.dmg -nobrowse -readonly -mountpoint /tmp/nexus-image
           ditto /tmp/nexus-image/NEXUS.app /Applications/NEXUS.app
           hdiutil detach /tmp/nexus-image
-      - run: mkdir -p out && python look/small.py 18 2>&1 | tee out/small.log
+      - run: mkdir -p out && python look/click.py 2>&1 | tee out/click.log
         timeout-minutes: 12
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
