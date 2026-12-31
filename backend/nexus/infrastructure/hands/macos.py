@@ -229,13 +229,18 @@ class MacHands(Hands):
         if process in self._woken:
             return
         program = AXUIElementCreateApplication(process)
-        asked = [
+        manual, enhanced = (
             AXUIElementSetAttributeValue(program, name, True)
             for name in ("AXManualAccessibility", "AXEnhancedUserInterface")
-        ]
-        if _STILL_STARTING not in asked:
+        )
+        if _STILL_STARTING not in {manual, enhanced}:
             self._woken.add(process)
-        if not all(asked):
+        if not manual:
+            # It begins now, and takes a moment. Until then the window seems to be nothing but its bar.
+            until = time.monotonic() + 3
+            while not _describes_its_page(process) and time.monotonic() < until:
+                time.sleep(0.1)
+        elif not enhanced:
             time.sleep(0.5)
 
     def _program(self, process: int) -> str:
@@ -764,6 +769,17 @@ def _with_the_keys(process: int) -> Any:
 
 def _sheets_of(window: Any) -> list[Any]:
     return [one for one in _get(window, "AXChildren") or () if _get(one, "AXRole") == "AXSheet"]
+
+
+def _describes_its_page(process: int) -> bool:
+    waiting, looked = _windows_of(process)[:1], 0
+    while waiting and looked < 400:
+        one, looked = waiting.pop(0), looked + 1
+        inside = _get(one, "AXChildren") or ()
+        if _get(one, "AXRole") == "AXWebArea":
+            return bool(inside)
+        waiting += inside
+    return False
 
 
 def _on_a_page_of_the_web(element: Any) -> bool:
