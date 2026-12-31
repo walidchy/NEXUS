@@ -1,7 +1,7 @@
 name: The first opening
 on:
   push:
-    branches: ['look/mac-draws']
+    branches: ['look/mac-gate']
 permissions:
   contents: read
 jobs:
