@@ -22,6 +22,8 @@ log = logging.getLogger(__name__)
 Id = Literal["microphone", "accessibility", "screen"]
 _APPLICATION = "com.walidchyboub.nexus"
 _NOT_ASKED_YET, _YES = 0, 3
+# What was asked for since the start.
+_ASKED: set[Id] = set()
 _PAGE = "x-apple.systempreferences:com.apple.preference.security?Privacy_"
 
 MICROPHONE = "macOS does not let NEXUS use the microphone. Allow it in System Settings, Privacy & Security, Microphone."
@@ -80,8 +82,11 @@ def sees() -> bool:
 
     if Quartz.CGPreflightScreenCaptureAccess():
         return True
+    if "screen" not in _ASKED:
+        return False
     # A program learns of a yes only when it starts anew. The one of macOS that takes pictures starts each time, and it
-    # is let or not in the name of NEXUS: so it is asked for the window of somebody else.
+    # is let or not in the name of NEXUS: so it is asked for the window of somebody else. It would put the question of
+    # macOS itself, and is left alone until somebody wanted that.
     shown = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
     others = (
         one["kCGWindowNumber"]
@@ -124,6 +129,7 @@ def ask(id: Id) -> None:
     """Let macOS put its question. Where it was answered with no, the page opens on which that can be changed."""
     if sys.platform != "darwin":
         return
+    _ASKED.add(id)
     if id == "microphone":
         from AVFoundation import AVCaptureDevice, AVMediaTypeAudio
 

@@ -50,7 +50,7 @@ export function Welcome() {
           {at === 'name' && (
             <form onSubmit={(event: SubmitEvent) => { event.preventDefault(); void change({ interface: { name: name.trim() } }).then(next) }}>
               <h1 className="wide text-display font-medium">Your computer, one sentence away</h1>
-              <p className="mt-4 max-w-md text-lead text-pretty text-soft">Say what you need. NEXUS shows its plan, does it, and checks that it worked.</p>
+              <p className="mt-4 max-w-sm text-lead text-pretty text-soft">Say what you need. NEXUS shows its plan, does it, and checks that it worked.</p>
               <div className="mt-8 flex max-w-sm gap-2">
                 <input value={name} autoFocus onChange={(event) => setName(event.target.value)} maxLength={40} placeholder="Your name" aria-label="Your name" className={cx(INPUT, 'h-11')} />
                 <Button type="submit" tone="main" className="h-11" icon={ArrowRight}>Begin</Button>

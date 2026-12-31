@@ -151,7 +151,7 @@ class Machine:
     @staticmethod
     def describe() -> dict[str, Any]:
         return {
-            "host": socket.gethostname(),
+            "host": hardware.name(),
             "system": hardware.system(),
             "processor": hardware.made_of()["processor"],
             "cores": psutil.cpu_count(logical=False) or psutil.cpu_count() or 1,

@@ -480,8 +480,9 @@ def programs_on(system: str) -> tuple[Program, ...]:
     return (*_OF_A_MAC[:1], *(_moved(program) for program in _ON_WINDOWS if program.id in _THERE), *_OF_A_MAC[1:])
 
 
-# The tests sit at a computer with Windows, whichever one they run on.
-PROGRAMS = programs_on(os.environ.get("NEXUS_PROGRAMS_OF", sys.platform))
+# Whose programs, keys and words these are. The tests sit at a computer with Windows, whichever one they run on.
+HERE = os.environ.get("NEXUS_WORDS_OF", sys.platform)
+PROGRAMS = programs_on(HERE)
 
 # The addresses that open a program instead of a page. NEXUS writes them itself, and opens no other kind.
 OF_A_PROGRAM = tuple(program.search.partition(":")[0] + ":" for program in PROGRAMS if program.search)

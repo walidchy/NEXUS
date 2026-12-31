@@ -124,6 +124,10 @@ page = OUT / "order.html"; page.write_text(PAGE)
 for app, file in (("Safari", "Safari"), ("Google Chrome", "Google Chrome"), ("Firefox", "firefox"), ("Microsoft Edge", "Microsoft Edge")):
     @step(f"{app} opens a page", app)
     def _():
+        if app == "Firefox":
+            profile = OUT / "firefox"; profile.mkdir(exist_ok=True)
+            (profile / "user.js").write_text('user_pref("browser.preonboarding.enabled", false);\nuser_pref("browser.aboutwelcome.enabled", false);\nuser_pref("datareporting.policy.dataSubmissionEnabled", false);\nuser_pref("browser.shell.checkDefaultBrowser", false);\n')
+            subprocess.run(["open", "-a", app, "--args", "-profile", str(profile), "-no-remote"], timeout=40); time.sleep(8)
         print("    open", flush=True); subprocess.run(["open", "-a", app, str(page)], timeout=40)
         print("    opened", flush=True); w = the(file); print("    there", w, flush=True); ends = time.monotonic() + 25
         while time.monotonic() < ends and not any(c.name == "Keep" for c in hands.look(w.id)): time.sleep(0.5)
@@ -170,7 +174,8 @@ def _():
     folder = OUT / "Papers"; folder.mkdir(exist_ok=True); (folder / "plan.txt").write_text("x"); (folder / "tea.txt").write_text("y")
     subprocess.run(["open", str(folder)], timeout=20); w = the("Finder"); time.sleep(1.5); shot("finder")
     told([c for c in hands.look(w.id) if c.role == "listitem"]); plan = find_control(hands.look(w.id), "plan.txt", CLICKABLE); hands.press(w.id, plan); time.sleep(0.5); shot("finder-chosen")
-    print("    chosen:", [(c.name, c.state) for c in hands.look(w.id) if c.role == "listitem"]); hands.keys(w.id, "ctrl+o"); time.sleep(3); shot("finder-opened"); print("   ", windows()); return hands.active(w.id)
+    print("    chosen:", [(c.name, c.state) for c in hands.look(w.id) if c.role == "listitem"]); hands.keys(w.id, "ctrl+o"); time.sleep(3); shot("finder-opened"); print("   ", windows())
+    w = the("Finder"); tea = find_control(hands.look(w.id), "tea.txt", CLICKABLE); hands.point(w.id, "double", tea.center); time.sleep(3); shot("finder-double"); print("   ", windows()); return hands.active(w.id)
 
 @step("System Settings", "settings")
 def _():

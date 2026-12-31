@@ -136,6 +136,7 @@ class MacHands(Hands):
         self._woken: set[int] = set()
         self._names: dict[int, str] = {}
         self._minimised: tuple[float, list[Window]] = (float("-inf"), [])
+        self._beneath_another = 0
 
     # -- windows ------------------------------------------------------------------------------
 
@@ -184,9 +185,7 @@ class MacHands(Hands):
 
     def active(self, window: int, others: Collection[int] = ()) -> Window:
         process = _process(window)
-        front = _get(AXUIElementCreateApplication(process), "AXFocusedWindow")
-        if front is not None and _get(front, "AXRole") == "AXSheet":
-            front = _get(front, "AXParent")  # it hangs in the window that it belongs to, and is read with it
+        front = _with_the_keys(process)
         number = _number(front) if front is not None else 0
         called = str(_about(window)["kCGWindowOwnerName"])
         if number and number != window and number not in others:
@@ -251,9 +250,16 @@ class MacHands(Hands):
         if _get(element, "AXMinimized"):
             _set(element, "AXMinimized", False)
             self._minimised = float("-inf"), []
-        for _ in range(4):
+        for tries in range(4):
             if _in_front() == window and _get(program, "AXFrontmost"):
                 return
+            # The window of another program can stay on top of a corner of this one, which has the keyboard all the
+            # same. A press asks again whom its place belongs to.
+            if tries == 2 or window == self._beneath_another:
+                front = _with_the_keys(process) if _get(program, "AXFrontmost") else None
+                if front is not None and _number(front) == window:
+                    self._beneath_another = window
+                    return
             _set(program, "AXFrontmost", True)
             AXUIElementPerformAction(element, "AXRaise")
             _set(element, "AXMain", True)
@@ -355,6 +361,7 @@ class MacHands(Hands):
         if control.beyond:
             raise HandsError("That is out of sight, and cannot be pressed there.")
         self._front(window)
+        _is_there(window, control.center)
         self._click(control.center)
 
     @staticmethod
@@ -366,7 +373,8 @@ class MacHands(Hands):
         failed, actions = AXUIElementCopyActionNames(element, None)
         known = set(actions or ()) if not failed else set()
         if control.role in {"listitem", "treeitem"} and "AXPress" not in known:
-            return not AXUIElementSetAttributeValue(element, "AXSelected", True)
+            # The Finder says yes, and chooses nothing. There it takes a real click.
+            return _set(element, "AXSelected", True) and bool(_get(element, "AXSelected"))
         opens = control.role in {"combobox", "menuitem"} or control.state in {"closed", "open"}
         for action in ("AXPress", "AXPick", "AXConfirm"):
             if action in known:
@@ -379,7 +387,7 @@ class MacHands(Hands):
     def write(self, window: int, text: str, control: Control | None) -> None:
         self._front(window)
         if control is not None:
-            self._enter(control)
+            self._enter(window, control)
         self._type(text)
 
     def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
@@ -388,7 +396,7 @@ class MacHands(Hands):
         if control.role == "combobox" and element is not None and _get(element, "AXRole") == "AXPopUpButton":
             self._choose(element, text)
             return
-        self._enter(control)
+        self._enter(window, control)
         self._tap(125 if after else _place_of("a"), Quartz.kCGEventFlagMaskCommand)
         time.sleep(0.05)
         self._type(text)
@@ -419,7 +427,7 @@ class MacHands(Hands):
         self._tap(_KEYS["esc"])
         raise HandsError(f"This list has no “{text}”.")
 
-    def _enter(self, control: Control) -> None:
+    def _enter(self, window: int, control: Control) -> None:
         """Put the cursor into this field."""
         element = self._elements.get(control.id)
         if element is None:
@@ -432,7 +440,9 @@ class MacHands(Hands):
         if not _get(element, "AXFocused"):
             told = _tell(element)
             if area := _area(told):
-                self._click((int(area.left + area.right) // 2, int(area.top + area.bottom) // 2))
+                middle = int(area.left + area.right) // 2, int(area.top + area.bottom) // 2
+                _is_there(window, middle)
+                self._click(middle)
                 time.sleep(0.05)
 
     def _type(self, text: str) -> None:
@@ -477,15 +487,26 @@ class MacHands(Hands):
         self._tap(_place_of(parts[-1]), held)
         time.sleep(0.05)
 
-    @staticmethod
-    def _from_the_menu(process: int, sign: str) -> bool:
+    def _from_the_menu(self, process: int, sign: str) -> bool:
         """Press what the menu of this program does with Command and this sign. On many keyboards no key has the sign."""
         bar = _get(AXUIElementCreateApplication(process), "AXMenuBar")
         for item in (_get(bar, "AXChildren") or ())[1:] if bar is not None else ():
             for entry in (one for menu in _get(item, "AXChildren") or () for one in _get(menu, "AXChildren") or ()):
                 # Nothing else is held with it: 0 is Command alone.
-                if _get(entry, "AXMenuItemCmdChar") == sign and not _get(entry, "AXMenuItemCmdModifiers"):
-                    return not AXUIElementPerformAction(entry, "AXPress")
+                if _get(entry, "AXMenuItemCmdChar") != sign or _get(entry, "AXMenuItemCmdModifiers"):
+                    continue
+                if not _get(entry, "AXEnabled"):
+                    # A program works out what can be chosen when the menu opens, and not before.
+                    AXUIElementSetMessagingTimeout(item, 0.7)
+                    AXUIElementPerformAction(item, "AXPress")
+                    until = time.monotonic() + 0.6
+                    while not _get(entry, "AXEnabled"):
+                        if time.monotonic() > until:
+                            self._tap(_KEYS["esc"])  # there is no page to go to
+                            return True
+                        time.sleep(0.05)
+                AXUIElementSetMessagingTimeout(entry, 0.7)
+                return AXUIElementPerformAction(entry, "AXPress") in {0, _BUSY}
         return False
 
     def scroll(self, window: int, amount: int) -> None:
@@ -635,6 +656,14 @@ def _get(element: Any, name: str) -> Any:
 
 def _set(element: Any, name: str, value: Any) -> bool:
     return not AXUIElementSetAttributeValue(element, name, value)
+
+
+def _with_the_keys(process: int) -> Any:
+    """The window to which goes what is typed. A sheet hangs in the window that it belongs to, and is read with it."""
+    front = _get(AXUIElementCreateApplication(process), "AXFocusedWindow")
+    if front is not None and _get(front, "AXRole") == "AXSheet":
+        return _get(front, "AXParent")
+    return front
 
 
 def _tell(element: Any) -> dict[str, Any]:
