@@ -20,7 +20,10 @@ subprocess.Popen(["open", "/Applications/NEXUS.app"]); time.sleep(12); shot("ask
 for w in hands.windows():
     try: print("  ", w, [(c.role, c.name[:160]) for c in hands.look(w.id) if c.role in {"text", "button"}][:12])
     except Exception as e: print("  ", w, e)
-hands._tap(53); time.sleep(1); hands._tap(36); time.sleep(1); shot("after")
+asks = [o for o in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0) if o["kCGWindowOwnerName"] == "CoreServicesUIAgent" and o["kCGWindowBounds"]["Height"] > 150]
+print("the question:", [dict(o["kCGWindowBounds"]) for o in asks])
+at = asks[0]["kCGWindowBounds"]; hands._click((int(at["X"] + at["Width"] / 2), int(at["Y"] + at["Height"] - 29))); time.sleep(2); shot("after")
+print("still in Applications:", Path("/Applications/NEXUS.app").exists())
 run("open", "x-apple.systempreferences:com.apple.preference.security?Security"); time.sleep(7); shot("settings"); seen()
 for w in hands.windows():
     if w.app == "system settings": print("  ", w, [(c.role, c.name[:120], c.beyond) for c in hands.look(w.id) if c.role in {"text", "button"} and ("NEXUS" in c.name or "Open" in c.name or "blocked" in c.name)])
