@@ -65,6 +65,9 @@ jobs:
 
       - name: Install it and start it
         run: python scripts/macos/check_install.py desktop/src-tauri/target/release/bundle/dmg/*.dmg
+      # What was downloaded is asked about once, and nobody is there to answer.
+      - name: Chrome has been opened before
+        run: sudo xattr -r -d com.apple.quarantine "/Applications/Google Chrome.app" || true
       - name: Ten orders of an ordinary day, in the installed program
         run: python scripts/macos/check_commands.py
       - name: An update, and one that cannot be used

@@ -180,6 +180,16 @@ async def test_a_program_installed_a_moment_ago_is_found(tmp_path: Path) -> None
     nexus.database.close()
 
 
+async def test_another_program_with_nearly_that_name_is_not_what_was_meant(tmp_path: Path) -> None:
+    """Found on a Mac without VS Code: “Did you mean “open Xcode”?”"""
+    host = Computer([Application("xcode", "Xcode", "xcode.lnk")])
+    nexus = build(tmp_path / "data", host=host, hands=FakeHands(), applications=host.applications())
+    reply = await nexus.operator.submit("open VS Code")
+    assert reply.message["text"] == "Visual Studio Code is not installed on this computer."
+    assert "suggestion" not in reply.message["data"]
+    nexus.database.close()
+
+
 async def test_the_window_can_list_what_can_be_opened(tmp_path: Path) -> None:
     import httpx
 

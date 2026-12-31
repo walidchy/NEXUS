@@ -187,8 +187,10 @@ def _others() -> str:
         raise ValueError("NEXUS cannot work in the windows of other programs on this system")
     if sys.platform == "darwin":
         from nexus.infrastructure.hosts import macos_control
+        from nexus.security.keychain import MacKeychain
 
         assert macos_control
+        MacKeychain().entries()  # the list of them asks nobody
     return f"{len(hands.windows())} windows are open"
 
 

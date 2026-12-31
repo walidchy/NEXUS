@@ -18,6 +18,8 @@ from nexus.bootstrap import Nexus
 from nexus.infrastructure.hands import Control, Hands, Window, current_hands
 from nexus.infrastructure.hands.base import CLICKABLE, find_control
 from nexus.infrastructure.hosts.macos import MacHost
+from nexus.security import keychain
+from nexus.security.secrets import OnAMac
 from nexus.tools.window import view
 from tests.desktop.help import on_a_mac, showing
 
@@ -172,3 +174,27 @@ async def test_the_programs_of_this_mac_are_found_and_the_sound_is_set() -> None
     assert found["Safari"].package == about["CFBundleIdentifier"]
     assert await host.set_volume("set", 40) == 40
     assert await host.set_volume("up", 10) == 50
+
+
+def test_keys_lie_in_one_entry_of_the_real_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Under a name of its own, so that nothing of a user is touched."""
+    monkeypatch.setattr(keychain, "SERVICE", "NEXUS on trial")
+    chain = keychain.MacKeychain()
+    try:
+        store = OnAMac(chain)
+        assert not store.has("claude_key")
+        assert store.set("claude_key", "sk-one")
+        assert store.set("mail sara@example.com", "wörd خبز")
+        [entry] = chain.entries()
+        assert entry.names == {"claude_key", "mail sara@example.com"}
+        again = OnAMac(chain)
+        assert (again.get("claude_key"), again.get("mail sara@example.com")) == ("sk-one", "wörd خبز")
+        again.remove("claude_key")
+        assert not OnAMac(chain).has("claude_key")
+        # macOS names the programs that may read it. This is what somebody finds who looks for it there.
+        seen = ["/usr/bin/security", "find-generic-password", "-s", "NEXUS on trial"]
+        assert "sara@example.com" in subprocess.run(seen, capture_output=True, text=True, check=True).stdout
+    finally:
+        for entry in chain.entries():
+            chain.remove(entry)
+    assert chain.entries() == []

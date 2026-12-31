@@ -49,6 +49,7 @@ mac = [
     "pyobjc-framework-avfoundation>=11; sys_platform == 'darwin'",
     "pyobjc-framework-cocoa>=11; sys_platform == 'darwin'",
     "pyobjc-framework-quartz>=11; sys_platform == 'darwin'",
+    "pyobjc-framework-security>=11; sys_platform == 'darwin'",
 ]
 dev = [
     "hypothesis>=6.112",
@@ -108,7 +109,7 @@ plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 module = [
-    "AppKit", "ApplicationServices", "AVFoundation", "Foundation", "Quartz", "objc",
+    "AppKit", "ApplicationServices", "AVFoundation", "Foundation", "Quartz", "Security", "objc",
     "comtypes.*", "mss.*", "onnxruntime.*", "pypdf.*", "rapidocr.*", "send2trash.*", "sherpa_onnx.*", "sounddevice.*",
 ]
 ignore_missing_imports = true

@@ -151,12 +151,15 @@ Windows 10 or newer, 64-bit. No administrator rights. `Ctrl+Alt+Space` opens it 
 ### On a Mac
 
 1. Download [`NEXUS.dmg`](https://github.com/walidchy/NEXUS/releases/latest), open it, and drag NEXUS into **Applications**.
-2. Open it from there. It is not signed with an account at Apple, so macOS says once that it could not check it. Choose **Done**, open **System Settings, Privacy & Security**, and press **Open Anyway** beside NEXUS.
-3. Tell NEXUS your name and how much it may do without asking. Then macOS asks you, one after the other, whether it may use the microphone, work in other programs (**Accessibility**) and see a window (**Screen Recording**). Each one is for one thing, and without it NEXUS does not do that thing.
+2. Open it from there. No account at Apple stands behind it, so macOS stops it the first time:
+   - Choose **Done**, and not “Move to Trash”.
+   - Open **System Settings, Privacy & Security**, go down to its end, and press **Open Anyway** beside NEXUS.
+   - Press **Open Anyway** once more in the question that follows, and enter the password of your Mac.
+3. Tell NEXUS your name and how much it may do without asking. Then macOS asks you, one after the other, whether it may use the microphone, work in other programs (**Accessibility**) and see a window (**Screen Recording**). Each one is for one thing, and without it NEXUS does not do that thing. The last one macOS asks again now and then.
 
 macOS 14 or newer, with a chip by Apple. `Option+Shift+Space` opens it over any application, and `Esc` twice stops everything. With its window closed NEXUS goes on in the bar at the top of the screen.
 
-**To update,** press the button under **Settings, Updates**. macOS takes the new version for another program, and asks its three questions again: NEXUS shows them under **Settings, Advanced**.
+**To update,** press the button under **Settings, Updates**. macOS takes the new version for another program. So it asks its three questions again, which NEXUS shows under **Settings, Advanced**, and once for the password of your Mac, before it hands out a key that you have saved in NEXUS.
 
 ### Then
 

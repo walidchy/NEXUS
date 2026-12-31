@@ -179,6 +179,12 @@ stateDiagram-v2
 
 **What macOS allows is asked for when it is needed.** The microphone, working in other programs, and seeing a window are three questions of macOS. Each comes with the first thing that needs it, never at the start and never all at once. An answer holds for the program as it was signed, and an image that nobody signed is another program after each update. So the old answer is taken back first, or macOS would show a switch that is on and does nothing.
 
+**On a Mac the microphone and the loudspeaker ask for pieces of one size.** A headset is a single device for both. When the loudspeaker wanted another size there, the sound library gave up the microphone, and it was gone with every first word of NEXUS (`_pieces` in `infrastructure/sound.py`).
+
+**A browser is told that somebody reads it.** Chrome and its relatives describe a page only to who asks for that, and on a Mac they begin two seconds later. So the hands wait for the page at the first look, and tell the browser once more when it has stopped describing its pages (`_wake` in `hands/macos.py`).
+
+**After an update the keychain of a Mac takes NEXUS for a stranger.** It opens an entry only for the program that wrote it, and tells programs apart by their signature. Whoever else reads it waits until the user has typed the password of the Mac, and until then nobody in that program can use the keychain at all. A service that read its key at the start would hang there. So all keys lie in one entry, which makes it one question. One thread waits for the answer, and meanwhile a key is not missing but locked, which every part that needs one can say. What comes back goes into an entry of the new version's own (`security/keychain.py`, `secrets.py`).
+
 **What was read is material.** A page, a search result, a downloaded file and the clipboard can say anything. They are marked when they are handed to the model, and after that the service itself, not the model, makes sure no command runs and nothing is sent without a yes (see [Security](SECURITY.md)).
 
 **The instructions do not change with the request.** Who NEXUS is, how it works and its tools are the same text from one request to the next, and what does change (the language, whether the answer is spoken) travels with the request. A model on a laptop reads two thousand words of instructions once and keeps them, so the second question starts in a second.

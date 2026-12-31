@@ -30,7 +30,7 @@ This reading is what a careful person would make of the line. A script whose tex
 (`__import__`, `getattr(os, …)`, a call into the system) is asked first, and one that unpacks or fetches code and
 runs it never runs. It is not a sandbox all the same: a line can be written so that its text does not show its
 effect. What stands behind it is the rest of this page: the program runs as the user and not as an administrator, text from outside cannot start it (below),
-everything is in the log, and Ctrl+Alt+Backspace ends it with every program it started.
+everything is in the log, and Ctrl+Alt+Backspace (Option+Shift+Backspace on a Mac) ends it with every program it started.
 
 A script runs with the Python that comes with NEXUS (`nexus-python.exe`, the standard library and nothing else),
 or with the user's own when it needs a library that is installed there. Neither is a cage: it is read first like a
@@ -40,11 +40,12 @@ On Windows a line runs in the PowerShell that every Windows brings along, 5.1. I
 after the line was judged these signs, and nothing else of it, are put in its own words (`tools/powershell.py`). Where
 no script is allowed to run, `npm` is `npm.cmd` and not `npm.ps1`. That one hands on what it is given through the old
 command line, which would take the `&` in `"a&b"` for a second command that nobody judged, so a line with such a sign
-in quotes, a variable or an expression is left as it is. The user's own rule about scripts is not touched.
+in quotes, a variable or an expression is left as it is. The user's own rule about scripts is not touched. On a Mac it
+runs in the `bash` of macOS, as it was judged.
 
 **The switches of the computer are a closed list.** Dark mode, wallpaper, brightness, Wi-Fi, Bluetooth, lock,
 sleep, shut down, restart, the recycle bin and a screenshot are words a model chooses from (`tools/computer.py`),
-each with one way to do it, and none of its own text reaches Windows. Dark mode and brightness are everyday actions, like
+each with one way to do it, and none of its own text reaches the system. Dark mode and brightness are everyday actions, like
 the volume. Sleep, shut down, restart and emptying the recycle bin wait for a yes in every access level. A screenshot is a file in the user's Pictures and goes nowhere
 by itself.
 
@@ -63,7 +64,7 @@ user's.
 
 **A program is closed the way its own button does it.** NEXUS asks every window of the program to close. That is an
 everyday action, like opening one, because the program itself asks about work that is not saved, and NEXUS then says
-that it is still open. Ending a program by force loses that work, so it is asked every time. The programs Windows
+that it is still open. Ending a program by force loses that work, so it is asked every time. The programs the system
 itself needs, and NEXUS, are never ended. A website is closed the same way: NEXUS looks for its name in the titles of the
 windows and of the tabs of a browser, and sends the keys that go to a tab or close it. What stands in the page is not read for it.
 
@@ -167,7 +168,7 @@ with full access. While it is off, no model hears of these tools.
 - Asked for by itself every time, with full access as well (`steps.py` and `limits.py` in `tools/window`): what deletes,
   sends, installs, pays, signs in or changes a protection, by the name on it; a yes to a question like “replace the
   file?”; Enter in a chat; every line and every press in a terminal or in a window of security; a file that is a
-  program, in the Explorer or among the downloads of a browser; and a key that ends something, like Alt+F4.
+  program, in the Explorer, the Finder or among the downloads of a browser; and a key that ends something, like Alt+F4.
 - Once a task holds the user's own files, mail or clipboard, or what another program showed, every word that it puts into
   a window is asked for first, typed or pasted. A window may be a page, and what is written there may be sent on. What the
   window itself showed may go into that window again. A press carries nothing, and is asked only for the reasons above.
@@ -178,7 +179,7 @@ with full access. While it is off, no model hears of these tools.
   the numbers. Words that the user gave in quotes have to be in what is written.
 - With “Ask before changes” (`tools/window/limits.py`): nothing is written or pressed on a page that asks for a
   password or for a card, and nothing is pressed that pays, signs in or changes a protection. Windows for mail and
-  chat, security programs, terminals, editors of code, remote desktops and the Explorer are not even read, nor is a
+  chat, security programs, terminals, editors of code, remote desktops, the Explorer and the Finder are not even read, nor is a
   browser while its title shows mail, a chat or an account.
 - With full access the user has said that NEXUS may do what they do themselves, and these windows are worked in like
   any other. What other people wrote is then sent to the service that thinks, if one was chosen.
@@ -187,6 +188,23 @@ with full access. While it is off, no model hears of these tools.
   that no secret passes through a model.
 - NEXUS writes over no file by itself.
 - Twenty changes are the most for one task, and sixty with full access. The stop key ends it at once, also while it types.
+
+### On a Mac
+
+macOS asks its user before a program may hear, work in other programs, or see their windows, and NEXUS can do none of the
+three without that yes. Each question comes with the first thing that needs it (`infrastructure/permissions.py`).
+
+- The right to work in other programs, which macOS calls Accessibility, is a wide one: whoever has it can use every window.
+  What NEXUS does with it is decided on this page, and by nothing else.
+- NEXUS never answers these questions itself, and never touches the file in which macOS keeps the answers. A command line
+  that goes for it does not run, nor does one that switches off Gatekeeper, FileVault, the firewall or the protection of the
+  system. A command line that presses keys or buttons in another program through AppleScript is asked for every time.
+- The keys that NEXUS keeps lie in one entry of the keychain, which macOS opens for the version that wrote it and for nobody
+  else. After an update it asks the user for the password of the Mac before the new version may read them
+  (`security/keychain.py`). Nothing waits for that answer but the service that needs the key, and it says so. Which services
+  and mailboxes have a key stands beside the entry, where other programs of the user can read it. The keys themselves do not.
+- A sheet, the question that hangs from a window, has to be answered before anything else in that window is used.
+- What a phone sends carries the mark of a download, so macOS looks at it before it is opened.
 
 ### By sight
 
@@ -227,14 +245,14 @@ with full access and with “Read the screen when I ask” on, both of which the
   NEXUS or of anybody else stands in between. The same holds for a calendar. Its secret address has to be `https`, and leads
   to a public server or is refused.
 - The weather comes from [Open-Meteo](https://open-meteo.com), which is told the place of the city that was chosen or named
-  and nothing else. No position is looked up, neither from the network nor from Windows.
+  and nothing else. No position is looked up, neither from the network nor from the system.
 - What an e-mail or a calendar says goes to a model like everything a task reads: with a model on this computer it stays
   here, with a service it is sent there, and the page where a service is chosen says so.
 
 ## What it keeps
 
 - Passwords, keys and tokens are removed from history, logs, memories and search results (`security/redaction.py`). A memory that holds one is refused.
-- A key for an outside model goes to the password store of the system (Windows Credential Manager), never to the database. Each service has its own key, and the key of one is never sent to another: that of an address somebody typed belongs to that address (`domain/services.py`). An address that begins with `http` is taken only on this computer or in the same house, so a key cannot be read on the way.
+- A key for an outside model goes to the password store of the system (the Credential Manager of Windows, the keychain of a Mac), never to the database. Each service has its own key, and the key of one is never sent to another: that of an address somebody typed belongs to that address (`domain/services.py`). An address that begins with `http` is taken only on this computer or in the same house, so a key cannot be read on the way.
 - The password of a mailbox and the secret address of a calendar go to the same password store, and are taken out of it with **Disconnect**. Messages and events are not kept: what NEXUS said about them is in the conversation, and ends with it.
 - What is written in the user's files is read when somebody looks for something in them, and none of it is kept. A file that lies only in a cloud is not fetched for it. Folders that were added to the Library before 0.7 have an index in the database; Settings, Advanced lists them, and Forget removes a folder with all that was read from it.
 - The memory holds what the user asked NEXUS to remember, and nothing it noted by itself. A conversation is deleted 30 days after its last word, with its plans, unless the user chose otherwise. The sealed log is kept.
@@ -263,7 +281,7 @@ it is a second, much smaller service with its own short list of messages, and no
 can be reached through it.
 
 - It listens on one network card, on the network where it was turned on, which it recognises by its router. On
-  another network, or one that Windows calls public, it stays closed. A connection from outside that network is
+  another network, or one that Windows calls public, it stays closed. macOS does not say of a network whether it is public. A connection from outside that network is
   closed before a byte of it is read.
 - It is encrypted with a certificate that the phone is told to trust once. The key that could sign anything is
   thrown away after one signature. The key that stays can only vouch for this computer's local name and for
@@ -294,7 +312,7 @@ The design, and what was and was not tried, is in [PHONE_LINK.md](PHONE_LINK.md)
 
 ## Stopping it
 
-Press `Esc` twice in the window or `Ctrl+Alt+Backspace` anywhere, say “stop everything”, use “Stop everything” in the tray, or run `Stop-NEXUS.bat`. While NEXUS uses another application, moving the mouse or pressing `Esc` makes it let go at once.
+Press `Esc` twice in the window or `Ctrl+Alt+Backspace` anywhere (`Option+Shift+Backspace` on a Mac), say “stop everything”, use “Stop everything” in the tray, or run `Stop-NEXUS.bat`. While NEXUS uses another application, moving the mouse or pressing `Esc` makes it let go at once.
 
 ## Reporting a problem
 

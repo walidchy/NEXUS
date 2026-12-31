@@ -172,11 +172,11 @@ def _():
 
 @step("The settings, page by page")
 def _():
-    w = nexus()
-    for page in ("Advanced", "Phone", "Diagnostics", "Updates", "Settings"):
+    press("Open at login", frozenset({"checkbox", "switch", "button"}), after=2); shot("settings-login")
+    for page in ("Advanced", "Phone", "Diagnostics", "Updates"):
         try: press(page, after=2.5); shot("settings-" + page.lower())
         except Exception as error: print("    !!", page, error)
-    press("Open at login", frozenset({"checkbox", "switch", "button"}), after=2); shot("settings-login"); press("Center", after=2)
+    press("Center", after=2)
 
 @step("The whole screen, and back")
 def _():

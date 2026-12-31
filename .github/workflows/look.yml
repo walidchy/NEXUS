@@ -96,6 +96,8 @@ jobs:
       - name: Install it and start it
         if: ${{ !cancelled() }}
         run: python scripts/macos/check_install.py image/*.dmg
+      - if: ${{ !cancelled() }}
+        run: sudo xattr -r -d com.apple.quarantine "/Applications/Google Chrome.app" || true
       - name: Ten orders of an ordinary day
         if: ${{ !cancelled() }}
         run: python scripts/macos/check_commands.py
@@ -103,6 +105,9 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 14
         run: python look/app.py out 2>&1
+      - name: An update, and one that cannot be used
+        if: ${{ !cancelled() }}
+        run: python scripts/macos/check_update.py image/*.dmg
       - name: What is left
         if: ${{ !cancelled() }}
         run: |
