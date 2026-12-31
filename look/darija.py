@@ -24,17 +24,25 @@ async def main():
             with wave.open(str(OUT / f"{number:02}.wav"), "wb") as file: file.setnchannels(1); file.setsampwidth(2); file.setframerate(RATE); file.writeframes((np.clip(order, -1, 1) * 32767).astype(np.int16).tobytes())
         sounds.append(order)
     launch, told = hearing.launch, {}
-    for how, more in {"as it is": (), "without the graphics": ("--device", "none")}.items():
-        hearing.launch = lambda *a, more=more: launch(*a, *more)
+    plain = lambda *a: launch(*a)
+    alone = lambda *a: launch(*a, "--device", "none")
+    whole = lambda *a: launch(*(one for one in a if one != "--no-mmproj-offload"))
+    ways = [("warm", alone), ("without the graphics", alone), ("as it is", plain), ("all of it on the graphics", whole), ("without the graphics, again", alone), ("as it is, again", plain)]
+    for how, way in ways:
+        hearing.launch = way
         if app.voice.hearing is not None and getattr(app.voice.hearing, "close", None): app.voice.hearing.close()
-        began = time.monotonic(); await app.voice.transcribe(sounds[0]); print(f"== {how}: ready and the first one in {time.monotonic() - began:.1f} s", flush=True)
+        await app.voice.transcribe(sounds[0]) if how == "warm" else None
+        ear = app.voice.hearing; ear.close()
+        began = time.monotonic(); ear.load(); print(f"== {how}: ready in {time.monotonic() - began:.1f} s", flush=True)
         rows = []
         for words, order in zip(SAID, sounds):
-            engine = psutil.Process(app.voice.hearing._engine.process.pid); before = engine.cpu_times(); began = time.monotonic()
+            engine = psutil.Process(ear._engine.process.pid); before = engine.cpu_times(); began = time.monotonic()
             heard = await app.voice.transcribe(order); took = time.monotonic() - began; after = engine.cpu_times()
             rows.append((words, heard.text, round(took, 2), round(after.user + after.system - before.user - before.system, 2)))
-            print(f"   {took:5.2f} s, processor {rows[-1][3]:5.2f} s   {words}   ->   {heard.text}", flush=True)
+            if how == "warm": break
         told[how] = rows
+        print(f"   {sum(row[2] for row in rows) / len(rows):.2f} s and {sum(row[3] for row in rows) / len(rows):.2f} s of the processor for one; the first {rows[0][2]} s, the longest {max(row[2] for row in rows)} s; {engine.memory_info().rss / 1e9:.2f} GB", flush=True)
+        for row in rows: print("     ", row, flush=True)
     (OUT / "darija.json").write_text(json.dumps(told, ensure_ascii=False, indent=1), encoding="utf-8")
     app.voice.hearing.close(); os._exit(0)
 asyncio.run(main())
