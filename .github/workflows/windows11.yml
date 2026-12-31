@@ -40,18 +40,12 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -e ".[windows,vision,dev]"
-      # One after the other, and minutes apart: a setup, a prompt of WSL, “Get Started”. They lie over everything, so they are
-      # ended until none has come for half a minute.
-      - name: End the windows with which a new Windows greets its user
+      # The question of WSL comes again every half a minute, whatever is done with it. It lies behind what is brought to the front.
+      - name: End what a new Windows asks first
         run: |
-          $quiet = 0
-          foreach ($look in 1..50) {
-            $greets = Get-Process | Where-Object { $_.MainWindowTitle -and $_.ProcessName -notin 'hosted-compute-agent', 'explorer' }
-            $greets = @($greets) + @(Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue) | Where-Object { $_ }
-            $greets | ForEach-Object { Write-Host "Ended: $($_.ProcessName) $($_.MainWindowTitle)"; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
-            if ($greets) { $quiet = 0 } else { $quiet++ }
-            if ($quiet -ge 8) { break }
-            Start-Sleep 4
+          1..6 | ForEach-Object {
+            Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 5
           }
           Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName, MainWindowTitle | Format-Table
           Get-AppxPackage Microsoft.WindowsNotepad | Select-Object Name, Version | Format-Table
