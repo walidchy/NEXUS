@@ -21,6 +21,7 @@ from evals.world import World
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import PlanState, Risk, StepState
 from nexus.infrastructure.hands import current_hands
+from nexus.infrastructure.hosts.windows import WindowsHost
 from nexus.providers.base import Turn
 from nexus.tools.pages import is_browser
 from tests.fakes import FakeHost, ScriptedModel, SeeingService, Use
@@ -177,6 +178,42 @@ async def carry_out(desk: Nexus, order: str) -> object:
             break
     await desk.operator.wait()
     return plan
+
+
+# The user, who clicks into the window they work in and types. The last input is that of another process, then.
+SOMEBODY = """
+import ctypes, sys, time
+from ctypes import wintypes
+user32, place = ctypes.WinDLL("user32"), wintypes.RECT()
+user32.GetWindowRect(int(sys.argv[1]), ctypes.byref(place))
+user32.SetCursorPos(place.left + 60, place.bottom - 40)
+for way in (2, 4):
+    user32.mouse_event(way, 0, 0, 0, 0)
+time.sleep(0.3)
+for way in (0, 2):
+    user32.keybd_event(0x41, 0, way, 0)
+"""
+
+
+async def test_a_folder_comes_in_front_of_what_the_user_works_in(form: Path, desk: Nexus) -> None:
+    """File Explorer runs already, and Windows kept the folder it was asked for behind every other window."""
+    import asyncio
+
+    hands, folder = desk.box.hands, form / "A folder to see"
+    folder.mkdir()
+    work = hands.target("Registration")
+    subprocess.run([sys.executable, "-c", SOMEBODY, str(work.id)], check=True)
+    assert hands.target().id == work.id
+    await WindowsHost().open_path(folder)
+    for _ in range(100):
+        await asyncio.sleep(0.1)
+        if (front := hands.target()).id != work.id:
+            break
+    titles = [window.title for window in hands.windows()]
+    for window in hands.windows():
+        if window.title.startswith(folder.name):
+            hands.close(window.id)
+    assert front.title.startswith(folder.name), titles
 
 
 async def test_a_form_is_filled_and_kept(form: Path, desk: Nexus) -> None:
