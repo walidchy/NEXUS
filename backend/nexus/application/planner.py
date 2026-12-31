@@ -513,11 +513,13 @@ class Planner:
         first = next((goal for goal in goals if goal.verb is Verb.CONTROL or goal.destination == "here"), None)
         if first is None:
             return False
+        order = control.read(first.text or "")
         try:
             draft = (self._control(first) if first.verb is Verb.CONTROL else self._search(first))[0]
         except ToolError:
-            return False
-        window, order = draft.params.get("window", 0), control.read(first.text or "")
+            # “Go back to the first one”: no window has that name.
+            return order is not None and order.motion == "focus"
+        window = draft.params.get("window", 0)
         match draft.tool:
             case "desktop.click":
                 return not self._is_there(window, draft.params["name"], CLICKABLE)

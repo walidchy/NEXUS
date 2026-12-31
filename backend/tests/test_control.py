@@ -135,6 +135,8 @@ async def test_a_place_and_a_plain_order_need_none(desk: Desk, say: str, opened:
             "type hello in the search box",
         ),
         *("type hello in the comment field", "type hello in Reply", "écris bonjour dans le champ Nom"),
+        # A window goes by its name, and none is called “the first one”.
+        *("go back to the first one", "reviens à la première"),
     ],
 )
 async def test_what_the_window_does_not_call_so_is_for_a_model_that_looks(desk: Desk, say: str) -> None:
@@ -156,6 +158,7 @@ async def test_what_the_window_does_not_call_so_is_for_a_model_that_looks(desk: 
         ("type hello in the subject field", ("write", "hello")),
         ("type “I live in Rabat”", ("write", "I live in Rabat")),
         ("type hello there", ("write", "hello there")),
+        ("go back to Chrome", ("focus", "8")),
     ],
 )
 async def test_what_the_window_does_call_so_is_done_at_once(desk: Desk, say: str, does: tuple[str, str]) -> None:
