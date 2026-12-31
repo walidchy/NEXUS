@@ -404,9 +404,10 @@ async def test_closing_a_program_always_asks(nexus: Nexus, drive, tmp_path: Path
         shutil.copy(Path(os.environ["SYSTEMROOT"]) / "System32" / "ping.exe", copy)
         program = subprocess.Popen([str(copy), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL)
     else:
+        # Not Python under another name: on a Mac it starts a program of its own, which keeps its name.
         copy = tmp_path / "sleepyapp"
-        copy.symlink_to(sys.executable)
-        program = subprocess.Popen([str(copy), "-c", "import time; time.sleep(60)"])
+        shutil.copy(shutil.which("sleep") or "/bin/sleep", copy)
+        program = subprocess.Popen([str(copy), "60"])
     try:
         assert nexus.operator.preview("kill sleepyapp").steps[0].risk.value == "destructive"
         plan = await drive("kill sleepyapp")

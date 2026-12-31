@@ -510,10 +510,10 @@ def program_of(file: str, package: str, name: str, among: tuple[Program, ...] = 
     return next((program for program in among if program.name.casefold() == name), None)
 
 
-def called(package: str, file: str) -> str:
+def called(package: str, file: str, among: tuple[Program, ...] = PROGRAMS) -> str:
     """The name by which a program is found again on a Mac. Several run as `Electron`, or as nothing anybody would know, and
     their identifier says who they are."""
-    known = program_of("", package, "") if package else None
+    known = program_of("", package, "", among) if package else None
     return known.files[0] if known and known.files else file.casefold()
 
 

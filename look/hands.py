@@ -168,12 +168,18 @@ def _():
 @step("the Finder", "finder")
 def _():
     folder = OUT / "Papers"; folder.mkdir(exist_ok=True); (folder / "plan.txt").write_text("x"); (folder / "tea.txt").write_text("y")
-    subprocess.run(["open", str(folder)], timeout=20); w = the("Finder"); time.sleep(1.5); shot("finder"); told(hands.look(w.id), 60); raw(hands._element(w.id)); return w
+    subprocess.run(["open", str(folder)], timeout=20); w = the("Finder"); time.sleep(1.5); shot("finder")
+    told([c for c in hands.look(w.id) if c.role == "listitem"]); plan = find_control(hands.look(w.id), "plan.txt", CLICKABLE); hands.press(w.id, plan); time.sleep(0.5); shot("finder-chosen")
+    print("    chosen:", [(c.name, c.state) for c in hands.look(w.id) if c.role == "listitem"]); hands.keys(w.id, "ctrl+o"); time.sleep(3); shot("finder-opened"); print("   ", windows()); return hands.active(w.id)
 
 @step("System Settings", "settings")
 def _():
     subprocess.run(["open", "-a", "System Settings"], timeout=20); time.sleep(6); shot("settings"); quartz(); print("   ", windows(), flush=True)
-    w = the("System Settings"); told(hands.look(w.id), 80); raw(hands._element(w.id)); return w
+    w = the("System Settings"); told(hands.look(w.id), 12)
+    for page in ("Appearance", "Privacy & Security"):
+        row = find_control(hands.look(w.id), page, frozenset({"treeitem"})); print("   ", row); hands.press(w.id, row); time.sleep(2.5); shot("settings-" + page.split()[0]); print("   ", hands.active(w.id), windows())
+        told([c for c in hands.look(w.id) if c.left > 370 and c.role != "menuitem"], 60)
+    return w
 
 @step("Notes", "notes")
 def _():

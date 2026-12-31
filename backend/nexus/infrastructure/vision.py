@@ -10,14 +10,13 @@ import contextlib
 import io
 import math
 import sys
-import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from nexus.application.bus import Bus
-from nexus.infrastructure import hardware
+from nexus.infrastructure import hardware, permissions
 
 if TYPE_CHECKING:
     from nexus.infrastructure.hands import Control, Drawn, Hands
@@ -107,29 +106,20 @@ class ScreenCamera:
         return picture, first.title if first is not None else front_window()
 
 
-def _by_the_mac(path: Path) -> None:
+def _by_the_mac() -> bytes:
     """macOS lets a program see the screen when the user has allowed it, and has a small program of its own for it."""
-    import subprocess
-
-    try:
-        import Quartz
-    except ImportError as error:
-        raise VisionError("Pictures of the screen are not installed.") from error
-    if not Quartz.CGPreflightScreenCaptureAccess():
-        Quartz.CGRequestScreenCaptureAccess()
-        raise VisionError(
-            "macOS does not let NEXUS see the screen yet. Allow it in System Settings, Privacy & Security, "
-            "Screen Recording, and start NEXUS again."
-        )
-    done = subprocess.run(["/usr/sbin/screencapture", "-x", str(path)], capture_output=True, timeout=20, check=False)
-    if done.returncode or not path.is_file():
+    if not permissions.sees():
+        permissions.remind("screen")
+        raise VisionError(permissions.SCREEN)
+    if (drawn := permissions.picture()) is None:
         raise VisionError("The screen could not be captured on this computer.")
+    return drawn
 
 
 def picture_of_the_screen(path: Path) -> None:
     """All screens in one picture, in a file the user asked for."""
     if sys.platform == "darwin":
-        _by_the_mac(path)
+        path.write_bytes(_by_the_mac())
         return
     try:
         import mss
@@ -164,15 +154,12 @@ def front_window() -> str | None:
 
 
 def _read_from_a_mac() -> Any:
-    """The first screen as an array. The picture lies on the disk for a moment, in a folder that nobody else can read."""
+    """The first screen as an array."""
     import numpy as np
     from PIL import Image
 
-    with tempfile.TemporaryDirectory(prefix="nexus-") as folder:
-        file = Path(folder) / "screen.png"
-        _by_the_mac(file)
-        with Image.open(file) as drawn:
-            return np.asarray(drawn.convert("RGB"), dtype=np.uint8)[:, :, ::-1]
+    with Image.open(io.BytesIO(_by_the_mac())) as drawn:
+        return np.asarray(drawn.convert("RGB"), dtype=np.uint8)[:, :, ::-1]
 
 
 class Reader(Protocol):

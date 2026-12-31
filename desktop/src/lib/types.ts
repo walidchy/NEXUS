@@ -492,6 +492,9 @@ export interface VoiceStatus {
 /** One of the voices. `pack` is the part of the program that he comes with. */
 export interface Person { id: string; name: string; kind: 'woman' | 'man'; pitch: number; pack: string; accent: string }
 
+/** Something that macOS asks its user before a program may do it. */
+export interface Allowance { id: 'microphone' | 'accessibility' | 'screen'; given: boolean }
+
 export interface MachineFacts { host: string; system: string; processor: string; cores: number; threads: number; memory: number }
 
 export interface State {

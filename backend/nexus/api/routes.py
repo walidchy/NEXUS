@@ -18,13 +18,14 @@ from nexus.bootstrap import Nexus
 from nexus.domain.language.known import program_of
 from nexus.domain.lifecycle import transitions
 from nexus.domain.workflow import AutomationError, Workflow
-from nexus.infrastructure import sound
+from nexus.infrastructure import permissions, sound
 from nexus.infrastructure.calendars import CalendarError
 from nexus.infrastructure.database import RestoreError
 from nexus.infrastructure.detect import git_state
 from nexus.infrastructure.hosts import Application, HostError
 from nexus.infrastructure.machine import Machine
 from nexus.infrastructure.mailbox import MailboxError
+from nexus.infrastructure.permissions import Permission
 from nexus.infrastructure.web import WebError
 from nexus.phone.link import LinkError, May, View
 from nexus.providers import ModelError
@@ -219,6 +220,19 @@ async def applications(request: Request) -> list[dict[str, Any]]:
         known = program_of(app.file, app.package, app.name)
         found.append({"id": app.id, "name": app.name, "program": known.id if known else None})
     return found
+
+
+@router.get("/machine/permissions", tags=["machine"])
+async def permissions_given() -> list[Permission]:
+    """What macOS asks its user before a program may do it, and whether the answer was yes. Elsewhere there is nothing."""
+    return await asyncio.to_thread(permissions.permissions)
+
+
+@router.post("/machine/permissions/{id}", tags=["machine"])
+async def ask_for_permission(id: permissions.Id) -> list[Permission]:
+    """Let macOS put its question. The answer is given to macOS, and never here."""
+    await asyncio.to_thread(permissions.ask, id)
+    return await asyncio.to_thread(permissions.permissions)
 
 
 @router.get("/machine/processes", tags=["machine"])
