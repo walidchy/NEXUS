@@ -66,7 +66,9 @@ async def test_a_folder_comes_in_front_of_what_the_user_works_in(form: Path, des
     folder.mkdir()
     work = hands.target("Registration")
     if WINDOWS:
-        subprocess.run([sys.executable, "-c", SOMEBODY, str(work.id)], check=True)
+        # Without a window of its own: Windows 11 opens a terminal for a program like this one, and that would be in front.
+        silent = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.run([sys.executable, "-c", SOMEBODY, str(work.id)], check=True, creationflags=silent)
     else:
         hands.show(work.id, "focus")
     assert hands.target().id == work.id
