@@ -38,6 +38,7 @@ from ApplicationServices import (
 )
 from Foundation import CFPreferencesAppSynchronize, CFPreferencesCopyAppValue, NSBundle
 
+from nexus.domain.language.known import called
 from nexus.infrastructure.hands.base import Control, Drawn, Hands, HandsError, Way, Window
 
 assert sys.platform == "darwin"
@@ -99,6 +100,13 @@ _HELD = {
     "shift": Quartz.kCGEventFlagMaskShift,
     "alt": Quartz.kCGEventFlagMaskAlternate,
 }
+# What these do on Windows, others do on a Mac.
+_ELSEWHERE = {
+    **{"ctrl+y": "ctrl+shift+z", "f5": "ctrl+r", "ctrl+f5": "ctrl+shift+r", "alt+f4": "ctrl+q", "ctrl+f4": "ctrl+w"},
+    **{"ctrl+home": "ctrl+up", "ctrl+end": "ctrl+down", "alt+left": "ctrl+left", "alt+right": "ctrl+right"},
+}
+# One page back, and one forward: in every browser and in the Finder.
+_IN_THE_MENU = {"alt+left": "[", "alt+right": "]"}
 _ON_SCREEN = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
 _ALL = Quartz.kCGWindowListOptionAll | Quartz.kCGWindowListExcludeDesktopElements
 _A_MENU = 101  # the layer on which macOS shows menus
@@ -208,11 +216,14 @@ class MacHands(Hands):
             time.sleep(0.5)
 
     def _program(self, process: int) -> str:
-        """The name of its file, as in the list of processes: `Google Chrome`."""
+        """The name by which NEXUS knows the program, in small letters: `google chrome`."""
         if process not in self._names:
-            self._names[process] = ""
+            running = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(process)
+            package = str(running.bundleIdentifier() or "") if running is not None else ""
+            name = ""
             with contextlib.suppress(psutil.Error):
-                self._names[process] = str(psutil.Process(process).name())
+                name = str(psutil.Process(process).name())
+            self._names[process] = called(package, name)
         return self._names[process]
 
     def show(self, window: int, state: str) -> None:
@@ -257,7 +268,7 @@ class MacHands(Hands):
         """Its red button. A program goes on without a window on a Mac, so with the last one it is told to quit, as its
         menu does: it may still ask to save. Only the Finder is always there."""
         element, process = self._element(window), _process(window)
-        if len(_windows_of(process)) == 1 and self._program(process) != "Finder":
+        if len(_windows_of(process)) == 1 and self._program(process) != "finder":
             running = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(process)
             if running is not None and running.terminate():
                 return
@@ -438,13 +449,31 @@ class MacHands(Hands):
     def keys(self, window: int, combination: str) -> None:
         """`ctrl+s` is Command and S here. Only the way from one tab to the next is Control on a Mac, too."""
         self._front(window)
-        parts = combination.casefold().split("+")
+        said = combination.casefold()
+        if said in _IN_THE_MENU and self._from_the_menu(_process(window), _IN_THE_MENU[said]):
+            return
+        if said == "f11":
+            both = Quartz.kCGEventFlagMaskControl | Quartz.kCGEventFlagMaskCommand
+            self._tap(_place_of("f"), both)
+            return
+        parts = _ELSEWHERE.get(said, said).split("+")
         held = 0
         for part in parts[:-1]:
             control = part == "ctrl" and parts[-1] == "tab"
             held |= Quartz.kCGEventFlagMaskControl if control else _HELD.get(part, 0)
         self._tap(_place_of(parts[-1]), held)
         time.sleep(0.05)
+
+    @staticmethod
+    def _from_the_menu(process: int, sign: str) -> bool:
+        """Press what the menu of this program does with Command and this sign. On many keyboards no key has the sign."""
+        bar = _get(AXUIElementCreateApplication(process), "AXMenuBar")
+        for item in (_get(bar, "AXChildren") or ())[1:] if bar is not None else ():
+            for entry in (one for menu in _get(item, "AXChildren") or () for one in _get(menu, "AXChildren") or ()):
+                # Nothing else is held with it: 0 is Command alone.
+                if _get(entry, "AXMenuItemCmdChar") == sign and not _get(entry, "AXMenuItemCmdModifiers"):
+                    return bool(_get(entry, "AXEnabled")) and not AXUIElementPerformAction(entry, "AXPress")
+        return False
 
     def scroll(self, window: int, amount: int) -> None:
         self._front(window)

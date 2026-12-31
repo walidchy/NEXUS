@@ -1,4 +1,5 @@
 import asyncio
+import os
 import shutil
 import socket
 import sys
@@ -6,6 +7,9 @@ from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import pytest
+
+# The computer of these tests is one with Windows, whichever one they run on: its programs have the names from there.
+os.environ["NEXUS_PROGRAMS_OF"] = "win32"
 
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import Plan, StepState
@@ -15,13 +19,17 @@ from tests.desk import Desk
 from tests.fakes import FakeHands, FakeHost, FakeWeb, ScriptedModel
 
 SERVER = """
-import http.server, sys
+import http.server, socketserver, sys
 print("starting", flush=True)
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):  # without the name of the computer, for which a Mac asks the network for half a minute
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
 class Quiet(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers(); self.wfile.write(b"hello")
     def log_message(self, *a): pass
-http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Quiet).serve_forever()
+Server(("127.0.0.1", int(sys.argv[1])), Quiet).serve_forever()
 """
 
 

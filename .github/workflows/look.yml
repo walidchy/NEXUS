@@ -28,7 +28,7 @@ jobs:
         working-directory: backend
         run: |
           files=$(ls tests/test_*.py | awk 'NR % 4 == ${{ matrix.part }}')
-          pytest -q --tb=short -ra --durations=15 -o faulthandler_timeout=150 -o faulthandler_exit_on_timeout=true $files > "$RUNNER_TEMP/tests.txt" 2>&1 || true
+          pytest -q --tb=short -ra --durations=25 -o faulthandler_timeout=150 -o faulthandler_exit_on_timeout=true $files > "$RUNNER_TEMP/tests.txt" 2>&1 || true
           tail -5 "$RUNNER_TEMP/tests.txt"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

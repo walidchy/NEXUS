@@ -60,6 +60,11 @@ _ALSO_SAID = {
     "return": "enter",
     "escape": "esc",
     "control": "ctrl",
+    # On a Mac the key called Command does what this one does elsewhere, and the hands see to that.
+    "command": "ctrl",
+    "cmd": "ctrl",
+    "option": "alt",
+    "opt": "alt",
     "del": "delete",
     "page up": "pageup",
     "page down": "pagedown",

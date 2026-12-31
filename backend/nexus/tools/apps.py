@@ -34,9 +34,10 @@ def installed(name: str, box: Toolbox) -> list[Application]:
 
 def program_named(file: str, box: Toolbox) -> str:
     """What people call the program of this file: “msedge” is Microsoft Edge."""
-    whole = f"{file.casefold()}.exe"
-    known = program_of(whole, "", "")
-    there = next((app.name for app in box.applications if app.file == whole), known.name if known else "")
+    stem = file.casefold().removesuffix(".exe")
+    known = program_of(stem, "", "")
+    there = next((app.name for app in box.applications if app.file and app.file.removesuffix(".exe") == stem), "")
+    there = there or (known.name if known else "")
     return there or file[:1].upper() + file[1:]
 
 
