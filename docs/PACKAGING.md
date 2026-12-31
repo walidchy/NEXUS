@@ -40,7 +40,7 @@ The image is in `desktop/src-tauri/target/release/bundle/dmg`.
 
 ### What a signature would change
 
-The application is signed by itself and by nobody whom Apple knows, because that takes an account at Apple which costs money every year. Two things follow. macOS stops it at the first start until the user allows it under **Privacy & Security**. And macOS takes every version for another program, so what it was allowed (microphone, Accessibility, Screen Recording) is asked again after an update, and so is the password of the Mac before it may read the keys that NEXUS keeps. With such an account both go away: the certificate goes into `bundle.macOS.signingIdentity`, and nothing in the program has to change.
+The application is signed by itself and by nobody whom Apple knows, because that takes an account at Apple which costs money every year. Two things follow. macOS stops it at the first start until the user allows it under **Privacy & Security**. And macOS takes every version for another program, so what it was allowed (to hear, to work in other programs, to see a window) has to be allowed again after an update, and so is the password of the Mac before it may read the keys that NEXUS keeps. With such an account both go away: the certificate goes into `bundle.macOS.signingIdentity`, and nothing in the program has to change.
 
 ### How it updates itself
 

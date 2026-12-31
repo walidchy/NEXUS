@@ -194,8 +194,11 @@ with full access. While it is off, no model hears of these tools.
 macOS asks its user before a program may hear, work in other programs, or see their windows, and NEXUS can do none of the
 three without that yes. Each question comes with the first thing that needs it (`infrastructure/permissions.py`).
 
-- The right to work in other programs, which macOS calls Accessibility, is a wide one: whoever has it can use every window.
-  What NEXUS does with it is decided on this page, and by nothing else.
+- The right to work in other programs is a wide one: whoever has it can use every window. macOS calls it Accessibility, from
+  27.0 on Device Control and Data Access, and from 27.3 on System & App Protection Override. What NEXUS does with it is
+  decided on this page, and by nothing else.
+- From macOS 27.3 on this right can be given for a few programs only. NEXUS works in those, says of every other one that it
+  may not, and never takes such a choice back.
 - NEXUS never answers these questions itself, and never touches the file in which macOS keeps the answers. A command line
   that goes for it does not run, nor does one that switches off Gatekeeper, FileVault, the firewall or the protection of the
   system. A command line that presses keys or buttons in another program through AppleScript is asked for every time.

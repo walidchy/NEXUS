@@ -493,7 +493,9 @@ export interface VoiceStatus {
 export interface Person { id: string; name: string; kind: 'woman' | 'man'; pitch: number; pack: string; accent: string }
 
 /** Something that macOS asks its user before a program may do it. */
-export interface Allowance { id: 'microphone' | 'accessibility' | 'screen'; given: boolean }
+/** One thing that macOS asks its user about NEXUS. `called` is its word for it, `some` a yes for a few programs only, and with
+ *  `by_hand` macOS does not ask: the user adds NEXUS to a list. */
+export interface Allowance { id: 'microphone' | 'accessibility' | 'screen'; given: boolean; called: string; some: boolean; by_hand: boolean }
 
 export interface MachineFacts { host: string; system: string; processor: string; cores: number; threads: number; memory: number }
 

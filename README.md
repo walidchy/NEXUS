@@ -155,11 +155,13 @@ Windows 10 or newer, 64-bit. No administrator rights. `Ctrl+Alt+Space` opens it 
    - Choose **Done**, and not “Move to Trash”.
    - Open **System Settings, Privacy & Security**, go down to its end, and press **Open Anyway** beside NEXUS.
    - Press **Open Anyway** once more in the question that follows, and enter the password of your Mac.
-3. Tell NEXUS your name and how much it may do without asking. Then macOS asks you, one after the other, whether it may use the microphone, work in other programs (**Accessibility**) and see a window (**Screen Recording**). Each one is for one thing, and without it NEXUS does not do that thing. The last one macOS asks again now and then.
+3. Tell NEXUS your name and how much it may do without asking. Then macOS asks you, one after the other, whether it may use the microphone, work in other programs and see a window. Each one is for one thing, and without it NEXUS does not do that thing. The last one macOS asks again now and then.
+
+From macOS 27.3 on nobody asks you about working in other programs. NEXUS opens the list for it, **System & App Protection Override**, and says what to press there: **+**, then NEXUS, then **Override System Protections** for all programs or **Choose Apps** for a few. On macOS 27.0 to 27.2 the same thing is called **Device Control and Data Access**, and before that **Accessibility**.
 
 macOS 14 or newer, with a chip by Apple. `Option+Shift+Space` opens it over any application, and `Esc` twice stops everything. With its window closed NEXUS goes on in the bar at the top of the screen.
 
-**To update,** press the button under **Settings, Updates**. macOS takes the new version for another program. So it asks its three questions again, which NEXUS shows under **Settings, Advanced**, and once for the password of your Mac, before it hands out a key that you have saved in NEXUS.
+**To update,** press the button under **Settings, Updates**. macOS takes the new version for another program. So what you allowed has to be allowed again, which NEXUS shows under **Settings, Advanced**, and macOS asks once for the password of your Mac, before it hands out a key that you have saved in NEXUS.
 
 ### Then
 

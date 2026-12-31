@@ -179,6 +179,8 @@ stateDiagram-v2
 
 **What macOS allows is asked for when it is needed.** The microphone, working in other programs, and seeing a window are three questions of macOS. Each comes with the first thing that needs it, never at the start and never all at once. An answer holds for the program as it was signed, and an image that nobody signed is another program after each update. So the old answer is taken back first, or macOS would show a switch that is on and does nothing.
 
+**Whether NEXUS may work in other programs is tried, not looked up.** From macOS 26 on the function for that goes on saying no in a program that runs while its user says yes, and everything it does in other programs already succeeds. From 27.3 on it says yes as soon as one single program is allowed. So NEXUS asks the Dock what it is, or the program it is about to work in, and goes by whether it gets an answer (`works_in_others`). From 27.3 on macOS puts no question of its own: NEXUS opens the list, and its window says what is to be pressed there.
+
 **On a Mac the microphone and the loudspeaker ask for pieces of one size.** A headset is a single device for both. When the loudspeaker wanted another size there, the sound library gave up the microphone, and it was gone with every first word of NEXUS (`_pieces` in `infrastructure/sound.py`).
 
 **What hears Darija gets other numbers on a chip by Apple.** Its weights come as “bfloat16”, for which the engine has no fast way there. NEXUS writes them once as half floats, which take the same room and are the same numbers but for the last digit of very small ones, and a sentence takes a quarter of the time (`infrastructure/gguf.py`, `_for_this_chip` in `voice/hearing.py`).
