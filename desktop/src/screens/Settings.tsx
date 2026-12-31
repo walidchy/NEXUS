@@ -1,5 +1,6 @@
 import { Download, Hand, Play, RotateCcw, Square, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Allowed } from '@/components/Allowed'
 import { Automations } from '@/components/Automations'
 import { Memories } from '@/components/Memories'
 import { PackRow, usePacks } from '@/components/Packs'
@@ -169,7 +170,7 @@ function Kept() {
 /** Everything most people set once: who they are, how much NEXUS asks, who thinks, the voice, what it remembers and what it does by itself. */
 function Essentials() {
   const settings = useStore((state) => state.settings)!
-  const { start } = useSystem()
+  const { mac, start } = useSystem()
   const [name, setName] = useState(settings.interface.name)
   return (
     <div className="grid gap-4">
@@ -183,6 +184,7 @@ function Essentials() {
         <Trust level={settings.trust} onChange={(level) => void change(chosen(level))} />
         <Always className="mt-4 max-w-read" />
       </Card>
+      {mac && <Card title="What macOS lets it do"><Allowed /></Card>}
       <WhoThinks />
       <Hearing />
       <YourDay />

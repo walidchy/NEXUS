@@ -7,13 +7,11 @@ Places are counted in points, from the upper left corner of the first screen.
 """
 
 import contextlib
+import io
 import os
-import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable, Collection, Iterator
-from pathlib import Path
 from typing import Any, NamedTuple
 
 import AppKit
@@ -22,7 +20,6 @@ import psutil
 import Quartz
 from ApplicationServices import (
     AXIsProcessTrusted,
-    AXIsProcessTrustedWithOptions,
     AXUIElementCopyActionNames,
     AXUIElementCopyAttributeValue,
     AXUIElementCopyElementAtPosition,
@@ -39,6 +36,7 @@ from ApplicationServices import (
 from Foundation import CFPreferencesAppSynchronize, CFPreferencesCopyAppValue, NSBundle
 
 from nexus.domain.language.known import called
+from nexus.infrastructure import permissions
 from nexus.infrastructure.hands.base import Control, Drawn, Hands, HandsError, Way, Window
 
 assert sys.platform == "darwin"
@@ -76,7 +74,7 @@ _ASKED = (
 )
 _A_POINT, _A_SIZE, _AN_ERROR = 1, 2, 5
 # The program answers nothing while a menu of its is open, and the menu is open all the same.
-_BUSY = -25204
+_BUSY = _STILL_STARTING = -25204
 _PATIENCE, _MOST, _LETTERS = 12.0, 4000, 6000
 _KEYS = {
     **{"enter": 36, "esc": 53, "tab": 48, "space": 49, "backspace": 51, "delete": 117},
@@ -138,6 +136,7 @@ class MacHands(Hands):
         self._woken: set[int] = set()
         self._names: dict[int, str] = {}
         self._minimised: tuple[float, list[Window]] = (float("-inf"), [])
+        self._beneath_another = 0
 
     # -- windows ------------------------------------------------------------------------------
 
@@ -154,8 +153,7 @@ class MacHands(Hands):
                 # many have none: then it is that of the program.
                 if process not in titles:
                     titles[process] = {
-                        _number(it): _text(_get(it, "AXTitle")) or one["kCGWindowOwnerName"]
-                        for it in _windows_of(process)
+                        _number(it): _titled(it, one["kCGWindowOwnerName"]) for it in _windows_of(process)
                     }
                 title = titles[process].get(number)
             if title:
@@ -187,14 +185,12 @@ class MacHands(Hands):
 
     def active(self, window: int, others: Collection[int] = ()) -> Window:
         process = _process(window)
-        front = _get(AXUIElementCreateApplication(process), "AXFocusedWindow")
-        if front is not None and _get(front, "AXRole") == "AXSheet":
-            front = _get(front, "AXParent")  # it hangs in the window that it belongs to, and is read with it
+        front = _with_the_keys(process)
         number = _number(front) if front is not None else 0
+        called = str(_about(window)["kCGWindowOwnerName"])
         if number and number != window and number not in others:
-            return Window(number, _text(_get(front, "AXTitle")) or self._program(process), self._program(process))
-        title = _text(_get(self._element(window), "AXTitle"))
-        return Window(window, title or self._program(process), self._program(process))
+            return Window(number, _titled(front, called), self._program(process))
+        return Window(window, _titled(self._element(window), called), self._program(process))
 
     def _element(self, window: int) -> Any:
         """This window as the accessibility layer has it."""
@@ -210,12 +206,13 @@ class MacHands(Hands):
         """Browsers, and programs that are made like one, describe their pages only to who says that it needs them."""
         if process in self._woken:
             return
-        self._woken.add(process)
         program = AXUIElementCreateApplication(process)
         asked = [
             AXUIElementSetAttributeValue(program, name, True)
             for name in ("AXManualAccessibility", "AXEnhancedUserInterface")
         ]
+        if _STILL_STARTING not in asked:
+            self._woken.add(process)
         if not all(asked):
             time.sleep(0.5)
 
@@ -253,9 +250,16 @@ class MacHands(Hands):
         if _get(element, "AXMinimized"):
             _set(element, "AXMinimized", False)
             self._minimised = float("-inf"), []
-        for _ in range(4):
+        for tries in range(4):
             if _in_front() == window and _get(program, "AXFrontmost"):
                 return
+            # The window of another program can stay on top of a corner of this one, which has the keyboard all the
+            # same. A press asks again whom its place belongs to.
+            if tries == 2 or window == self._beneath_another:
+                front = _with_the_keys(process) if _get(program, "AXFrontmost") else None
+                if front is not None and _number(front) == window:
+                    self._beneath_another = window
+                    return
             _set(program, "AXFrontmost", True)
             AXUIElementPerformAction(element, "AXRaise")
             _set(element, "AXMain", True)
@@ -357,6 +361,7 @@ class MacHands(Hands):
         if control.beyond:
             raise HandsError("That is out of sight, and cannot be pressed there.")
         self._front(window)
+        _is_there(window, control.center)
         self._click(control.center)
 
     @staticmethod
@@ -368,7 +373,8 @@ class MacHands(Hands):
         failed, actions = AXUIElementCopyActionNames(element, None)
         known = set(actions or ()) if not failed else set()
         if control.role in {"listitem", "treeitem"} and "AXPress" not in known:
-            return not AXUIElementSetAttributeValue(element, "AXSelected", True)
+            # The Finder says yes, and chooses nothing. There it takes a real click.
+            return _set(element, "AXSelected", True) and bool(_get(element, "AXSelected"))
         opens = control.role in {"combobox", "menuitem"} or control.state in {"closed", "open"}
         for action in ("AXPress", "AXPick", "AXConfirm"):
             if action in known:
@@ -381,7 +387,7 @@ class MacHands(Hands):
     def write(self, window: int, text: str, control: Control | None) -> None:
         self._front(window)
         if control is not None:
-            self._enter(control)
+            self._enter(window, control)
         self._type(text)
 
     def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
@@ -390,7 +396,7 @@ class MacHands(Hands):
         if control.role == "combobox" and element is not None and _get(element, "AXRole") == "AXPopUpButton":
             self._choose(element, text)
             return
-        self._enter(control)
+        self._enter(window, control)
         self._tap(125 if after else _place_of("a"), Quartz.kCGEventFlagMaskCommand)
         time.sleep(0.05)
         self._type(text)
@@ -404,8 +410,9 @@ class MacHands(Hands):
         while time.monotonic() < until and not told:
             for menu in _get(element, "AXChildren") or ():
                 for entry in _get(menu, "AXChildren") or ():
-                    told = True
-                    if _text(_get(entry, "AXTitle")).strip().casefold() == wanted:
+                    name = _text(_get(entry, "AXTitle")).strip().casefold()
+                    told = told or bool(name)
+                    if name == wanted:
                         AXUIElementPerformAction(entry, "AXPress")
                         return
             time.sleep(0.1)
@@ -420,7 +427,7 @@ class MacHands(Hands):
         self._tap(_KEYS["esc"])
         raise HandsError(f"This list has no “{text}”.")
 
-    def _enter(self, control: Control) -> None:
+    def _enter(self, window: int, control: Control) -> None:
         """Put the cursor into this field."""
         element = self._elements.get(control.id)
         if element is None:
@@ -433,7 +440,9 @@ class MacHands(Hands):
         if not _get(element, "AXFocused"):
             told = _tell(element)
             if area := _area(told):
-                self._click((int(area.left + area.right) // 2, int(area.top + area.bottom) // 2))
+                middle = int(area.left + area.right) // 2, int(area.top + area.bottom) // 2
+                _is_there(window, middle)
+                self._click(middle)
                 time.sleep(0.05)
 
     def _type(self, text: str) -> None:
@@ -478,15 +487,26 @@ class MacHands(Hands):
         self._tap(_place_of(parts[-1]), held)
         time.sleep(0.05)
 
-    @staticmethod
-    def _from_the_menu(process: int, sign: str) -> bool:
+    def _from_the_menu(self, process: int, sign: str) -> bool:
         """Press what the menu of this program does with Command and this sign. On many keyboards no key has the sign."""
         bar = _get(AXUIElementCreateApplication(process), "AXMenuBar")
         for item in (_get(bar, "AXChildren") or ())[1:] if bar is not None else ():
             for entry in (one for menu in _get(item, "AXChildren") or () for one in _get(menu, "AXChildren") or ()):
                 # Nothing else is held with it: 0 is Command alone.
-                if _get(entry, "AXMenuItemCmdChar") == sign and not _get(entry, "AXMenuItemCmdModifiers"):
-                    return bool(_get(entry, "AXEnabled")) and not AXUIElementPerformAction(entry, "AXPress")
+                if _get(entry, "AXMenuItemCmdChar") != sign or _get(entry, "AXMenuItemCmdModifiers"):
+                    continue
+                if not _get(entry, "AXEnabled"):
+                    # A program works out what can be chosen when the menu opens, and not before.
+                    AXUIElementSetMessagingTimeout(item, 0.7)
+                    AXUIElementPerformAction(item, "AXPress")
+                    until = time.monotonic() + 0.6
+                    while not _get(entry, "AXEnabled"):
+                        if time.monotonic() > until:
+                            self._tap(_KEYS["esc"])  # there is no page to go to
+                            return True
+                        time.sleep(0.05)
+                AXUIElementSetMessagingTimeout(entry, 0.7)
+                return AXUIElementPerformAction(entry, "AXPress") in {0, _BUSY}
         return False
 
     def scroll(self, window: int, amount: int) -> None:
@@ -590,12 +610,9 @@ class MacHands(Hands):
         goes into the picture where it stands."""
         import numpy as np
 
-        if not Quartz.CGPreflightScreenCaptureAccess():
-            Quartz.CGRequestScreenCaptureAccess()
-            raise HandsError(
-                "macOS does not let NEXUS see windows yet. Allow it in System Settings, Privacy & Security, "
-                "Screen Recording, and start NEXUS again."
-            )
+        if not permissions.sees():
+            permissions.remind("screen")
+            raise HandsError(permissions.SCREEN)
         frame = _frame(window)
         if min(frame.right - frame.left, frame.bottom - frame.top) < 50:
             return None
@@ -624,14 +641,9 @@ class MacHands(Hands):
 
 
 def _allowed() -> None:
-    if AXIsProcessTrusted():
-        return
-    # macOS shows its own window with the way to the switch, once.
-    AXIsProcessTrustedWithOptions({"AXTrustedCheckOptionPrompt": True})
-    raise HandsError(
-        "macOS does not let NEXUS work in other programs yet. Allow it in System Settings, Privacy & Security, "
-        "Accessibility."
-    )
+    if not AXIsProcessTrusted():
+        permissions.remind("accessibility")
+        raise HandsError(permissions.OTHERS)
 
 
 # -- the accessibility layer ------------------------------------------------------------------
@@ -644,6 +656,14 @@ def _get(element: Any, name: str) -> Any:
 
 def _set(element: Any, name: str, value: Any) -> bool:
     return not AXUIElementSetAttributeValue(element, name, value)
+
+
+def _with_the_keys(process: int) -> Any:
+    """The window to which goes what is typed. A sheet hangs in the window that it belongs to, and is read with it."""
+    front = _get(AXUIElementCreateApplication(process), "AXFocusedWindow")
+    if front is not None and _get(front, "AXRole") == "AXSheet":
+        return _get(front, "AXParent")
+    return front
 
 
 def _tell(element: Any) -> dict[str, Any]:
@@ -683,7 +703,26 @@ def _named(element: Any, told: dict[str, Any], role: str) -> str:
             return said.strip()
     if role in {"link", "listitem", "treeitem", "button", "tab", "menuitem"} and (inside := _written_in(element)):
         return inside
-    return _text(told.get("AXPlaceholderValue")) or _text(told.get("AXHelp"))
+    looks_for = "Search" if told.get("AXSubrole") == "AXSearchField" else ""
+    return _text(told.get("AXPlaceholderValue")) or _text(told.get("AXHelp")) or looks_for
+
+
+def _titled(window: Any, called: str) -> str:
+    """What stands on a window, or else what it shows, or else what its program is called."""
+    return _text(_get(window, "AXTitle")) or _chosen_in(window) or called
+
+
+def _chosen_in(window: Any) -> str:
+    """The page that a window shows, by what is chosen at its side. The settings of macOS have no other title."""
+    waiting, looked = [window], 0
+    while waiting and looked < 40:
+        one, looked = waiting.pop(0), looked + 1
+        role = _get(one, "AXRole")
+        if role == "AXOutline":
+            return next(filter(None, map(_written_in, _get(one, "AXSelectedRows") or ())), "")
+        if role in {"AXWindow", "AXGroup", "AXSplitGroup", "AXScrollArea"}:
+            waiting += _get(one, "AXChildren") or ()
+    return ""
 
 
 def _written_in(element: Any) -> str:
@@ -707,6 +746,9 @@ def _described(
     """What the program says of a control. `whatever` it is, also where it has no part in a form."""
     kind = _text(told.get("AXSubrole"))
     role = _BY_KIND.get(kind) or _ROLES.get(_text(told.get("AXRole")), "")
+    # A picture that can be chosen is a file in a folder that shows its files as pictures.
+    if told.get("AXRole") == "AXImage" and "AXSelected" in told and told.get("AXTitle"):
+        role = "listitem"
     if (not role and not whatever) or area is None:
         return None
     password, value = kind == "AXSecureTextField", told.get("AXValue")
@@ -860,20 +902,11 @@ def _painted(window: int, area: _Area) -> Any:
     from PIL import Image
 
     size = max(1, round(area.right - area.left)), max(1, round(area.bottom - area.top))
-    with tempfile.TemporaryDirectory(prefix="nexus-look-") as folder:
-        file = Path(folder) / "window.png"
-        done = subprocess.run(
-            ["/usr/sbin/screencapture", "-x", "-o", f"-l{window}", str(file)],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=10,
-            check=False,
-        )
-        if done.returncode or not file.is_file():
-            return None
-        with Image.open(file) as picture:
-            drawn = picture.convert("RGB")
-            points = np.asarray(drawn if drawn.size == size else drawn.resize(size, Image.Resampling.LANCZOS))
+    if (drawn := permissions.picture(window)) is None:
+        return None
+    with Image.open(io.BytesIO(drawn)) as picture:
+        whole = picture.convert("RGB")
+        points = np.asarray(whole if whole.size == size else whole.resize(size, Image.Resampling.LANCZOS))
     return points[:, :, ::-1].copy()
 
 

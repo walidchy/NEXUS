@@ -14,6 +14,7 @@ from nexus.application.updates import INSTALLER, UpdateError, Updates, newer
 from nexus.infrastructure.shell import Shell
 
 INSTALLER_BYTES = b"MZ" + bytes(range(256)) * 400
+FETCHED = f"{Path(INSTALLER).stem}-0.2.0{Path(INSTALLER).suffix}"
 DIGEST = hashlib.sha256(INSTALLER_BYTES).hexdigest()
 ASSETS = "https://github.com/walidchy/NEXUS/releases/download/v0.2.0/"
 CDN = "https://release-assets.githubusercontent.com/files/"
@@ -110,7 +111,7 @@ async def test_the_file_is_kept_only_when_its_digest_agrees(tmp_path: Path) -> N
     await found.check()
     view = await found.download()
     assert (view.state, view.sha256, view.done) == ("ready", DIGEST, len(INSTALLER_BYTES))
-    assert (tmp_path / "updates" / "NEXUS-Setup-0.2.0.exe").read_bytes() == INSTALLER_BYTES
+    assert (tmp_path / "updates" / FETCHED).read_bytes() == INSTALLER_BYTES
 
 
 async def test_a_file_that_differs_from_its_digest_is_deleted(tmp_path: Path) -> None:
@@ -156,7 +157,7 @@ async def test_it_is_started_only_after_a_yes_for_that_very_version(tmp_path: Pa
         found.install("0.3.0")
     found.install("0.2.0")
     asked = json.loads(out.getvalue())
-    assert asked == {"do": "install", "path": str(tmp_path / "updates" / "NEXUS-Setup-0.2.0.exe"), "sha256": DIGEST}
+    assert asked == {"do": "install", "path": str(tmp_path / "updates" / FETCHED), "sha256": DIGEST}
 
 
 async def test_without_the_desktop_window_nothing_is_installed(tmp_path: Path) -> None:

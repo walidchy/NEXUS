@@ -4,12 +4,15 @@ on:
     branches: ['look/mac-app']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: look-mac-app
   cancel-in-progress: true
 jobs:
-  app:
-    name: Build, install and start it
+  # With [image 123] in the message, the image of run 123 is tried again instead.
+  image:
+    name: Build it
+    if: ${{ !contains(github.event.head_commit.message, '[image') }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -62,23 +65,58 @@ jobs:
           codesign -dv --verbose=4 src-tauri/target/release/bundle/macos/NEXUS.app 2>&1 | head -20
           codesign --verify --deep --strict --verbose=2 src-tauri/target/release/bundle/macos/NEXUS.app 2>&1 | tail -5
           plutil -p src-tauri/target/release/bundle/macos/NEXUS.app/Contents/Info.plist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          retention-days: 3
+
+  app:
+    name: Install and use it
+    needs: image
+    if: ${{ !cancelled() && needs.image.result != 'failure' }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -q -e "backend[vision,documents,mac]"
+      - name: The image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          run=$(sed -n 's/.*\[image \([0-9]*\)\].*/\1/p' <<< "$MESSAGE" | head -1)
+          gh run download "${run:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" -n image -D image
+          ls -la image
       - name: Install it and start it
-        run: python scripts/macos/check_install.py desktop/src-tauri/target/release/bundle/dmg/*.dmg
+        if: ${{ !cancelled() }}
+        run: python scripts/macos/check_install.py image/*.dmg
+      - name: Ten orders of an ordinary day
+        if: ${{ !cancelled() }}
+        run: python scripts/macos/check_commands.py
+      - name: As a person uses it
+        if: ${{ !cancelled() }}
+        timeout-minutes: 14
+        run: python look/app.py out 2>&1
       - name: What is left
         if: ${{ !cancelled() }}
         run: |
           screencapture -x check-last.png || true
           ps -axo pid,ppid,rss,comm | grep -i "nexus\|webkit" | head -20 || true
           tail -40 "$HOME/Library/Application Support/NEXUS/logs/nexus.log" || ls -la "$HOME/Library/Application Support/NEXUS" || true
-          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | head || true
           cp ~/Library/Logs/DiagnosticReports/* . 2>/dev/null || true
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: app
           path: |
+            out
             check-*.png
             check-*.json
             *.ips
-            desktop/src-tauri/target/release/bundle/dmg/*.dmg
           retention-days: 3

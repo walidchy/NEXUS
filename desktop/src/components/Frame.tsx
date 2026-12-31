@@ -118,7 +118,7 @@ export function TitleBar() {
           <div className="pointer-events-none ml-1 flex items-center gap-2.5">
             <Glyph size={20} />
             <span className="wide text-note font-semibold tracking-wide">NEXUS</span>
-            {machine && <span className="ml-2 text-meta text-faint max-sm:hidden">{machine.host}</span>}
+            {machine && <span className="ml-2 max-w-56 truncate text-meta text-faint max-sm:hidden">{machine.host}</span>}
           </div>
         )}
       </div>

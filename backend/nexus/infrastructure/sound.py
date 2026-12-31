@@ -14,6 +14,8 @@ from weakref import WeakSet
 
 import numpy as np
 
+from nexus.infrastructure import permissions
+
 log = logging.getLogger(__name__)
 RATE = 16_000
 BLOCK = 1_280
@@ -103,7 +105,8 @@ class SystemMicrophone:
     ) -> bool:
         library = _library()
         self.close()
-        _asks_the_user()
+        if why := permissions.may_hear():
+            raise SoundError(why)
         if self._stream is None:
             # A headset plugged in after the start is only seen after this, and it takes every open line with it.
             for line in list(_LINES):
@@ -172,36 +175,6 @@ class SystemMicrophone:
             line.close()
 
 
-_ASKED = threading.Event()
-_NOT_ASKED_YET, _ALLOWED = 0, 3
-
-
-def _asks_the_user() -> None:
-    """macOS asks the user before a program hears something, and only once. Without a yes the microphone opens all the
-    same, and gives nothing but silence. So that is looked up first."""
-    if sys.platform != "darwin":
-        return
-    try:
-        from AVFoundation import AVCaptureDevice, AVMediaTypeAudio
-    except ImportError:  # a checkout without that part
-        return
-    state = AVCaptureDevice.authorizationStatusForMediaType_(AVMediaTypeAudio)
-    if state == _NOT_ASKED_YET:
-        if not _ASKED.is_set():
-            _ASKED.set()
-            AVCaptureDevice.requestAccessForMediaType_completionHandler_(AVMediaTypeAudio, lambda granted: None)
-        raise SoundError("macOS asks whether NEXUS may use the microphone. Choose Allow, and it hears you.")
-    if state != _ALLOWED:
-        raise SoundError(_NOT_ALLOWED)
-
-
-_NOT_ALLOWED = (
-    "macOS does not let NEXUS use the microphone. Allow it in System Settings, Privacy & Security, Microphone."
-    if sys.platform == "darwin"
-    else "Windows does not let NEXUS use the microphone. Allow it in Settings, Privacy, Microphone."
-)
-
-
 def _to(hear: Callable[[Pcm], None]) -> Callable[..., None]:
     def ready(block: Any, frames: int, time: Any, status: Any) -> None:
         hear(np.frombuffer(block, dtype=np.int16).copy())
@@ -247,7 +220,11 @@ def _reason(error: Exception) -> str:
     if "no default input" in text or "querying device -1" in text or "invalid number of channels" in text:
         return "No microphone is connected."
     if "access" in text or "denied" in text or "unanticipated host error" in text:
-        return _NOT_ALLOWED
+        return (
+            permissions.MICROPHONE
+            if sys.platform == "darwin"
+            else "Windows does not let NEXUS use the microphone. Allow it in Settings, Privacy, Microphone."
+        )
     log.warning("The microphone did not open: %s", error)
     return "The microphone could not be opened. Another program may be using it alone."
 

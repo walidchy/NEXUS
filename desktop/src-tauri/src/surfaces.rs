@@ -14,7 +14,7 @@ use std::{
 
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, window::Color,
+    WebviewWindowBuilder, Window, utils::config::BackgroundThrottlingPolicy, window::Color,
 };
 
 use crate::{
@@ -28,6 +28,9 @@ const OVERLAY_SIZE: (f64, f64) = (760.0, 580.0);
 const MAIN_SIZE: (f64, f64) = (1320.0, 840.0);
 /// So much of the screen stays free around it, so that it is seen to be a window.
 const AROUND: f64 = 32.0;
+/// A page that nobody sees draws nothing, and goes on listening. A Mac would stop it altogether, and it would only begin
+/// when its window is already there.
+const UNSEEN: BackgroundThrottlingPolicy = BackgroundThrottlingPolicy::Throttle;
 
 /// Windows are made on a thread of their own: on Windows, making one inside an event stops the program.
 fn apart(app: &AppHandle, work: fn(&AppHandle) -> tauri::Result<()>) {
@@ -156,6 +159,7 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
         .inner_size(width, height)
         .min_inner_size(width.min(900.0), height.min(620.0))
         .center()
+        .background_throttling(UNSEEN)
         .background_color(Color(7, 9, 11, 255));
     // The page draws the bar on top. On a Mac the three buttons of the system stay in it, where everybody looks for them.
     #[cfg(target_os = "macos")]
@@ -250,6 +254,7 @@ pub fn floating(app: &AppHandle, name: &str, page: &str) -> tauri::Result<Webvie
         .resizable(false)
         .shadow(false)
         .transparent(true)
+        .background_throttling(UNSEEN)
         .visible(false);
     // Whichever desktop the user is on.
     #[cfg(target_os = "macos")]
