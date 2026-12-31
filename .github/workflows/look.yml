@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26]
+        os: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -22,7 +22,7 @@ jobs:
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -q -e "backend[mac]"
       - run: sw_vers; system_profiler SPDisplaysDataType | head -20; sudo xattr -r -d com.apple.quarantine "/Applications/Google Chrome.app" || true
-      - run: python look/draws.py
+      - run: python look/dock.py
       - uses: actions/upload-artifact@v7
         with:
           name: draws-${{ matrix.os }}
