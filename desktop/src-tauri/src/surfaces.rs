@@ -5,8 +5,9 @@
 //! page: it would go on drawing all day for nobody.
 
 use std::{
+    collections::BTreeMap,
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -40,6 +41,45 @@ fn apart(app: &AppHandle, work: fn(&AppHandle) -> tauri::Result<()>) {
             eprintln!("A window could not be shown: {error}");
         }
     });
+}
+
+/// The small windows whose pages have not begun yet, each with the word that it has missed meanwhile. A Mac begins a page
+/// only when its window is seen, so until then the window is there, with nothing in it.
+static EARLY: Mutex<BTreeMap<String, Option<&'static str>>> = Mutex::new(BTreeMap::new());
+
+fn early() -> MutexGuard<'static, BTreeMap<String, Option<&'static str>>> {
+    EARLY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether somebody sees this window, and it is not only there so that its page begins.
+fn is_seen(window: &WebviewWindow) -> bool {
+    let begins = matches!(early().get(window.label()), Some(None));
+    !begins && window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+}
+
+/// Says a word to the page of a small window. One that has not begun yet is told as soon as it asks.
+pub fn say(window: &WebviewWindow, word: &'static str) -> tauri::Result<()> {
+    if let Some(missed) = early().get_mut(window.label()) {
+        *missed = Some(word);
+        return Ok(());
+    }
+    window.emit(word, ())
+}
+
+/// Somebody sees this window now, whether its page has begun or not.
+pub fn expected(window: &WebviewWindow) {
+    if let Some(missed) = early().get_mut(window.label()) {
+        *missed = Some("aim");
+    }
+}
+
+/// The page of a small window has begun and listens. It learns what it has missed, and with nothing missed its window rests.
+pub fn begun(window: &WebviewWindow) -> tauri::Result<Option<&'static str>> {
+    let missed = early().remove(window.label());
+    if missed == Some(None) {
+        vanish(window)?;
+    }
+    Ok(missed.flatten())
 }
 
 /// The page is awake before its window is there, so the window never comes up empty.
@@ -93,9 +133,7 @@ pub fn tell(app: &AppHandle) {
         let hidden = [MAIN, OVERLAY]
             .iter()
             .filter_map(|name| app.get_webview_window(name))
-            .filter(|window| {
-                !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false)
-            })
+            .filter(|window| !is_seen(window))
             .count();
         if *told != Some(hidden) && app.state::<Arc<Service>>().hidden_windows(hidden).is_ok() {
             *told = Some(hidden);
@@ -259,36 +297,45 @@ pub fn floating(app: &AppHandle, name: &str, page: &str) -> tauri::Result<Webvie
     // Whichever desktop the user is on.
     #[cfg(target_os = "macos")]
     let builder = builder.visible_on_all_workspaces(true);
+    early().insert(name.to_owned(), None);
     let window = builder.build()?;
-    // Made hidden, its page would be drawn all the same.
-    vanish(&window)?;
+    if cfg!(target_os = "macos") {
+        window.set_ignore_cursor_events(true)?;
+        // The keyboard stays where it is.
+        window.set_focusable(false)?;
+        appear(&window)?;
+        window.set_focusable(true)?;
+    } else {
+        // Made hidden, its page would be drawn all the same.
+        vanish(&window)?;
+    }
     Ok(window)
 }
 
 /// By hand, with the shortcut: it takes the keyboard, because the user is about to write or speak.
 fn toggle_overlay(app: &AppHandle) -> tauri::Result<()> {
     let window = floating(app, OVERLAY, "index.html?overlay")?;
-    if window.is_visible()? {
+    if is_seen(&window) {
         return vanish(&window);
     }
     place(app, &window)?;
     appear(&window)?;
     beside::watch(&window);
     window.set_focus()?;
-    window.emit("overlay", ())
+    say(&window, "overlay")
 }
 
 /// By voice: it appears without taking the keyboard from the program the user is in.
 fn call_overlay(app: &AppHandle) -> tauri::Result<()> {
     let window = floating(app, OVERLAY, "index.html?overlay")?;
-    if !window.is_visible()? {
+    if !is_seen(&window) {
         place(app, &window)?;
         window.set_focusable(false)?;
         appear(&window)?;
         beside::watch(&window);
         window.set_focusable(true)?;
     }
-    window.emit("called", ())
+    say(&window, "called")
 }
 
 fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {

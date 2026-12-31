@@ -8,10 +8,10 @@ concurrency:
   group: look-mac-dialogs
   cancel-in-progress: true
 jobs:
-  hands:
-    name: The panels of a Mac
+  desktop:
+    name: Operating real programs of a Mac
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -19,12 +19,27 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: backend/pyproject.toml
-      - run: pip install -q -e "backend[vision,documents,mac]"
-      - run: python look/dialogs.py "$RUNNER_TEMP/out" 2>&1
+      - run: pip install -q -e "backend[mac,vision,documents,dev]"
+      - name: These browsers have been asked about, and an editor that is ended does not come back with its windows
+        run: |
+          for app in "Google Chrome" "Microsoft Edge" Firefox; do sudo xattr -r -d com.apple.quarantine "/Applications/$app.app" || true; done
+          defaults write com.apple.TextEdit ApplePersistenceIgnoreState -bool true
+          defaults write -g NSQuitAlwaysKeepsWindows -bool false
+      - run: pytest tests/desktop -v -x --maxfail=50 --tb=short -o faulthandler_timeout=120 2>&1 | tee "$RUNNER_TEMP/tests.txt"
+        working-directory: backend
+        env:
+          NEXUS_DESKTOP_TESTS: '1'
+      - if: ${{ !cancelled() }}
+        run: screencapture -x "$RUNNER_TEMP/end.png"
+      - if: ${{ !cancelled() }}
+        run: python look/dialogs.py "$RUNNER_TEMP/out" 2>&1
         timeout-minutes: 8
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: hands
-          path: ${{ runner.temp }}/out/*.png
+          path: |
+            ${{ runner.temp }}/out/*.png
+            ${{ runner.temp }}/end.png
+            ${{ runner.temp }}/tests.txt
           retention-days: 3

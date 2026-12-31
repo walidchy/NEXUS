@@ -20,48 +20,10 @@ WORDS = "wach labas 3lik, teh adn i dont kno. milk\nchno derti lyoum, é à ç �
 def page(w): return next(c for c in hands.look(w.id) if c.long)
 def files(): return [(f.name, f.read_bytes()[:60]) for f in sorted(target.iterdir()) if f.is_file()]
 
-@it("a new letter, typed as keys")
+@it("a question about something unsaved")
 def _():
-    subprocess.run(["open", "-a", "TextEdit"]); time.sleep(4); w = the("TextEdit"); hands.fill(w.id, WORDS, page(w)); time.sleep(1); shot("typed"); said = page(w).value; return said == WORDS, said
-
-@it("the same as chosen text")
-def _():
-    w = the("TextEdit"); hands.keys(w.id, "ctrl+a"); time.sleep(0.2); field = hands._elements[page(w).id]
-    print("    settable:", m._set(field, "AXSelectedText", WORDS)); time.sleep(0.6); shot("chosen"); said = page(w).value; hands._tap(6, Quartz.kCGEventFlagMaskCommand); time.sleep(0.5); undone = page(w).value; return said == WORDS, said, "undone:", undone
-
-@it("it is saved under a whole path")
-def _():
-    w = the("TextEdit"); print("   ", windows()); hands.keys(w.id, "ctrl+s"); time.sleep(1.5); print("   ", windows()); seen = hands.look(w.id); told(seen, 12); print("    saves:", view.saves(seen), "for a file:", view.for_a_file(seen))
-    hands.fill(w.id, str(target / "shopping list.txt"), next(c for c in seen if c.key in view.FILE_FIELD)); shot("named"); seen = hands.look(w.id); told(seen, 12)
-    hands.press(w.id, next(c for c in seen if c.key in view.GO_ON)); time.sleep(2); shot("saved"); print("   ", files(), windows()); told(hands.look(w.id), 14); raw(m._topmost(hands._element(w.id))) if m._topmost(hands._element(w.id)) != hands._element(w.id) else None
-
-@it("its question is answered")
-def _():
-    w = the("TextEdit"); seen = hands.look(w.id); button = next((c for c in seen if c.role == "button" and c.name.startswith("Use")), None); print("   ", button)
-    if button: hands.press(w.id, button); time.sleep(2); shot("answered")
-    return files(), windows()
-
-@it("a plain letter is saved as text")
-def _():
-    w = the("TextEdit"); hands.keys(w.id, "ctrl+n"); time.sleep(1.5); w = the("TextEdit"); hands.keys(w.id, "ctrl+shift+t"); time.sleep(0.7); hands.fill(w.id, "bread", page(w)); hands.keys(w.id, "ctrl+s"); time.sleep(1.5); seen = hands.look(w.id); told(seen, 12)
-    hands.fill(w.id, str(target / "plain.txt"), next(c for c in seen if c.key in view.FILE_FIELD)); seen = hands.look(w.id); told(seen, 12); hands.press(w.id, next(c for c in seen if c.key in view.GO_ON)); time.sleep(2); shot("plain"); return files(), windows()
-
-@it("a folder that is not there")
-def _():
-    w = the("TextEdit"); hands.keys(w.id, "ctrl+n"); time.sleep(1.5); w = the("TextEdit"); hands.fill(w.id, "x", page(w)); hands.keys(w.id, "ctrl+s"); time.sleep(1.5); seen = hands.look(w.id)
-    try: hands.fill(w.id, str(target / "nowhere" / "x.txt"), next(c for c in seen if c.key in view.FILE_FIELD))
-    except Exception as error: print("    ", type(error).__name__, error)
-    shot("nowhere"); told(hands.look(w.id), 20); hands._tap(53); time.sleep(0.7); hands._tap(53); time.sleep(0.7); shot("nowhere-left"); print("   ", windows())
-
-@it("a file is opened in the panel")
-def _():
-    w = the("TextEdit"); hands.keys(w.id, "ctrl+o"); time.sleep(2.5); shot("open"); print("   ", windows()); w = hands.active(w.id); print("   ", w); seen = hands.look(w.id); told(seen, 40); print("    saves:", view.saves(seen), "for a file:", view.for_a_file(seen), [c.name for c in view.in_numbers(seen)])
-    hands.fill(w.id, str(target / "plain.txt"), next(c for c in seen if c.key in view.FILE_FIELD)); time.sleep(0.5); shot("open-chosen"); hands.press(w.id, next(c for c in hands.look(w.id) if c.key in view.GO_ON)); time.sleep(2); shot("opened"); return windows()
-
-@it("a window that is not saved is closed")
-def _():
-    w = the("TextEdit"); hands.keys(w.id, "ctrl+n"); time.sleep(1.5); w = the("TextEdit"); hands.fill(w.id, "unsaved", page(w)); time.sleep(0.5)
-    hands.close(w.id); time.sleep(2); shot("ask"); print("   ", windows()); told(hands.look(w.id), 20); hands._tap(53); return windows()
+    subprocess.run(["open", "-a", "TextEdit"]); time.sleep(4); w = the("TextEdit"); hands.fill(w.id, WORDS, page(w)); hands.close(w.id); time.sleep(2); shot("ask"); print("   ", windows()); a = hands.active(w.id); print("   ", a, m._tell(hands._element(a.id))); told(hands.look(a.id), 20)
+    print("   ", [c.name for c in view.in_numbers(hands.look(a.id))]); hands._tap(53); time.sleep(1); return hands.active(w.id)
 
 PAGE = """<!doctype html><meta charset=utf-8><title>Write</title><body style="font:18px sans-serif"><input id=a aria-label=Line size=60><br><textarea id=b aria-label=Page rows=4 cols=60></textarea><br><div id=c contenteditable aria-label=Editor role=textbox aria-multiline=true style="border:1px solid;min-height:60px"></div><p id=n>0</p>
 <script>let n=0;for(const e of document.querySelectorAll('input,textarea,div'))e.addEventListener('input',()=>{n+=1;document.title='Write '+n})</script>"""

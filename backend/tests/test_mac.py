@@ -2,16 +2,17 @@
 
 import plistlib
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from nexus.application import say as words
-from nexus.domain.language.known import _ON_WINDOWS, called, program_of, programs_on
+from nexus.domain.language.known import _ON_WINDOWS, called, everyday, program_of, programs_on
 from nexus.domain.language.types import Language
 from nexus.infrastructure import hardware
 from nexus.infrastructure.hands import Window
-from nexus.infrastructure.hosts import HostError, macos
+from nexus.infrastructure.hosts import Application, HostError, macos
 from nexus.infrastructure.hosts.macos import MacHost, described
 from nexus.phone.network import Card, _router_mac
 from nexus.tools.window import limits
@@ -46,6 +47,23 @@ def test_a_program_that_runs_as_electron_is_known_by_its_identifier() -> None:
     assert called("", "Something", MAC) == "something"
     found = program_of("google chrome", "", "", MAC)
     assert found is not None and (found.id, found.role) == ("chrome", "browser")
+
+
+def test_chrome_is_not_the_one_for_testing() -> None:
+    """Both are Chrome by their maker, and “open Chrome” would have been answered with a question."""
+    both = [
+        Application("google chrome", "Google Chrome", "", "google chrome", "com.google.Chrome"),
+        Application("google chrome for testing", "Google Chrome for Testing", "", "", "com.google.chrome.for.testing"),
+    ]
+    assert list(everyday(both, MAC)) == ["google chrome"]
+    assert list(everyday(both[1:], MAC)) == ["google chrome for testing"]
+    # Under a name of its own its identifier decides. And where nothing does, both have the everyday name.
+    assert list(everyday([replace(both[0], id="mine", name="Mein Chrome"), both[1]], MAC)) == ["mine"]
+    beta = [
+        replace(both[1], id="beta", name="Google Chrome Beta"),
+        replace(both[1], id="canary", name="Google Chrome Canary"),
+    ]
+    assert list(everyday(beta, MAC)) == ["beta", "canary"]
 
 
 def app(folder: Path, name: str, **about: str) -> Path:

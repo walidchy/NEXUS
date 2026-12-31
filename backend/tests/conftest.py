@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
-# The computer of these tests is one with Windows, whichever one they run on: its programs have the names from there.
-os.environ["NEXUS_WORDS_OF"] = "win32"
+# The computer of these tests is one with Windows, whichever one they run on: its programs have the names from there. Only
+# what works with real programs works with those that are here.
+if not os.environ.get("NEXUS_DESKTOP_TESTS"):
+    os.environ["NEXUS_WORDS_OF"] = "win32"
 
 from nexus.bootstrap import Nexus, build
 from nexus.domain.plan import Plan, StepState

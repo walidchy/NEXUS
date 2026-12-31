@@ -60,7 +60,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -e ".[windows,vision,dev]"
-      - run: pytest tests/test_windows_desktop.py -v
+      - run: pytest tests/desktop -v
         env:
           NEXUS_DESKTOP_TESTS: '1'
 

@@ -20,7 +20,7 @@ use tauri::{
 use crate::{
     beside,
     service::Place,
-    surfaces::{appear, floating, vanish},
+    surfaces::{self, appear, floating, vanish},
 };
 
 const RING: &str = "ring";
@@ -147,6 +147,8 @@ fn show(app: &AppHandle, place: Place) -> tauri::Result<()> {
             came: Instant::now(),
         });
         window.emit("aim", aim)?;
+        // A page that has not begun yet asks for it by itself, and its window is not taken away then.
+        surfaces::expected(&window);
         from
     };
     let room: i32 = LogicalSize::new(POINTER, POINTER)

@@ -81,6 +81,12 @@ fn leave(window: WebviewWindow) -> Result<(), String> {
     surfaces::vanish(&window).map_err(|error| error.to_string())
 }
 
+/// The page of a small window listens now. It is told what it has missed.
+#[tauri::command]
+fn begun(window: WebviewWindow) -> Result<Option<&'static str>, String> {
+    surfaces::begun(&window).map_err(|error| error.to_string())
+}
+
 /// So much of the small window is used now, counted from its lower edge in points of the page.
 #[tauri::command]
 fn fit(window: WebviewWindow, height: f64) -> Result<(), String> {
@@ -203,6 +209,7 @@ pub fn run() {
             restart_service,
             pick_folder,
             open_main,
+            begun,
             leave,
             fit,
             shortcuts,

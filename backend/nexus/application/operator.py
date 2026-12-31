@@ -37,7 +37,7 @@ from nexus.domain.language.heard import as_meant, asks_for_a_name
 from nexus.domain.language.instant import ASKED_BACK, PLAIN
 from nexus.domain.language.instant import plain as read_whole
 from nexus.domain.language.instant import strangers as unread
-from nexus.domain.language.known import program_of
+from nexus.domain.language.known import everyday, program_of
 from nexus.domain.language.names import SITE_NAMES, Named, Names, service_names
 from nexus.domain.language.request import said_to_an_assistant
 from nexus.domain.language.text import asks_back, brief, plain
@@ -281,6 +281,7 @@ class Operator:
         apps = self._box.applications
         programs = {app.id: program_of(app.file, app.package, app.name) for app in apps}
         browsers = frozenset(id for id, known in programs.items() if known and known.role == "browser")
+        meant = everyday(apps)
         return Catalogue(
             projects=tuple(
                 Named.of(
@@ -294,7 +295,7 @@ class Operator:
             # A program is found by every name people give it, whatever the system calls it: "Calculatrice"
             # is also "Calculator", "calc" and "l7asiba".
             apps=tuple(
-                Named.of(Kind.APP, app.id, app.name, [known.name, *known.also] if (known := programs[app.id]) else [])
+                Named.of(Kind.APP, app.id, app.name, [known.name, *known.also] if (known := meant.get(app.id)) else [])
                 for app in apps
             ),
             roles={project.id: frozenset(task.role for task in project.tasks) for project in projects},

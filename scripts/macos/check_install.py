@@ -92,7 +92,7 @@ def takes(window: dict[str, float], down: float) -> bool:
         Quartz.kCGHIDEventTap,
         Quartz.CGEventCreateMouseEvent(None, Quartz.kCGEventMouseMoved, (place.x, high - place.y), 0),
     )
-    time.sleep(0.4)
+    time.sleep(0.15)  # NEXUS looks where the mouse is sixteen times a second
     return bool(AppKit.NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber_(place, 0) == window["Number"])
 
 
@@ -221,14 +221,18 @@ def main(image: Path) -> None:
     until(lambda: stops() > already, 20, "Option+Shift+Backspace did not reach the emergency stop")
     told("Option+Shift+Backspace, with no window of NEXUS on the screen, reached the emergency stop")
 
-    # The small window over any application is mostly empty. What is empty of it lets the click through.
+    # The small window over any application is mostly empty. What is empty of it lets the click through. It is quick, also
+    # the first time: whoever presses the keys wants to write at once.
+    began = time.monotonic()
     press(SPACE)
-    until(lambda: len(windows()) == 1, 20, "The small window did not come")
-    time.sleep(1.5)
-    picture("overlay")
+    until(windows, 20, "The small window did not come")
     [small] = windows()
-    if not takes(small, 0.95):
-        raise SystemExit("The small window does not take a click where it is seen")
+    until(lambda: takes(small, 0.95), 10, "The small window does not take a click where it is seen")
+    there = round(time.monotonic() - began, 1)
+    picture("overlay")
+    told(f"The small window came {there} s after its keys")
+    if there > 1.5:
+        raise SystemExit("That is too slow")
     if takes(small, 0.1):
         raise SystemExit("The empty part of the small window keeps clicks from the program below")
     press(SPACE)

@@ -200,6 +200,8 @@ class MacHands(Hands):
         return found
 
     def active(self, window: int, others: Collection[int] = ()) -> Window:
+        """What is in front of this window: itself, another one of its program, or a sheet that hangs in it and has to be
+        answered first. A sheet has a number of its own, like a dialog of Windows."""
         process = _process(window)
         front = _with_the_keys(process)
         number = _number(front) if front is not None else 0
@@ -209,14 +211,17 @@ class MacHands(Hands):
         return Window(window, _titled(self._element(window), called), self._program(process))
 
     def _element(self, window: int) -> Any:
-        """This window as the accessibility layer has it."""
+        """This window, or this sheet, as the accessibility layer has it."""
         _allowed()
         process = _process(window)
         self._wake(process)
-        found = next((one for one in _windows_of(process) if _number(one) == window), None)
-        if found is None:
-            raise HandsError("This window was closed.")
-        return found
+        waiting = _windows_of(process)
+        while waiting:
+            one = waiting.pop(0)
+            if _number(one) == window:
+                return one
+            waiting += _sheets_of(one)
+        raise HandsError("This window was closed.")
 
     def _wake(self, process: int) -> None:
         """Browsers, and programs that are made like one, describe their pages only to who says that it needs them."""
@@ -291,8 +296,7 @@ class MacHands(Hands):
         covered = _process(front) != process
         if covered and not tried and window != self._beneath_another:
             return False
-        keys = _with_the_keys(process)
-        if keys is None or _number(keys) != window:
+        if not _belongs_to(_with_the_keys(process), window):
             return False
         self._beneath_another = window if covered else 0
         return True
@@ -388,11 +392,33 @@ class MacHands(Hands):
         if element is not None and self._activate(element, control):
             return
         # Some controls only react to a real click.
-        if control.beyond:
-            raise HandsError("That is out of sight, and cannot be pressed there.")
         self._front(window)
-        _is_there(window, control.center)
-        self._click(control.center)
+        place = self._into_sight(window, element) if control.beyond and element is not None else control.center
+        _is_there(window, place)
+        self._click(place)
+
+    def _into_sight(self, window: int, element: Any) -> tuple[int, int]:
+        """Turn the wheel over what holds this until it can be seen, and say where it is then."""
+        around = element
+        while around is not None and _get(around, "AXRole") != "AXScrollArea":
+            around = _get(around, "AXParent")
+        seen = _area(_tell(around)) if around is not None else None
+        for _ in range(30 if seen else 0):
+            assert seen is not None
+            area = _area(_tell(element))
+            if area is None:
+                break
+            middle = int(area.left + area.right) // 2, int(area.top + area.bottom) // 2
+            if seen.top + 8 <= middle[1] < seen.bottom - 8:
+                return middle
+            over = int(seen.left + seen.right) // 2, int(seen.top + seen.bottom) // 2
+            _is_there(window, over)
+            self._move(over)
+            far = max(-300, min(300, over[1] - middle[1]))
+            turn = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitPixel, 1, far)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, turn)
+            time.sleep(0.12)
+        raise HandsError("That is out of sight, and could not be brought into it.")
 
     @staticmethod
     def _activate(element: Any, control: Control) -> bool:
@@ -418,7 +444,7 @@ class MacHands(Hands):
         self._front(window)
         if control is not None:
             self._enter(window, control)
-        self._type(text)
+        self._put(window, text)
 
     def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
         self._front(window)
@@ -432,7 +458,7 @@ class MacHands(Hands):
         self._enter(window, control)
         self._tap(125 if after else _place_of("a"), Quartz.kCGEventFlagMaskCommand)
         time.sleep(0.05)
-        self._type(text)
+        self._put(window, text)
 
     def _name(self, window: int, path: str) -> None:
         """Tell a panel for files where, and how the file is called. With Command, Shift and G it asks for a whole path, and
@@ -451,7 +477,11 @@ class MacHands(Hands):
         self._type(path)
         time.sleep(0.4)  # it looks for what is there under such a name
         self._tap(_KEYS["enter"])
-        until(asks=False)
+        try:
+            until(asks=False)
+        except HandsError:
+            self._tap(_KEYS["esc"])  # it knows no such folder, and would go on asking
+            raise
 
     def _choose(self, element: Any, text: str) -> None:
         """Put a list to this entry: it is opened, and the entry pressed."""
@@ -496,6 +526,20 @@ class MacHands(Hands):
                 _is_there(window, middle)
                 self._click(middle)
                 time.sleep(0.05)
+
+    def _put(self, window: int, text: str) -> None:
+        """Write where the cursor is. A program of macOS puts right what is typed into a page, and a word of Darija became
+        “China”. Such a page takes the text as a whole, and leaves it as it is. A browser wants to see keys, and does not
+        correct them."""
+        page = _get(AXUIElementCreateApplication(_process(window)), "AXFocusedUIElement")
+        if page is not None and _get(page, "AXRole") == "AXTextArea" and not _on_a_page_of_the_web(page):
+            if self.interrupted():
+                raise HandsError("You pressed Escape, so NEXUS stopped typing.")
+            if _set(page, "AXSelectedText", text):
+                there = _get(page, "AXValue")
+                if not isinstance(there, str) or text.strip() in there:
+                    return
+        self._type(text)
 
     def _type(self, text: str) -> None:
         """Twenty letters at a time, as one stroke of a key that means them. A new line is the key for it."""
@@ -711,18 +755,38 @@ def _set(element: Any, name: str, value: Any) -> bool:
 
 
 def _with_the_keys(process: int) -> Any:
-    """The window to which goes what is typed. A sheet hangs in the window that it belongs to, and is read with it."""
+    """The window, or the sheet, to which goes what is typed."""
     front = _get(AXUIElementCreateApplication(process), "AXFocusedWindow")
-    while front is not None and _get(front, "AXRole") == "AXSheet":
-        front = _get(front, "AXParent")
-    return front
+    return None if front is None else _topmost(front)
+
+
+def _sheets_of(window: Any) -> list[Any]:
+    return [one for one in _get(window, "AXChildren") or () if _get(one, "AXRole") == "AXSheet"]
+
+
+def _on_a_page_of_the_web(element: Any) -> bool:
+    for _ in range(60):
+        if element is None or (role := _get(element, "AXRole")) in {"AXWindow", "AXSheet"}:
+            return False
+        if role == "AXWebArea":
+            return True
+        element = _get(element, "AXParent")
+    return True
 
 
 def _topmost(window: Any) -> Any:
     """The sheet that has to be answered first, or the window itself. A sheet can have one of its own."""
-    children = _get(window, "AXChildren") or ()
-    sheet = next((one for one in children if _get(one, "AXRole") == "AXSheet"), None)
+    sheet = next(iter(_sheets_of(window)), None)
     return window if sheet is None else _topmost(sheet)
+
+
+def _belongs_to(front: Any, window: int) -> bool:
+    """Whether this is the window, or a sheet that hangs in it."""
+    while front is not None:
+        if _number(front) == window:
+            return True
+        front = _get(front, "AXParent") if _get(front, "AXRole") == "AXSheet" else None
+    return False
 
 
 def _tell(element: Any) -> dict[str, Any]:
@@ -794,8 +858,11 @@ def _called_by_what_is_beside(control: Control, seen: list[Control]) -> Control:
 
 
 def _titled(window: Any, called: str) -> str:
-    """What stands on a window, or else what it shows, or else what its program is called."""
-    return _text(_get(window, "AXTitle")) or _chosen_in(window) or called
+    """What stands on a window, or else what it shows, or else what its program is called. A sheet says what it is for."""
+    said = _text(_get(window, "AXTitle"))
+    if not said and _get(window, "AXRole") == "AXSheet":
+        said = _text(_get(window, "AXDescription")).capitalize()
+    return said or _chosen_in(window) or called
 
 
 def _chosen_in(window: Any) -> str:

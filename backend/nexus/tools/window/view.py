@@ -20,7 +20,9 @@ _WIDE = (100, 2000, 8000)
 # The field for the name in the dialog for a file that is saved, and in the one for a file that is opened, and the buttons
 # of both that go on with it and that do not: as Windows calls them, and as a Mac does.
 _SAVE_FIELD, _OPEN_FIELD = frozenset({"FileNameControlHost", "saveAsNameTextField"}), frozenset({"1148", "open-panel"})
-FILE_FIELD, GO_ON, _CANCEL = _SAVE_FIELD | _OPEN_FIELD, frozenset({"1", "OKButton"}), frozenset({"2", "CancelButton"})
+FILE_FIELD, GO_ON = _SAVE_FIELD | _OPEN_FIELD, frozenset({"1", "OKButton"})
+# A Mac asks for the name when something unsaved is closed, and has a button there that throws it away.
+_OR_NOT = frozenset({"2", "CancelButton", "DontSaveButton"})
 # The buttons of a question in a program of Windows 11, which stand next to each other.
 _FIRST_ANSWER, _NEAR = "PrimaryButton", 6
 _ANSWERS = frozenset({_FIRST_ANSWER, "SecondaryButton", "CloseButton"})
@@ -83,7 +85,7 @@ def in_numbers(seen: Iterable[Control]) -> list[Control]:
             kept.append(control)
     if for_a_file(kept):
         # The rest of this dialog shows folders, which nobody needs who writes the whole path.
-        return [one for one in kept if one.key in FILE_FIELD | GO_ON | _CANCEL or one.role == "combobox"]
+        return [one for one in kept if one.key in FILE_FIELD | GO_ON | _OR_NOT or one.role == "combobox"]
     first = sorted(range(len(kept)), key=lambda at: (kept[at].beyond, _weight(kept[at]), at))[: most()]
     return [kept[at] for at in sorted(first, key=lambda at: (kept[at].beyond, at))]
 
