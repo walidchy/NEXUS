@@ -34,6 +34,12 @@ DISC = (
     '<circle cx="512" cy="512" r="484" fill="url(#night)"/>'
     '<circle cx="512" cy="512" r="478" fill="none" stroke="url(#rim)" stroke-width="12"/>'
 )
+# On a Mac every icon is a square with round corners, of this size. From macOS 26 on one of another shape is made smaller
+# and put on a grey plate.
+PLATE = (
+    '<rect x="100" y="100" width="824" height="824" rx="186" fill="url(#night)"/>'
+    '<rect x="106" y="106" width="812" height="812" rx="180" fill="none" stroke="url(#rim)" stroke-width="12"/>'
+)
 Point = tuple[float, float, float]
 
 
@@ -141,8 +147,16 @@ def picture(svg: str, size: int) -> Image.Image:
     return Image.open(io.BytesIO(made.stdout)).convert("RGBA")
 
 
+def drawn_for(size: int) -> str:
+    return whole() if size >= 64 else small() if size >= 32 else tiny()
+
+
 def fitting(size: int) -> Image.Image:
-    return picture(drawing(DISC, whole() if size >= 64 else small() if size >= 32 else tiny()), size)
+    return picture(drawing(DISC, drawn_for(size)), size)
+
+
+def for_a_mac(size: int) -> Image.Image:
+    return picture(drawing(PLATE, f'<g transform="translate(92 92) scale(.82)">{drawn_for(size)}</g>'), size)
 
 
 def main() -> None:
@@ -154,7 +168,7 @@ def main() -> None:
         fitting(size).save(ICONS / f"{name}.png", optimize=True)
     windows = [fitting(size) for size in (256, 128, 64, 48, 40, 32, 24, 20, 16)]
     windows[0].save(ICONS / "icon.ico", sizes=[each.size for each in windows], append_images=windows[1:])
-    apple = [fitting(size) for size in (1024, 512, 256, 128, 64, 32, 16)]
+    apple = [for_a_mac(size) for size in (1024, 512, 256, 128, 64, 32, 16)]
     apple[0].save(ICONS / "icon.icns", append_images=apple[1:])
     for name, state in TRAY.items():
         picture(drawing(DISC, state), 64).save(ICONS / f"tray-{name}.png", optimize=True)
