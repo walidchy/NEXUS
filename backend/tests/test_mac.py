@@ -62,6 +62,7 @@ def test_the_list_of_programs_is_that_of_the_folders(tmp_path: Path, monkeypatch
     app(tmp_path / "System", "Tea Timer", CFBundleExecutable="Other")
     (tmp_path / "Applications" / "Broken.app").mkdir()
     monkeypatch.setattr(macos, "_FOLDERS", (tmp_path / "Applications", tmp_path / "System"))
+    monkeypatch.setattr(macos, "_FINDER", tmp_path / "Finder.app")  # a real Mac has a real one
     found = {one.name: one for one in MacHost().applications()}
     assert list(found) == ["Broken", "Letters", "Tea Timer"]
     assert (found["Tea Timer"].file, found["Tea Timer"].package) == ("tea", "com.example.Tea")

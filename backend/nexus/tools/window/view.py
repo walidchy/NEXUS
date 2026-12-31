@@ -17,10 +17,10 @@ LISTED, BESIDE, WHOLE = 30, 300, 2400
 # The same for a model that has room for it. A page of a site has a hundred things to press, and a talk in a chat is
 # longer than three lines.
 _WIDE = (100, 2000, 8000)
-# The field of the dialog of Windows for a file that is saved, and of the one for a file that is opened, and the button of
-# both that goes on with it.
-_SAVE_FIELD, _OPEN_FIELD, GO_ON, _CANCEL = "FileNameControlHost", "1148", "1", "2"
-FILE_FIELD = frozenset({_SAVE_FIELD, _OPEN_FIELD})
+# The field for the name in the dialog for a file that is saved, and in the one for a file that is opened, and the buttons
+# of both that go on with it and that do not: as Windows calls them, and as a Mac does.
+_SAVE_FIELD, _OPEN_FIELD = frozenset({"FileNameControlHost", "saveAsNameTextField"}), frozenset({"1148", "open-panel"})
+FILE_FIELD, GO_ON, _CANCEL = _SAVE_FIELD | _OPEN_FIELD, frozenset({"1", "OKButton"}), frozenset({"2", "CancelButton"})
 # The buttons of a question in a program of Windows 11, which stand next to each other.
 _FIRST_ANSWER, _NEAR = "PrimaryButton", 6
 _ANSWERS = frozenset({_FIRST_ANSWER, "SecondaryButton", "CloseButton"})
@@ -83,7 +83,7 @@ def in_numbers(seen: Iterable[Control]) -> list[Control]:
             kept.append(control)
     if for_a_file(kept):
         # The rest of this dialog shows folders, which nobody needs who writes the whole path.
-        return [one for one in kept if one.key in {*FILE_FIELD, GO_ON, _CANCEL} or one.role == "combobox"]
+        return [one for one in kept if one.key in FILE_FIELD | GO_ON | _CANCEL or one.role == "combobox"]
     first = sorted(range(len(kept)), key=lambda at: (kept[at].beyond, _weight(kept[at]), at))[: most()]
     return [kept[at] for at in sorted(first, key=lambda at: (kept[at].beyond, at))]
 
@@ -103,7 +103,7 @@ def for_a_file(controls: Iterable[Control]) -> bool:
 
 def saves(controls: Iterable[Control]) -> bool:
     """Whether it asks where a file goes, and not which one to open."""
-    return any(control.key == _SAVE_FIELD for control in controls)
+    return any(control.key in _SAVE_FIELD for control in controls)
 
 
 def written(window: Window, called: str, seen: list[Control], listed: list[Control], letters: int = BESIDE) -> str:
