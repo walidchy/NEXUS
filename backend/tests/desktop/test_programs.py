@@ -58,37 +58,6 @@ for way in (0, 2):
 """
 
 
-def told(when: str, window: int) -> None:
-    import ctypes
-    from ctypes import wintypes
-
-    from PIL import ImageGrab
-
-    user32, dwm = ctypes.WinDLL("user32"), ctypes.WinDLL("dwmapi")
-    user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
-    user32.GetAncestor.argtypes, user32.GetAncestor.restype = [wintypes.HWND, wintypes.UINT], wintypes.HWND
-
-    def one(it: int) -> str:
-        title, kind, place, hidden, pid = ctypes.create_unicode_buffer(80), ctypes.create_unicode_buffer(80), wintypes.RECT(), wintypes.DWORD(), wintypes.DWORD()
-        user32.GetWindowTextW(it, title, 80); user32.GetClassNameW(it, kind, 80); user32.GetWindowRect(it, ctypes.byref(place))
-        dwm.DwmGetWindowAttribute(it, 14, ctypes.byref(hidden), 4); user32.GetWindowThreadProcessId(it, ctypes.byref(pid))
-        more = user32.GetWindowLongW(it, -20)
-        return f"{it} pid={pid.value} {title.value[-40:]!r} {kind.value[:40]} {place.left},{place.top},{place.right},{place.bottom} cloaked={hidden.value} hung={user32.IsHungAppWindow(it)} enabled={user32.IsWindowEnabled(it)} iconic={user32.IsIconic(it)} topmost={bool(more & 8)}"
-
-    place = wintypes.RECT(); user32.GetWindowRect(window, ctypes.byref(place)); spot = wintypes.POINT(place.left + 60, place.bottom - 40)
-    mouse = wintypes.POINT(); user32.GetCursorPos(ctypes.byref(mouse))
-    print(f"\n[{when}] {time.monotonic():.2f} front: {one(user32.GetForegroundWindow())}")
-    print(f"   spot {spot.x},{spot.y} belongs to {user32.GetAncestor(user32.WindowFromPoint(spot), 2)}; the mouse is at {mouse.x},{mouse.y}; the form: {one(window)}")
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def each(it: int, _: int) -> bool:
-        if user32.IsWindowVisible(it) and "cloaked=1" not in (line := one(it)): print("     ", line)
-        return True
-
-    user32.EnumWindows(each, 0)
-    ImageGrab.grab().save(f"look-{time.monotonic():.0f}-{when.replace(' ', '-')}.png")
-
-
 async def test_a_folder_comes_in_front_of_what_the_user_works_in(form: Path, desk: Nexus) -> None:
     """File Explorer runs already, and Windows kept the folder it was asked for behind every other window."""
     import asyncio
@@ -99,14 +68,11 @@ async def test_a_folder_comes_in_front_of_what_the_user_works_in(form: Path, des
     for _ in range(3):
         # A new Windows 11 has its Start menu open over everything. And every half a minute it asks whether WSL shall be
         # installed: that window may get the click and the letter, and go again.
-        told("before show", work.id)
         hands.show(work.id, "focus")
-        told("after show", work.id)
         if WINDOWS:
             # Without a window of its own: Windows 11 opens a terminal for a program like this one, in front of everything.
             silent = getattr(subprocess, "CREATE_NO_WINDOW", 0)
             subprocess.run([sys.executable, "-c", SOMEBODY, str(work.id)], check=True, creationflags=silent)
-        told("after the click", work.id)
         if hands.target().id == work.id:
             break
     assert hands.target().id == work.id

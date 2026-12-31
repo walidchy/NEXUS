@@ -144,9 +144,12 @@ def test_a_page_of_the_settings_that_is_further_down_is_opened(hands: Hands, ane
     """The list of the settings is drawn anew now and then, and the row that was found before is gone."""
     with ended_afterwards("system settings"):
         subprocess.run(["/usr/bin/open", "-a", "System Settings"], check=True, timeout=30)
-        window = window_of(hands, "system settings")
-        time.sleep(4)
-        row = find_control(hands.look(window.id), "Privacy & Security", frozenset({"treeitem"}))
+        window, until = window_of(hands, "system settings"), time.monotonic() + 40
+        # The first time its list comes a good while after the window.
+        while not (rows := [one for one in hands.look(window.id) if one.name == "Privacy & Security"]):
+            assert time.monotonic() < until, "the list of the settings did not come"
+            time.sleep(0.5)
+        row = find_control(rows, "Privacy & Security", frozenset({"treeitem"}))
         assert row.beyond
         if anew:
             from ApplicationServices import AXUIElementCreateApplication
