@@ -1085,6 +1085,8 @@ async def test_a_word_that_nobody_knows_leaves_it_silent(room: Room) -> None:
         ("Here is NEW YEAR MIX 2027.", "Here is an"),
         # Taken for an order, this one opened the folder a second time.
         ("Downloads is open.", "Download."),
+        ("I opened Chrome.", "Open Chrome."),
+        ("Turned on dark mode.", "Turn on dark mode."),
     ],
 )
 async def test_a_number_is_its_own_word_too(room: Room, said: str, read: str) -> None:
