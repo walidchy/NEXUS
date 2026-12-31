@@ -65,16 +65,12 @@ async def test_a_folder_comes_in_front_of_what_the_user_works_in(form: Path, des
     hands, folder = desk.box.hands, form / "A folder to see"
     folder.mkdir()
     work = hands.target("Registration")
-    for _ in range(3):
-        # A new Windows 11 has its Start menu open over everything. And every half a minute it asks whether WSL shall be
-        # installed: that window may get the click and the letter, and go again.
-        hands.show(work.id, "focus")
-        if WINDOWS:
-            # Without a window of its own: Windows 11 opens a terminal for a program like this one, in front of everything.
-            silent = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            subprocess.run([sys.executable, "-c", SOMEBODY, str(work.id)], check=True, creationflags=silent)
-        if hands.target().id == work.id:
-            break
+    # A new Windows 11 has its Start menu open over everything. While it closes, the window before must not come up again.
+    hands.show(work.id, "focus")
+    if WINDOWS:
+        # Without a window of its own: Windows 11 opens a terminal for a program like this one, and that would be in front.
+        silent = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.run([sys.executable, "-c", SOMEBODY, str(work.id)], check=True, creationflags=silent)
     assert hands.target().id == work.id
     await current_host().open_path(folder)
     for _ in range(100):

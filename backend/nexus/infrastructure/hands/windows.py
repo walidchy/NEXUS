@@ -311,9 +311,12 @@ class WindowsHands(Hands):
         if front == window:
             return
         if _program(_process(front)).casefold() in _OVER_ALL:
-            # Nothing comes in front of the Start menu and its search until they are closed, which Escape does.
+            # Nothing comes in front of the Start menu and its search until they are closed, which Escape does. That takes a
+            # moment, at the end of which the window before comes up again, over whatever was brought to the front meanwhile.
             _send([_key(_VK["esc"]), _key(_VK["esc"], flags=2)])
-            time.sleep(0.3)
+            until = time.monotonic() + 1.5
+            while user32.GetForegroundWindow() in {front, None, 0} and time.monotonic() < until:
+                time.sleep(0.02)
         # Windows lets only that program choose the window in front from which the last input came. The mouse that moves by
         # nothing is input, and so is a tap on Alt, which some programs take for a call of their menu.
         for nudge in ([_mouse(0x0001)], [_key(0x12), _key(0x12, flags=2)]):
