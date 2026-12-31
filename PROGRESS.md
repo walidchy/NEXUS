@@ -714,6 +714,25 @@ machine, 3 processors, 7 GB, a screen of 1024 by 768 points). What such a machin
 key for a service, a real iPhone beside it, the yes to the question of the keychain (macOS takes that click from nobody but a
 person), the switches, and what the graphics of a real Mac do for the model that comes along.
 
+### On macOS 26 and 27 (1.2.1)
+
+1.2.0 was tried on macOS 15 only. GitHub also lends machines with macOS 26.7 and 27.0. On both of them the image was
+installed and used, the tests with real programs ran (34 of 34), and the talk of sixteen sentences was held.
+
+| What | What it was, and how it is now | Proof |
+| :-- | :-- | :-- |
+| “macOS does not let NEXUS work in other programs”, after it was allowed | From macOS 26 on the function that says so keeps its first answer in a program without a loop of its own, which the service is. Everything it did in other programs already succeeded. NEXUS asks the Dock now what it is, and goes by whether it gets an answer | A small program built like NEXUS wrote down every second what it saw while the right was given, on both systems. Then the installed program: “Allowed” within 5 s, and it reads the Calculator without a new start. `test_permissions.py` |
+| The setting has another name | It is called Accessibility up to 26, Device Control and Data Access from 27.0 on, and System & App Protection Override from 27.3 on. NEXUS uses the word of the system it runs on | The page of the settings on 26.7 and 27.0 |
+| macOS 27.3 puts no question any more | The user adds a program to a list there, and allows it all others or a few. NEXUS opens the list, says what to press, works in the few that were chosen, and leaves such a choice alone. **Not tried on 27.3:** GitHub has no machine with it | `test_permissions.py`, `mac.test.tsx`; the descriptions of others who did try it |
+| A window that was asked for lay behind another one, on Windows | While the Start menu closed, Windows brought the window before up again, over the new one, which had the keyboard. It was so on ten of ten machines right after the login. NEXUS waits until the menu is gone, and looks at what lies on top | `test_windows.py`; the whole set on ten machines with Windows 11 |
+| “Press 7 in Calculator”: “I see nothing called “7 in calculator”” | A program that NEXUS knows, named at the end, is the one that is meant, unless a button in front is called so as a whole | `test_control.py` |
+| The icon was small, on a grey plate | From macOS 26 on every icon is a square with round corners, and one of another shape is put on such a plate. The Mac has the same drawing on Apple's shape now | The Dock and the Finder of 26.7 and 27.0; `scripts/icons.py` |
+| The first opening | As on macOS 15: “NEXUS” Not Opened, **Done**, and **Open Anyway** at the end of Privacy & Security. The password after that was typed by nobody | The published 1.2.0 on 26.7 and 27.0 |
+| Its numbers on the newer systems | Ready 5.2 s after the start on 26.7 and 9.3 s on 27.0, 475 and 467 MB, 1.6 and 1.5% of three processors at rest | `check_install.py` |
+
+**Not shown by this:** the core on macOS 26, and any page on macOS 27. The pretend graphics of those machines do not draw
+them, in Safari neither: a page with one line of red text stayed white there, while Chrome drew it.
+
 ### To check on a real computer
 
 Install the newest version over the one that is there (Settings, Updates). Then:

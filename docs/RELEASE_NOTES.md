@@ -1,5 +1,16 @@
 **NEXUS** understands an order in English, French or Darija, shows its plan, does it, and checks that it worked. How much it asks first is yours to choose. It runs on your computer, without an account.
 
+## New in 1.2.1
+
+- **On a Mac with macOS 26 or 27 your “yes” counts at once.** You had allowed NEXUS to work in other programs, and it went on saying that macOS does not let it, until it was started again. Now it tries whether it may, and goes by that.
+- **From macOS 27.3 on NEXUS shows you the way.** macOS asks nobody any more whether a program may work in other ones. It has a list for that, and you add NEXUS to it. NEXUS opens the list and says what to press, for all programs or for a few of them. With a few it works in those, and says of every other one that it may not.
+- **A window you ask for comes on top, on Windows as well.** When the Start menu was open, that window got the keyboard and lay behind the one before.
+- **“Press 7 in Calculator”** presses 7 in the Calculator, also when another window is in front. It had looked for one button with that whole name.
+- **A key that you save on a Mac keeps nobody waiting.** When macOS asks for your password first, everything else goes on.
+- **On a Mac the icon has the shape of the others.** macOS 26 had made the round one small and put it on a grey plate.
+
+**What nobody has tried.** There is no machine with macOS 27.3 to try this on yet, so what NEXUS does there follows what Apple and others write about it. On macOS 15, 26 and 27.0 it was installed, used and talked to on machines of GitHub. The graphics of those with 26 and 27.0 are pretend ones that show neither the core nor, on 27.0, any page at all, in Safari neither. So nobody has seen how NEXUS looks on them.
+
 ## New in 1.2
 
 - **NEXUS for a Mac.** `NEXUS.dmg` is the same assistant, for a chip by Apple and macOS 14 or newer. It hears its name and two claps, speaks, opens and closes programs, works in their windows, reads what is on the screen when you ask, and goes on in the bar at the top when its window is closed. Things have the names of a Mac there: the Finder, TextEdit, the trash, Option+Shift+Space.
