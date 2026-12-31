@@ -67,6 +67,12 @@ def told(book, seconds, ended):
         if line["kind"] not in {"rest"}: say("     ", f"{line['after']:+.2f} s", line["kind"], {k: v for k, v in line.items() if k not in {"at", "t", "run", "kind", "after"}})
     return found
 
+def allowed():
+    """The question of macOS, answered as a person does it: with a click on Allow."""
+    asks = [o for o in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0) if o["kCGWindowOwnerName"] == "UserNotificationCenter" and o["kCGWindowBounds"]["Height"] > 150]
+    if not asks: return False
+    at = asks[0]["kCGWindowBounds"]; say("macOS asks:", dict(at)); picture("0-asked"); hands._click((int(at["X"] + at["Width"] * 0.72), int(at["Y"] + at["Height"] - 31))); time.sleep(2); return True
+
 def alive():
     try: ask("GET", "/state"); return True
     except Exception: return False
@@ -100,7 +106,10 @@ def main():
     say(sd.query_devices()); given(); prepare(shows="small"); recording = []
     subprocess.run(["open", APP], check=True); book = Recorder(); book.new()
     ear = sd.InputStream(samplerate=48000, channels=1, dtype="int16", device=CABLE, callback=lambda data, *_: recording.append(data[::3].copy())); ear.start()
-    until("the window", lambda: nexus().get("whole"), 60); time.sleep(20)
+    until("the window", lambda: nexus().get("whole"), 60)
+    for at in (1, 3, 5): time.sleep(at if at == 1 else 2); picture(f"0-before-{at}")
+    say("the microphone was allowed by a click:", until("a question", allowed, 12))
+    for at in (1, 4, 8, 14): time.sleep({1: 1, 4: 3, 8: 4, 14: 6}[at]); picture(f"0-after-{at}")
     for line in book.new(): say("     ", line["kind"], {k: v for k, v in line.items() if k not in {"at", "t", "run", "kind"}})
     picture("0-started"); costs("the window open, and it waits for a call")
     window = next(w for w in hands.windows() if w.app == "nexus"); m.AXUIElementPerformAction(m._get(hands._element(window.id), "AXCloseButton"), "AXPress"); time.sleep(3)
