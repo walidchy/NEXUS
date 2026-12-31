@@ -89,6 +89,27 @@ def test_a_picture_of_a_window_is_taken_while_another_one_lies_over_it(
     assert (covered.points == alone).mean() > 0.98
 
 
+def test_a_window_comes_in_front_of_the_start_menu_and_of_the_one_before(program: list[str], form: Path) -> None:
+    """While the menu closed, the window before came up again and lay over the one that NEXUS had brought."""
+    import ctypes
+
+    hands, user32 = current_hands(), ctypes.windll.user32
+    window = hands.target("Registration")
+    with showing(program, form, "binder"):
+        before = next(other for other in hands.windows() if "Binder" in other.title)
+        hands.show(before.id, "focus")
+        for way in (0, 2):
+            user32.keybd_event(0x5B, 0, way, 0)  # the Windows key
+        until = time.monotonic() + 5
+        while user32.GetForegroundWindow() == before.id and time.monotonic() < until:
+            time.sleep(0.05)
+        assert user32.GetForegroundWindow() != before.id, "the Start menu did not open"
+        hands.show(window.id, "focus")
+        for _ in range(2):  # at once, and still a second later
+            assert user32.GetForegroundWindow() == hands.target().id == window.id
+            time.sleep(1)
+
+
 @pytest.mark.skipif(
     sys.platform != "win32" or sys.getwindowsversion().product_type != 1 or sys.getwindowsversion().build < 22000,
     reason="this Notepad comes with Windows 11",

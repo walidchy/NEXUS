@@ -57,7 +57,7 @@ _OWNER = 3  # asked with this, Windows names the window that a dialog belongs to
 _AROUND = frozenset({50032, 50033, 50030})
 # A window without a bar for its title is a menu, a list or a hint. This makes one let the mouse through to what is below.
 _POPUP, _TITLED = 0x80000000, 0x00C00000
-_MORE_STYLE, _LETS_THROUGH = -20, 0x00000020 | 0x00080000
+_MORE_STYLE, _LETS_THROUGH, _ALWAYS_ON_TOP = -20, 0x00000020 | 0x00080000, 0x00000008
 # The Start menu, and the search that opens with it.
 _OVER_ALL = frozenset({"startmenuexperiencehost", "searchhost", "searchapp"})
 # A field of Windows itself, of its kind for longer texts, and either of them in a program made with Windows Forms.
@@ -264,19 +264,10 @@ class WindowsHands(Hands):
 
         @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
         def visit(handle: int, _: int) -> bool:
-            if not user32.IsWindowVisible(handle) or user32.GetWindow(handle, 4):  # owned windows are dialogs
-                return True
-            cloaked = wintypes.DWORD()
-            ctypes.windll.dwmapi.DwmGetWindowAttribute(
-                wintypes.HWND(handle), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
-            )
-            title = _title(handle)
-            if not title or cloaked.value:
-                return True
-            process = _process(handle)
-            if process in own or title == "Program Manager":
-                return True
-            found.append(Window(handle, title, _program(process)))
+            if _is_shown(handle):
+                title, process = _title(handle), _process(handle)
+                if process not in own and title != "Program Manager":
+                    found.append(Window(handle, title, _program(process)))
             return True
 
         user32.EnumWindows(visit, 0)
@@ -307,23 +298,22 @@ class WindowsHands(Hands):
         self._front(window)
 
     def _front(self, window: int) -> None:
-        front = user32.GetForegroundWindow()
-        if front == window:
-            return
-        if _program(_process(front)).casefold() in _OVER_ALL:
-            # Nothing comes in front of the Start menu and its search until they are closed, which Escape does.
-            _send([_key(_VK["esc"]), _key(_VK["esc"], flags=2)])
-            time.sleep(0.3)
         # Windows lets only that program choose the window in front from which the last input came. The mouse that moves by
         # nothing is input, and so is a tap on Alt, which some programs take for a call of their menu.
-        for nudge in ([_mouse(0x0001)], [_key(0x12), _key(0x12, flags=2)]):
+        still, alt = [_mouse(0x0001)], [_key(0x12), _key(0x12, flags=2)]
+        for nudge in (still, still, alt):
+            if _leads(window):
+                return
+            patience = 1.5 if _closed_the_menu() else 0.5
             _send(nudge)
             user32.SetForegroundWindow(window)
-            for _ in range(10):
-                if user32.GetForegroundWindow() == window:
+            until = time.monotonic() + patience
+            while time.monotonic() < until:
+                if _leads(window):
                     return
-                time.sleep(0.05)
-        raise HandsError("Windows kept this application in the background.")
+                time.sleep(0.02)
+        if user32.GetForegroundWindow() != window:
+            raise HandsError("Windows kept this application in the background.")
 
     def picture(self, window: int) -> Drawn | None:
         """Windows draws the window anew for this, so another program that lies over it is not in the picture. A menu or a
@@ -783,6 +773,47 @@ def _copied(frame: tuple[int, int, int, int], window: int, draw: Callable[[Any, 
         gdi32.DeleteObject(bitmap)
         gdi32.DeleteDC(memory)
         user32.ReleaseDC(wintypes.HWND(window), of_window)
+
+
+def _is_shown(window: int) -> bool:
+    """Whether a person sees it and calls it a window. One that belongs to another is a dialog of that."""
+    if not user32.IsWindowVisible(window) or user32.GetWindow(window, 4) or not _title(window):
+        return False
+    cloaked = wintypes.DWORD()
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(wintypes.HWND(window), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+    return not cloaked.value
+
+
+def _leads(window: int) -> bool:
+    """Whether what is typed goes to this window, and nothing of another program lies over it but what always does."""
+    if user32.GetForegroundWindow() != window:
+        return False
+    process, over = _process(window), list[int]()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(handle: int, _: int) -> bool:
+        if handle == window:
+            return False  # Windows names them from the top down
+        always = user32.GetWindowLongW(handle, _MORE_STYLE) & _ALWAYS_ON_TOP
+        if not always and _process(handle) != process and _is_shown(handle):
+            over.append(handle)
+        return not over
+
+    user32.EnumWindows(visit, 0)
+    return not over
+
+
+def _closed_the_menu() -> bool:
+    """Nothing comes in front of the Start menu and its search until they are closed, which Escape does. That takes a moment,
+    at the end of which the window before comes up again, over whatever was brought to the front meanwhile."""
+    front = user32.GetForegroundWindow()
+    if _program(_process(front)).casefold() not in _OVER_ALL:
+        return False
+    _send([_key(_VK["esc"]), _key(_VK["esc"], flags=2)])
+    until = time.monotonic() + 1.5
+    while user32.GetForegroundWindow() in {front, 0, None} and time.monotonic() < until:
+        time.sleep(0.02)
+    return True
 
 
 def _menus_over(window: int) -> list[int]:
