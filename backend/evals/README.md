@@ -27,7 +27,7 @@ python -m evals --builtin mind-quick --real              the tasks in the real N
 
 A small model does not do the same thing twice, so a number that counts comes from more than one run. `--real` uses
 the mouse and the keyboard, and ends the Notepad it has started: it is for a computer that nobody is working at. The
-workflow "Models on Windows" runs it on a machine of GitHub.
+workflow "Models on Windows and on a Mac" runs it on a machine of GitHub.
 
 For a service that needs a key, put it in the environment variable `NEXUS_EVAL_KEY`. It is not stored. Every
 request of the run is paid for with that key.
