@@ -222,6 +222,8 @@ def conversation(shows: str) -> None:
     book = Recorder(); book.at = len(book.file.read_text(encoding="utf-8").splitlines()) if book.file.is_file() else 0
     recording: list[np.ndarray] = []
     watch, marks = cpu.Watch(OUT).begin(), [(time.time(), "starts")]
+    # In the second talk the user works in other programs, which take two of the four cores.
+    works = [subprocess.Popen([sys.executable, "-c", "while True: pass"]) for _ in range(2 if shows == "small" else 0)]
     mark = lambda name: marks.append((time.time(), name))
 
     def step(name: str, act, first: float = 4.0, then: float = 8.0) -> None:
@@ -259,7 +261,7 @@ def conversation(shows: str) -> None:
             told(book, 6.0, time.time()); say("  on the screen:", seen()); picture(f"{shows}-5-answered")
         else:
             say("no small window to write in")
-        if shows == "full":
+        if True:
             # What is asked of a browser: a page, words for its search bar, and the page away again.
             step("9-youtube", lambda: speak("Open YouTube."), 6.0, 8.0); say("  and then:", seen())
             step("9-search", lambda: speak("Type weather in Rabat in the search bar."), 6.0, 8.0); say("  and then:", seen())
@@ -296,6 +298,7 @@ def conversation(shows: str) -> None:
         if recording:
             with wave.open(str(OUT / f"{shows}.wav"), "wb") as file:
                 file.setnchannels(1); file.setsampwidth(2); file.setframerate(RATE); file.writeframes(np.concatenate(recording).tobytes())
+        for one in works: one.kill()
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(window.pid)], capture_output=True)
         subprocess.run(["taskkill", "/F", "/IM", "notepad.exe"], capture_output=True)
         time.sleep(3)
@@ -307,5 +310,7 @@ if __name__ == "__main__":
         prepare(shows="small")
         conversation("small")
     finally:
-        for name in ("voice.jsonl", "nexus.log"):
+        for name in ("voice.jsonl", "nexus.log", "stumbles.txt"):
             for file in HOME.rglob(name): (OUT / name).write_bytes(file.read_bytes())
+        import lzma
+        for file in HOME.rglob("echo.bin"): (OUT / "echo.bin.xz").write_bytes(lzma.compress(file.read_bytes(), preset=1))

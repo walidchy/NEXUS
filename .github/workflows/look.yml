@@ -30,6 +30,8 @@ jobs:
         run: |
           sed -i 's#^URL = "https://api.anthropic.com/v1"#URL = "http://127.0.0.1:47999/v1"#' backend/nexus/providers/claude.py
           grep -n '^URL' backend/nexus/providers/claude.py
+      - name: The ears write down what they get
+        run: python look/ears.py
       - name: Package the service
         run: |
           pip install -e "backend[voice,documents,vision,windows]" pyinstaller pillow py-spy
