@@ -30,6 +30,7 @@ def test_the_detectors_work_on_sound_made_here() -> None:
         "Tools and time zones",
         "Calendar and mail",
         "Picture of a window",
+        "Other programs",
     ]
     for name in (
         "Speech library",
@@ -57,7 +58,8 @@ def test_the_detectors_work_on_sound_made_here() -> None:
     ].detail
     # A computer may have no microphone. That is said, and it is not a fault of the program.
     assert not found["Microphone"].needed
-    assert found["Sound system"].needed == (sys.platform == "win32")
+    assert found["Sound system"].needed == (sys.platform != "linux")
+    assert found["Other programs"].fine or sys.platform == "linux", found["Other programs"].detail
 
 
 def test_a_detector_left_out_of_the_build_fails_the_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
