@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "dmg": {
+        "background": "macos/image.tiff",
+        "windowSize": { "width": 660, "height": 420 },
+        "appPosition": { "x": 180, "y": 118 },
+        "applicationFolderPosition": { "x": 480, "y": 118 }
+      }
+    }
+  }
+}

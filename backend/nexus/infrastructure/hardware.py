@@ -9,8 +9,10 @@ import ctypes
 import functools
 import platform
 import shutil
+import socket
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -20,7 +22,40 @@ import psutil
 _DISPLAY_ADAPTERS = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 
 
+def system() -> str:
+    """The system by the name and the number that its user knows: “Windows 11”, “macOS 15.6”."""
+    if sys.platform == "darwin":
+        return f"macOS {platform.mac_ver()[0]}"
+    return f"{platform.system()} {platform.release()}"
+
+
+@functools.cache
+def name() -> str:
+    """What this computer is called. The owner of a Mac gave it a name, and the network has another one made of it."""
+    if sys.platform == "darwin":
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            asked = ["/usr/sbin/scutil", "--get", "ComputerName"]
+            given = subprocess.run(asked, capture_output=True, text=True, timeout=3, check=True).stdout.strip()
+            if given:
+                return given
+    return socket.gethostname().removesuffix(".local")
+
+
+def _known_to_the_mac(name: str) -> bytes:
+    """What the core of macOS says of the computer under this name, or nothing."""
+    if sys.platform != "darwin":
+        return b""
+    library, size = ctypes.CDLL(None), ctypes.c_size_t(0)
+    if library.sysctlbyname(name.encode(), None, ctypes.byref(size), None, 0):
+        return b""
+    room = ctypes.create_string_buffer(size.value)
+    library.sysctlbyname(name.encode(), room, ctypes.byref(size), None, 0)
+    return room.raw[: size.value]
+
+
 def _processor() -> str:
+    if sys.platform == "darwin":
+        return _known_to_the_mac("machdep.cpu.brand_string").rstrip(b"\0").decode() or platform.machine()
     if sys.platform == "win32":
         import winreg
 
@@ -56,7 +91,12 @@ def cores() -> Cores:
     threads = psutil.cpu_count() or 1
     kinds: list[int] = []
     with contextlib.suppress(OSError, ValueError, AttributeError):
-        kinds = _kinds_from_windows(_described_by_windows()) if sys.platform == "win32" else _kinds_from_linux(_SYSTEM)
+        if sys.platform == "win32":
+            kinds = _kinds_from_windows(_described_by_windows())
+        elif sys.platform == "darwin":
+            kinds = _kinds_from_a_mac(_known_to_the_mac)
+        else:
+            kinds = _kinds_from_linux(_SYSTEM)
     if not kinds:
         return Cores(psutil.cpu_count(logical=False) or threads, 0, threads)
     fast = kinds.count(max(kinds))
@@ -106,6 +146,13 @@ def _kinds_from_linux(system: Path) -> list[int]:
     return kinds
 
 
+def _kinds_from_a_mac(ask: Callable[[str], bytes]) -> list[int]:
+    """A Mac counts its cores by level, the fast ones first. One with a processor by Intel has no levels."""
+    levels = int.from_bytes(ask("hw.nperflevels"), "little")
+    counts = [int.from_bytes(ask(f"hw.perflevel{level}.physicalcpu"), "little") for level in range(levels)]
+    return [kind for level, count in enumerate(counts) for kind in [levels - level] * count]
+
+
 def _numbers(written: str) -> list[int]:
     """`0-3,8` as Linux writes it."""
     ranges = [part.split("-") for part in written.strip().split(",") if part]
@@ -115,6 +162,9 @@ def _numbers(written: str) -> list[int]:
 def _graphics() -> list[dict[str, Any]]:
     """Every graphics card with its own memory. Windows writes both down for each display adapter."""
     found: list[dict[str, Any]] = []
+    if sys.platform == "darwin":
+        # It is a part of the processor, and uses the same memory.
+        return [{"name": _processor(), "memory_gb": None}] if platform.machine() == "arm64" else found
     if sys.platform == "win32":
         import winreg
 
@@ -142,7 +192,7 @@ def _graphics() -> list[dict[str, Any]]:
 @functools.cache
 def _fixed() -> dict[str, Any]:
     return {
-        "system": f"{platform.system()} {platform.release()}",
+        "system": system(),
         "processor": _processor(),
         "cores": cores().all,
         "slow_cores": cores().slow,

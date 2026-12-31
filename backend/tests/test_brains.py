@@ -536,7 +536,9 @@ async def test_a_strong_model_is_told_little_and_asked_plainly(house: House) -> 
     await house.ask("What is the capital of Japan?")
     [turns] = house.service.asked
     brief = turns[0]["content"]
-    assert len(brief) < 2600 and "You are NEXUS" in brief and "REFUSED" in brief
+    # The folder of a test has a long name, and on a Mac a very long one.
+    assert len(brief.replace(str(house.nexus.box.places.home), "~")) < 2600
+    assert "You are NEXUS" in brief and "REFUSED" in brief
     for crutch in ("Never say that you cannot answer", "Do not do it in your head", "shell_run", "files_folder"):
         assert crutch not in brief
     assert turns[-1]["content"].endswith(

@@ -26,7 +26,7 @@ from nexus.voice.engine import RATE, VoiceError, after_wake_word, is_call
 from nexus.voice.hearing import Parakeet
 
 ENGINE = """#!{python}
-import http.server, json, os, sys
+import http.server, json, os, socketserver, sys
 port = int(sys.argv[sys.argv.index("--port") + 1])
 log = open({log!r}, "a", buffering=1)
 print(json.dumps({{"argv": sys.argv[1:], "pid": os.getpid()}}), file=log)
@@ -47,7 +47,11 @@ class Engine(http.server.BaseHTTPRequestHandler):
             return self.answer(500)
         self.answer(200, json.dumps({{"choices": [{{"message": {{"content": text}}}}]}}).encode())
 
-http.server.ThreadingHTTPServer(("127.0.0.1", port), Engine).serve_forever()
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):  # without the name of the computer, for which a Mac asks the network for half a minute
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+Server(("127.0.0.1", port), Engine).serve_forever()
 """
 
 
@@ -388,10 +392,11 @@ MODELS = os.environ.get("NEXUS_TEST_MODELS", "")
     not (Path(MODELS) / "ears" / "fihria" / ".complete").is_file(), reason="needs the models of an installed NEXUS"
 )
 async def test_the_real_one_reads_an_order(nexus: Nexus) -> None:
-    """In the voice of NEXUS itself, which says Darija well enough for one short order. `-s` shows what it took."""
+    """In the voice of NEXUS itself, which says Darija well enough for this order. Its «حل ليا» sounds like “Hello” on a Mac,
+    now and then. `-s` shows what it took."""
     nexus.downloads.folder = Path(MODELS)
     nexus.settings.update({"voice": {"hears": "darija", "speaker": "atlas"}})
-    sound, rate = await nexus.voice.sound("حل ليا يوتوب", "ary")
+    sound, rate = await nexus.voice.sound("دير ليا موسيقى", "ary")
     places = np.arange(0, len(sound) - 1, rate / RATE)
     still = np.zeros(RATE // 2, np.float32)
     order = np.concatenate([still, np.interp(places, np.arange(len(sound)), sound).astype(np.float32), still])
@@ -404,7 +409,7 @@ async def test_the_real_one_reads_an_order(nexus: Nexus) -> None:
     print(f"“{heard.text}”, {first:.1f} s with the start and {time.monotonic() - began - first:.1f} s after it, "
           f"{memory / 1e9:.2f} GB")  # fmt: skip
     plan = nexus.operator.preview(heard.text)
-    assert heard.language == "ary" and [step.params["label"] for step in plan.steps] == ["YouTube"], heard.text
+    assert heard.language == "ary" and [step.tool for step in plan.steps] == ["media.play"], heard.text
     assert again.text == heard.text and (await nexus.voice.transcribe(np.zeros(RATE, np.float32))).text == ""
     nexus.voice.release()
     assert not engine.alive

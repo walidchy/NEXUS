@@ -1,6 +1,6 @@
 """A window that says nothing of itself: a model that can see is shown a picture of it, and uses the mouse at a point.
 
-The programs are pretend ones that paint what they show. A real page that paints itself is in `test_windows_desktop.py`.
+The programs are pretend ones that paint what they show. A real page that paints itself is in `tests/desktop`.
 """
 
 import base64

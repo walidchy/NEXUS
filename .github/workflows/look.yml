@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install -q psutil pyobjc-framework-Cocoa pyobjc-framework-Quartz
+      - run: pip install -q -e "backend[mac,vision]" psutil
       - name: The image of the run in the message
         env:
           GH_TOKEN: ${{ github.token }}
@@ -28,8 +28,7 @@ jobs:
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n image -D image
           hdiutil attach image/*.dmg -nobrowse -readonly -mountpoint /tmp/nexus-image
           ditto /tmp/nexus-image/NEXUS.app /Applications/NEXUS.app
-          hdiutil detach /tmp/nexus-image
-      - run: mkdir -p out && python scripts/macos/check_install.py image/*.dmg 2>&1 | tee out/install.log; cp check-* out/
+      - run: mkdir -p out && python look/gate3.py 2>&1 | tee out/gate.log
         timeout-minutes: 12
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

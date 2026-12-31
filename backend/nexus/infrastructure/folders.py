@@ -15,7 +15,7 @@ USUAL = {
     "downloads": "Downloads",
     "pictures": "Pictures",
     "music": "Music",
-    "videos": "Videos",
+    "videos": "Movies" if sys.platform == "darwin" else "Videos",
 }
 _KNOWN_TO_WINDOWS = {
     "desktop": UUID("B4BFCC3A-DB2C-424C-B029-7FE99A87C641"),

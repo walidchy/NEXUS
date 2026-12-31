@@ -105,6 +105,7 @@
     overflow: hidden;
     user-select: none;
   }
+  .clear body { background: transparent; }
   p, pre, code, output, .selectable { user-select: text; }
   h1, h2, h3 { text-wrap: balance; }
   button, a, summary, [role='tab'] { cursor: pointer; }

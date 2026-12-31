@@ -1,7 +1,7 @@
 """A model at work in the windows of other programs: one checked step at a time, and what is never done.
 
 The programs are the pretend ones of the evaluation, which look and behave like the real windows they were copied from.
-The real ones are in `test_windows_desktop.py`.
+The real ones are in `tests/desktop`.
 """
 
 import asyncio

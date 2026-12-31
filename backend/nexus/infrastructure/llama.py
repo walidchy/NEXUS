@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nexus.infrastructure import hardware
-from nexus.infrastructure.leash import Leash, before_start
+from nexus.infrastructure.leash import Leash, before_start, sweep
 
 
 class EngineError(Exception):
@@ -49,6 +49,7 @@ class Engine:
 
 def launch(folder: Path, leash: Leash, weights: Path, context: int, *more: str) -> Engine:
     """Start it. It answers as soon as the model is read, which the caller waits for."""
+    sweep(binary_in(folder).resolve())
     key, port = secrets.token_urlsafe(24), _free_port()
     writing, reading = threads(hardware.cores())
     arguments = [

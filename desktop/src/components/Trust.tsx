@@ -1,5 +1,6 @@
 import { Button, cx, RISKS } from '@/components/ui'
 import { place } from '@/lib/format'
+import { useSystem } from '@/lib/system'
 import type { Plan, Settings, Step } from '@/lib/types'
 import { answer, change, useStore } from '@/state/store'
 
@@ -15,8 +16,8 @@ export const LEVELS: { id: Level; name: string; detail: string }[] = [
 /** What a level brings with it. Full access is no such thing while the hands and the eyes are off. */
 export const chosen = (level: Level) => ({ trust: level, trust_chosen: true, ...(level === 'full' ? { desktop_control: true, vision: true } : {}) })
 
-/** One choice out of three. Each says in a sentence what will no longer be asked. */
-export function Trust({ level, onChange }: { level: Level; onChange: (level: Level) => void }) {
+/** One choice out of three. Each says what will no longer be asked: all of them, or in a `brief` list the chosen one. */
+export function Trust({ level, brief = false, onChange }: { level: Level; brief?: boolean; onChange: (level: Level) => void }) {
   return (
     <div role="radiogroup" aria-label="What NEXUS does without asking" className="grid gap-2">
       {LEVELS.map(({ id, name, detail }) => (
@@ -29,7 +30,7 @@ export function Trust({ level, onChange }: { level: Level; onChange: (level: Lev
           className={cx('press rounded-row border px-4 py-3 text-left', level === id ? 'chosen' : 'border-line-strong hover:border-faint')}
         >
           <span className="block text-body font-medium">{name}</span>
-          <span className="mt-1 block max-w-read text-note text-pretty text-soft">{detail}</span>
+          {(!brief || level === id) && <span className="mt-1 block max-w-read text-note text-pretty text-soft">{detail}</span>}
         </button>
       ))}
     </div>
@@ -74,4 +75,12 @@ export function TrustOffer({ plan, step, className }: { plan: Plan; step: Step; 
 }
 
 /** What no choice changes. */
-export const ALWAYS = 'Whatever you choose, NEXUS never touches what Windows needs to run, never reads keys or saved passwords, never takes what it reads on a page or in a file for an order, and writes down everything it does. Ctrl+Alt+Backspace stops it at once.'
+export function Always({ className }: { className?: string }) {
+  const { name } = useSystem()
+  const stop = useStore((state) => state.settings?.stop_shortcut)
+  return (
+    <p className={cx('text-note text-pretty text-soft', className)}>
+      Whatever you choose, NEXUS never touches what {name} needs to run, never reads keys or saved passwords, never takes what it reads on a page or in a file for an order, and writes down everything it does.{stop && ` ${stop} stops it at once.`}
+    </p>
+  )
+}

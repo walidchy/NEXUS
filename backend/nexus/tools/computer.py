@@ -185,7 +185,7 @@ class ComputerDo(Tool[ComputerParams]):
         if not path.is_file():
             raise ToolError(f"{path} does not exist. Look for it with files.find.", absent=True)
         if path.suffix.casefold() not in _PICTURES:
-            raise ToolError(f"{path.name} is not a picture that Windows can show there.")
+            raise ToolError(f"{path.name} is not a picture that can be shown there.")
         return path
 
     @staticmethod
