@@ -36,17 +36,18 @@ def told(what: str) -> None:
     print(what, flush=True)
 
 
+def picture(name: str) -> None:
+    subprocess.run(["/usr/sbin/screencapture", "-x", f"check-{name}.png"], check=False)
+
+
 def until(found: Callable[[], object], seconds: float, problem: str) -> object:
     ends = time.monotonic() + seconds
     while time.monotonic() < ends:
         if answer := found():
             return answer
         time.sleep(0.25)
-    raise SystemExit(problem)
-
-
-def picture(name: str) -> None:
-    subprocess.run(["/usr/sbin/screencapture", "-x", f"check-{name}.png"], check=False)
+    picture("problem")
+    raise SystemExit(f"{problem}. Seen of NEXUS: {windows()}")
 
 
 def named(name: str) -> list[psutil.Process]:

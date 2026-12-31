@@ -687,6 +687,29 @@ machines of GitHub, through a sound card that plays into its own microphone, whi
 | “Go back to the first one”, “log in”, “fill in the form”, « va à la page suivante » | Said without its name while it listened on, they were passed over as talk in the room | `test_request.py`, `test_control.py` |
 | The first screen | A dial: the day is the circle around the core, noon on top, with what is due in the next day on it. One large line says what is going on, and there are no cards. The core is the same | `center.test.tsx`, `dial.test.tsx`, `e2e/journeys.spec.ts` |
 
+### For a Mac (1.2.0)
+
+The same service, the same window and the same rules, on macOS 14 or newer with a chip by Apple. There was no Mac at hand:
+everything was built, installed, used and talked to on the Macs that GitHub lends for a job (macOS 15.8, an M1 in a virtual
+machine, 3 processors, 7 GB, a screen of 1024 by 768 points). What such a machine cannot show stands below the table.
+
+| What | How it is on a Mac | Proof |
+| :-- | :-- | :-- |
+| Programs, files, the switches of the computer | `open`, the Finder, the trash, the loudness, Wi-Fi, Bluetooth, dark mode, wallpaper, lock, sleep, shut down. A program is found by what people call it: “Notepad” is TextEdit, “Explorer” is the Finder. **The switches were only turned in a pretend Mac** | `test_mac.py`, `check_commands.py` in the installed program |
+| Working in other programs | The accessibility layer of macOS describes windows, buttons and fields, and a question that hangs from a window counts as a window of its own. TextEdit, Chrome, Edge, the Finder, System Settings, the panels that save and open files, and a form made for the tests are read, filled in, pressed and saved in. Safari and Firefox were worked in by hand in the trials | `tests/desktop`: 22 tests that Windows runs as well, and those for a Mac alone |
+| A page that paints itself | macOS draws the window as a picture, a played model points at it, and the press lands where it was meant | `tests/desktop` in Chrome and Edge |
+| What macOS asks | The microphone, working in other programs, and seeing a window: each when it is needed, in the first steps and under **Settings, Advanced**. After an update the old answers count for nothing, so they are taken back and asked again | `test_permissions.py`; the three questions were seen on the screen |
+| The voice | Two claps, “Hey Jarvis” and “Wake up Jarvis” wake it, and sixteen sentences in a row were heard and carried out, “stop” over its voice among them. The words were read 1.0 to 1.6 s after the last one, and the voice began within a second after that for twelve of fifteen answers, and within 2.7 s for all | A talk through a sound device that plays into its own microphone |
+| The microphone was gone after the first word of NEXUS | A headset is one device for microphone and loudspeaker. When the second line asked for pieces of another size, the sound library gave up the first. Both ask for the same size now | Measured with nine pairs of sizes; `test_sound.py` |
+| A browser seemed to be nothing but its bars | Chrome and Edge describe a page only to who asks for that, and begin two seconds later. NEXUS waits for the page at its first look (2.2 s), and later looks take 0.02 to 0.06 s | `tests/desktop` in both browsers |
+| After an update the program would have waited for ever | The keychain opens an entry only for the program that wrote it, and each version is another one to macOS. Reading a key stood still until the user had typed a password, and with it the start of NEXUS. Now all keys are in one entry, one thread waits, everything else goes on, and whoever needs the key says what it waits for | `test_secrets.py`; the real keychain with programs of three signatures |
+| The window | The three buttons of macOS, Command in place of Ctrl, a place in the Dock while it is open and in the bar at the top always. The small window lets the mouse through where it is empty | `check_install.py`, `mac.test.tsx` |
+| The image, and an update | `NEXUS.dmg`, 155 MB, 341 MB installed. Ready 2.0 to 4.4 s after the start, 411 to 420 MB of memory for window and service, 0.65 to 0.94% of three processors at rest. The update changes the program over, and keeps the old one when the new one cannot be used | `image.yml` with every push |
+
+**Not shown by any of this:** a Mac that somebody uses, its own microphone and a headset, the voice as one hears it, a real
+key for a service, a real iPhone beside it, the yes to the question of the keychain (macOS takes that click from nobody but a
+person), the switches, and the model that comes along, which was not tried on a Mac.
+
 ### To check on a real computer
 
 Install the newest version over the one that is there (Settings, Updates). Then:
@@ -737,8 +760,10 @@ To measure the model itself on the laptop, from the source: `cd backend`, then
 - **With full access and a service as the brain, what is in a window goes to that service,** a chat with what other people wrote among it. The window says which service thinks. Without full access chats are not read.
 - **A command line is read, not caged.** With full access, a line that hides what it does runs as the user. See [Security](docs/SECURITY.md).
 - **The wake phrases were taught and measured with synthetic voices.** A call that the detector is not certain of is read first and wakes NEXUS a second later, or three and a half when the hearing had left the memory. The numbers are in [`scripts/wake/README.md`](scripts/wake/README.md).
-- **Using other applications works on Windows only.** Everything else also runs on Linux. macOS is untested.
+- **Using other applications works on Windows and on a Mac.** Everything else also runs on Linux.
+- **On a Mac everything was tried on machines of GitHub, and by no person.** What they cannot show is listed under [For a Mac](#for-a-mac-120).
+- **NEXUS is another program to macOS after each update,** because no account at Apple stands behind its signature. What macOS had allowed is asked again, and so is the password of the Mac before the keys are read. An account at Apple would end that. It costs money every year.
 - **The built-in models are small.** They carry out most everyday tasks and fail some. What each got right is in the table of 0.7. A service does better and sends what it reads off the computer.
 - **A small model answers Darija in French,** because its Darija is not good enough to be read. A service answers in Darija.
 - **Pillow 13.0.0 has a known fault** (CVE-2026-137940, in ImageMath) and no newer version is out. It comes with the reading of the screen, and nothing in NEXUS calls that part of it.
-- **The installer is not signed**, so Windows shows a warning the first time.
+- **Neither the installer nor the image is signed by somebody whom the system knows,** so Windows shows a warning the first time, and macOS stops NEXUS until the user allows it.

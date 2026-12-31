@@ -148,7 +148,7 @@ fn show(app: &AppHandle, place: Place) -> tauri::Result<()> {
         });
         window.emit("aim", aim)?;
         // A page that has not begun yet asks for it by itself, and its window is not taken away then.
-        surfaces::expected(&window);
+        surfaces::expected(&window, "aim");
         from
     };
     let room: i32 = LogicalSize::new(POINTER, POINTER)
