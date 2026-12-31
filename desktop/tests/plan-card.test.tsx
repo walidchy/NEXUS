@@ -39,7 +39,8 @@ describe('permission', () => {
   })
 
   it('cannot be remembered for something that cannot be undone', () => {
-    show([step('a', { state: 'waiting', risk: 'destructive', rememberable: false })])
+    show([step('a', { state: 'waiting', risk: 'destructive', rememberable: false, reason: 'Cannot be undone' })])
+    expect(screen.getAllByText(/Cannot be undone/), 'said once').toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Allow once' })).toBeDefined()
     expect(screen.queryByRole('button', { name: 'Always' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'For an hour' })).toBeNull()
