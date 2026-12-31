@@ -7,6 +7,7 @@ verified, so they are written in the past or the present.
 from datetime import date, datetime
 
 from nexus.domain.clock import now
+from nexus.domain.language.known import HERE
 from nexus.domain.language.types import Language
 
 EN, FR, ARY = Language.ENGLISH, Language.FRENCH, Language.DARIJA
@@ -344,6 +345,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     # The chosen service could not answer: why, and who answers in its place, or that nobody does.
     "service.credit": ("{name} has no credit left.", "{name} n'a plus de crédit.", "L-credit dyal {name} sala."),
     "service.key": ("{name} does not accept the key.", "{name} n'accepte pas la clé.", "{name} ma 9belch l-key."),
+    "service.locked": (
+        "macOS asks for the password of this Mac before I may use the key of {name}. Type it there and choose Allow.",
+        "macOS demande le mot de passe de ce Mac avant que je puisse utiliser la clé de {name}. Tape-le et choisis Autoriser.",
+        "Had l-PC kaysewel 3la l-mot de passe dyalo 9bel ma nkhdem b l-key dyal {name}. Kteb l-mot de passe temma w khtar Allow.",
+    ),
     "service.busy": (
         "{name} is too busy right now.",
         "{name} est surchargé en ce moment.",
@@ -832,6 +838,11 @@ PHRASES: dict[str, tuple[str, str, str]] = {
         "L'adresse de l'agenda « {name} » n'est plus là. Reconnecte-le dans Settings.",
         "L-adresse dyal l-agenda “{name}” ma b9atch. 3awed rbto f Settings.",
     ),
+    "fact.day.locked": (
+        "macOS asks for the password of this Mac before I may use that key. Type it there, choose Allow, and ask me again.",
+        "macOS demande le mot de passe de ce Mac avant que je puisse utiliser cette clé. Tape-le, choisis Autoriser et redemande-moi.",
+        "Had l-PC kaysewel 3la l-mot de passe dyalo 9bel ma nkhdem b had l-key. Kteb l-mot de passe temma, khtar Allow, w 3awed gouliya.",
+    ),
     # It ends with the question: what is said next is taken for the answer.
     "fact.weather.which_city": (
         "I do not know your city yet. Which one is it?",
@@ -1233,13 +1244,17 @@ _ROLES = {
 }
 
 
+_ON_A_MAC = HERE == "darwin"
+
+
 def say(key: str, language: Language, **values: object) -> str:
     """A value that is written differently in each language comes as one text per language."""
     told = {
         name: value[language.value] if isinstance(value, dict) and language.value in value else value
         for name, value in values.items()
     }
-    return PHRASES[key][_INDEX[language]].format(**told).strip()
+    said = PHRASES[key][_INDEX[language]].format(**told).strip()
+    return said.replace("recycle bin", "trash") if _ON_A_MAC else said
 
 
 def role(name: str, language: Language) -> str:
