@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>drawing</title>
+<body style="margin:0;background:#fff;font:700 60px sans-serif;color:#c00"><div style="padding:30px">LARGE RED TEXT</div>
+<div style="width:300px;height:90px;background:#06c"></div><div style="width:300px;height:90px;background:#0a0;transform:translateZ(0);will-change:transform"></div>
+<canvas id="two" width="300" height="90" style="display:block"></canvas><canvas id="gl" width="300" height="90" style="display:block"></canvas>
+<script>
+const two = document.getElementById('two').getContext('2d'); two.fillStyle = '#f80'; two.fillRect(0, 0, 300, 90)
+const found = []
+for (const kind of ['webgl2', 'webgl']) { const c = document.createElement('canvas'); const gl = c.getContext(kind); const more = gl && gl.getExtension('WEBGL_debug_renderer_info'); found.push(kind + ': ' + (gl ? (more ? gl.getParameter(more.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : 'none')) }
+const gl = document.getElementById('gl').getContext('webgl2') || document.getElementById('gl').getContext('webgl'); if (gl) { gl.clearColor(0.6, 0, 0.8, 1); gl.clear(gl.COLOR_BUFFER_BIT) }
+document.title = found.join('; ') + '; webgpu: ' + ('gpu' in navigator)
+</script>
