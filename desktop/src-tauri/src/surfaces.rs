@@ -57,20 +57,13 @@ fn is_seen(window: &WebviewWindow) -> bool {
     !begins && window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
 }
 
-/// Says a word to the page of a small window. One that has not begun yet is told as soon as it asks.
-pub fn say(window: &WebviewWindow, word: &'static str) -> tauri::Result<()> {
-    if let Some(missed) = early().get_mut(window.label()) {
-        *missed = Some(word);
-        return Ok(());
-    }
-    window.emit(word, ())
-}
-
-/// Somebody sees this window now, whether its page has begun or not.
-pub fn expected(window: &WebviewWindow) {
-    if let Some(missed) = early().get_mut(window.label()) {
-        *missed = Some("aim");
-    }
+/// Leaves a word for a page that has not begun yet, and says whether there is such a page. This comes before its window is
+/// shown: a page that begins and finds no word takes its window away, because nobody looks at it.
+pub fn expected(window: &WebviewWindow, word: &'static str) -> bool {
+    early()
+        .get_mut(window.label())
+        .map(|missed| *missed = Some(word))
+        .is_some()
 }
 
 /// The page of a small window has begun and listens. It learns what it has missed, and with nothing missed its window rests.
@@ -318,24 +311,33 @@ fn toggle_overlay(app: &AppHandle) -> tauri::Result<()> {
     if is_seen(&window) {
         return vanish(&window);
     }
+    let begins = expected(&window, "overlay");
     place(app, &window)?;
     appear(&window)?;
     beside::watch(&window);
     window.set_focus()?;
-    say(&window, "overlay")
+    if begins {
+        return Ok(());
+    }
+    window.emit("overlay", ())
 }
 
 /// By voice: it appears without taking the keyboard from the program the user is in.
 fn call_overlay(app: &AppHandle) -> tauri::Result<()> {
     let window = floating(app, OVERLAY, "index.html?overlay")?;
-    if !is_seen(&window) {
+    let seen = is_seen(&window);
+    let begins = expected(&window, "called");
+    if !seen {
         place(app, &window)?;
         window.set_focusable(false)?;
         appear(&window)?;
         beside::watch(&window);
         window.set_focusable(true)?;
     }
-    say(&window, "called")
+    if begins {
+        return Ok(());
+    }
+    window.emit("called", ())
 }
 
 fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
