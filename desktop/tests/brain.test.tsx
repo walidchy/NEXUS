@@ -122,6 +122,15 @@ describe('who thinks', () => {
     expect(screen.getByText('Built-in · Quick answers when the service cannot, more slowly and less well.')).toBeTruthy()
   })
 
+  it('says that macOS asks for the key after an update, and lets it ask once more', async () => {
+    const problem = 'After an update macOS asks for the password of this Mac before NEXUS may use the key of Claude.'
+    show({ provider: 'claude' }, { ...claude, ready: false, resting: { why: 'locked', problem, seconds: 3600 } })
+    const again = vi.spyOn(api, 'post').mockResolvedValue({ works: false })
+    expect(screen.getByText(problem).textContent).toBe(problem)
+    fireEvent.click(screen.getByRole('button', { name: 'Ask me again' }))
+    await waitFor(() => expect(again).toHaveBeenCalledWith('/mind/again'))
+  })
+
   it('lets nobody else think until the user says so, and then offers the model for this computer', async () => {
     show({ provider: 'claude' }, claude)
     const changed = vi.spyOn(api, 'patch').mockResolvedValue(settings({ provider: 'claude', stand_in: true }))

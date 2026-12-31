@@ -5,6 +5,7 @@ import { CommandBar } from '@/components/CommandBar'
 import { Button, cx, IconButton, RiskTag } from '@/components/ui'
 import { Core } from '@/core/Core'
 import { LOOKS, progress } from '@/core/pose'
+import { inTauri } from '@/lib/api'
 import { MOVE, QUICK, SETTLE, useStill } from '@/lib/motion'
 import { type Aim, shell } from '@/lib/shell'
 import type { Assistant } from '@/lib/types'
@@ -53,14 +54,13 @@ export function Overlay() {
   const [byVoice, setByVoice] = useState(false)
   // Whose words the card shows: what NEXUS says aloud, or the last answer of the conversation.
   const [aloud, setAloud] = useState(false)
-  const [stage, setStage] = useState<'here' | 'leaving' | 'away'>('here')
+  // The window is made long before it is needed. A browser has no shell that would call it.
+  const [stage, setStage] = useState<'here' | 'leaving' | 'away'>(inTauri ? 'away' : 'here')
   const [calls, setCalls] = useState(0)
   const engaged = useRef(false)
   const seen = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    document.documentElement.style.background = 'transparent'
-    document.body.style.background = 'transparent'
     void start()
     return stop
   }, [])
@@ -81,6 +81,7 @@ export function Overlay() {
       goodbye = setTimeout(() => setStage((now) => (now === 'here' && !stays() ? 'leaving' : now)), GOODBYE)
     }
     const heard = [shell.on('overlay', show(false)), shell.on('called', show(true)), shell.on('dismiss', go)]
+    void Promise.all(heard).then(() => small.begun()).then((missed) => { if (missed) show(missed === 'called')() })
     // However the window came back, what is on it must be seen.
     const back = (): void => setStage('here')
     addEventListener('focus', back)
@@ -230,9 +231,8 @@ const ARRIVES = 0.22
 export function Ring() {
   const [aim, setAim] = useState<Aim | null>(null)
   useEffect(() => {
-    document.documentElement.style.background = 'transparent'
-    document.body.style.background = 'transparent'
     const stop = shell.onAim(setAim)
+    void stop.then(() => small.begun())
     return () => void stop.then((end) => end())
   }, [])
   if (!aim) return null

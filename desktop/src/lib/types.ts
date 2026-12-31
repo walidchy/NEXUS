@@ -332,7 +332,7 @@ export interface PhoneLink {
   /** Goes up with every change, so the older of two answers is recognised. */
   revision: number
   enabled: boolean
-  state: 'off' | 'on' | 'no_network' | 'public' | 'elsewhere' | 'port' | 'identity'
+  state: 'off' | 'on' | 'no_network' | 'public' | 'elsewhere' | 'port' | 'identity' | 'locked'
   problem: string
   address: string | null
   port: number
@@ -456,7 +456,7 @@ export interface Trial { phrases: Partial<Record<WakePhrase, number>>; claps: nu
 /** What spoke against the last two sounds that were nearly two claps. */
 export type Missed = 'unlike' | 'apart' | 'before' | 'between' | 'after' | 'room' | ''
 
-export type Why = 'credit' | 'key' | 'busy' | 'offline' | 'request' | 'other'
+export type Why = 'credit' | 'key' | 'locked' | 'busy' | 'offline' | 'request' | 'other'
 
 /** What came back when a service was asked one tiny question. */
 export interface Tried { works: boolean; why: Why | ''; problem: string; label: string }
@@ -491,6 +491,9 @@ export interface VoiceStatus {
 
 /** One of the voices. `pack` is the part of the program that he comes with. */
 export interface Person { id: string; name: string; kind: 'woman' | 'man'; pitch: number; pack: string; accent: string }
+
+/** Something that macOS asks its user before a program may do it. */
+export interface Allowance { id: 'microphone' | 'accessibility' | 'screen'; given: boolean }
 
 export interface MachineFacts { host: string; system: string; processor: string; cores: number; threads: number; memory: number }
 

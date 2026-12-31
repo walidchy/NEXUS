@@ -7,6 +7,7 @@ import { api, inTauri } from '@/lib/api'
 import { when } from '@/lib/format'
 import { MOVE, QUICK } from '@/lib/motion'
 import { shell } from '@/lib/shell'
+import { useSystem } from '@/lib/system'
 import type { Mind } from '@/lib/types'
 import { attempt, dismiss, enterImmersive, open, type Screen, showBar, useStore } from '@/state/store'
 import { Glyph } from './Glyph'
@@ -105,21 +106,23 @@ export function TitleBar() {
   const phones = phone?.phones.filter((row) => row.connected) ?? []
   const bare = !bar && link === 'live' && !firstRun
   const quiet = cx('flex items-center gap-1', bare && 'opacity-0 transition-opacity group-focus-within/top:opacity-100 group-hover/top:opacity-100 [@media(hover:none)]:opacity-100')
+  const { mac, key, fullScreen } = useSystem()
   return (
-    <header data-tauri-drag-region className="group/top relative z-40 flex h-11 shrink-0 items-center justify-between pr-1.5 pl-3">
-      <div className={quiet}>
+    // On a Mac the three buttons of the system stand at the left, and the bar leaves them their room.
+    <header data-tauri-drag-region className={cx('group/top relative z-40 flex h-11 shrink-0 items-center justify-between gap-4 pr-1.5', mac && inTauri ? 'pl-21' : 'pl-3')}>
+      <div className={cx(quiet, 'min-w-0')}>
         {link === 'live' && !firstRun && (
-          <IconButton icon={bar ? PanelLeftClose : PanelLeftOpen} label={`${bar ? 'Close' : 'Open'} the side bar (Ctrl B)`} aria-expanded={bar} onClick={() => showBar(!bar)} />
+          <IconButton icon={bar ? PanelLeftClose : PanelLeftOpen} label={`${bar ? 'Close' : 'Open'} the side bar (${key('B')})`} aria-expanded={bar} onClick={() => showBar(!bar)} />
         )}
         {!bare && (
-          <div className="pointer-events-none ml-1 flex items-center gap-2.5">
-            <Glyph size={20} />
+          <div className="pointer-events-none ml-1 flex min-w-0 items-center gap-2.5">
+            <span className="shrink-0"><Glyph size={20} /></span>
             <span className="wide text-note font-semibold tracking-wide">NEXUS</span>
-            {machine && <span className="ml-2 text-meta text-faint max-sm:hidden">{machine.host}</span>}
+            {machine && <span className="ml-2 max-w-56 truncate text-meta text-faint max-sm:hidden">{machine.host}</span>}
           </div>
         )}
       </div>
-      <div className="flex items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1 whitespace-nowrap">
         {watching && <span className="mr-2 flex items-center gap-2 text-note text-amber"><span className="size-2 rounded-full bg-amber" aria-hidden />Looking at the screen</span>}
         {phones.length > 0 && (
           <button type="button" onClick={() => open('settings', 'phone')} className="mr-1 flex h-7 items-center gap-1.5 rounded-control px-2 text-note text-cyan hover:bg-raised" title="A paired phone sees what NEXUS is doing">
@@ -134,8 +137,8 @@ export function TitleBar() {
           </button>
           <MicBadge />
           <Notices />
-          {screen === 'center' && link === 'live' && !firstRun && <IconButton icon={Maximize2} size={15} label="Full screen (F11)" onClick={() => enterImmersive(true)} />}
-          {inTauri && (
+          {screen === 'center' && link === 'live' && !firstRun && <IconButton icon={Maximize2} size={15} label={`Full screen (${fullScreen})`} onClick={() => enterImmersive(true)} />}
+          {inTauri && !mac && (
             <>
               <IconButton icon={Minus} size={16} label="Minimise" onClick={() => void shell.minimise()} />
               <IconButton icon={Copy} size={14} label="Resize" onClick={() => void shell.maximise()} />
