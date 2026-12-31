@@ -1090,8 +1090,8 @@ class Assistant:
         ends = over and word in _ENDS and not self._opens_its_own(order)
         if self._its_own(order, sentence.began, over) and not ends:
             return Verdict(False, _ITS_OWN, void=True)
-        if word == "yes" and over and self._too_early(sentence):
-            return Verdict(False, "a yes before the question was asked", void=True)
+        if word == "yes" and over and self._to_nothing(sentence):
+            return Verdict(False, "a yes, and nothing was asked yet", void=True)
         if (over and word in _ENDS) or sends_away(order):
             # Said softly, from across the room, or long after the last order: whoever sends it to sleep is obeyed. A
             # television that says good night costs a call, and nothing more.
@@ -1514,7 +1514,10 @@ class Assistant:
             # It fell silent in the middle of a word: “Here is an” was “Here is NEW YEAR MIX”, and “Download” “Downloads”.
             begins = len(words.split()) > 2 and any(fuzz.ratio(words, said[: len(words) + 1]) >= 80 for said in lately)
             ends = "" if len(words) >= _HALF_A_WORD else r"\b"
-            return begins or any(re.search(rf"\b{re.escape(words)}{ends}", said) for said in lately)
+            # “It it is”: a piece of its voice that came back in two halves, “It is in the cart”.
+            each = set(words.split())
+            pieces = len(each) > 1 and any(each <= set(re.findall(r"\w+", said)) for said in lately)
+            return begins or pieces or any(re.search(rf"\b{re.escape(words)}{ends}", said) for said in lately)
         return any(fuzz.partial_ratio(heard, said) >= 85 for said in lately)
 
     def _opens_its_own(self, order: str) -> bool:
@@ -1523,9 +1526,13 @@ class Assistant:
         lately = [said.lstrip().casefold() for at, said in self._voiced if now - at <= _OWN_WORDS]
         return bool(heard) and any(said.startswith(heard) for said in lately)
 
-    def _too_early(self, yes: Sentence) -> bool:
-        """Whether a yes came before NEXUS had said what it asks for. Nobody can have allowed that."""
-        if self.view.asking is None or self._said is None:
+    def _to_nothing(self, yes: Sentence) -> bool:
+        """Whether a yes came over an answer that asks nothing, or before NEXUS had said what it asks for. Nobody can have
+        allowed that. “Yeah” is what people say while they listen, and on a busy computer the first sound of “The page…”,
+        come back, was read so, and became a request."""
+        if not (self.view.asking or self._asks):
+            return True
+        if self._said is None:
             return False
         rest = (len(self._said[0]) - len(yes.shown[1])) * _A_LETTER
         return self._over_at - yes.began + rest > _SHALL_I
