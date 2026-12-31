@@ -24,10 +24,14 @@ async def main():
             with wave.open(str(OUT / f"{number:02}.wav"), "wb") as file: file.setnchannels(1); file.setsampwidth(2); file.setframerate(RATE); file.writeframes((np.clip(order, -1, 1) * 32767).astype(np.int16).tobytes())
         sounds.append(order)
     launch, told = hearing.launch, {}
-    plain = lambda *a: launch(*a)
+    from nexus.infrastructure.gguf import as_half_floats
+    folder = MODELS / "ears/fihria"; whole_file = folder / "mmproj-fihria-asr-0.6b-BF16.gguf"; halves = folder / "mmproj-fihria-asr-0.6b-F16.gguf"
+    began = time.monotonic(); as_half_floats(whole_file, halves); print(f"half floats made in {time.monotonic() - began:.1f} s", flush=True)
+    half = lambda a: [str(halves) if one == str(whole_file) else one for one in a]
+    off = lambda a: [one for one in a if one != "--no-mmproj-offload"]
     alone = lambda *a: launch(*a, "--device", "none")
-    whole = lambda *a: launch(*(one for one in a if one != "--no-mmproj-offload"))
-    ways = [("warm", alone), ("without the graphics", alone), ("as it is", plain), ("all of it on the graphics", whole), ("without the graphics, again", alone), ("as it is, again", plain)]
+    ways = [("warm", alone), ("without the graphics", alone), ("half floats, without the graphics", lambda *a: launch(*half(a), "--device", "none")), ("half floats, as it is", lambda *a: launch(*half(a))),
+            ("half floats, without the graphics, again", lambda *a: launch(*half(a), "--device", "none")), ("half floats, all of it on the graphics", lambda *a: launch(*off(half(a))))]
     for how, way in ways:
         hearing.launch = way
         if app.voice.hearing is not None and getattr(app.voice.hearing, "close", None): app.voice.hearing.close()
