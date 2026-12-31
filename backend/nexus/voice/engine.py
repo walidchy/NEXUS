@@ -111,6 +111,8 @@ class Heard:
     text: str
     language: str
     seconds: float
+    written: str = ""
+    """What was written down, before a name or a short order in it was put right."""
 
 
 def detector(still: float) -> Any:
@@ -264,10 +266,11 @@ class VoiceEngine:
                 hoped = () if _ONLY_NEXUS.match(text) else (*_ENDS_A_TALK, *self.names())
                 again = ears.again(samples, hoped)
                 text = again if again and self._known(again) else text
+        written = text
         text = self.meant(mended(text, self.begun)) if re.search(r"\w", text) else ""
         # One word in Arabic letters is enough: nobody mixes them into a sentence that is French or English.
         language = Language.DARIJA if is_arabic(text) else language_of(text)
-        return Heard(text, language.value, round(len(samples) / RATE, 2))
+        return Heard(text, language.value, round(len(samples) / RATE, 2), written)
 
     def _known(self, text: str) -> bool:
         """Whether this is a word for NEXUS itself, or an order that it can read."""

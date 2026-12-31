@@ -1088,7 +1088,9 @@ class Assistant:
         # vain. Unless it is what one of its own sentences begins with: “Nothing was running.” came back as “Nothing.”,
         # which is a word for going to rest, and NEXUS went to rest in the middle of its answer.
         ends = over and word in _ENDS and not self._opens_its_own(order)
-        if self._its_own(order, sentence.began, over) and not ends:
+        # “Playing it now”, cut off and come back, was written down as “Playing”, and became “Play it”.
+        ways = (order, sentence.heard.written)
+        if any(self._its_own(way, sentence.began, over) for way in ways) and not ends:
             return Verdict(False, _ITS_OWN, void=True)
         if word == "yes" and over and self._to_nothing(sentence):
             return Verdict(False, "a yes, and nothing was asked yet", void=True)
@@ -1511,6 +1513,8 @@ class Assistant:
         lately = [*said_lately, *(_WAS_DONE.sub("", said) for said in said_lately)]
         if len(heard) < 12:
             words = heard.strip(" .!?,")
+            if not words:
+                return False
             # It fell silent in the middle of a word: “Here is an” was “Here is NEW YEAR MIX”, and “Download” “Downloads”.
             begins = len(words.split()) > 2 and any(fuzz.ratio(words, said[: len(words) + 1]) >= 80 for said in lately)
             ends = "" if len(words) >= _HALF_A_WORD else r"\b"

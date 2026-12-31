@@ -167,6 +167,8 @@ class FakeEngine:
         # Cleared, the hearing reads until a test lets it end.
         self.may_end = asyncio.Event()
         self.may_end.set()
+        # What a word is put right to that was heard wrong.
+        self.meant: dict[str, str] = {}
 
     def status(self) -> dict[str, Any]:
         return {"available": True, "ears": self.ears, "voice": self.voice}
@@ -192,7 +194,7 @@ class FakeEngine:
         await asyncio.sleep(self.reading)
         await self.may_end.wait()
         said = self.next.pop(0) if self.next else ""
-        return Understood(said, "ary" if is_arabic(said) else "en", len(samples) / RATE)
+        return Understood(self.meant.get(said, said), "ary" if is_arabic(said) else "en", len(samples) / RATE, said)
 
     async def ending(self, samples: np.ndarray) -> float | None:
         return self.endings.pop(0) if self.endings else 1.0
@@ -1184,6 +1186,21 @@ async def test_a_yes_is_enough_where_a_window_takes_its_time(room: Room, monkeyp
     await room.ask("Yes.")
     assert hands.done == [("press", "Send")]
     assert room.engine.spoken[spoken:] == ["Your draft is on its way."]
+
+
+async def test_its_own_word_that_would_be_put_right_is_still_its_own(room: Room) -> None:
+    """“Closing” is “close it” from everybody else."""
+    from tests.fakes import ScriptedModel
+
+    room.engine.meant["Closing."] = "Close it."
+    room.nexus.mind.model = ScriptedModel("Closing it takes a moment, because it has a lot to save before.")
+    await awake(room)
+    room.loudspeaker.takes = 30
+    room.engine.next.append("tell me why that takes so long")
+    await room.hear(SPEECH, SPEECH, 0)
+    await room.until(Mode.SPEAKING)
+    await over_it(room, "Closing.")
+    assert (room.mode, len(asked(room))) == (Mode.SPEAKING, 1)
 
 
 async def test_a_yes_over_an_answer_that_asks_nothing_changes_nothing(room: Room) -> None:
