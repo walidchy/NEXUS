@@ -927,11 +927,88 @@ async def test_a_television_stops_an_answer_once_at_most(room: Room) -> None:
     await over_it(room, "and now the weather for the whole of the country")
     await over_it(room, "it will rain in the north until the evening")
     assert (room.mode, room.loudspeaker.stopped) == (Mode.SPEAKING, 1)
-    # Beside it, only its name and what ends something is for NEXUS, and no order: a television gives those too.
+    # Nothing on this computer is a door, and a television asks questions all day.
     await over_it(room, "open the door and turn it off")
+    await over_it(room, "and what do you think about that story?")
     assert (room.mode, room.loudspeaker.stopped) == (Mode.SPEAKING, 1)
     await over_it(room, "stop")
     assert room.mode is Mode.LISTENING and not room.loudspeaker.playing
+
+
+async def its_own_words(room: Room) -> None:
+    """It takes its own voice for somebody, falls silent, and finds out by the words. From now on it reads before it stops."""
+    await over_it(room, room.assistant.view.said)
+    assert (room.mode, room.assistant._went_on) == (Mode.SPEAKING, 1)
+
+
+@pytest.mark.parametrize("said", ["open Chrome", "and what about my disk?"])
+async def test_after_it_stopped_for_its_own_voice_it_still_hears_an_order_over_it(room: Room, said: str) -> None:
+    """On a computer that played into its own microphone, “Type hello there” over its voice was passed over: for the rest of
+    an answer only its name and a “stop” had reached it."""
+    from tests.fakes import ScriptedModel
+
+    await speaking(room)
+    room.nexus.mind.model = ScriptedModel("Half of it is free.")
+    await its_own_words(room)
+    room.loudspeaker.takes = 0.0
+    await over_it(room, said)
+    await room.answered()
+    assert asked(room)[-1] == said
+
+
+async def test_who_begins_before_it_has_come_to_its_end_is_heard_from_the_first_word(room: Room) -> None:
+    """People do not wait for the last word of an answer. What began over its voice was cut in two when that ended."""
+    await speaking(room)
+    await its_own_words(room)
+    await room.hear(SPEECH, SPEECH, SPEECH)
+    assert room.mode is Mode.SPEAKING
+    room.loudspeaker.takes = 0.0
+    room.loudspeaker.skip()
+    await room.until(Mode.HEARING)
+    heard: list[int] = []
+    read = room.engine.transcribe
+
+    async def transcribe(samples: np.ndarray, name: str = "") -> Understood:
+        heard.append(len(samples) // BLOCK)
+        return await read(samples, name)
+
+    room.engine.transcribe = transcribe  # type: ignore[method-assign]
+    room.engine.next.append("open Chrome")
+    await room.hear(SPEECH, SPEECH, 0)
+    await room.answered()
+    assert heard == [5], "three blocks of it were said over its voice"
+    assert room.nexus.box.host.opened == ["google chrome"]
+
+
+async def test_what_is_read_after_its_last_word_counts_too(room: Room) -> None:
+    """The hearing needs a moment. NEXUS had come to its end meanwhile, and the order was thrown away."""
+    await speaking(room)
+    await its_own_words(room)
+    room.engine.may_end.clear()
+    room.engine.next.append("open Chrome")
+    await room.hear(*[SPEECH] * 8, 0)
+    room.loudspeaker.takes = 0.0
+    room.loudspeaker.skip()
+    await room.until(Mode.LISTENING)
+    room.engine.may_end.set()
+    await room.settle()
+    await room.answered()
+    assert room.nexus.box.host.opened == ["google chrome"]
+
+
+async def test_its_own_last_words_are_nobody(room: Room) -> None:
+    """What was begun beside its voice was that voice. It listens on, as if nothing had been said."""
+    await speaking(room)
+    said = room.assistant.view.said
+    await its_own_words(room)
+    await room.hear(SPEECH, SPEECH)
+    room.loudspeaker.takes = 0.0
+    room.loudspeaker.skip()
+    await room.until(Mode.HEARING)
+    room.engine.next.append(said)
+    await room.hear(SPEECH, 0)
+    await room.settle()
+    assert (room.mode, len(asked(room))) == (Mode.LISTENING, 1)
 
 
 async def test_the_next_answer_stops_for_somebody_again(room: Room) -> None:
@@ -983,6 +1060,8 @@ async def test_a_word_that_nobody_knows_leaves_it_silent(room: Room) -> None:
         ("The memory is 73% full.", "Seventy-three percent full."),
         # It fell silent in the middle of a word, and took what it had said so far for a word of somebody else.
         ("Here is NEW YEAR MIX 2027.", "Here is an"),
+        # Taken for an order, this one opened the folder a second time.
+        ("Downloads is open.", "Download."),
     ],
 )
 async def test_a_number_is_its_own_word_too(room: Room, said: str, read: str) -> None:
