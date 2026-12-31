@@ -392,10 +392,11 @@ MODELS = os.environ.get("NEXUS_TEST_MODELS", "")
     not (Path(MODELS) / "ears" / "fihria" / ".complete").is_file(), reason="needs the models of an installed NEXUS"
 )
 async def test_the_real_one_reads_an_order(nexus: Nexus) -> None:
-    """In the voice of NEXUS itself, which says Darija well enough for one short order. `-s` shows what it took."""
+    """In the voice of NEXUS itself, which says Darija well enough for this order. Its «حل ليا» sounds like “Hello” on a Mac,
+    now and then. `-s` shows what it took."""
     nexus.downloads.folder = Path(MODELS)
     nexus.settings.update({"voice": {"hears": "darija", "speaker": "atlas"}})
-    sound, rate = await nexus.voice.sound("حل ليا يوتوب", "ary")
+    sound, rate = await nexus.voice.sound("دير ليا موسيقى", "ary")
     places = np.arange(0, len(sound) - 1, rate / RATE)
     still = np.zeros(RATE // 2, np.float32)
     order = np.concatenate([still, np.interp(places, np.arange(len(sound)), sound).astype(np.float32), still])
@@ -408,7 +409,7 @@ async def test_the_real_one_reads_an_order(nexus: Nexus) -> None:
     print(f"“{heard.text}”, {first:.1f} s with the start and {time.monotonic() - began - first:.1f} s after it, "
           f"{memory / 1e9:.2f} GB")  # fmt: skip
     plan = nexus.operator.preview(heard.text)
-    assert heard.language == "ary" and [step.params["label"] for step in plan.steps] == ["YouTube"], heard.text
+    assert heard.language == "ary" and [step.tool for step in plan.steps] == ["media.play"], heard.text
     assert again.text == heard.text and (await nexus.voice.transcribe(np.zeros(RATE, np.float32))).text == ""
     nexus.voice.release()
     assert not engine.alive
