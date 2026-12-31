@@ -262,7 +262,7 @@ async def report(app: "Nexus") -> dict[str, Any]:
         },
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
         "version": __version__,
-        "system": f"{platform.system()} {platform.release()}",
+        "system": hardware.system(),
         "uptime_seconds": round(time.monotonic() - _STARTED),
         "parts": parts,
         "last": last,

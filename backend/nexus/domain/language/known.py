@@ -4,7 +4,8 @@ This is a list of names, not of sentences. A site that is missing can still be o
 program that is missing is still found under the name it has in the system's own list.
 """
 
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,7 +20,8 @@ class Site:
 
 @dataclass(frozen=True, slots=True)
 class Program:
-    """A program as Windows knows it: file names, package names, and an address of its own if it has one."""
+    """A program as the system knows it: the names of its files, its package, and an address of its own if it has one. On a
+    Mac the file is the name of the program itself, and the package its identifier."""
 
     id: str
     name: str
@@ -193,7 +195,7 @@ SITES: tuple[Site, ...] = (
 
 _EXPLORER = ("explorer", "file manager", "my computer", "this pc", "explorateur", "explorateur de fichiers", "ce pc")
 
-PROGRAMS: tuple[Program, ...] = (
+_ON_WINDOWS: tuple[Program, ...] = (
     Program("chrome", "Google Chrome", ("chrome", "chrom", "krom", "crome"), ("chrome.exe",), role="browser"),
     Program("edge", "Microsoft Edge", ("edge", "ms edge"), ("msedge.exe",), role="browser"),
     Program("firefox", "Firefox", ("fire fox", "mozilla", "mozilla firefox"), ("firefox.exe",), role="browser"),
@@ -347,6 +349,138 @@ PROGRAMS: tuple[Program, ...] = (
     Program("copilot", "Copilot", ("microsoft copilot",), ("copilot.exe",), "Microsoft.Copilot"),
 )
 
+# The same programs on a Mac: what they are called there, and their identifiers.
+_THERE: dict[str, tuple[str, str]] = {
+    "chrome": ("Google Chrome", "com.google.Chrome"),
+    "edge": ("Microsoft Edge", "com.microsoft.edgemac"),
+    "firefox": ("Firefox", "org.mozilla.firefox"),
+    "brave": ("Brave Browser", "com.brave.Browser"),
+    "opera": ("Opera", "com.operasoftware.Opera"),
+    "vivaldi": ("Vivaldi", "com.vivaldi.Vivaldi"),
+    "code": ("Code", "com.microsoft.VSCode"),
+    "cursor": ("Cursor", "com.todesktop.230313mzl4w4u92"),
+    "windsurf": ("Windsurf", "com.exafunction.windsurf"),
+    "subl": ("Sublime Text", "com.sublimetext"),
+    "idea": ("IntelliJ IDEA", "com.jetbrains.intellij"),
+    "pycharm": ("PyCharm", "com.jetbrains.pycharm"),
+    "webstorm": ("WebStorm", "com.jetbrains.WebStorm"),
+    "phpstorm": ("PhpStorm", "com.jetbrains.PhpStorm"),
+    "android-studio": ("Android Studio", "com.google.android.studio"),
+    "github-desktop": ("GitHub Desktop", "com.github.GitHubClient"),
+    "postman": ("Postman", "com.postmanlabs.mac"),
+    "docker-desktop": ("Docker Desktop", "com.docker.docker"),
+    "mysql-workbench": ("MySQLWorkbench", "com.oracle.workbench.MySQLWorkbench"),
+    "pgadmin": ("pgAdmin 4", "org.pgadmin.pgadmin4"),
+    "figma-app": ("Figma", "com.figma.Desktop"),
+    "word": ("Microsoft Word", "com.microsoft.Word"),
+    "excel": ("Microsoft Excel", "com.microsoft.Excel"),
+    "powerpoint": ("Microsoft PowerPoint", "com.microsoft.Powerpoint"),
+    "outlook-app": ("Microsoft Outlook", "com.microsoft.Outlook"),
+    "onenote": ("Microsoft OneNote", "com.microsoft.onenote.mac"),
+    "teams-app": ("Microsoft Teams", "com.microsoft.teams"),
+    "photoshop": ("Adobe Photoshop", "com.adobe.Photoshop"),
+    "illustrator": ("Adobe Illustrator", "com.adobe.illustrator"),
+    "premiere": ("Adobe Premiere Pro", "com.adobe.PremierePro"),
+    "after-effects": ("Adobe After Effects", "com.adobe.AfterEffects"),
+    "acrobat": ("Adobe Acrobat", "com.adobe.Acrobat"),
+    "spotify-app": ("Spotify", "com.spotify.client"),
+    "discord-app": ("Discord", "com.hnc.Discord"),
+    "whatsapp-app": ("WhatsApp", "net.whatsapp.WhatsApp"),
+    "telegram-app": ("Telegram", "ru.keepcoder.Telegram"),
+    "slack-app": ("Slack", "com.tinyspeck.slackmacgap"),
+    "zoom-app": ("zoom.us", "us.zoom.xos"),
+    "steam-app": ("Steam", "com.valvesoftware.steam"),
+    "epic-games": ("Epic Games Launcher", "com.epicgames.EpicGamesLauncher"),
+    "vlc": ("VLC", "org.videolan.vlc"),
+    "obs": ("OBS", "com.obsproject.obs-studio"),
+    "blender": ("Blender", "org.blenderfoundation.blender"),
+    "audacity": ("Audacity", "org.audacityteam.audacity"),
+    "capcut": ("CapCut", "com.lemon.lvoverseas"),
+}
+# What comes with a Mac. The same names lead there as on Windows, so “open the file explorer” is the Finder.
+_OF_A_MAC: tuple[Program, ...] = (
+    Program("safari", "Safari", ("safary", "safarie"), ("safari",), "com.apple.Safari", role="browser"),
+    Program(
+        "calculator",
+        "Calculator",
+        ("calculatrice", "calculette", "calc", "7asiba", "l7asiba", "hassiba"),
+        ("calculator",),
+        "com.apple.calculator",
+    ),
+    Program(
+        "notepad", "TextEdit", ("text edit", "notepad", "bloc-notes", "bloc notes"), ("textedit",), "com.apple.TextEdit"
+    ),
+    Program(
+        "settings",
+        "System Settings",
+        (
+            *("settings", "mac settings", "system preferences", "preferences systeme", "reglages systeme"),
+            *("parametres", "reglages", "les parametres"),
+        ),
+        ("system settings", "system preferences"),
+        "com.apple.systempreferences",
+    ),
+    Program("explorer", "Finder", ("file explorer", *_EXPLORER), ("finder",), "com.apple.finder", role="shell"),
+    Program(
+        "task-manager",
+        "Activity Monitor",
+        ("task manager", "moniteur d'activite", "gestionnaire des taches", "gestionnaire de taches"),
+        ("activity monitor",),
+        "com.apple.ActivityMonitor",
+    ),
+    Program(
+        "terminal",
+        "Terminal",
+        ("mac terminal", "cmd", "command prompt", "invite de commandes"),
+        ("terminal",),
+        "com.apple.Terminal",
+        role="shell",
+    ),
+    Program("iterm", "iTerm", ("iterm2", "i term"), ("iterm2",), "com.googlecode.iterm2", role="shell"),
+    Program(
+        "snipping-tool",
+        "Screenshot",
+        ("snipping tool", "capture d'ecran", "outil capture", "screenshot tool"),
+        ("screencaptureui",),
+        "com.apple.screenshot.launcher",
+    ),
+    Program("camera", "Photo Booth", ("camera", "webcam", "appareil photo"), ("photo booth",), "com.apple.PhotoBooth"),
+    Program("photos", "Photos", ("photo viewer",), ("photos",), "com.apple.Photos"),
+    Program("clock", "Clock", ("horloge", "alarms", "alarms and clock"), ("clock",), "com.apple.clock"),
+    Program("store", "App Store", ("mac app store",), ("app store",), "com.apple.AppStore"),
+    Program(
+        "media-player",
+        "QuickTime Player",
+        ("quicktime", "media player", "lecteur multimedia"),
+        ("quicktime player",),
+        "com.apple.QuickTimePlayerX",
+    ),
+    Program(
+        "sticky-notes", "Stickies", ("sticky notes", "pense-betes", "pense betes"), ("stickies",), "com.apple.Stickies"
+    ),
+    Program("facetime", "FaceTime", ("face time",), ("facetime",), "com.apple.FaceTime"),
+    Program("pages", "Pages", (), ("pages",), "com.apple.iWork.Pages"),
+    Program("numbers", "Numbers", (), ("numbers",), "com.apple.iWork.Numbers"),
+    Program("keynote", "Keynote", ("key note",), ("keynote",), "com.apple.iWork.Keynote"),
+    Program("xcode", "Xcode", ("x code",), ("xcode",), "com.apple.dt.Xcode"),
+)
+
+
+def _moved(program: Program) -> Program:
+    """A program that is there for both, as a Mac knows it."""
+    name, package = _THERE[program.id]
+    return replace(program, files=(name.casefold(),), package=package, start="")
+
+
+def programs_on(system: str) -> tuple[Program, ...]:
+    """The programs of a system, by the name Python has for it."""
+    if system != "darwin":
+        return _ON_WINDOWS
+    return (*_OF_A_MAC[:1], *(_moved(program) for program in _ON_WINDOWS if program.id in _THERE), *_OF_A_MAC[1:])
+
+
+PROGRAMS = programs_on(sys.platform)
+
 # The addresses that open a program instead of a page. NEXUS writes them itself, and opens no other kind.
 OF_A_PROGRAM = tuple(program.search.partition(":")[0] + ":" for program in PROGRAMS if program.search)
 
@@ -362,16 +496,16 @@ ROLES: dict[str, tuple[str, ...]] = {
 }
 
 
-def program_of(file: str, package: str, name: str) -> Program | None:
+def program_of(file: str, package: str, name: str, among: tuple[Program, ...] = PROGRAMS) -> Program | None:
     """Which program this is, whatever it is called in the language of the system."""
-    file, package, name = file.casefold(), package.casefold(), name.casefold()
-    for program in PROGRAMS:
+    file, package, name = file.casefold().removesuffix(".exe"), package.casefold(), name.casefold()
+    for program in among:
         if program.package and package.startswith(program.package.casefold()):
             return program
         # Many entries of the Start menu are a console with a script. Its file name says nothing about them.
-        if file and file in program.files and program.role != "shell":
+        if file and program.role != "shell" and file in {one.removesuffix(".exe") for one in program.files}:
             return program
-    return next((program for program in PROGRAMS if program.name.casefold() == name), None)
+    return next((program for program in among if program.name.casefold() == name), None)
 
 
 def site(id: str) -> Site | None:

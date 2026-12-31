@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import shutil
 import subprocess
 import sys
 import time
@@ -170,8 +171,12 @@ def test_what_nexus_takes_is_a_share_of_the_whole_computer(monkeypatch: pytest.M
 def engine(tmp_path: Path) -> Iterator["subprocess.Popen[bytes]"]:
     if sys.platform == "win32":
         pytest.skip("a program cannot be given another name here without everything beside it")
-    (tmp_path / "llama-server").symlink_to(sys.executable)
-    running = subprocess.Popen([str(tmp_path / "llama-server"), "-c", "while True: pass"])
+    if sys.platform == "darwin":
+        # Python starts another program of its own there, which keeps its own name. This one says “y” as fast as it can.
+        shutil.copy("/usr/bin/yes", tmp_path / "llama-server")
+    else:
+        (tmp_path / "llama-server").symlink_to(sys.executable)
+    running = subprocess.Popen([str(tmp_path / "llama-server"), "-c", "while True: pass"], stdout=subprocess.DEVNULL)
     yield running
     running.kill()
     running.wait()

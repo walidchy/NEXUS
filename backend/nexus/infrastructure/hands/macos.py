@@ -1,0 +1,854 @@
+"""macOS: the accessibility layer describes the controls, Quartz moves and types.
+
+macOS asks the user first, once for each: “Accessibility” lets NEXUS read a window and press in it, “Screen Recording” lets
+it see one as a picture. Both are given to NEXUS as the user knows it, and the service works in its name.
+
+Places are counted in points, from the upper left corner of the first screen.
+"""
+
+import contextlib
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Collection, Iterator
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import AppKit
+import objc
+import psutil
+import Quartz
+from ApplicationServices import (
+    AXIsProcessTrusted,
+    AXIsProcessTrustedWithOptions,
+    AXUIElementCopyActionNames,
+    AXUIElementCopyAttributeValue,
+    AXUIElementCopyElementAtPosition,
+    AXUIElementCopyMultipleAttributeValues,
+    AXUIElementCreateApplication,
+    AXUIElementCreateSystemWide,
+    AXUIElementPerformAction,
+    AXUIElementSetAttributeValue,
+    AXUIElementSetMessagingTimeout,
+    AXValueGetType,
+    AXValueGetValue,
+    AXValueRef,
+)
+from Foundation import CFPreferencesAppSynchronize, CFPreferencesCopyAppValue, NSBundle
+
+from nexus.infrastructure.hands.base import Control, Drawn, Hands, HandsError, Way, Window
+
+assert sys.platform == "darwin"
+
+_ROLES = {
+    "AXButton": "button",
+    "AXMenuButton": "button",
+    "AXDisclosureTriangle": "button",
+    "AXCheckBox": "checkbox",
+    "AXRadioButton": "radio",
+    "AXPopUpButton": "combobox",
+    "AXComboBox": "combobox",
+    "AXTextField": "edit",
+    "AXTextArea": "edit",
+    "AXLink": "link",
+    "AXMenuItem": "menuitem",
+    "AXMenuBarItem": "menuitem",
+    "AXStaticText": "text",
+    "AXHeading": "text",
+    "AXRow": "listitem",
+}
+# Their own kind says more than their role does.
+_BY_KIND = {"AXTabButton": "tab", "AXOutlineRow": "treeitem", "AXSwitch": "checkbox", "AXToggle": "checkbox"}
+# What is around everything and says nothing: the bars for scrolling, and the three buttons that every window has.
+_FRAME = frozenset({"AXScrollBar", "AXValueIndicator", "AXSplitter", "AXGrowArea", "AXRuler"})
+_OF_THE_WINDOW = frozenset({"AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton"})
+# What holds everything else. A place that is only in one of these has no name of its own.
+_AROUND = frozenset({"AXWindow", "AXSheet", "AXDrawer", "AXWebArea", "AXScrollArea", "AXApplication"})
+# Nothing is looked for inside of these: what they say is said by themselves.
+_CLOSED = frozenset({"AXButton", "AXCheckBox", "AXRadioButton", "AXTextField", "AXTextArea", "AXStaticText", "AXLink"})
+_ASKED = (
+    *("AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXEnabled", "AXPosition", "AXSize"),
+    *("AXChildren", "AXVisibleRows", "AXIdentifier", "AXDOMIdentifier", "AXPlaceholderValue", "AXHelp"),
+    *("AXSelected", "AXExpanded", "AXTitleUIElement"),
+)
+_A_POINT, _A_SIZE, _AN_ERROR = 1, 2, 5
+# The program answers nothing while a menu of its is open, and the menu is open all the same.
+_BUSY = -25204
+_PATIENCE, _MOST, _LETTERS = 12.0, 4000, 6000
+_KEYS = {
+    **{"enter": 36, "esc": 53, "tab": 48, "space": 49, "backspace": 51, "delete": 117},
+    **{"up": 126, "down": 125, "left": 123, "right": 124, "home": 115, "end": 119, "pageup": 116, "pagedown": 121},
+    **{"f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109},
+    **{"f11": 103, "f12": 111, "plus": 24, "minus": 27},
+    **dict(zip("asdfghjkl", (0, 1, 2, 3, 5, 4, 38, 40, 37), strict=True)),
+    **dict(zip("zxcvbnm", (6, 7, 8, 9, 11, 45, 46), strict=True)),
+    **dict(zip("qwertyuiop", (12, 13, 14, 15, 17, 16, 32, 34, 31, 35), strict=True)),
+    **dict(zip("1234567890", (18, 19, 20, 21, 23, 22, 26, 28, 25, 29), strict=True)),
+    **{",": 43, ".": 47, "/": 44, "`": 50},
+}
+# A key is a place on the keyboard, and other letters lie there in other countries: where an American writes A, a French
+# keyboard has Q, and “select all” would be “quit”.
+_IN_FRENCH = {"a": 12, "q": 0, "z": 13, "w": 6, "m": 41, ",": 46}
+_IN_GERMAN = {"y": 6, "z": 16}
+_HELD = {
+    "ctrl": Quartz.kCGEventFlagMaskCommand,
+    "cmd": Quartz.kCGEventFlagMaskCommand,
+    "win": Quartz.kCGEventFlagMaskCommand,
+    "shift": Quartz.kCGEventFlagMaskShift,
+    "alt": Quartz.kCGEventFlagMaskAlternate,
+}
+_ON_SCREEN = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
+_ALL = Quartz.kCGWindowListOptionAll | Quartz.kCGWindowListExcludeDesktopElements
+_A_MENU = 101  # the layer on which macOS shows menus
+
+
+class _Area(NamedTuple):
+    left: float
+    top: float
+    right: float
+    bottom: float
+
+    def within(self, other: "_Area") -> "_Area":
+        return _Area(
+            max(self.left, other.left),
+            max(self.top, other.top),
+            min(self.right, other.right),
+            min(self.bottom, other.bottom),
+        )
+
+    def holds(self, x: float, y: float) -> bool:
+        return self.left <= x < self.right and self.top <= y < self.bottom
+
+
+class MacHands(Hands):
+    def __init__(self) -> None:
+        # A program that hangs keeps nobody waiting for longer than this.
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 3.0)
+        self._elements: dict[int, Any] = {}
+        self._woken: set[int] = set()
+        self._names: dict[int, str] = {}
+        self._minimised: tuple[float, list[Window]] = (float("-inf"), [])
+
+    # -- windows ------------------------------------------------------------------------------
+
+    def windows(self) -> list[Window]:
+        own, found = _own_processes(), list[Window]()
+        titles: dict[int, dict[int, str]] = {}
+        for one in Quartz.CGWindowListCopyWindowInfo(_ON_SCREEN, Quartz.kCGNullWindowID) or ():
+            process, number, area = one["kCGWindowOwnerPID"], one["kCGWindowNumber"], one["kCGWindowBounds"]
+            if one["kCGWindowLayer"] or process in own or area["Width"] < 60 or area["Height"] < 40:
+                continue
+            title = one.get("kCGWindowName")
+            if not title and AXIsProcessTrusted():
+                # Its name is told only to who may see the screen. The program itself tells it to who may work in it.
+                if process not in titles:
+                    titles[process] = {_number(it): _text(_get(it, "AXTitle")) for it in _windows_of(process)}
+                title = titles[process].get(number)
+            if title:
+                found.append(Window(number, str(title), self._program(process)))
+        there = {window.id for window in found}
+        return found + [window for window in self._out_of_sight(own) if window.id not in there]
+
+    def _out_of_sight(self, own: set[int]) -> list[Window]:
+        """The windows that lie in the Dock. They are looked for once in a second at most."""
+        at, found = self._minimised
+        if time.monotonic() - at < 1.0 or not AXIsProcessTrusted():
+            return found
+        hidden = Quartz.CGWindowListCopyWindowInfo(_ALL, Quartz.kCGNullWindowID) or ()
+        processes = {
+            one["kCGWindowOwnerPID"]
+            for one in hidden
+            if not one["kCGWindowLayer"]
+            and not one.get("kCGWindowIsOnscreen")
+            and one["kCGWindowBounds"]["Height"] > 99
+        }
+        found = [
+            Window(_number(one), title, self._program(process))
+            for process in processes - own
+            for one in _windows_of(process)
+            if _get(one, "AXMinimized") and (title := _text(_get(one, "AXTitle")))
+        ]
+        self._minimised = time.monotonic(), found
+        return found
+
+    def active(self, window: int, others: Collection[int] = ()) -> Window:
+        process = _process(window)
+        front = _get(AXUIElementCreateApplication(process), "AXFocusedWindow")
+        if front is not None and _get(front, "AXRole") == "AXSheet":
+            front = _get(front, "AXParent")  # it hangs in the window that it belongs to, and is read with it
+        number = _number(front) if front is not None else 0
+        if number and number != window and number not in others:
+            return Window(number, _text(_get(front, "AXTitle")) or self._program(process), self._program(process))
+        title = _text(_get(self._element(window), "AXTitle"))
+        return Window(window, title or self._program(process), self._program(process))
+
+    def _element(self, window: int) -> Any:
+        """This window as the accessibility layer has it."""
+        _allowed()
+        process = _process(window)
+        self._wake(process)
+        found = next((one for one in _windows_of(process) if _number(one) == window), None)
+        if found is None:
+            raise HandsError("This window was closed.")
+        return found
+
+    def _wake(self, process: int) -> None:
+        """Browsers, and programs that are made like one, describe their pages only to who says that it needs them."""
+        if process in self._woken:
+            return
+        self._woken.add(process)
+        program = AXUIElementCreateApplication(process)
+        asked = [
+            AXUIElementSetAttributeValue(program, name, True)
+            for name in ("AXManualAccessibility", "AXEnhancedUserInterface")
+        ]
+        if not all(asked):
+            time.sleep(0.5)
+
+    def _program(self, process: int) -> str:
+        """The name of its file, as in the list of processes: `Google Chrome`."""
+        if process not in self._names:
+            self._names[process] = ""
+            with contextlib.suppress(psutil.Error):
+                self._names[process] = str(psutil.Process(process).name())
+        return self._names[process]
+
+    def show(self, window: int, state: str) -> None:
+        element = self._element(window)
+        if state == "minimise":
+            _set(element, "AXMinimized", True)
+            self._minimised = float("-inf"), []
+            return
+        self._front(window)
+        if state == "maximise":
+            screen = AppKit.NSScreen.mainScreen()
+            shown, whole = screen.visibleFrame(), AppKit.NSScreen.screens()[0].frame()
+            # AppKit counts from the lower left corner, and everybody else from the upper one.
+            place = Quartz.CGPointMake(shown.origin.x, whole.size.height - shown.origin.y - shown.size.height)
+            from ApplicationServices import AXValueCreate
+
+            _set(element, "AXPosition", AXValueCreate(_A_POINT, place))
+            _set(element, "AXSize", AXValueCreate(_A_SIZE, shown.size))
+
+    def _front(self, window: int) -> None:
+        element, process = self._element(window), _process(window)
+        program = AXUIElementCreateApplication(process)
+        if _get(element, "AXMinimized"):
+            _set(element, "AXMinimized", False)
+            self._minimised = float("-inf"), []
+        for _ in range(4):
+            if _in_front() == window and _get(program, "AXFrontmost"):
+                return
+            _set(program, "AXFrontmost", True)
+            AXUIElementPerformAction(element, "AXRaise")
+            _set(element, "AXMain", True)
+            for _ in range(10):
+                if _in_front() == window and _get(program, "AXFrontmost"):
+                    return
+                time.sleep(0.05)
+        # A sheet, or a list that is open, lies in front of the window it belongs to.
+        if _get(program, "AXFrontmost") and _process(_in_front()) == process:
+            return
+        raise HandsError("macOS kept this application in the background.")
+
+    def close(self, window: int) -> None:
+        """Its red button. A program goes on without a window on a Mac, so with the last one it is told to quit, as its
+        menu does: it may still ask to save. Only the Finder is always there."""
+        element, process = self._element(window), _process(window)
+        if len(_windows_of(process)) == 1 and self._program(process) != "Finder":
+            running = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(process)
+            if running is not None and running.terminate():
+                return
+        button = _get(element, "AXCloseButton")
+        if button is None or AXUIElementPerformAction(button, "AXPress"):
+            self.keys(window, "ctrl+w")
+
+    # -- controls -----------------------------------------------------------------------------
+
+    def controls(self, window: int) -> list[Control]:
+        return self._read(window)
+
+    def look(self, window: int) -> list[Control]:
+        element = self._element(window)
+        if _get(element, "AXMinimized"):
+            self._front(window)
+        return self._read(window)
+
+    def _read(self, window: int) -> list[Control]:
+        """The tree of the window, read from top to bottom, and the menus of its program behind it."""
+        element = self._element(window)
+        # A sheet has to be answered before anything else in the window can be used.
+        sheet = next((one for one in _get(element, "AXChildren") or () if _get(one, "AXRole") == "AXSheet"), None)
+        self._elements = {}
+        found: list[Control] = []
+        everywhere = _Area(float("-inf"), float("-inf"), float("inf"), float("inf"))
+        waiting: list[tuple[Any, _Area]] = [(sheet or element, everywhere)]
+        until = time.monotonic() + _PATIENCE
+        while waiting and len(self._elements) < _MOST and time.monotonic() < until:
+            one, seen_through = waiting.pop()
+            told = _tell(one)
+            role, kind = str(told.get("AXRole") or ""), str(told.get("AXSubrole") or "")
+            if role in _FRAME or kind in _OF_THE_WINDOW or not role:
+                continue
+            area = _area(told)
+            if role in {"AXScrollArea", "AXWebArea"} and area:
+                seen_through = seen_through.within(area)
+            if role not in _CLOSED:
+                below = told.get("AXVisibleRows") or told.get("AXChildren") or ()
+                waiting += ((child, seen_through) for child in reversed(below))
+            self._add(found, one, told, area, seen_through)
+        self._menus(found, _process(window))
+        return found
+
+    def _add(self, found: list[Control], element: Any, told: dict[str, Any], area: _Area | None, seen: _Area) -> None:
+        control = _described(len(self._elements), element, told, area)
+        if control is None or area is None or control.width < 1 or control.height < 1:
+            return
+        if not seen.holds(*control.center):
+            if control.role == "text":
+                return
+            control = _with(control, beyond=True)
+        self._elements[control.id] = element
+        found.append(control)
+
+    def _menus(self, found: list[Control], process: int) -> None:
+        """The bar at the top of the screen belongs to the program in front. Of a menu that is open, its entries too."""
+        bar = _get(AXUIElementCreateApplication(process), "AXMenuBar")
+        for index, item in enumerate(_get(bar, "AXChildren") or () if bar is not None else ()):
+            told = _tell(item)
+            control = _described(len(self._elements), item, told, _area(told))
+            if not index or control is None or not control.name:
+                continue  # the first one is the apple, which has nothing to do with this program
+            is_open = bool(told.get("AXSelected"))
+            self._elements[control.id] = item
+            found.append(_with(control, state="open" if is_open else "closed"))
+            for menu in (told.get("AXChildren") or ()) if is_open else ():
+                for entry in _get(menu, "AXChildren") or ():
+                    about = _tell(entry)
+                    one = _described(len(self._elements), entry, about, _area(about))
+                    if one is not None and one.name:
+                        self._elements[one.id] = entry
+                        found.append(_with(one, state="on" if _get(entry, "AXMenuItemMarkChar") else ""))
+
+    def press(self, window: int, control: Control) -> None:
+        with contextlib.suppress(HandsError):
+            self._front(window)
+        element = self._elements.get(control.id)
+        if element is not None and self._activate(element, control):
+            return
+        # Some controls only react to a real click.
+        if control.beyond:
+            raise HandsError("That is out of sight, and cannot be pressed there.")
+        self._front(window)
+        self._click(control.center)
+
+    @staticmethod
+    def _activate(element: Any, control: Control) -> bool:
+        """Press through the accessibility layer, which works even when something covers the control."""
+        if control.beyond:
+            AXUIElementPerformAction(element, "AXScrollToVisible")
+            time.sleep(0.2)
+        failed, actions = AXUIElementCopyActionNames(element, None)
+        known = set(actions or ()) if not failed else set()
+        if control.role in {"listitem", "treeitem"} and "AXPress" not in known:
+            return not AXUIElementSetAttributeValue(element, "AXSelected", True)
+        opens = control.role in {"combobox", "menuitem"} or control.state in {"closed", "open"}
+        for action in ("AXPress", "AXPick", "AXConfirm"):
+            if action in known:
+                if opens:
+                    AXUIElementSetMessagingTimeout(element, 0.7)
+                done = AXUIElementPerformAction(element, action)
+                return done == 0 or (opens and done == _BUSY)
+        return control.role in {"edit", "document"} and not AXUIElementSetAttributeValue(element, "AXFocused", True)
+
+    def write(self, window: int, text: str, control: Control | None) -> None:
+        self._front(window)
+        if control is not None:
+            self._enter(control)
+        self._type(text)
+
+    def fill(self, window: int, text: str, control: Control, after: bool = False) -> None:
+        self._front(window)
+        element = self._elements.get(control.id)
+        if control.role == "combobox" and element is not None and _get(element, "AXRole") == "AXPopUpButton":
+            self._choose(element, text)
+            return
+        self._enter(control)
+        self._tap(125 if after else _place_of("a"), Quartz.kCGEventFlagMaskCommand)
+        time.sleep(0.05)
+        self._type(text)
+
+    def _choose(self, element: Any, text: str) -> None:
+        """Put a list to this entry: it is opened, and the entry pressed."""
+        AXUIElementSetMessagingTimeout(element, 0.7)
+        AXUIElementPerformAction(element, "AXPress")
+        until = time.monotonic() + 2
+        while time.monotonic() < until:
+            for menu in _get(element, "AXChildren") or ():
+                for entry in _get(menu, "AXChildren") or ():
+                    if _text(_get(entry, "AXTitle")).strip().casefold() == text.strip().casefold():
+                        AXUIElementPerformAction(entry, "AXPress")
+                        return
+            time.sleep(0.1)
+        self._tap(_KEYS["esc"])
+        raise HandsError(f"This list has no “{text}”.")
+
+    def _enter(self, control: Control) -> None:
+        """Put the cursor into this field."""
+        element = self._elements.get(control.id)
+        if element is None:
+            return
+        if control.beyond:
+            AXUIElementPerformAction(element, "AXScrollToVisible")
+            time.sleep(0.2)
+        _set(element, "AXFocused", True)
+        time.sleep(0.05)
+        if not _get(element, "AXFocused"):
+            told = _tell(element)
+            if area := _area(told):
+                self._click((int(area.left + area.right) // 2, int(area.top + area.bottom) // 2))
+                time.sleep(0.05)
+
+    def _type(self, text: str) -> None:
+        """Twenty letters at a time, as one stroke of a key that means them. A new line is the key for it."""
+        for number, line in enumerate(text.split("\n")):
+            if number:
+                self._tap(_KEYS["enter"])
+            for start in range(0, len(line), 20):
+                if self.interrupted():
+                    raise HandsError("You pressed Escape, so NEXUS stopped typing.")
+                part = line[start : start + 20]
+                for down in (True, False):
+                    event = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
+                    Quartz.CGEventSetFlags(event, 0)
+                    Quartz.CGEventKeyboardSetUnicodeString(event, len(part.encode("utf-16-le")) // 2, part)
+                    Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+                time.sleep(0.012)
+
+    @staticmethod
+    def _tap(place: int, held: int = 0) -> None:
+        for down in (True, False):
+            event = Quartz.CGEventCreateKeyboardEvent(None, place, down)
+            Quartz.CGEventSetFlags(event, held)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+            time.sleep(0.01)
+
+    def keys(self, window: int, combination: str) -> None:
+        """`ctrl+s` is Command and S here. Only the way from one tab to the next is Control on a Mac, too."""
+        self._front(window)
+        parts = combination.casefold().split("+")
+        held = 0
+        for part in parts[:-1]:
+            control = part == "ctrl" and parts[-1] == "tab"
+            held |= Quartz.kCGEventFlagMaskControl if control else _HELD.get(part, 0)
+        self._tap(_place_of(parts[-1]), held)
+        time.sleep(0.05)
+
+    def scroll(self, window: int, amount: int) -> None:
+        self._front(window)
+        area = _frame(window)
+        self._move((int(area.left + area.right) // 2, int(area.top + area.bottom) // 2))
+        self._turn(-1 if amount > 0 else 1, abs(amount) * 5)
+
+    @staticmethod
+    def _turn(way: int, times: int) -> None:
+        for _ in range(times):
+            event = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitLine, 1, 3 * way)
+            Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+            time.sleep(0.015)
+
+    # -- the mouse ----------------------------------------------------------------------------
+
+    @staticmethod
+    def _mouse(kind: int, at: tuple[int, int], button: int = Quartz.kCGMouseButtonLeft, count: int = 1) -> None:
+        event = Quartz.CGEventCreateMouseEvent(None, kind, at, button)
+        Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, count)
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+    def _move(self, at: tuple[int, int]) -> None:
+        self._mouse(Quartz.kCGEventMouseMoved, at)
+        time.sleep(0.06)  # a page lights up what the pointer is on before it takes a press
+
+    def _click(self, at: tuple[int, int], way: Way = "click") -> None:
+        self._move(at)
+        other = way == "right"
+        button = Quartz.kCGMouseButtonRight if other else Quartz.kCGMouseButtonLeft
+        down = Quartz.kCGEventRightMouseDown if other else Quartz.kCGEventLeftMouseDown
+        up = Quartz.kCGEventRightMouseUp if other else Quartz.kCGEventLeftMouseUp
+        for count in (1, 2) if way == "double" else (1,):
+            self._mouse(down, at, button, count)
+            time.sleep(0.02)
+            self._mouse(up, at, button, count)
+
+    def point(self, window: int, way: Way, at: tuple[int, int], to: tuple[int, int] | None = None) -> None:
+        self._front(window)
+        for place in filter(None, (at, to)):
+            _is_there(window, place)
+        if way in {"up", "down"}:
+            self._move(at)
+            self._turn(1 if way == "up" else -1, 5)
+        elif way == "drag" and to:
+            self._pull(at, to)
+        else:
+            self._click(at, way)
+        time.sleep(0.08)
+
+    def _pull(self, at: tuple[int, int], to: tuple[int, int]) -> None:
+        self._move(at)
+        self._mouse(Quartz.kCGEventLeftMouseDown, at)
+        now = at
+        try:
+            for step in range(1, 21):
+                if self.interrupted():
+                    raise HandsError("You pressed Escape, so NEXUS let go.")
+                now = at[0] + (to[0] - at[0]) * step // 20, at[1] + (to[1] - at[1]) * step // 20
+                self._mouse(Quartz.kCGEventLeftMouseDragged, now)
+                time.sleep(0.02)
+        finally:
+            self._mouse(Quartz.kCGEventLeftMouseUp, now)
+
+    def pointer(self) -> tuple[int, int]:
+        place = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
+        return int(place.x), int(place.y)
+
+    # -- by sight -----------------------------------------------------------------------------
+
+    def beneath(self, window: int, at: tuple[int, int]) -> list[Control]:
+        _allowed()
+        self._front(window)
+        program = AXUIElementCreateApplication(_process(window))
+        failed, element = AXUIElementCopyElementAtPosition(program, float(at[0]), float(at[1]), None)
+        found: list[Control] = []
+        while not failed and element is not None and len(found) < 5:
+            told = _tell(element)
+            around = told.get("AXRole") in _AROUND
+            if found and around:
+                break
+            one = _described(0, element, told, _area(told), whatever=True)
+            if one is not None:
+                found.append(_with(one, role="window") if around else one)
+            if around:
+                break
+            element = _get(element, "AXParent")
+        return found
+
+    def in_hand(self, window: int) -> Control | None:
+        self._front(window)
+        element = _get(AXUIElementCreateApplication(_process(window)), "AXFocusedUIElement")
+        if element is None:
+            return None
+        told = _tell(element)
+        return _described(0, element, told, _area(told), whatever=True)
+
+    def picture(self, window: int) -> Drawn | None:
+        """macOS draws one window by itself, without what lies over it. A menu that is open is a window of its own, and
+        goes into the picture where it stands."""
+        import numpy as np
+
+        if not Quartz.CGPreflightScreenCaptureAccess():
+            Quartz.CGRequestScreenCaptureAccess()
+            raise HandsError(
+                "macOS does not let NEXUS see windows yet. Allow it in System Settings, Privacy & Security, "
+                "Screen Recording, and start NEXUS again."
+            )
+        frame = _frame(window)
+        if min(frame.right - frame.left, frame.bottom - frame.top) < 50:
+            return None
+        parts = [
+            (area, drawn)
+            for number in (window, *_menus_over(_process(window)))
+            if (area := _frame(number)) and (drawn := _painted(number, area)) is not None
+        ]
+        if not parts or parts[0][0] != frame:
+            return None
+        left, top = int(min(area.left for area, _ in parts)), int(min(area.top for area, _ in parts))
+        right, bottom = max(int(a.left) - left + d.shape[1] for a, d in parts), 0
+        bottom = max(int(a.top) - top + d.shape[0] for a, d in parts)
+        whole = np.zeros((bottom, right, 3), dtype=np.uint8)
+        for area, drawn in parts:
+            y, x = int(area.top) - top, int(area.left) - left
+            whole[y : y + drawn.shape[0], x : x + drawn.shape[1]] = drawn
+        return Drawn(whole, left, top, (int(frame.left), int(frame.top), int(frame.right), int(frame.bottom)))
+
+    def animates(self) -> bool:
+        return not AppKit.NSWorkspace.sharedWorkspace().accessibilityDisplayShouldReduceMotion()
+
+    def interrupted(self) -> bool:
+        pressed = Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateHIDSystemState, _KEYS["esc"])
+        return super().interrupted() or bool(pressed)
+
+
+def _allowed() -> None:
+    if AXIsProcessTrusted():
+        return
+    # macOS shows its own window with the way to the switch, once.
+    AXIsProcessTrustedWithOptions({"AXTrustedCheckOptionPrompt": True})
+    raise HandsError(
+        "macOS does not let NEXUS work in other programs yet. Allow it in System Settings, Privacy & Security, "
+        "Accessibility."
+    )
+
+
+# -- the accessibility layer ------------------------------------------------------------------
+
+
+def _get(element: Any, name: str) -> Any:
+    failed, value = AXUIElementCopyAttributeValue(element, name, None)
+    return None if failed else value
+
+
+def _set(element: Any, name: str, value: Any) -> bool:
+    return not AXUIElementSetAttributeValue(element, name, value)
+
+
+def _tell(element: Any) -> dict[str, Any]:
+    """Everything that is asked of a control, in one request. What it does not have is left out."""
+    failed, values = AXUIElementCopyMultipleAttributeValues(element, _ASKED, 0, None)
+    if failed or not values:
+        return {}
+    return {
+        name: value
+        for name, value in zip(_ASKED, values, strict=False)
+        if value is not None and not (isinstance(value, AXValueRef) and AXValueGetType(value) == _AN_ERROR)
+    }
+
+
+def _area(told: dict[str, Any]) -> _Area | None:
+    place, size = told.get("AXPosition"), told.get("AXSize")
+    if not isinstance(place, AXValueRef) or not isinstance(size, AXValueRef):
+        return None
+    (one, at), (other, large) = AXValueGetValue(place, _A_POINT, None), AXValueGetValue(size, _A_SIZE, None)
+    return _Area(at.x, at.y, at.x + large.width, at.y + large.height) if one and other else None
+
+
+def _text(value: Any) -> str:
+    return str(value) if isinstance(value, str) else ""
+
+
+def _named(element: Any, told: dict[str, Any], role: str) -> str:
+    """What a control is called: by itself, by the words beside it, or by what stands in it."""
+    if role == "text":
+        return _text(told.get("AXValue")) or _text(told.get("AXTitle")) or _text(told.get("AXDescription"))
+    for name in ("AXTitle", "AXDescription"):
+        if said := _text(told.get(name)).strip():
+            return said
+    if (beside := told.get("AXTitleUIElement")) is not None:
+        said = _text(_get(beside, "AXValue")) or _text(_get(beside, "AXTitle"))
+        if said.strip():
+            return said.strip()
+    if role in {"link", "listitem", "treeitem", "button", "tab", "menuitem"} and (inside := _written_in(element)):
+        return inside
+    return _text(told.get("AXPlaceholderValue")) or _text(told.get("AXHelp"))
+
+
+def _written_in(element: Any) -> str:
+    """The words inside of a row, a link or a button, as far as they are few."""
+    found, waiting, looked = list[str](), [element], 0
+    while waiting and looked < 24 and len(found) < 6:
+        told, looked = _tell(waiting.pop(0)), looked + 1
+        words = told.get("AXRole") in {"AXStaticText", "AXTextField"}
+        said = _text(told.get("AXValue" if words else "AXDescription")).strip()
+        if said and (words or looked > 1):
+            found.append(said)
+        else:
+            waiting += told.get("AXChildren") or ()
+    return " ".join(found)
+
+
+def _described(
+    number: int, element: Any, told: dict[str, Any], area: _Area | None, whatever: bool = False
+) -> Control | None:
+    """What the program says of a control. `whatever` it is, also where it has no part in a form."""
+    kind = _text(told.get("AXSubrole"))
+    role = _BY_KIND.get(kind) or _ROLES.get(_text(told.get("AXRole")), "")
+    if (not role and not whatever) or area is None:
+        return None
+    password, value = kind == "AXSecureTextField", told.get("AXValue")
+    lists = role == "combobox"
+    held = _text(value)[:_LETTERS] if role in {"edit", "combobox"} and not password else ""
+    return Control(
+        number,
+        _named(element, told, role),
+        role,
+        enabled=bool(told.get("AXEnabled", True)),
+        password=password,
+        left=int(area.left),
+        top=int(area.top),
+        width=int(area.right - area.left),
+        height=int(area.bottom - area.top),
+        value=held,
+        state=_stands(role, _text(told.get("AXRole")), told),
+        long=told.get("AXRole") == "AXTextArea",
+        key=_text(told.get("AXIdentifier")) or _text(told.get("AXDOMIdentifier")),
+        choices=_choices(told) if lists else (),
+    )
+
+
+def _stands(role: str, own: str, told: dict[str, Any]) -> str:
+    """How a box, one of several, or something that opens stands at this moment."""
+    value = told.get("AXValue")
+    if role == "checkbox":
+        return {0: "off", 1: "on"}.get(int(value), "mixed") if isinstance(value, int | float) else ""
+    if role in {"radio", "tab"}:
+        return "chosen" if value or told.get("AXSelected") else ""
+    if role in {"listitem", "treeitem"}:
+        return "chosen" if told.get("AXSelected") else ""
+    if own == "AXDisclosureTriangle":
+        return "open" if value else "closed"
+    if own in {"AXPopUpButton", "AXMenuButton"}:
+        return "closed"
+    return ("open" if told["AXExpanded"] else "closed") if role == "button" and "AXExpanded" in told else ""
+
+
+def _choices(told: dict[str, Any]) -> tuple[str, ...]:
+    """The entries of a list, where it tells them without being opened."""
+    entries = [entry for menu in (told.get("AXChildren") or ())[:1] for entry in (_get(menu, "AXChildren") or ())[:24]]
+    return tuple(filter(None, (_text(_get(entry, "AXTitle")) for entry in entries)))
+
+
+def _with(control: Control, **changes: Any) -> Control:
+    from dataclasses import replace
+
+    return replace(control, **changes)
+
+
+def _windows_of(process: int) -> list[Any]:
+    return list(_get(AXUIElementCreateApplication(process), "AXWindows") or ())
+
+
+def _numbered() -> Callable[[Any], int]:
+    """How to learn the number that Quartz has for a window of the accessibility layer. macOS has a call for it, and says
+    nothing of it. Every program that arranges windows uses it."""
+    known: dict[str, Any] = {}
+    with contextlib.suppress(Exception):
+        library = NSBundle.bundleWithIdentifier_("com.apple.HIServices")
+        objc.loadBundleFunctions(library, known, [("_AXUIElementGetWindow", b"i^{__AXUIElement=}o^I")])
+    ask = known.get("_AXUIElementGetWindow")
+
+    def number(element: Any) -> int:
+        if ask is not None:
+            failed, found = ask(element, None)
+            return 0 if failed else int(found)
+        return _by_its_place(element)
+
+    return number
+
+
+def _by_its_place(element: Any) -> int:
+    """The same by where the window is, for a macOS that has no such call any more."""
+    told, wanted = _tell(element), 0
+    area = _area(told)
+    for one in Quartz.CGWindowListCopyWindowInfo(_ALL, Quartz.kCGNullWindowID) or ():
+        place = one["kCGWindowBounds"]
+        if area and (place["X"], place["Y"], place["Width"], place["Height"]) == (
+            *(area.left, area.top),
+            *(area.right - area.left, area.bottom - area.top),
+        ):
+            wanted = wanted or int(one["kCGWindowNumber"])
+    return wanted
+
+
+_number = _numbered()
+
+
+# -- what Quartz knows of a window ------------------------------------------------------------
+
+
+def _about(window: int) -> Any:
+    found = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionIncludingWindow, window) if window else ()
+    if not found:
+        raise HandsError("This window was closed.")
+    return found[0]
+
+
+def _process(window: int) -> int:
+    return int(_about(window)["kCGWindowOwnerPID"])
+
+
+def _frame(window: int) -> _Area:
+    place = _about(window)["kCGWindowBounds"]
+    return _Area(place["X"], place["Y"], place["X"] + place["Width"], place["Y"] + place["Height"])
+
+
+def _shown() -> Iterator[Any]:
+    """Everything that is on the screen, from front to back."""
+    yield from Quartz.CGWindowListCopyWindowInfo(_ON_SCREEN, Quartz.kCGNullWindowID) or ()
+
+
+def _in_front() -> int:
+    return next((int(one["kCGWindowNumber"]) for one in _shown() if not one["kCGWindowLayer"]), 0)
+
+
+def _menus_over(process: int) -> list[int]:
+    """The menus and lists that a program has open, the lowest first."""
+    found = [
+        int(one["kCGWindowNumber"])
+        for one in _shown()
+        if one["kCGWindowOwnerPID"] == process and one["kCGWindowLayer"] >= _A_MENU
+    ]
+    return found[::-1]
+
+
+def _is_there(window: int, at: tuple[int, int]) -> None:
+    """Whether a press at this place reaches this program. The windows of NEXUS let the mouse through while it works."""
+    own, process = _own_processes(), _process(window)
+    for one in _shown():
+        place = one["kCGWindowBounds"]
+        inside = _Area(place["X"], place["Y"], place["X"] + place["Width"], place["Y"] + place["Height"]).holds(*at)
+        if not inside or one["kCGWindowOwnerPID"] in own or not one.get("kCGWindowAlpha", 1):
+            continue
+        if one["kCGWindowOwnerPID"] == process:
+            return
+        # The bar at the top, the Dock and notices are drawn over everything, and mostly through.
+        if one["kCGWindowLayer"] <= 0:
+            break
+    raise HandsError("Something else lies over that place of the window, so nothing was done there.")
+
+
+def _painted(window: int, area: _Area) -> Any:
+    """The window as macOS draws it for whoever asks, with one point of the picture for each point of the screen."""
+    import numpy as np
+    from PIL import Image
+
+    size = max(1, round(area.right - area.left)), max(1, round(area.bottom - area.top))
+    with tempfile.TemporaryDirectory(prefix="nexus-look-") as folder:
+        file = Path(folder) / "window.png"
+        done = subprocess.run(
+            ["/usr/sbin/screencapture", "-x", "-o", f"-l{window}", str(file)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        if done.returncode or not file.is_file():
+            return None
+        with Image.open(file) as picture:
+            drawn = picture.convert("RGB")
+            points = np.asarray(drawn if drawn.size == size else drawn.resize(size, Image.Resampling.LANCZOS))
+    return points[:, :, ::-1].copy()
+
+
+def _place_of(key: str) -> int:
+    """Where a key lies on this keyboard."""
+    if len(key) == 1:
+        CFPreferencesAppSynchronize("com.apple.HIToolbox")
+        layout = str(CFPreferencesCopyAppValue("AppleCurrentKeyboardLayoutInputSourceID", "com.apple.HIToolbox") or "")
+        other = _IN_FRENCH if any(name in layout for name in ("French", "AZERTY", "Belgian")) else {}
+        other = _IN_GERMAN if any(name in layout for name in ("German", "QWERTZ", "Austrian", "Swiss")) else other
+        if key in other:
+            return other[key]
+    if key not in _KEYS:
+        raise HandsError(f"There is no key “{key}”.")
+    return _KEYS[key]
+
+
+def _own_processes() -> set[int]:
+    """This service, and the window that started it."""
+    own = {os.getpid()}
+    with contextlib.suppress(psutil.Error):
+        parent = psutil.Process().parent()
+        if parent and parent.name().casefold().startswith("nexus"):
+            own.add(parent.pid)
+    return own

@@ -42,7 +42,7 @@ export function lookAgain(): void {
 
 /** Who draws the core here, in words for the user. The names of drivers come wrapped in the layer that calls them. */
 export function drawnBy({ name, processor, works }: Renderer = renderer(), each = Cost.last): string {
-  if (processor) return 'The processor draws this window, because Windows has no driver here that works with the graphics card. The core is drawn flat to spare it.'
+  if (processor) return 'The processor draws this window, because there is no driver here that works with the graphics card. The core is drawn flat to spare it.'
   if (!works) return 'The core is drawn flat, because this window has no 3D.'
   const pace = each === null ? '' : `, in ${each.toFixed(1)} ms a picture`
   return `The core is drawn by ${/^ANGLE \([^,]+, (.+?)(?: \(0x[\da-f]+\))? (?:Direct3D|OpenGL|Vulkan|Metal)/i.exec(name)?.[1] ?? name}${pace}.`

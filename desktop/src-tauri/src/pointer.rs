@@ -18,6 +18,7 @@ use tauri::{
 };
 
 use crate::{
+    beside,
     service::Place,
     surfaces::{appear, floating, vanish},
 };
@@ -76,7 +77,31 @@ pub fn prepare(app: &AppHandle) {
 /// Shows what NEXUS is about to use. It works on a thread of its own, like everything that makes a window.
 pub fn point(app: &AppHandle, place: Place) {
     let app = app.clone();
-    thread::spawn(move || told(show(&app, place)));
+    thread::spawn(move || {
+        #[cfg(target_os = "macos")]
+        let place = as_drawn(&app, place);
+        beside::let_through(&app, true);
+        told(show(&app, place));
+    });
+}
+
+/// A Mac counts the places of the screen in points, whatever they are drawn with. Windows are placed by what is drawn.
+#[cfg(target_os = "macos")]
+fn as_drawn(app: &AppHandle, place: Place) -> Place {
+    let screen = app.primary_monitor().ok().flatten();
+    let scale = screen.map_or(1.0, |screen| screen.scale_factor());
+    let drawn = |length: i32| {
+        PhysicalSize::new(f64::from(length) * scale, 0.0)
+            .cast::<i32>()
+            .width
+    };
+    Place {
+        left: drawn(place.left),
+        top: drawn(place.top),
+        width: drawn(place.width),
+        height: drawn(place.height),
+        glides: place.glides,
+    }
 }
 
 fn told(end: tauri::Result<()>) {
@@ -146,6 +171,7 @@ fn show(app: &AppHandle, place: Place) -> tauri::Result<()> {
     thread::sleep(STAYS);
     // A newer one keeps the window for itself.
     if NUMBERS.load(Ordering::Relaxed) == mine {
+        beside::let_through(app, false);
         vanish(&window)?;
         rest(&window, mine);
     }
