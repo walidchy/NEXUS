@@ -274,6 +274,18 @@ def test_a_microphone_is_looked_for_with_no_line_open(library: Library) -> None:
     assert not library.lines[0].active
 
 
+@pytest.mark.parametrize("rate", [24_000, 44_100])
+def test_on_a_mac_both_lines_ask_for_pieces_of_one_size(
+    library: Library, monkeypatch: pytest.MonkeyPatch, rate: int
+) -> None:
+    """Measured on a Mac with one device for both: with any other size, the first sound ended the microphone."""
+    monkeypatch.setattr(sound.sys, "platform", "darwin")
+    opened(library, "")
+    SystemLoudspeaker().play(np.zeros(rate, np.float32), rate, 1, lambda: None)
+    asked = [(line.wanted["blocksize"], line.wanted["latency"]) for line in (library.streams[-1], library.lines[-1])]
+    assert asked[0] == asked[1]
+
+
 def test_a_sound_at_another_rate_is_neither_early_nor_late() -> None:
     slower = at_16k(tone(0.5, CD, 1000.0), CD)
     wanted = tone(0.5, RATE, 1000.0)

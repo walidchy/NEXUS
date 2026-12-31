@@ -1,33 +1,29 @@
-"""How long each look at a page of a browser takes on a Mac, and what is seen."""
-import cProfile, io, pstats, sys, time
+"""When a browser of a Mac begins to describe its page, and whether it goes on."""
+import sys, time, tempfile, os
 from pathlib import Path
-sys.path.insert(0, "backend"); import os; os.chdir("backend"); os.environ["NEXUS_DESKTOP_TESTS"] = "1"
-import tempfile, asyncio
+sys.path.insert(0, "backend"); os.chdir("backend"); os.environ["NEXUS_DESKTOP_TESTS"] = "1"
 from ApplicationServices import AXUIElementCreateApplication, AXUIElementSetAttributeValue
 from nexus.infrastructure.hands import macos
 from tests.desktop import help as H
 from tests.desktop.test_programs import CHAT
+FIREFOX = Path("/Applications/Firefox.app/Contents/MacOS/firefox")
 def took(name, work):
     began = time.perf_counter(); value = work(); print(f"{time.perf_counter() - began:7.3f} s  {name}", flush=True); return value
+def described(hands, window): return [(c.role, c.name[:40]) for c in hands.look(window.id) if c.name in {"Search", "Sara Alami", "Message", "Send"}]
 for browser in (H.EDGE, H.CHROME):
     print("=====", browser.name)
-    folder = Path(tempfile.mkdtemp())
-    with H.page_of(browser, folder, CHAT, "Messages"):
-        hands = macos.MacHands()
-        windows = took("windows", hands.windows); print(windows)
-        window = next(w for w in windows if w.title.startswith("Messages")); process = macos._process(window.id)
-        program = AXUIElementCreateApplication(process)
-        for name in ("AXManualAccessibility", "AXEnhancedUserInterface"): print(name, took(name, lambda: AXUIElementSetAttributeValue(program, name, True)))
-        took("wake", lambda: hands._wake(process)); print("woken:", hands._woken)
-        for n in range(4):
-            seen = took("look", lambda: hands.look(window.id)); print("   ", len(seen), "controls,", len(hands._elements), "elements", flush=True)
-        for c in seen: print("     ", c.id, c.role, repr(c.name[:70]), repr(c.value[:30]), c.state, "beyond" if c.beyond else "", c.key[:20])
-        took("front", lambda: hands._front(window.id)); took("active", lambda: hands.active(window.id))
-        field = next((c for c in seen if c.name == "Search" and c.role == "edit"), None)
-        if field: took("fill", lambda: hands.fill(window.id, "salil", field))
-        after = took("look", lambda: hands.look(window.id)); print([c.name for c in after if c.role == "button"][-8:])
-        one = next((c for c in after if c.name == "Salil Al Majd" and c.role == "button"), None)
-        if one: took("press", lambda: hands.press(window.id, one))
-        print([w.title for w in hands.windows()], [c.name for c in hands.look(window.id) if c.role == "text"][-6:])
-        prof = cProfile.Profile(); prof.enable(); hands.look(window.id); hands.active(window.id); prof.disable()
-        out = io.StringIO(); pstats.Stats(prof, stream=out).sort_stats("tottime").print_stats(14); print(out.getvalue()[:3500])
+    with H.page_of(browser, Path(tempfile.mkdtemp()), CHAT, "Messages"):
+        hands = macos.MacHands(); window = next(w for w in hands.windows() if w.title.startswith("Messages")); process = macos._process(window.id)
+        print("made of pages:", took("made of pages", lambda: macos._is_made_of_pages(process)))
+        began = time.monotonic(); by_itself = None
+        while time.monotonic() < began + 4 and by_itself is None:
+            if macos._describes_its_page(process): by_itself = time.monotonic() - began
+            time.sleep(0.05)
+        print("by itself after", by_itself)
+        took("one question", lambda: macos._describes_its_page(process))
+        print(took("first look", lambda: described(hands, window))); print(took("second look", lambda: described(hands, window)))
+        # Somebody uses it for a while, and nobody asks what it says.
+        area = macos._frame(window.id); place = int(area.left + area.right) // 2, int(area.bottom) - 60
+        for n in range(8): hands._click(place); hands._turn(-1, 1); time.sleep(5)
+        print("40 s later, used by somebody:", took("one question", lambda: macos._describes_its_page(process)))
+        print(took("look", lambda: described(hands, window))); print(took("look", lambda: described(hands, window)))
