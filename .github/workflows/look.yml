@@ -53,32 +53,3 @@ jobs:
           name: talk
           path: out
           retention-days: 3
-
-  gate:
-    name: Opened for the first time after a download
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: backend/pyproject.toml
-      - run: pip install -q -e "backend[vision,documents,mac]"
-      - name: The image
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          run=$(sed -n 's/.*\[image \([0-9]*\)\].*/\1/p' <<< "$MESSAGE" | head -1)
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n image -D image
-          mkdir -p smaller && for kind in ULFO ULMO; do time hdiutil convert image/*.dmg -format $kind -o smaller/$kind.dmg -quiet; done; ls -la image smaller
-          for file in image/*.dmg smaller/*.dmg; do echo "$file"; mkdir -p mnt; hdiutil attach "$file" -nobrowse -readonly -quiet -mountpoint mnt; ( time ditto mnt/NEXUS.app copy.app ) 2>&1 | grep real; hdiutil detach mnt -quiet; rm -rf copy.app; done
-      - run: python look/gate.py image/*.dmg out 2>&1
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: gate
-          path: out
-          retention-days: 3
