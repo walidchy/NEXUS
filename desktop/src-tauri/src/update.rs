@@ -8,18 +8,24 @@ use std::{
     path::Path,
 };
 
-/// Waits until NEXUS has ended, puts the new one in its place, and starts it. The old one is kept until that is done.
+/// Waits until NEXUS has ended, puts the new one in its place, and starts it. The old one is kept until that is done. Where
+/// it may not be replaced, the old one starts again, and the image opens beside it for the user to drag it over.
+/// `scripts/macos/check_update.py` runs these very lines.
 #[cfg(target_os = "macos")]
 const REPLACE: &str = r#"
+image=$1 place=$2 inside=$(mktemp -d) replaced=
 while kill -0 "$3" 2>/dev/null; do sleep 0.2; done
-inside=$(mktemp -d)
-hdiutil attach "$1" -nobrowse -readonly -quiet -mountpoint "$inside" || { open "$2"; exit 1; }
-rm -rf "$2.new" "$2.old"
-if ditto "$inside/NEXUS.app" "$2.new" && mv "$2" "$2.old"; then
-  mv "$2.new" "$2" && rm -rf "$2.old" || mv "$2.old" "$2"
+rm -rf "$place.new" "$place.old"
+if hdiutil attach "$image" -nobrowse -readonly -quiet -mountpoint "$inside"; then
+  if ditto "$inside/NEXUS.app" "$place.new" && mv "$place" "$place.old"; then
+    if mv "$place.new" "$place"; then replaced=yes; else mv "$place.old" "$place"; fi
+  fi
+  hdiutil detach "$inside" -quiet || hdiutil detach "$inside" -force -quiet
 fi
-hdiutil detach "$inside" -quiet
-open "$2"
+rm -rf "$place.new"
+[ -e "$place" ] && rm -rf "$place.old"
+open "$place"
+[ "$replaced" ] || open "$image"
 "#;
 
 use sha2::{Digest, Sha256};

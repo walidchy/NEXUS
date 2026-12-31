@@ -6,9 +6,9 @@
 
 **Say what you want. See the plan. Allow it. It does it, then checks that it worked.**
 
-An assistant that lives on your Windows computer. It opens, starts and checks things at a word, and with a language model it carries out whole tasks by itself: files, a command line, the web. It understands English, French and Moroccan Darija, typed and spoken, and needs no account.
+An assistant that lives on your computer, a Windows PC or a Mac. It opens, starts and checks things at a word, and with a language model it carries out whole tasks by itself: files, a command line, the web. It understands English, French and Moroccan Darija, typed and spoken, and needs no account.
 
-[**Download for Windows**](https://github.com/walidchy/NEXUS/releases/latest) · [What works today](PROGRESS.md) · [How it is built](docs/ARCHITECTURE.md)
+[**Download for Windows or Mac**](https://github.com/walidchy/NEXUS/releases/latest) · [What works today](PROGRESS.md) · [How it is built](docs/ARCHITECTURE.md)
 
 [![CI](https://github.com/walidchy/NEXUS/actions/workflows/ci.yml/badge.svg)](https://github.com/walidchy/NEXUS/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/walidchy/NEXUS?color=3fe0f0&label=release)](https://github.com/walidchy/NEXUS/releases)
@@ -138,15 +138,27 @@ flowchart LR
 
 ## Install
 
+### On Windows
+
 1. Download [`NEXUS-Setup.exe`](https://github.com/walidchy/NEXUS/releases/latest) and open it.
 2. The installer is not signed yet. If Windows shows “Windows protected your PC”, choose **More info**, then **Run anyway**.
-3. Tell NEXUS your name and where your projects are.
+3. Tell NEXUS your name and how much it may do without asking.
 
-Windows 10 or newer, 64-bit. No administrator rights.
+Windows 10 or newer, 64-bit. No administrator rights. `Ctrl+Alt+Space` opens it over any application, and `Esc` twice stops everything.
 
-`Ctrl+Alt+Space` opens it over any application, and `Esc` twice stops everything.
+**To update,** open the new installer over the version you have, or press the button under **Settings, Updates**. Your settings, memory, automations and models stay.
 
-**To update,** open the new installer over the version you have. Your settings, memory, automations and models stay.
+### On a Mac
+
+1. Download [`NEXUS.dmg`](https://github.com/walidchy/NEXUS/releases/latest), open it, and drag NEXUS into **Applications**.
+2. Open it from there. It is not signed with an account at Apple, so macOS says once that it could not check it. Choose **Done**, open **System Settings, Privacy & Security**, and press **Open Anyway** beside NEXUS.
+3. Tell NEXUS your name and how much it may do without asking. Then macOS asks you, one after the other, whether it may use the microphone, work in other programs (**Accessibility**) and see a window (**Screen Recording**). Each one is for one thing, and without it NEXUS does not do that thing.
+
+macOS 14 or newer, with a chip by Apple. `Option+Shift+Space` opens it over any application, and `Esc` twice stops everything. With its window closed NEXUS goes on in the bar at the top of the screen.
+
+**To update,** press the button under **Settings, Updates**. macOS takes the new version for another program, and asks its three questions again: NEXUS shows them under **Settings, Advanced**.
+
+### Then
 
 **Who thinks** is chosen in **Settings** with one form: a model on your computer (Gemma 4, 2.6 GB, once), or Claude, OpenAI, Gemini or another service with your own key. When a service cannot answer, NEXUS says so and asks it again with your next request. The model on your computer goes on in its place only if you turn that on.
 
@@ -157,10 +169,10 @@ Windows 10 or newer, 64-bit. No administrator rights.
 - The service listens on this computer only, and refuses every request without the key of the window that started it.
 - A phone reaches a second, much smaller door, which is closed until you open it and stays closed away from your home network.
 - The microphone, the screen, automations and control of other programs are off until you turn them on.
-- Sound and screenshots are read in memory and not saved. One exception is yours to start: a trial of the voice, under Diagnostics, keeps the words NEXUS hears and three seconds of sound around every call, for one day, on this computer. Keys go to Windows Credential Manager.
+- Sound and screenshots are read in memory and not saved. One exception is yours to start: a trial of the voice, under Diagnostics, keeps the words NEXUS hears and three seconds of sound around every call, for one day, on this computer. Keys go to the Credential Manager of Windows or the keychain of a Mac.
 - There is no telemetry. NEXUS goes online only to download a model you choose, to look for a newer NEXUS when you ask, to reach an online model you set up, to search or read the web when a task asks for it, and to look into the mailbox, the calendars and the weather when you ask about them.
 - With an online model, the conversation and what a task has read go to that service, and the window says so all the time. With full access, Claude is also shown pictures of the window it works in. With the model on your computer, nothing leaves it.
-- It never reads keys or saved passwords, never writes into the folders of Windows, and never runs a command that switches off a protection of the computer, whoever asks.
+- It never reads keys or saved passwords, never writes into the folders of the system, and never runs a command that switches off a protection of the computer, whoever asks.
 
 The details, and what NEXUS does not protect against, are in [Security](docs/SECURITY.md) and the [threat model](docs/THREAT_MODEL.md).
 
@@ -184,12 +196,12 @@ $ nexus report
 | :-- | :-- |
 | Service: understands, plans, asks, acts, checks | Python, FastAPI, SQLAlchemy, SQLite |
 | Window and core | React, TypeScript, Three.js, Tailwind CSS |
-| Windows shell: tray, shortcut, installer | Tauri, Rust |
+| Shell: tray or menu bar, shortcut, installer | Tauri, Rust |
 | Hearing and speech | sherpa-onnx, Parakeet, fihrIA-ASR, Supertonic, Kokoro, Smart Turn, Silero |
 | Language model | llama.cpp with Gemma 4 on the computer, or Claude, OpenAI, Gemini, Ollama and any server in the format of OpenAI |
 | How good it is with a model | 77 tasks with a check each, in [`backend/evals`](backend/evals/README.md) |
 
-Every push runs the tests on Windows and Linux, uses the window as a person would, operates a real Windows program, then builds the installer, installs it and starts it.
+Every push runs the tests on Windows, macOS and Linux, uses the window as a person would, operates real programs of Windows and of a Mac, then builds the installer and the image, installs them and starts them.
 
 [Architecture](docs/ARCHITECTURE.md) · [Development](docs/DEVELOPMENT.md) · [Packaging](docs/PACKAGING.md) · [API](docs/API.md) · [Database](docs/DATABASE.md)
 
