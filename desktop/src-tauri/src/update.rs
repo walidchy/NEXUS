@@ -8,6 +8,20 @@ use std::{
     path::Path,
 };
 
+/// Waits until NEXUS has ended, puts the new one in its place, and starts it. The old one is kept until that is done.
+#[cfg(target_os = "macos")]
+const REPLACE: &str = r#"
+while kill -0 "$3" 2>/dev/null; do sleep 0.2; done
+inside=$(mktemp -d)
+hdiutil attach "$1" -nobrowse -readonly -quiet -mountpoint "$inside" || { open "$2"; exit 1; }
+rm -rf "$2.new" "$2.old"
+if ditto "$inside/NEXUS.app" "$2.new" && mv "$2" "$2.old"; then
+  mv "$2.new" "$2" && rm -rf "$2.old" || mv "$2.old" "$2"
+fi
+hdiutil detach "$inside" -quiet
+open "$2"
+"#;
+
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 
@@ -30,9 +44,34 @@ fn start(installer: &Path) -> Result<(), String> {
         .map_err(|error| format!("The update could not be started: {error}"))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn start(installer: &Path) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("The update could not be started: {error}");
+    let own = std::env::current_exe().map_err(failed)?;
+    // `NEXUS.app/Contents/MacOS/NEXUS`
+    let place = own
+        .ancestors()
+        .nth(3)
+        .filter(|place| place.extension().is_some_and(|end| end == "app"))
+        .ok_or("Only a NEXUS that was installed can be updated.")?;
+    if place.starts_with("/Volumes") || place.to_string_lossy().contains("/AppTranslocation/") {
+        return Err(
+            "Move NEXUS into the folder Applications first. Then it can be updated.".into(),
+        );
+    }
+    std::process::Command::new("/bin/sh")
+        .args(["-c", REPLACE, "nexus-update"])
+        .arg(installer)
+        .arg(place)
+        .arg(std::process::id().to_string())
+        .spawn()
+        .map(|_| ())
+        .map_err(failed)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn start(_: &Path) -> Result<(), String> {
-    Err("Updates are only installed on Windows.".into())
+    Err("Updates are installed on Windows and on a Mac, and not here yet.".into())
 }
 
 fn digest(file: &Path) -> Result<String, String> {

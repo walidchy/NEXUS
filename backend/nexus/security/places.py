@@ -36,6 +36,10 @@ _KEYS = frozenset({".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".pas
 _IN_FRENCH = {"bureau": "desktop", "telechargements": "downloads", "images": "pictures", "musique": "music"}
 _SYSTEM_POSIX = ("/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/proc", "/sbin", "/sys", "/usr", "/var")
 _SYSTEM_MAC = ("/System", "/Library", "/private", "/Applications")
+# What lasts for a moment lies among the folders of macOS, and belongs to the user all the same.
+_FOR_A_MOMENT = ("/private/tmp", "/private/var/folders")
+# The files of iCloud Drive lie among the data of the programs.
+_ICLOUD = ["library", "mobile documents"]
 
 
 def _system_folders() -> list[Path]:
@@ -44,6 +48,12 @@ def _system_folders() -> list[Path]:
         named = [os.environ.get(name) for name in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData")]
         return [Path(folder) for folder in named if folder]
     return [Path(folder) for folder in (*_SYSTEM_POSIX, *_SYSTEM_MAC)]
+
+
+def _of_the_system(path: Path) -> bool:
+    if any(Path(folder) in path.parents for folder in _FOR_A_MOMENT):
+        return False
+    return any(path == folder or folder in path.parents for folder in _system_folders())
 
 
 class Forbidden(Exception):
@@ -113,7 +123,7 @@ class Places:
             raise Forbidden("This name is reserved by the system.")
         real = Path(os.path.realpath(self._meant(path)))
         self.never(real)
-        if change and any(real == folder or folder in real.parents for folder in _system_folders()):
+        if change and _of_the_system(real):
             raise Forbidden("This is a folder of the system.")
         return real
 
@@ -181,9 +191,10 @@ class Places:
     def never(self, path: Path) -> None:
         """Raise for a place that no access level opens."""
         parts = [part.casefold() for part in path.parts]
-        at_home = path == self.home or self.home in path.parents
-        top = path.relative_to(self.home).parts[:1] if at_home else ()
-        if any(part in _KEYS for part in parts) or is_secret(path) or any(part.casefold() in _PRIVATE for part in top):
+        at_home = self.home in path.parents
+        inside = [part.casefold() for part in path.relative_to(self.home).parts] if at_home else [""]
+        of_programs = inside[0] in _PRIVATE and inside[:2] != _ICLOUD
+        if any(part in _KEYS for part in parts) or is_secret(path) or of_programs:
             raise Forbidden("This place can hold keys or private data.")
         if self._data and (path == self._data or self._data in path.parents):
             raise Forbidden("NEXUS does not edit its own records.")

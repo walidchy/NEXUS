@@ -56,7 +56,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(ICON)
         .tooltip("NEXUS")
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        // In the bar at the top of a Mac every sign opens its menu.
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => surfaces::show_main(app),
             "speak" => surfaces::switch_overlay(app),
@@ -77,6 +78,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 button_state: MouseButtonState::Up,
                 ..
             } = event
+                && !cfg!(target_os = "macos")
             {
                 surfaces::show_main(tray.app_handle());
             }

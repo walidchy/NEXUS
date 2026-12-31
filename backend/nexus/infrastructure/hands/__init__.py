@@ -12,4 +12,8 @@ def current_hands() -> Hands:
         from nexus.infrastructure.hands.windows import WindowsHands
 
         return WindowsHands()
+    if sys.platform == "darwin":
+        from nexus.infrastructure.hands.macos import MacHands
+
+        return MacHands()
     return NoHands()

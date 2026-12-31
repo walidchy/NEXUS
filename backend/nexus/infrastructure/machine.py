@@ -13,6 +13,8 @@ from typing import Any, Literal
 import psutil
 from pydantic import BaseModel
 
+from nexus.infrastructure import hardware
+
 
 class Vitals(BaseModel):
     at: float
@@ -136,7 +138,7 @@ class Machine:
     def describe() -> dict[str, Any]:
         return {
             "host": socket.gethostname(),
-            "system": f"{platform.system()} {platform.release()}",
+            "system": hardware.system(),
             "processor": platform.processor() or platform.machine(),
             "cores": psutil.cpu_count(logical=False) or psutil.cpu_count() or 1,
             "threads": psutil.cpu_count() or 1,
@@ -145,7 +147,10 @@ class Machine:
 
     @staticmethod
     def drive() -> str:
-        return Path(sys.executable).anchor if sys.platform == "win32" else "/"
+        """Where the files of the user are. macOS keeps itself apart from them, in a place that is never full."""
+        if sys.platform == "win32":
+            return Path(sys.executable).anchor
+        return "/System/Volumes/Data" if sys.platform == "darwin" else "/"
 
     def vitals(self) -> Vitals:
         cores = psutil.cpu_percent(percpu=True)

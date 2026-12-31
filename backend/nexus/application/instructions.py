@@ -253,7 +253,7 @@ def in_darija(asked: str) -> str:
 
 
 def _system() -> str:
-    return {"Windows": "Windows", "Darwin": "macOS"}.get(platform.system(), platform.system())
+    return "macOS" if platform.system() == "Darwin" else platform.system()
 
 
 def _there(path: str, home: Path) -> str:

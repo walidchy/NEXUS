@@ -9,6 +9,8 @@ import base64
 import contextlib
 import io
 import math
+import sys
+import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -89,6 +91,8 @@ class ScreenCamera:
                 first = next(iter(self._hands.windows()), None)
                 if first is not None and (drawn := self._hands.picture(first.id)) is not None:
                     return drawn.points, first.title
+        if sys.platform == "darwin":
+            return _read_from_a_mac(), first.title if first is not None else front_window()
         try:
             import mss
             import numpy as np
@@ -103,8 +107,30 @@ class ScreenCamera:
         return picture, first.title if first is not None else front_window()
 
 
+def _by_the_mac(path: Path) -> None:
+    """macOS lets a program see the screen when the user has allowed it, and has a small program of its own for it."""
+    import subprocess
+
+    try:
+        import Quartz
+    except ImportError as error:
+        raise VisionError("Pictures of the screen are not installed.") from error
+    if not Quartz.CGPreflightScreenCaptureAccess():
+        Quartz.CGRequestScreenCaptureAccess()
+        raise VisionError(
+            "macOS does not let NEXUS see the screen yet. Allow it in System Settings, Privacy & Security, "
+            "Screen Recording, and start NEXUS again."
+        )
+    done = subprocess.run(["/usr/sbin/screencapture", "-x", str(path)], capture_output=True, timeout=20, check=False)
+    if done.returncode or not path.is_file():
+        raise VisionError("The screen could not be captured on this computer.")
+
+
 def picture_of_the_screen(path: Path) -> None:
     """All screens in one picture, in a file the user asked for."""
+    if sys.platform == "darwin":
+        _by_the_mac(path)
+        return
     try:
         import mss
         import mss.tools
@@ -119,8 +145,12 @@ def picture_of_the_screen(path: Path) -> None:
 
 
 def front_window() -> str | None:
-    import sys
+    if sys.platform == "darwin":
+        with contextlib.suppress(ImportError):
+            import AppKit
 
+            program = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+            return str(program.localizedName()) if program is not None else None
     if sys.platform != "win32":
         return None
     import ctypes
@@ -131,6 +161,18 @@ def front_window() -> str | None:
     text = ctypes.create_unicode_buffer(size + 1)
     user.GetWindowTextW(handle, text, size + 1)
     return text.value or None
+
+
+def _read_from_a_mac() -> Any:
+    """The first screen as an array. The picture lies on the disk for a moment, in a folder that nobody else can read."""
+    import numpy as np
+    from PIL import Image
+
+    with tempfile.TemporaryDirectory(prefix="nexus-") as folder:
+        file = Path(folder) / "screen.png"
+        _by_the_mac(file)
+        with Image.open(file) as drawn:
+            return np.asarray(drawn.convert("RGB"), dtype=np.uint8)[:, :, ::-1]
 
 
 class Reader(Protocol):
