@@ -210,7 +210,7 @@ Every push runs the tests on Windows, macOS and Linux, uses the window as a pers
 
 ## Where it stands
 
-1.1 is used on a real laptop with Windows, and what goes wrong there decides what is mended next. NEXUS for a Mac was installed, used and talked to on machines of GitHub, and by no person yet.
+NEXUS is used on a real laptop with Windows, and what goes wrong there decides what is mended next. NEXUS for a Mac was installed, used and talked to on machines of GitHub, and by no person yet.
 
 In 35 hours of recordings that were kept for the end it woke once by mistake. Not shown yet: a day in a real room, a real iPhone and a real mailbox. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
 

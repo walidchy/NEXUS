@@ -737,7 +737,7 @@ To measure the model itself on the laptop, from the source: `cd backend`, then
 
 ### What comes next
 
-1. 1.1 is used every day on a real computer and a real phone, and what does not hold is mended.
+1. 1.2 is used every day on a real computer and a real phone, and what does not hold is mended.
 2. After that: orders that repeat (“every night, zip my documents”) made by the model. The rules know them for plain
    orders only.
 
