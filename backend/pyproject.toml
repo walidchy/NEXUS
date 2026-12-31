@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nexus-core"
-version = "1.2.0"
+version = "1.2.1"
 description = "The local service behind NEXUS: it understands a request, plans it, asks, acts and verifies."
 requires-python = ">=3.12"
 license = "MIT"
