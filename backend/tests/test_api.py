@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from nexus.api.app import create_app, told
 from nexus.api.guard import Guard
 from nexus.api.routes import router
 from nexus.bootstrap import Nexus
+from nexus.infrastructure import permissions
 from nexus.infrastructure.hosts import HostError
 from tests.fakes import FakeHost
 
@@ -358,3 +360,11 @@ async def test_conversations_are_kept_for_as_long_as_the_user_chose(client: http
     assert answer.status_code == 200
     assert (await client.get("/api/conversations")).json() == [], "the choice is applied at once"
     assert nexus.audit.read(limit=1)[0].kind == "conversations.expired"
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="there it would ask the real one")
+async def test_what_a_mac_asks_its_user_is_asked_nowhere_else(client: httpx.AsyncClient) -> None:
+    assert (await client.get("/api/machine/permissions")).json() == []
+    assert (await client.post("/api/machine/permissions/screen")).json() == []
+    assert (await client.post("/api/machine/permissions/camera")).status_code == 422
+    assert permissions.may_hear() == "" and permissions.works_in_others() and permissions.sees()
