@@ -2,16 +2,17 @@
 
 import plistlib
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from nexus.application import say as words
-from nexus.domain.language.known import _ON_WINDOWS, called, program_of, programs_on
+from nexus.domain.language.known import _ON_WINDOWS, called, everyday, program_of, programs_on
 from nexus.domain.language.types import Language
 from nexus.infrastructure import hardware
 from nexus.infrastructure.hands import Window
-from nexus.infrastructure.hosts import HostError, macos
+from nexus.infrastructure.hosts import Application, HostError, macos
 from nexus.infrastructure.hosts.macos import MacHost, described
 from nexus.phone.network import Card, _router_mac
 from nexus.tools.window import limits
@@ -48,6 +49,23 @@ def test_a_program_that_runs_as_electron_is_known_by_its_identifier() -> None:
     assert found is not None and (found.id, found.role) == ("chrome", "browser")
 
 
+def test_chrome_is_not_the_one_for_testing() -> None:
+    """Both are Chrome by their maker, and “open Chrome” would have been answered with a question."""
+    both = [
+        Application("google chrome", "Google Chrome", "", "google chrome", "com.google.Chrome"),
+        Application("google chrome for testing", "Google Chrome for Testing", "", "", "com.google.chrome.for.testing"),
+    ]
+    assert list(everyday(both, MAC)) == ["google chrome"]
+    assert list(everyday(both[1:], MAC)) == ["google chrome for testing"]
+    # Under a name of its own its identifier decides. And where nothing does, both have the everyday name.
+    assert list(everyday([replace(both[0], id="mine", name="Mein Chrome"), both[1]], MAC)) == ["mine"]
+    beta = [
+        replace(both[1], id="beta", name="Google Chrome Beta"),
+        replace(both[1], id="canary", name="Google Chrome Canary"),
+    ]
+    assert list(everyday(beta, MAC)) == ["beta", "canary"]
+
+
 def app(folder: Path, name: str, **about: str) -> Path:
     place = folder / f"{name}.app" / "Contents"
     place.mkdir(parents=True)
@@ -62,6 +80,7 @@ def test_the_list_of_programs_is_that_of_the_folders(tmp_path: Path, monkeypatch
     app(tmp_path / "System", "Tea Timer", CFBundleExecutable="Other")
     (tmp_path / "Applications" / "Broken.app").mkdir()
     monkeypatch.setattr(macos, "_FOLDERS", (tmp_path / "Applications", tmp_path / "System"))
+    monkeypatch.setattr(macos, "_FINDER", tmp_path / "Finder.app")  # a real Mac has a real one
     found = {one.name: one for one in MacHost().applications()}
     assert list(found) == ["Broken", "Letters", "Tea Timer"]
     assert (found["Tea Timer"].file, found["Tea Timer"].package) == ("tea", "com.example.Tea")

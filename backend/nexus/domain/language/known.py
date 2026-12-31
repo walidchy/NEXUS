@@ -6,7 +6,9 @@ program that is missing is still found under the name it has in the system's own
 
 import os
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -509,6 +511,34 @@ def program_of(file: str, package: str, name: str, among: tuple[Program, ...] = 
         if file and program.role != "shell" and file in {one.removesuffix(".exe") for one in program.files}:
             return program
     return next((program for program in among if program.name.casefold() == name), None)
+
+
+class Installed(Protocol):
+    """A program as the system lists it."""
+
+    @property
+    def id(self) -> str: ...
+    @property
+    def name(self) -> str: ...
+    @property
+    def file(self) -> str: ...
+    @property
+    def package(self) -> str: ...
+
+
+def everyday(installed: Iterable[Installed], among: tuple[Program, ...] = PROGRAMS) -> dict[str, Program]:
+    """Which of these people mean by the everyday name of a program, by their id. “Chrome” is Chrome, and not the one for
+    testing or the one of next month, where all three are installed."""
+    alike: dict[str, list[tuple[Installed, Program]]] = {}
+    for app in installed:
+        if known := program_of(app.file, app.package, app.name, among):
+            alike.setdefault(known.id, []).append((app, known))
+    found: dict[str, Program] = {}
+    for apps in alike.values():
+        itself = [app for app, known in apps if app.name.casefold() == known.name.casefold()]
+        itself = itself or [app for app, known in apps if known.package and app.package == known.package]
+        found |= {app.id: known for app, known in apps if not itself or app is itself[0]}
+    return found
 
 
 def called(package: str, file: str, among: tuple[Program, ...] = PROGRAMS) -> str:

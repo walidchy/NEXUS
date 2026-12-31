@@ -120,6 +120,7 @@ class _Memory:
 def pretend(monkeypatch: pytest.MonkeyPatch, me: Pretend) -> None:
     monkeypatch.setattr(machine.psutil, "Process", lambda pid=None: me)
     monkeypatch.setattr(machine.psutil, "cpu_count", lambda logical=True: 12)
+    monkeypatch.setattr(machine, "_pages_of", lambda window: [])  # a Mac is asked for these, and has no pretend ones
 
 
 def test_the_window_the_service_and_the_models_are_nexus_and_what_it_runs_for_the_user_is_not(

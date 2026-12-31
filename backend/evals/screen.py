@@ -3,7 +3,7 @@
 With them a task in another program can be measured on any computer, and nothing of the user's is touched. The tools that
 are used are the real ones, and what they are given to read was copied from real windows: the Notepads of Windows 10 and
 of Windows 11, their menus and their dialog for saving. That the tools also work on the real ones is tested in
-`tests/test_windows_desktop.py`.
+`tests/desktop`.
 """
 
 from collections.abc import Callable, Collection, Iterable

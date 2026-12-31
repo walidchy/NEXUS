@@ -60,6 +60,9 @@ def given(service, yes=2):
     if service == "kTCCServiceMicrophone": base = str(Path.home()) + base
     words = f"INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags) VALUES ('{service}', '{NAME}', 0, {yes}, 4, 1, 0)"
     done = subprocess.run(["sudo", "sqlite3", base, words], capture_output=True, text=True)
+    if service == "kTCCServiceAccessibility":
+        subprocess.run(["sudo", "killall", "tccd"], capture_output=True)
+        AppKit.NSDistributedNotificationCenter.defaultCenter().postNotificationName_object_userInfo_deliverImmediately_("com.apple.accessibility.api", None, None, True)
     return done.returncode, done.stderr.strip()
 
 def answers():
@@ -97,6 +100,10 @@ def _():
 
 @step("It is answered with yes")
 def _():
+    asks = [one for one in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0) if one["kCGWindowOwnerName"] == "UserNotificationCenter"]
+    if asks:
+        at = asks[0]["kCGWindowBounds"]; hands._click((int(at["X"] + at["Width"] * 0.72), int(at["Y"] + at["Height"] - 31))); time.sleep(2.5); shot("microphone-yes"); answers()
+        if not [one for one in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0) if one["kCGWindowOwnerName"] == "UserNotificationCenter"]: return "answered by a click"
     for w in hands.windows():
         for c in hands.look(w.id):
             if c.role == "button" and c.name in {"Allow", "OK"} and w.app != "nexus":
@@ -118,7 +125,7 @@ def _():
 @step("The screen is asked for")
 def _():
     w = nexus(); allow = [c for c in hands.look(w.id) if c.role == "button" and c.name == "Allow"]; print("    how many can be allowed:", len(allow))
-    hands.press(w.id, allow[0]); time.sleep(4); shot("screen"); quartz(); answers()
+    hands.press(w.id, allow[-1]); time.sleep(4); shot("screen"); quartz(); answers()
     for one in hands.windows():
         if one.app not in {"nexus", "finder"}: print("   ", one); told(hands.look(one.id), 30)
 
@@ -157,19 +164,19 @@ def _():
 
 @step("The side bar and the pages")
 def _():
-    w = nexus(); hands.keys(w.id, "ctrl+b"); time.sleep(1.5); shot("bar"); told([c for c in hands.look(w.id) if c.role != "menuitem"], 40)
-    for page in ("Machine", "Timeline", "Settings"):
-        try: press(page, after=3); shot(page.lower())
+    w = nexus(); n = 0
+    for page in ("Conversation", "Projects", "History", "Settings"):
+        try: press(page, after=2.5); shot("page-" + page.lower())
         except Exception as error: print("    !!", page, error)
-    return told(hands.look(w.id))
+    return told([c for c in hands.look(w.id) if c.role != "menuitem"], 70)
 
-@step("The settings of the voice, and what macOS allows")
+@step("The settings, page by page")
 def _():
     w = nexus()
-    for page in ("Voice", "Advanced", "Phone", "Privacy"):
+    for page in ("Advanced", "Phone", "Diagnostics", "Updates", "Settings"):
         try: press(page, after=2.5); shot("settings-" + page.lower())
         except Exception as error: print("    !!", page, error)
-    return told(hands.look(w.id), 60)
+    press("Open at login", frozenset({"checkbox", "switch", "button"}), after=2); shot("settings-login"); press("Center", after=2)
 
 @step("The whole screen, and back")
 def _():
@@ -188,10 +195,26 @@ def _():
     at = signs[0]["kCGWindowBounds"]; hands._click((int(at["X"] + at["Width"] / 2), int(at["Y"] + at["Height"] / 2))); time.sleep(1.2); shot("menu"); quartz(6)
     hands._tap(53); time.sleep(0.5)
 
+def seen_after(what):
+    """Seconds from the keys until the line can be seen, by pictures of the lower part of the screen."""
+    import io, numpy as np
+    from PIL import Image
+    def look():
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".png") as file:
+            subprocess.run(["screencapture", "-x", "-R", "240,600,540,90", file.name]); return np.asarray(Image.open(file.name).convert("L"), dtype=float)
+    before = look(); began = time.monotonic(); what(); times = []
+    while time.monotonic() - began < 4:
+        now = look(); times.append((round(time.monotonic() - began, 2), round(float(np.abs(now - before).mean()), 1)))
+    return times
+
+HELD = Quartz.kCGEventFlagMaskAlternate | Quartz.kCGEventFlagMaskShift
+
 @step("The small window, by its keys")
 def _():
-    held = Quartz.kCGEventFlagMaskAlternate | Quartz.kCGEventFlagMaskShift
-    hands._tap(49, held); time.sleep(0.5); shot("small-at-once"); time.sleep(1.5); shot("small"); quartz(6)
+    print("   ", seen_after(lambda: hands._tap(49, HELD))); shot("small"); quartz(6); hands._tap(53); time.sleep(2)
+    print("   ", seen_after(lambda: hands._tap(49, HELD))); hands._tap(53); time.sleep(20)
+    print("   ", seen_after(lambda: hands._tap(49, HELD))); shot("small-again")
 
 @step("An order in the small window")
 def _():
