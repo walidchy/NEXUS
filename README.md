@@ -18,7 +18,7 @@ An assistant that lives on your Windows computer. It opens, starts and checks th
 
 </div>
 
-The picture is a real run with the model that NEXUS brings along, on a computer with two processor cores and no graphics card. The order was “create a folder Photos on my desktop and move the two jpg files from my downloads into it”. The model looked into Downloads, made the folder and moved the photos, and NEXUS checked each change on the disk before it said that it was done. Each numbered light is one step of the plan. The small gold ones are what it was asked to remember.
+The picture is a real run with the model that NEXUS brings along, on a computer with two processor cores and no graphics card. The order was “create a folder Photos on my desktop and move the two jpg files from my downloads into it”. The model looked into Downloads, made the folder and moved the photos, and NEXUS checked each change on the disk before it said that it was done. Each numbered light is one step of the plan. The circle around the core is the day, with noon on top: the white hand is now, and the brass marks are what is due in the next day. The two arcs below are the processor and the memory.
 
 ## What you can say
 
@@ -195,7 +195,7 @@ Every push runs the tests on Windows and Linux, uses the window as a person woul
 
 ## Where it stands
 
-1.0 is the first full version. It is used on a real laptop, and what goes wrong there decides what is mended next.
+1.1 is used on a real laptop, and what goes wrong there decides what is mended next.
 
 In 35 hours of recordings that were kept for the end it woke once by mistake. Not shown yet: a day in a real room, a real iPhone and a real mailbox. [Progress](PROGRESS.md) · [How a trial is run](docs/TRIAL.md)
 
