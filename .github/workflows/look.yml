@@ -1,17 +1,17 @@
 name: What a Mac makes of it
 on:
   push:
-    branches: ['look/mac']
+    branches: ['look/mac-dialogs']
 permissions:
   contents: read
 concurrency:
-  group: look-mac-hands
+  group: look-mac-dialogs
   cancel-in-progress: true
 jobs:
   hands:
-    name: Real programs of a Mac
+    name: The panels of a Mac
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -20,62 +20,11 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -q -e "backend[vision,documents,mac]"
-      - name: The machine
-        run: |
-          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; csrutil status || true
-          system_profiler SPDisplaysDataType SPAudioDataType 2>/dev/null | head -40
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access" 2>&1 | head -40 || true
-          ls /Applications /System/Applications
-          defaults read com.apple.HIToolbox AppleCurrentKeyboardLayoutInputSourceID || true
-      - name: These programs have been asked about
-        run: for app in "Google Chrome" Firefox "Microsoft Edge"; do sudo xattr -r -d com.apple.quarantine "/Applications/$app.app" || true; done
-      - name: base
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 4
-        run: python look/hands.py "$RUNNER_TEMP/out" "base" 2>&1
-      - name: textedit
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 4
-        run: python look/hands.py "$RUNNER_TEMP/out" "textedit" 2>&1
-      - name: calculator
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 4
-        run: python look/hands.py "$RUNNER_TEMP/out" "calculator" 2>&1
-      - name: Safari
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 4
-        run: python look/hands.py "$RUNNER_TEMP/out" "Safari" 2>&1
-      - name: Google Chrome
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 4
-        run: python look/hands.py "$RUNNER_TEMP/out" "Google Chrome" 2>&1
-      - name: Firefox
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 4
-        run: python look/hands.py "$RUNNER_TEMP/out" "Firefox" 2>&1
-      - name: finder
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 4
-        run: python look/hands.py "$RUNNER_TEMP/out" "finder" 2>&1
-      - name: settings
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 4
-        run: python look/hands.py "$RUNNER_TEMP/out" "settings" 2>&1
-      - name: notes
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 4
-        run: python look/hands.py "$RUNNER_TEMP/out" "notes" 2>&1
+      - run: python look/dialogs.py "$RUNNER_TEMP/out" 2>&1
+        timeout-minutes: 8
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: hands
-          path: ${{ runner.temp }}/out
+          path: ${{ runner.temp }}/out/*.png
+          retention-days: 3
