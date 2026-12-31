@@ -80,6 +80,12 @@ fn leave(window: WebviewWindow) -> Result<(), String> {
     surfaces::vanish(&window).map_err(|error| error.to_string())
 }
 
+/// So much of the small window is used now, counted from its lower edge in points of the page.
+#[tauri::command]
+fn fit(window: WebviewWindow, height: f64) -> Result<(), String> {
+    surfaces::fit(&window, height).map_err(|error| error.to_string())
+}
+
 /// For a window that opens after the keys were registered, and so missed the news.
 #[tauri::command]
 fn shortcuts(keys: State<'_, Mutex<Keys>>) -> Taken {
@@ -96,7 +102,7 @@ fn aim() -> Option<pointer::Aim> {
 fn obey(app: &AppHandle, ask: Ask) {
     match ask {
         Ask::Summon { view } => surfaces::summon(app, view),
-        Ask::Dismiss { everything } => surfaces::dismiss(app, everything),
+        Ask::Dismiss { everything, asked } => surfaces::dismiss(app, everything, asked),
         Ask::Microphone { open, mode } => {
             if open {
                 surfaces::prepare(app);
@@ -194,6 +200,7 @@ pub fn run() {
             pick_folder,
             open_main,
             leave,
+            fit,
             shortcuts,
             aim
         ])

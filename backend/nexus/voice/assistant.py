@@ -1267,9 +1267,9 @@ class Assistant:
         """The conversation is over, by a word or by hand. NEXUS waits for its name again. Told to turn off or to go
         `away`, it closes its windows as well."""
         async with self._gate:
-            await self._sleep(away)
+            await self._sleep(away, asked=True)
 
-    async def _sleep(self, away: bool = False) -> None:
+    async def _sleep(self, away: bool = False, asked: bool = False) -> None:
         was = self._awake
         self._quit_turn()
         self._stop_reading()
@@ -1283,7 +1283,7 @@ class Assistant:
         if was:
             self._chime(chimes.SLEEP)
             self._last_word = self._clock()
-            self._shell.dismiss(away)
+            self._shell.dismiss(away, asked)
         if self._stays_open:
             await self._open_microphone(Mode.SLEEPING)
         else:
@@ -1370,7 +1370,8 @@ class Assistant:
 
     async def _explain_ears(self) -> None:
         await self._speak(say("wake.no_ears", self._calls_in), self._calls_in)
-        await self.sleep()
+        async with self._gate:
+            await self._sleep()
 
     def _set(self, changes: dict[str, Any]) -> None:
         """A setting changed by a word. The window and the icon near the clock learn it the usual way."""

@@ -85,7 +85,11 @@ public static class OnScreen {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint which);
   struct Rect { public int Left, Top, Right, Bottom; }
+  struct Point { public int X, Y; }
+  static Rect last;
   public static int Windows(int process) {
     int count = 0;
     EnumWindows(delegate(IntPtr window, IntPtr extra) {
@@ -93,10 +97,20 @@ public static class OnScreen {
       Rect rect;
       GetWindowThreadProcessId(window, out owner);
       if (owner == (uint)process && IsWindowVisible(window) && GetWindowRect(window, out rect)
-          && rect.Right - rect.Left > 200 && rect.Bottom - rect.Top > 200) { count++; }
+          && rect.Right - rect.Left > 200 && rect.Bottom - rect.Top > 200) { count++; last = rect; }
       return true;
     }, IntPtr.Zero);
     return count;
+  }
+  // Whether a click in the middle of the one window that is shown, so far down from its upper edge, is for NEXUS.
+  public static bool Takes(int process, double down) {
+    if (Windows(process) != 1) { return false; }
+    Point point;
+    point.X = (last.Left + last.Right) / 2;
+    point.Y = last.Top + (int)((last.Bottom - last.Top) * down);
+    uint owner;
+    GetWindowThreadProcessId(GetAncestor(WindowFromPoint(point), 2), out owner);
+    return owner == (uint)process;
   }
 }
 '@
@@ -127,6 +141,24 @@ foreach ($try in 1..15) {
 }
 if (-not $stopped) { throw 'Ctrl+Alt+Backspace did not reach the emergency stop' }
 Write-Host 'Ctrl+Alt+Backspace, with no window of NEXUS on the screen, reached the emergency stop'
+
+# The small window over any application is mostly empty. What is empty of it lets the click through to what is below.
+function Press-Shortcut {
+  foreach ($key in 0x11, 0x12, 0x20) { [Native.Keyboard]::keybd_event($key, 0, 0, [UIntPtr]::Zero) }  # Ctrl, Alt, Space
+  Start-Sleep -Milliseconds 150
+  foreach ($key in 0x20, 0x12, 0x11) { [Native.Keyboard]::keybd_event($key, 0, 2, [UIntPtr]::Zero) }
+}
+Press-Shortcut
+$fits = $false
+foreach ($try in 1..40) {
+  Start-Sleep -Milliseconds 500
+  if ([OnScreen]::Takes($hidden.Id, 0.95) -and -not [OnScreen]::Takes($hidden.Id, 0.1)) { $fits = $true; break }
+}
+if (-not $fits) { throw 'The small window did not come, or its empty part keeps clicks from the program below' }
+Press-Shortcut
+Start-Sleep -Seconds 2
+if ([OnScreen]::Windows($hidden.Id) -ne 0) { throw 'The shortcut did not take the small window away again' }
+Write-Host 'The small window comes and goes with Ctrl+Alt+Space, and clicks beside what is seen of it pass through'
 
 # A second start does not make a second NEXUS: it brings the window of the first one.
 $services = @(Get-Process nexus-service -ErrorAction SilentlyContinue).Count

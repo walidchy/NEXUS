@@ -17,7 +17,8 @@ const assistant = (mode: Assistant['mode'], more: Partial<Assistant> = {}): Assi
 })
 const voice = (state: Assistant): void => act(() => receive({ type: 'voice.changed', at: '', data: state }))
 /** What the shell tells the page. A browser has no shell, so it is said on the window. */
-const told = (word: 'called' | 'overlay' | 'dismiss'): void => act(() => void dispatchEvent(new Event(`nexus:${word}`)))
+const told = (word: 'called' | 'overlay' | 'dismiss', detail?: boolean): void => act(() => void dispatchEvent(new CustomEvent(`nexus:${word}`, { detail })))
+const seen = (): HTMLElement => document.querySelector<HTMLElement>('[data-overlay-seen]')!
 const stage = (): string | undefined => document.querySelector<HTMLElement>('[data-overlay]')?.dataset['overlay']
 /** Time passes, and then the moment in which the window fades before it is hidden. */
 const pass = async (ms: number): Promise<void> => {
@@ -140,14 +141,68 @@ describe('the small window', () => {
     expect(screen.queryByText('An answer from this morning.')).toBeNull()
   })
 
-  it('a window somebody holds does not leave with “go to sleep”', async () => {
+  it('a window somebody holds does not leave when the talk ended by a silence', async () => {
     told('called')
     voice(assistant('listening'))
-    fireEvent.pointerEnter(document.querySelector('[data-overlay]')!)
+    fireEvent.pointerEnter(seen())
     voice(assistant('sleeping'))
-    told('dismiss')
+    told('dismiss', false)
     await pass(5000)
     expect(stage()).toBe('here')
+  })
+
+  // On a real Windows the line stayed over the program after “Go to sleep”, because the mouse lay in its empty part.
+  it('sent to rest it leaves, wherever the mouse lies', async () => {
+    told('called')
+    voice(assistant('listening'))
+    fireEvent.pointerEnter(seen())
+    voice(assistant('sleeping'))
+    told('dismiss', true)
+    await pass(1000)
+    await fade()
+    expect(stage()).toBe('away')
+    expect(hide).toHaveBeenCalledTimes(1)
+  })
+
+  it('and stays with somebody who is in the middle of a sentence', async () => {
+    told('overlay')
+    const line = screen.getByRole<HTMLInputElement>('textbox')
+    act(() => line.focus())
+    fireEvent.change(line, { target: { value: 'remind me to' } })
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+    told('dismiss', true)
+    await pass(5000)
+    expect(stage()).toBe('here')
+  })
+})
+
+describe('the shape of the small window', () => {
+  it('is what is seen of it: more at once, and less when that has gone', async () => {
+    vi.useFakeTimers()
+    let look = (): void => undefined
+    vi.stubGlobal('ResizeObserver', class { constructor(tell: () => void) { look = tell } observe(): void { /* told by hand, below */ } disconnect(): void { /* */ } })
+    const fit = vi.spyOn(small, 'fit').mockResolvedValue()
+    let high = 60
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => high)
+    render(<Overlay />)
+    act(() => void dispatchEvent(new Event('resize')))
+    expect(fit, 'never of no height at all').not.toHaveBeenCalled()
+    look()
+    await pass(0)
+    expect(fit.mock.calls).toEqual([[84]])
+    high = 210
+    look()
+    await pass(0)
+    expect(fit.mock.lastCall).toEqual([234])
+    high = 60
+    look()
+    await pass(400)
+    expect(fit.mock.lastCall, 'what goes may still be seen').toEqual([234])
+    await pass(100)
+    expect(fit.mock.lastCall).toEqual([84])
+    act(() => void dispatchEvent(new Event('resize')))
+    expect(fit).toHaveBeenCalledTimes(4)
+    vi.useRealTimers()
   })
 })
 

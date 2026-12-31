@@ -493,7 +493,7 @@ async def test_the_conversation_goes_on_without_the_wake_phrase(room: Room) -> N
     room.clock.now += 46
     await room.quiet(0.5)
     assert room.mode is Mode.SLEEPING, "and rests when nobody speaks any more"
-    assert room.shell.did("dismiss") == [(False,)], "the large window stays where the user left it"
+    assert room.shell.did("dismiss") == [(False, True)], "the large window stays where the user left it"
 
 
 async def test_a_call_goes_on_where_the_talk_was_and_begins_a_new_one_after_half_a_day(room: Room) -> None:
@@ -745,7 +745,7 @@ async def test_a_model_that_is_told_good_night_in_other_words_ends_the_talk_afte
     await room.ask("I think that will do for tonight, would you leave me now")
     assert "Good night, sir." in room.engine.spoken[-1]
     await room.until(Mode.SLEEPING)
-    assert room.shell.did("dismiss") == [(False,)]
+    assert room.shell.did("dismiss") == [(False, True)]
     # Called again, it listens on after an answer as it always does.
     room.clock.now += 60
     await room.hear(CALL)
@@ -1642,7 +1642,7 @@ async def test_the_window_comes_back_for_every_order_and_leaves_with_every_go_to
     await room.ask("how much RAM is free?")
     assert summons(room) > shown, "an order that was taken is shown, wherever the user is"
     await room.ask("Go to sleep.")
-    assert room.shell.did("dismiss") == [(False,)]
+    assert room.shell.did("dismiss") == [(False, True)]
     shown = summons(room)
     room.clock.now += 60
     await room.hear(CALL)
@@ -1651,7 +1651,7 @@ async def test_the_window_comes_back_for_every_order_and_leaves_with_every_go_to
     await room.until(Mode.SPEAKING, Mode.LISTENING)
     await room.until(Mode.LISTENING)
     await room.ask("Go to sleep.")
-    assert room.shell.did("dismiss") == [(False,), (False,)], "the second time too"
+    assert room.shell.did("dismiss") == [(False, True)] * 2, "the second time too"
 
 
 async def test_the_whole_window_comes_with_the_call_for_whoever_chose_it(room: Room) -> None:
@@ -1672,13 +1672,13 @@ async def test_the_whole_window_comes_with_the_call_for_whoever_chose_it(room: R
     room.clock.now += 60
     await room.quiet(1)
     await room.until(Mode.SLEEPING)
-    assert room.shell.did("dismiss") == [(False,)]
+    assert room.shell.did("dismiss") == [(False, False)], "nobody sent it away: somebody may hold the small one"
     await room.hear(CALL)
     await room.quiet(1)
     await room.until(Mode.SPEAKING, Mode.LISTENING)
     await room.until(Mode.LISTENING)
     await room.ask("Go to sleep.")
-    assert room.shell.did("dismiss")[1:] == [(True,)]
+    assert room.shell.did("dismiss")[1:] == [(True, True)]
 
 
 @pytest.mark.parametrize("said", ["Turn off.", "Jarvis, turn off please", "Éteins-toi.", "tfi", "Close the window."])
@@ -1688,7 +1688,7 @@ async def test_told_to_turn_off_it_rests_and_every_window_goes(room: Room, said:
     spoken = len(room.engine.spoken)
     await room.ask(said)
     assert room.mode is Mode.SLEEPING
-    assert room.shell.did("dismiss") == [(True,)]
+    assert room.shell.did("dismiss") == [(True, True)]
     assert len(room.engine.spoken) == spoken, "it goes without a word"
     room.clock.now += 60
     await room.hear(CALL)

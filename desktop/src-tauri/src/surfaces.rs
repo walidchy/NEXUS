@@ -119,10 +119,10 @@ pub fn summon(app: &AppHandle, view: View) {
     );
 }
 
-pub fn dismiss(app: &AppHandle, everything: bool) {
+pub fn dismiss(app: &AppHandle, everything: bool, asked: bool) {
     if let Some(window) = app.get_webview_window(OVERLAY) {
         // The page fades out first, and hides itself.
-        let _ = window.emit("dismiss", ());
+        let _ = window.emit("dismiss", asked);
     }
     if everything && let Some(window) = app.get_webview_window(MAIN) {
         // The same as its own button: NEXUS goes on near the clock.
@@ -236,6 +236,59 @@ fn call_overlay(app: &AppHandle) -> tauri::Result<()> {
         window.set_focusable(true)?;
     }
     window.emit("called", ())
+}
+
+/// The small window is always as large as it may ever have to be, and most of it is empty. What is empty is no part of
+/// it: a click there is for the program below, and a mouse that lies there does not hold the window.
+pub fn fit(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
+    if window.label() != OVERLAY {
+        return Ok(());
+    }
+    let size = window.inner_size()?;
+    let used = LogicalSize::new(0.0, height)
+        .to_physical::<u32>(window.scale_factor()?)
+        .height;
+    shape(
+        window,
+        size.width,
+        size.height.saturating_sub(used),
+        size.height,
+    )
+}
+
+/// Gives the window this shape: its whole width, from one height to another. Outside of it Windows draws nothing and
+/// looks for the window below.
+#[cfg(windows)]
+fn shape(window: &WebviewWindow, width: u32, top: u32, bottom: u32) -> tauri::Result<()> {
+    let own = window.hwnd()?;
+    let failed = |error: winsafe::co::ERROR| std::io::Error::other(error.to_string());
+    let points = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
+    let mut done = Ok(());
+    // Windows is asked for its windows because only it can make a handle that is safe to use.
+    let _ = winsafe::EnumWindows(|found| {
+        if found.ptr() != own.0 {
+            return true;
+        }
+        done = winsafe::HRGN::CreateRectRgn(winsafe::RECT {
+            left: 0,
+            top: points(top),
+            right: points(width),
+            bottom: points(bottom),
+        })
+        .and_then(|mut area| {
+            found.SetWindowRgn(&area, true)?;
+            // It belongs to the window from now on.
+            let _ = area.leak();
+            Ok(())
+        });
+        false
+    });
+    done.map_err(|error| failed(error).into())
+}
+
+#[cfg(not(windows))]
+fn shape(_: &WebviewWindow, _: u32, _: u32, _: u32) -> tauri::Result<()> {
+    Ok(())
 }
 
 fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {

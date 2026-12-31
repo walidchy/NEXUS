@@ -44,14 +44,16 @@ export const shell = {
   },
   /**
    * Something the shell says: the shortcut opened the small window, NEXUS was called by voice, it went back to
-   * rest. A browser has no shell. There the same word can be said on the window itself, as `nexus:called`.
+   * rest, and whether it was sent there. A browser has no shell. There the same word can be said on the window itself, as
+   * `nexus:called`.
    */
-  async on(event: Heard, act: () => void): Promise<() => void> {
+  async on(event: Heard, act: (told: unknown) => void): Promise<() => void> {
     if (!inTauri) {
-      addEventListener(`nexus:${event}`, act)
-      return () => removeEventListener(`nexus:${event}`, act)
+      const heard = (said: Event): void => act(said instanceof CustomEvent ? said.detail : undefined)
+      addEventListener(`nexus:${event}`, heard)
+      return () => removeEventListener(`nexus:${event}`, heard)
     }
-    return (await import('@tauri-apps/api/event')).listen(event, act)
+    return (await import('@tauri-apps/api/event')).listen<unknown>(event, ({ payload }) => act(payload))
   },
   /** Told again whenever the keys are registered anew. */
   async onShortcuts(act: (taken: Taken) => void): Promise<() => void> {
