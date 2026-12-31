@@ -47,8 +47,12 @@ class Engine:
             self.process.kill()
 
 
-def launch(folder: Path, leash: Leash, weights: Path, context: int, *more: str) -> Engine:
-    """Start it. It answers as soon as the model is read, which the caller waits for."""
+def launch(folder: Path, leash: Leash, weights: Path, context: int, *more: str, graphics: bool = True) -> Engine:
+    """Start it. It answers as soon as the model is read, which the caller waits for.
+
+    Without `graphics` the processor does all of it, also where the engine knows a graphics card, as on a Mac. Getting that
+    one ready takes a moment at every start and half a minute at the first, and a small model is done before.
+    """
     sweep(binary_in(folder).resolve())
     key, port = secrets.token_urlsafe(24), _free_port()
     writing, reading = threads(hardware.cores())
@@ -60,11 +64,14 @@ def launch(folder: Path, leash: Leash, weights: Path, context: int, *more: str) 
         *("--jinja", "--no-webui", "--log-disable", "--no-warmup", "--metrics"),
         # Whole conversations that are over, up to eight gigabytes of them, unless it is told not to.
         *("--cache-ram", "0"),
+        *(() if graphics else ("--device", "none")),
         *more,
     ]
     # The key goes through the environment. A command line can be read by other programs.
     environment = {**os.environ, "LLAMA_API_KEY": key, "LD_LIBRARY_PATH": str(folder)}
     environment.pop("NEXUS_TOKEN", None)
+    if not graphics:
+        environment["GGML_METAL_DEVICES"] = "0"
     # It works while the user waits for it, so it gets its ordinary share of the processor. With a lower priority it is
     # reported to stay on the slow cores of a processor that has two kinds. That its threads may use the fast ones,
     # although they belong to no window, the engine tells Windows by itself.

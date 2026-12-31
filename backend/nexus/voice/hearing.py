@@ -221,9 +221,8 @@ class Fihria:
                 self._leash,
                 folder / "fihria-asr-0.6b-Q4_K_M.gguf",
                 2048,
-                *("--mmproj", str(_for_this_chip(folder / "mmproj-fihria-asr-0.6b-BF16.gguf"))),
-                # On a Mac, whose engine knows the graphics too, they took longer to begin than they saved.
-                *("--no-mmproj-offload", "--device", "none"),
+                *("--mmproj", str(_for_this_chip(folder / "mmproj-fihria-asr-0.6b-BF16.gguf")), "--no-mmproj-offload"),
+                graphics=False,
             )
         except EngineError as error:
             raise VoiceError(f"The hearing did not start: {error}.") from error

@@ -205,6 +205,7 @@ async def test_the_engine_is_told_how_many_threads_write_and_how_many_read(
     started = json.loads(bench.log.read_text().splitlines()[0])["argv"]
     assert started[started.index("--threads") + 1] == "6"
     assert started[started.index("--threads-batch") + 1] == "9"
+    assert "--device" not in started, "a model of this size takes the graphics where the engine knows them"
 
 
 async def test_the_engine_says_how_fast_it_was_also_after_it_was_let_go(bench: Bench) -> None:

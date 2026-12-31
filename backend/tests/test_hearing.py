@@ -29,7 +29,7 @@ ENGINE = """#!{python}
 import http.server, json, os, socketserver, sys
 port = int(sys.argv[sys.argv.index("--port") + 1])
 log = open({log!r}, "a", buffering=1)
-print(json.dumps({{"argv": sys.argv[1:], "pid": os.getpid()}}), file=log)
+print(json.dumps({{"argv": sys.argv[1:], "pid": os.getpid(), "graphics": os.environ.get("GGML_METAL_DEVICES")}}), file=log)
 
 class Engine(http.server.BaseHTTPRequestHandler):
     def log_message(self, *said): ...
@@ -92,6 +92,7 @@ async def test_the_engine_is_given_the_sound_and_nothing_else(bench: Bench) -> N
     assert given[given.index("--mmproj") + 1].endswith("mmproj-fihria-asr-0.6b-BF16.gguf")
     assert given[given.index("--ctx-size") + 1] == "2048" and given[given.index("--parallel") + 1] == "1"
     assert {"--jinja", "--no-mmproj-offload"} <= set(given) and given[given.index("--host") + 1] == "127.0.0.1"
+    assert (given[given.index("--device") + 1], started["graphics"]) == ("none", "0"), "it is quicker without them"
     assert asked["path"] == "/v1/chat/completions" and asked["body"]["temperature"] == 0
     system, user = asked["body"]["messages"]
     assert system == {"role": "system", "content": ""}
