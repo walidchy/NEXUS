@@ -200,6 +200,14 @@ def test_what_uses_the_memory_is_called_as_people_call_it(tmp_path: Path) -> Non
         assert not [name for name in rows if " Helper" in name], rows
 
 
+def test_a_mac_without_a_keychain_is_a_no_and_not_a_question() -> None:
+    """The home of a test has none. macOS asked “Keychain Not Found” about it, and whoever saved a key waited for the answer."""
+    began = time.monotonic()
+    chain = keychain.MacKeychain()
+    assert (chain.entries(), chain.write({"claude_key": "sk-one"})) == ([], False)
+    assert time.monotonic() - began < 2
+
+
 def test_keys_lie_in_one_entry_of_the_real_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
     """Under a name of its own, so that nothing of a user is touched. macOS looks for the keychain in the home of the user."""
     monkeypatch.setenv("HOME", OF_THE_USER)
