@@ -44,10 +44,13 @@ pub enum Ask {
     Summon {
         view: View,
     },
-    /// The conversation is over. Told to turn off, NEXUS closes every window.
+    /// The conversation is over. Told to turn off, NEXUS closes every window. Sent to rest by the user, and not by a
+    /// silence, it goes also while the mouse lies on it.
     Dismiss {
         #[serde(default)]
         everything: bool,
+        #[serde(default)]
+        asked: bool,
     },
     Microphone {
         open: bool,
@@ -406,7 +409,7 @@ mod tests {
         Service::new().listen(
             &b"{\"port\": 1}\n{\"do\": \"summon\", \"view\": \"overlay\"}\nnot json\n{\"do\": \"format_disk\"}\n\
                {\"do\": \"microphone\", \"open\": true, \"mode\": \"sleeping\"}\n{\"do\": \"dismiss\"}\n\
-               {\"do\": \"dismiss\", \"everything\": true}\n\
+               {\"do\": \"dismiss\", \"everything\": true, \"asked\": true}\n\
                {\"do\": \"phone\", \"open\": true, \"watching\": 1}\n\
                {\"do\": \"point_soon\"}\n\
                {\"do\": \"point\", \"left\": -20, \"top\": 30, \"width\": 80, \"height\": 24, \"glides\": true}\n\
@@ -423,8 +426,14 @@ mod tests {
                     open: true,
                     mode: "sleeping".into()
                 },
-                Ask::Dismiss { everything: false },
-                Ask::Dismiss { everything: true },
+                Ask::Dismiss {
+                    everything: false,
+                    asked: false
+                },
+                Ask::Dismiss {
+                    everything: true,
+                    asked: true
+                },
                 Ask::Phone {
                     open: true,
                     watching: 1

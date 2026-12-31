@@ -22,6 +22,15 @@ export const rest = (text: string): number => Math.min(20_000, 6000 + 50 * text.
 /** After “go to sleep”, and the fade before the window is hidden. */
 const GOODBYE = 900
 const FADE = 160
+/** Room for the shadow above what is seen, and how long something that goes may still be seen, in points and milliseconds. */
+const SHADOW = 24
+const GOES = 450
+
+/** Somebody who is in the middle of a sentence is not left alone with it. */
+const writes = (): boolean => {
+  const field = document.activeElement
+  return document.hasFocus() && field instanceof HTMLInputElement && field.value !== ''
+}
 
 /** What the card says. A spoken turn shows what NEXUS has heard so far, while the user is still speaking, and then its
  *  own words as they are heard, not before. */
@@ -47,6 +56,7 @@ export function Overlay() {
   const [stage, setStage] = useState<'here' | 'leaving' | 'away'>('here')
   const [calls, setCalls] = useState(0)
   const engaged = useRef(false)
+  const seen = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent'
@@ -63,10 +73,12 @@ export function Overlay() {
       else setOpened((count) => count + 1)
     }
     let goodbye: ReturnType<typeof setTimeout> | undefined
-    // NEXUS went back to rest. A window that somebody holds, or in which something still runs, stays.
-    const go = (): void => {
+    // NEXUS went back to rest. After a silence, a window that somebody holds, or in which something still runs, stays.
+    // Whoever sent it to rest wants to see it go, wherever their mouse lies.
+    const go = (asked: unknown): void => {
       clearTimeout(goodbye)
-      goodbye = setTimeout(() => setStage((now) => (now === 'here' && !engaged.current ? 'leaving' : now)), GOODBYE)
+      const stays = (): boolean => (asked === true ? writes() : engaged.current)
+      goodbye = setTimeout(() => setStage((now) => (now === 'here' && !stays() ? 'leaving' : now)), GOODBYE)
     }
     const heard = [shell.on('overlay', show(false)), shell.on('called', show(true)), shell.on('dismiss', go)]
     // However the window came back, what is on it must be seen.
@@ -76,6 +88,26 @@ export function Overlay() {
       clearTimeout(goodbye)
       removeEventListener('focus', back)
       for (const off of heard) void off.then((end) => end())
+    }
+  }, [])
+  useEffect(() => {
+    let height = 0
+    let later: ReturnType<typeof setTimeout> | undefined
+    const tell = (): void => { if (height) void small.fit(height) }
+    // The window gets the room for something more at once, and loses it when what went is no longer seen.
+    const look = (): void => {
+      const now = (seen.current?.offsetHeight ?? 0) + SHADOW
+      clearTimeout(later)
+      later = setTimeout(() => { height = now; tell() }, now < height ? GOES : 0)
+    }
+    const watch = new ResizeObserver(look)
+    watch.observe(seen.current!)
+    // On another screen, a point of the page may be of another size.
+    addEventListener('resize', tell)
+    return () => {
+      clearTimeout(later)
+      watch.disconnect()
+      removeEventListener('resize', tell)
     }
   }, [])
   useEffect(() => {
@@ -117,9 +149,7 @@ export function Overlay() {
   useEffect(() => {
     if (!quiet) return
     const leave = (): void => {
-      const field = document.activeElement
-      // Somebody who is in the middle of a sentence is not left alone with it.
-      if (document.hasFocus() && field instanceof HTMLInputElement && field.value) later = setTimeout(leave, rest(said))
+      if (writes()) later = setTimeout(leave, rest(said))
       else setStage('leaving')
     }
     let later = setTimeout(leave, rest(said))
@@ -140,55 +170,55 @@ export function Overlay() {
       initial={false}
       animate={stage === 'here' ? { opacity: 1, y: 0 } : { opacity: 0, y: 6 }}
       transition={{ duration: still ? 0 : stage === 'here' ? QUICK.duration : FADE / 1000, ease: SETTLE }}
-      onPointerEnter={() => { setHeld(true); setStage('here') }}
-      onPointerLeave={() => setHeld(false)}
     >
-      <AnimatePresence>
-        {(shown || waiting) && (
-          <motion.section
-            key="now"
-            layout
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 10 }}
-            transition={MOVE}
-            className="mb-2.5 overflow-hidden rounded-card border border-line-strong bg-slab shadow-float"
-            aria-live="polite"
-          >
-            <div className="flex gap-4 p-4">
-              <div className="relative size-16 shrink-0"><Core phase={phase} labels={false} small /></div>
-              <div className="min-w-0 flex-1">
-                <p className={cx('selectable line-clamp-4 text-lead text-pretty whitespace-pre-line', heard && !active && !waiting && link !== 'lost' && 'text-soft')} data-overlay-text={heard ? 'heard' : 'said'}>{shown}</p>
-                {marks.length > 1 && (
-                  <div className="mt-2.5 flex items-center gap-1" role="img" aria-label={`${Math.round(progress(plan) * marks.length)} of ${marks.length} steps finished`}>
-                    {marks.map((step) => <span key={step.id} title={step.title} className="h-1 flex-1 rounded-full transition-colors duration-(--move)" style={{ background: LOOKS[step.state].css }} />)}
-                  </div>
-                )}
-                {plan && waiting && (
-                  <>
-                    {/* What the yes is for, then the yes. */}
-                    {sends(waiting) ? <Letter step={waiting} className="mt-2" /> : <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-note text-soft"><span className="min-w-0 truncate" title={waiting.scope_label}>{waiting.scope_label}</span><RiskTag risk={waiting.risk} /></p>}
-                    <Covers step={waiting} />
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      {waiting.within && <Button small tone="amber" onClick={() => void answer(plan, waiting, 'task')}>Allow in this task</Button>}
-                      <Button small tone={waiting.within ? 'plain' : 'amber'} onClick={() => void answer(plan, waiting, 'once')}>{sends(waiting) ? 'Send it' : waiting.within ? 'Only this step' : 'Allow once'}</Button>
-                      {waiting.rememberable && <Button small onClick={() => void answer(plan, waiting, 'hour')}>For an hour</Button>}
-                      <Button small tone="ghost" onClick={() => void answer(plan, waiting, 'refuse')}>Refuse</Button>
+      <div ref={seen} data-overlay-seen onPointerEnter={() => { setHeld(true); setStage('here') }} onPointerLeave={() => setHeld(false)}>
+        <AnimatePresence>
+          {(shown || waiting) && (
+            <motion.section
+              key="now"
+              layout
+              initial={{ opacity: 0, y: 18 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={MOVE}
+              className="mb-2.5 overflow-hidden rounded-card border border-line-strong bg-slab shadow-float"
+              aria-live="polite"
+            >
+              <div className="flex gap-4 p-4">
+                <div className="relative size-16 shrink-0"><Core phase={phase} labels={false} small /></div>
+                <div className="min-w-0 flex-1">
+                  <p className={cx('selectable line-clamp-4 text-lead text-pretty whitespace-pre-line', heard && !active && !waiting && link !== 'lost' && 'text-soft')} data-overlay-text={heard ? 'heard' : 'said'}>{shown}</p>
+                  {marks.length > 1 && (
+                    <div className="mt-2.5 flex items-center gap-1" role="img" aria-label={`${Math.round(progress(plan) * marks.length)} of ${marks.length} steps finished`}>
+                      {marks.map((step) => <span key={step.id} title={step.title} className="h-1 flex-1 rounded-full transition-colors duration-(--move)" style={{ background: LOOKS[step.state].css }} />)}
                     </div>
-                  </>
-                )}
-                {plan && waiting && <TrustOffer plan={plan} step={waiting} className="mt-3 border-t border-line pt-2.5" />}
+                  )}
+                  {plan && waiting && (
+                    <>
+                      {/* What the yes is for, then the yes. */}
+                      {sends(waiting) ? <Letter step={waiting} className="mt-2" /> : <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-note text-soft"><span className="min-w-0 truncate" title={waiting.scope_label}>{waiting.scope_label}</span><RiskTag risk={waiting.risk} /></p>}
+                      <Covers step={waiting} />
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {waiting.within && <Button small tone="amber" onClick={() => void answer(plan, waiting, 'task')}>Allow in this task</Button>}
+                        <Button small tone={waiting.within ? 'plain' : 'amber'} onClick={() => void answer(plan, waiting, 'once')}>{sends(waiting) ? 'Send it' : waiting.within ? 'Only this step' : 'Allow once'}</Button>
+                        {waiting.rememberable && <Button small onClick={() => void answer(plan, waiting, 'hour')}>For an hour</Button>}
+                        <Button small tone="ghost" onClick={() => void answer(plan, waiting, 'refuse')}>Refuse</Button>
+                      </div>
+                    </>
+                  )}
+                  {plan && waiting && <TrustOffer plan={plan} step={waiting} className="mt-3 border-t border-line pt-2.5" />}
+                </div>
+                <div className="-mt-1.5 -mr-1.5 flex flex-col">
+                  <IconButton icon={X} size={15} label="Hide (Esc)" onClick={() => setStage('leaving')} />
+                  <IconButton icon={ExternalLink} size={14} label="Open NEXUS" onClick={() => void shell.openMain()} />
+                </div>
               </div>
-              <div className="-mt-1.5 -mr-1.5 flex flex-col">
-                <IconButton icon={X} size={15} label="Hide (Esc)" onClick={() => setStage('leaving')} />
-                <IconButton icon={ExternalLink} size={14} label="Open NEXUS" onClick={() => void shell.openMain()} />
-              </div>
-            </div>
-            {running && !waiting && <div className="border-t border-line px-4 py-1.5"><Button small tone="ghost" className="-ml-2" onClick={() => void cancelPlan(plan.id)}>Cancel</Button></div>}
-          </motion.section>
-        )}
-      </AnimatePresence>
-      <div className={cx('rounded-bar bg-slab shadow-float', link !== 'live' && 'pointer-events-none opacity-60')}>{isAwake(assistant) && <div className="px-3 pt-2.5"><VoiceLine brief={Boolean(shown)} /></div>}<CommandBar key={opened} autoFocus={!byVoice} /></div>
+              {running && !waiting && <div className="border-t border-line px-4 py-1.5"><Button small tone="ghost" className="-ml-2" onClick={() => void cancelPlan(plan.id)}>Cancel</Button></div>}
+            </motion.section>
+          )}
+        </AnimatePresence>
+        <div className={cx('rounded-bar bg-slab shadow-float', link !== 'live' && 'pointer-events-none opacity-60')}>{isAwake(assistant) && <div className="px-3 pt-2.5"><VoiceLine brief={Boolean(shown)} /></div>}<CommandBar key={opened} autoFocus={!byVoice} /></div>
+      </div>
     </motion.div>
   )
 }

@@ -493,7 +493,7 @@ async def test_the_conversation_goes_on_without_the_wake_phrase(room: Room) -> N
     room.clock.now += 46
     await room.quiet(0.5)
     assert room.mode is Mode.SLEEPING, "and rests when nobody speaks any more"
-    assert room.shell.did("dismiss") == [(False,)], "the large window stays where the user left it"
+    assert room.shell.did("dismiss") == [(False, True)], "the large window stays where the user left it"
 
 
 async def test_a_call_goes_on_where_the_talk_was_and_begins_a_new_one_after_half_a_day(room: Room) -> None:
@@ -745,7 +745,7 @@ async def test_a_model_that_is_told_good_night_in_other_words_ends_the_talk_afte
     await room.ask("I think that will do for tonight, would you leave me now")
     assert "Good night, sir." in room.engine.spoken[-1]
     await room.until(Mode.SLEEPING)
-    assert room.shell.did("dismiss") == [(False,)]
+    assert room.shell.did("dismiss") == [(False, True)]
     # Called again, it listens on after an answer as it always does.
     room.clock.now += 60
     await room.hear(CALL)
@@ -980,6 +980,29 @@ async def test_who_begins_before_it_has_come_to_its_end_is_heard_from_the_first_
     assert room.nexus.box.host.opened == ["google chrome"]
 
 
+async def test_an_order_that_ends_with_its_last_word_is_heard(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both in the same block of sound: the ear is looked at in a thread, and NEXUS falls silent meanwhile."""
+
+    class Slow(FakeSession):
+        def feed(self, data: bytes) -> tuple[bool | None, list[np.ndarray]]:
+            change, finished = super().feed(data)
+            if finished:
+                room.assistant._loop.call_soon_threadsafe(room.loudspeaker.skip)
+                time.sleep(0.2)
+            return change, finished
+
+    await speaking(room)
+    await its_own_words(room)
+    monkeypatch.setattr(room.engine, "session", lambda mode, louder=1.0: Slow())
+    room.engine.next.append("open Chrome")
+    await room.hear(*[SPEECH] * 8)
+    room.loudspeaker.takes = 0.0
+    await room.hear(0)
+    await room.settle()
+    await room.answered()
+    assert room.nexus.box.host.opened == ["google chrome"]
+
+
 async def test_what_is_read_after_its_last_word_counts_too(room: Room) -> None:
     """The hearing needs a moment. NEXUS had come to its end meanwhile, and the order was thrown away."""
     await speaking(room)
@@ -1062,6 +1085,8 @@ async def test_a_word_that_nobody_knows_leaves_it_silent(room: Room) -> None:
         ("Here is NEW YEAR MIX 2027.", "Here is an"),
         # Taken for an order, this one opened the folder a second time.
         ("Downloads is open.", "Download."),
+        ("I opened Chrome.", "Open Chrome."),
+        ("Turned on dark mode.", "Turn on dark mode."),
     ],
 )
 async def test_a_number_is_its_own_word_too(room: Room, said: str, read: str) -> None:
@@ -1122,6 +1147,38 @@ async def test_a_yes_out_of_its_own_mouth_allows_nothing(room: Room, shop: str) 
     await over_it(room, "Yes.")
     assert room.assistant.view.asking == plan.id and room.mode is Mode.SPEAKING
     assert not any(step.allowed for step in plan.steps)
+
+
+async def test_a_yes_is_enough_where_a_window_takes_its_time(room: Room, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What stands on a button is looked up once more before the press. Meanwhile NEXUS said that this one needs a click on the
+    screen, and then it pressed. Seen in a film of the installed program."""
+    from tests.fakes import FakeHands, ScriptedModel
+
+    hands = room.nexus.box.hands
+    assert isinstance(hands, FakeHands)
+    room.nexus.settings.update({"desktop_control": True, "trust": "full", "trust_chosen": True})
+    room.nexus.mind.model = ScriptedModel(
+        [("window.read", {})], [("window.press", {"what": "Send"})], "Your draft is on its way."
+    )
+    await awake(room)
+    room.engine.next.append("would you get my draft out of the door")
+    await room.quiet(0.5)
+    await room.hear(SPEECH, SPEECH, SPEECH, 0)
+    async with asyncio.timeout(10):
+        while not room.assistant.view.asking:
+            await asyncio.sleep(0.01)
+    await room.until(Mode.LISTENING)
+    looks = room.nexus.runner._confirm_unchanged
+
+    def slowly(*step: Any) -> None:
+        time.sleep(0.4)
+        looks(*step)
+
+    monkeypatch.setattr(room.nexus.runner, "_confirm_unchanged", slowly)
+    spoken = len(room.engine.spoken)
+    await room.ask("Yes.")
+    assert hands.done == [("press", "Send")]
+    assert room.engine.spoken[spoken:] == ["Your draft is on its way."]
 
 
 async def the_question(room: Room) -> None:
@@ -1585,7 +1642,7 @@ async def test_the_window_comes_back_for_every_order_and_leaves_with_every_go_to
     await room.ask("how much RAM is free?")
     assert summons(room) > shown, "an order that was taken is shown, wherever the user is"
     await room.ask("Go to sleep.")
-    assert room.shell.did("dismiss") == [(False,)]
+    assert room.shell.did("dismiss") == [(False, True)]
     shown = summons(room)
     room.clock.now += 60
     await room.hear(CALL)
@@ -1594,7 +1651,7 @@ async def test_the_window_comes_back_for_every_order_and_leaves_with_every_go_to
     await room.until(Mode.SPEAKING, Mode.LISTENING)
     await room.until(Mode.LISTENING)
     await room.ask("Go to sleep.")
-    assert room.shell.did("dismiss") == [(False,), (False,)], "the second time too"
+    assert room.shell.did("dismiss") == [(False, True)] * 2, "the second time too"
 
 
 async def test_the_whole_window_comes_with_the_call_for_whoever_chose_it(room: Room) -> None:
@@ -1615,13 +1672,13 @@ async def test_the_whole_window_comes_with_the_call_for_whoever_chose_it(room: R
     room.clock.now += 60
     await room.quiet(1)
     await room.until(Mode.SLEEPING)
-    assert room.shell.did("dismiss") == [(False,)]
+    assert room.shell.did("dismiss") == [(False, False)], "nobody sent it away: somebody may hold the small one"
     await room.hear(CALL)
     await room.quiet(1)
     await room.until(Mode.SPEAKING, Mode.LISTENING)
     await room.until(Mode.LISTENING)
     await room.ask("Go to sleep.")
-    assert room.shell.did("dismiss")[1:] == [(True,)]
+    assert room.shell.did("dismiss")[1:] == [(True, True)]
 
 
 @pytest.mark.parametrize("said", ["Turn off.", "Jarvis, turn off please", "Éteins-toi.", "tfi", "Close the window."])
@@ -1631,7 +1688,7 @@ async def test_told_to_turn_off_it_rests_and_every_window_goes(room: Room, said:
     spoken = len(room.engine.spoken)
     await room.ask(said)
     assert room.mode is Mode.SLEEPING
-    assert room.shell.did("dismiss") == [(True,)]
+    assert room.shell.did("dismiss") == [(True, True)]
     assert len(room.engine.spoken) == spoken, "it goes without a word"
     room.clock.now += 60
     await room.hear(CALL)

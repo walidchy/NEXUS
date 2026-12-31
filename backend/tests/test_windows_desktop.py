@@ -207,7 +207,8 @@ async def test_a_folder_comes_in_front_of_what_the_user_works_in(form: Path, des
     await WindowsHost().open_path(folder)
     for _ in range(100):
         await asyncio.sleep(0.1)
-        if (front := hands.target()).id != work.id:
+        # The window comes up as “File Explorer”, and is given the name of the folder a moment later.
+        if (front := hands.target()).title.startswith(folder.name):
             break
     titles = [window.title for window in hands.windows()]
     for window in hands.windows():

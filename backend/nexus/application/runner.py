@@ -297,11 +297,15 @@ class Runner:
             self.on_desk()
         try:
             async with asyncio.timeout(self._patience):
-                return await answer
+                allowed = await answer
         except TimeoutError:
             raise ToolError("Nobody answered, so nothing was done.") from None
         finally:
             self._answers.pop((plan.id, step.id), None)
+        if allowed:
+            # It waits for nobody any more, though a window may take a second to be looked at once again before it acts.
+            self._move(plan, step, StepState.RUNNING)
+        return allowed
 
     def _covered(self, plan: Plan, step: Step) -> bool:
         """Whether a yes that was given for the whole task is for this step, too."""

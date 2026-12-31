@@ -80,6 +80,7 @@ _OWN_WORDS = 15.0  # seconds in which a sentence that sounds like its own is tak
 _OVER = 1.0  # seconds after its last sound in which what begins may still be its own voice
 _THE_SAME = 75  # from this likeness on, out of a hundred, two readings hold the same words
 _HALF_A_WORD = 5  # letters from which on the beginning of a word of its own is one: “yes” does not begin “yesterday”
+_WAS_DONE = re.compile(r"(?<=\w\w)ed\b")  # “I opened Chrome” comes back as “open Chrome”, which would be an order
 # Somebody speaks while NEXUS does. How sure it has to be to stop for them, how long it waits for a first word when it
 # stopped, and how many words may be a “stop” that the hearing did not understand.
 _SOMEBODY, _NOBODY, _A_FEW = 0.93, 1.2, 2
@@ -777,7 +778,14 @@ class Assistant:
         if self._beside or (begins and (self._went_on or self._fooled >= _FOOLED)):
             if self._beside is None:
                 self._beside, self._beside_at = await self._new_session(), None
-            change, finished = await asyncio.to_thread(self._beside.feed, block.tobytes())
+            ear = self._beside
+            change, finished = await asyncio.to_thread(ear.feed, block.tobytes())
+            if self._beside is not ear:
+                if finished and self._session is ear:
+                    self._add(
+                        finished, now - ear.quiet
+                    )  # NEXUS has come to its end meanwhile, and listens with this ear
+                return
             if change is not None:
                 self._beside_at = now if change else None
             if finished:
@@ -1259,9 +1267,9 @@ class Assistant:
         """The conversation is over, by a word or by hand. NEXUS waits for its name again. Told to turn off or to go
         `away`, it closes its windows as well."""
         async with self._gate:
-            await self._sleep(away)
+            await self._sleep(away, asked=True)
 
-    async def _sleep(self, away: bool = False) -> None:
+    async def _sleep(self, away: bool = False, asked: bool = False) -> None:
         was = self._awake
         self._quit_turn()
         self._stop_reading()
@@ -1275,7 +1283,7 @@ class Assistant:
         if was:
             self._chime(chimes.SLEEP)
             self._last_word = self._clock()
-            self._shell.dismiss(away)
+            self._shell.dismiss(away, asked)
         if self._stays_open:
             await self._open_microphone(Mode.SLEEPING)
         else:
@@ -1362,7 +1370,8 @@ class Assistant:
 
     async def _explain_ears(self) -> None:
         await self._speak(say("wake.no_ears", self._calls_in), self._calls_in)
-        await self.sleep()
+        async with self._gate:
+            await self._sleep()
 
     def _set(self, changes: dict[str, Any]) -> None:
         """A setting changed by a word. The window and the icon near the clock learn it the usual way."""
@@ -1498,7 +1507,8 @@ class Assistant:
         now, heard = self._clock(), in_figures(order)
         if not over and (began > self._quiet_at + _OVER or len(order) < 12):
             return False
-        lately = [said for at, said in self._voiced if now - at <= _OWN_WORDS]
+        said_lately = [said for at, said in self._voiced if now - at <= _OWN_WORDS]
+        lately = [*said_lately, *(_WAS_DONE.sub("", said) for said in said_lately)]
         if len(heard) < 12:
             words = heard.strip(" .!?,")
             # It fell silent in the middle of a word: “Here is an” was “Here is NEW YEAR MIX”, and “Download” “Downloads”.

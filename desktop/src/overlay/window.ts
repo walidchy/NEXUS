@@ -6,4 +6,8 @@ export const small = {
   async leave(): Promise<void> {
     if (inTauri) await (await import('@tauri-apps/api/core')).invoke('leave')
   },
+  /** So much of it is used, from its lower edge up. The empty rest of it lets every click through to the program below. */
+  async fit(height: number): Promise<void> {
+    if (inTauri) await (await import('@tauri-apps/api/core')).invoke('fit', { height })
+  },
 }

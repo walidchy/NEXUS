@@ -1,4 +1,4 @@
-import { Button, cx } from '@/components/ui'
+import { Button, cx, RISKS } from '@/components/ui'
 import { place } from '@/lib/format'
 import type { Plan, Settings, Step } from '@/lib/types'
 import { answer, change, useStore } from '@/state/store'
@@ -38,9 +38,12 @@ export function Trust({ level, onChange }: { level: Level; onChange: (level: Lev
 
 /** Why it is asked, and what one yes for the whole task is for. */
 export function Covers({ step }: { step: Step }) {
+  // Right above it stands the mark of the risk, which may say the same.
+  const why = step.reason === RISKS[step.risk].label ? '' : step.reason
+  if (!why && !step.within) return null
   return (
     <p className="mt-1.5 text-note text-pretty text-soft">
-      {step.reason && <>{step.reason}. </>}
+      {why && <>{why}. </>}
       {step.within && <>One yes can be for all {step.spreads} in <span className="num text-ink" title={step.within}>{place(step.within)}</span> until this task ends.</>}
     </p>
   )
