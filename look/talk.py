@@ -259,7 +259,7 @@ def conversation(shows: str) -> None:
             told(book, 6.0, time.time()); say("  on the screen:", seen()); picture(f"{shows}-5-answered")
         else:
             say("no small window to write in")
-        if shows == "full":
+        if shows == "full" and not os.environ.get("SHORT"):
             # What is asked of a browser: a page, words for its search bar, and the page away again.
             step("9-youtube", lambda: speak("Open YouTube."), 6.0, 8.0); say("  and then:", seen())
             step("9-search", lambda: speak("Type weather in Rabat in the search bar."), 6.0, 8.0); say("  and then:", seen())

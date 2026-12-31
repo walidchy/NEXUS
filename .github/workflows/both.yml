@@ -1,13 +1,13 @@
-name: A conversation with the whole program
+name: 1.0 and what comes after it, on one machine
 on:
   push:
-    branches: ['look/whole']
+    branches: ['look/both']
 permissions:
   contents: read
 jobs:
-  look:
+  both:
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 70
     env:
       PYTHONIOENCODING: utf-8
       PYTHONUTF8: '1'
@@ -26,25 +26,19 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - name: A pretend Claude on this machine stands in for the real one
-        run: |
-          sed -i 's#^URL = "https://api.anthropic.com/v1"#URL = "http://127.0.0.1:47999/v1"#' backend/nexus/providers/claude.py
-          grep -n '^URL' backend/nexus/providers/claude.py
       - name: Package the service
         run: |
           pip install -e "backend[voice,documents,vision,windows]" pyinstaller pillow py-spy
           pyinstaller backend/packaging/nexus.spec --noconfirm --distpath backend/packaging/dist --workpath backend/packaging/build
-          backend/packaging/dist/nexus-service/nexus-service.exe selftest
       - name: Build the installer
         working-directory: desktop
         run: |
           npm ci
           npx tauri build --config src-tauri/tauri.release.json
-      - name: Install it
-        shell: pwsh
-        run: |
-          $setup = Get-ChildItem desktop\src-tauri\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
-          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+      - name: Fetch 1.0.0 as people got it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v1.0.0 --repo walidchy/NEXUS --pattern NEXUS-Setup.exe --dir old
       - name: No first questions of the browser
         shell: pwsh
         run: |
@@ -54,25 +48,21 @@ jobs:
         uses: LABSN/sound-ci-helpers@v1
       - name: A screen like that of a laptop
         run: python look/scale.py 1920 1080 150
-      - name: By sight, in a page that paints itself
-        run: python look/see.py 2>&1 | tee out-see.log
-        timeout-minutes: 15
-      - name: What came of it, at once
-        if: always()
-        run: mkdir -p out && cp out-see.log out/see.log
+      - name: Install 1.0.0
+        shell: pwsh
+        run: Start-Process old\NEXUS-Setup.exe -ArgumentList "/S" -Wait
+      - run: python look/both.py old
+        timeout-minutes: 20
+      - name: Install what comes after it, over it
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop\src-tauri\target\release\bundle\nsis\*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+      - run: python look/both.py new
+        timeout-minutes: 20
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: sight
-          path: out
-          retention-days: 3
-      - name: A conversation
-        if: always()
-        run: python look/talk.py
-        timeout-minutes: 35
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: look
+          name: both
           path: out
           retention-days: 3
