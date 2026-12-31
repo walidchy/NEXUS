@@ -54,6 +54,8 @@ jobs:
           - { os: windows-2025, system: windows }
           - { os: macos-15, system: mac }
     env:
+      # The graphics of that Mac are pretend ones, and write six times slower than its processor.
+      GGML_METAL_DEVICES: '0'
       NEXUS_HOME: ${{ github.workspace }}/backend/home
     steps:
       - uses: actions/checkout@v7
