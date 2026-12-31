@@ -31,9 +31,6 @@ jobs:
           NEXUS_DESKTOP_TESTS: '1'
       - if: ${{ !cancelled() }}
         run: screencapture -x "$RUNNER_TEMP/end.png"
-      - if: ${{ !cancelled() }}
-        run: python look/dialogs.py "$RUNNER_TEMP/out" 2>&1
-        timeout-minutes: 8
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

@@ -5,6 +5,7 @@ import base64
 import contextlib
 import io
 import os
+import re
 import subprocess
 import sys
 import time
@@ -110,9 +111,12 @@ def tabs() -> list[str]:
 
 
 def settled(count: int, patience: float = 8) -> list[str]:
-    """The first words of the tabs, once there are so many. A tab is named for a moment longer than it is there."""
+    """The first words of the tabs, once there are so many. A tab is named for a moment longer than it is there, and is
+    called like its file until its page has come."""
     until = time.monotonic() + patience
-    while (len(seen := tabs()) != count or "Untitled" in seen) and time.monotonic() < until:
+    while (len(seen := tabs()) != count or any(re.search(r"^Untitled$|\.html$", name) for name in seen)) and (
+        time.monotonic() < until
+    ):
         time.sleep(0.3)
     return [name.partition(" - ")[0] for name in seen]
 

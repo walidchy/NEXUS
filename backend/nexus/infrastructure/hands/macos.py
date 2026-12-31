@@ -11,6 +11,7 @@ import io
 import os
 import sys
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import replace
@@ -542,20 +543,21 @@ class MacHands(Hands):
         self._type(text)
 
     def _type(self, text: str) -> None:
-        """Twenty letters at a time, as one stroke of a key that means them. A new line is the key for it."""
+        """Every letter is a key of its own, as a game or a page that draws itself wants it. What a key means is told with
+        it, so any letter can be typed on any keyboard. A new line is the key for it."""
         for number, line in enumerate(text.split("\n")):
             if number:
                 self._tap(_KEYS["enter"])
-            for start in range(0, len(line), 20):
-                if self.interrupted():
+            for count, letter in enumerate(_letters(line)):
+                if not count % 20 and self.interrupted():
                     raise HandsError("You pressed Escape, so NEXUS stopped typing.")
-                part = line[start : start + 20]
+                place = _KEYS.get(letter.casefold(), 0) if letter.isalpha() else 0
                 for down in (True, False):
-                    event = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
+                    event = Quartz.CGEventCreateKeyboardEvent(None, place, down)
                     Quartz.CGEventSetFlags(event, 0)
-                    Quartz.CGEventKeyboardSetUnicodeString(event, len(part.encode("utf-16-le")) // 2, part)
+                    Quartz.CGEventKeyboardSetUnicodeString(event, len(letter.encode("utf-16-le")) // 2, letter)
                     Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
-                time.sleep(0.012)
+                time.sleep(0.003)
 
     @staticmethod
     def _tap(place: int, held: int = 0) -> None:
@@ -905,6 +907,9 @@ def _described(
     if (not role and not whatever) or area is None:
         return None
     password, value = kind == "AXSecureTextField", told.get("AXValue")
+    # A button that opens a menu is of the same kind as a list, and holds nothing that was chosen.
+    if told.get("AXRole") == "AXPopUpButton" and not _text(value):
+        role = "button"
     lists = role == "combobox"
     held = _text(value)[:_LETTERS] if role in {"edit", "combobox"} and not password else ""
     return Control(
@@ -1055,6 +1060,19 @@ def _painted(window: int, area: _Area) -> Any:
         whole = picture.convert("RGB")
         points = np.asarray(whole if whole.size == size else whole.resize(size, Image.Resampling.LANCZOS))
     return points[:, :, ::-1].copy()
+
+
+def _letters(line: str) -> Iterator[str]:
+    """One after the other, each with the signs that belong to it."""
+    now = ""
+    for sign in line:
+        belongs = unicodedata.combining(sign) or sign in "\u200d\ufe0f" or now.endswith("\u200d")
+        if now and not belongs:
+            yield now
+            now = ""
+        now += sign
+    if now:
+        yield now
 
 
 def _place_of(key: str) -> int:

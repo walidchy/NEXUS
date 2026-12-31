@@ -15,18 +15,24 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # The tests take 24 minutes in all on Windows. Two machines share them there, and on a Mac.
   service:
-    name: Service (${{ matrix.os }})
+    name: Service (${{ matrix.os }}${{ matrix.of > 1 && format(', {0} of {1}', matrix.part, matrix.of) || '' }})
     runs-on: ${{ matrix.os }}
-    # On Windows the tests take 24 minutes, and on a slow day of the machine some more.
-    timeout-minutes: 45
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        include:
+          - { os: ubuntu-24.04, system: windows, part: 1, of: 1 }
+          - { os: windows-2025, system: windows, part: 1, of: 2 }
+          - { os: windows-2025, system: windows, part: 2, of: 2 }
+          - { os: macos-15, system: mac, part: 1, of: 2 }
+          - { os: macos-15, system: mac, part: 2, of: 2 }
     defaults:
       run:
         working-directory: backend
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -34,16 +40,17 @@ jobs:
           python-version: '3.13'
           cache: pip
           cache-dependency-path: backend/pyproject.toml
-      - run: pip install -e ".[voice,documents,vision,windows,dev]"
+      - run: pip install -e ".[voice,documents,vision,${{ matrix.system }},dev]"
       - name: Style and types
         if: runner.os == 'Linux'
         run: |
-          ruff format --check .
-          ruff check .
+          ruff format --check . ../scripts/macos
+          ruff check . ../scripts/macos
           mypy nexus
+          mypy --platform darwin nexus
           python ../scripts/reference.py --check
       - name: Tests
-        run: pytest
+        run: pytest $(ls -d tests/test_*.py tests/desktop | awk 'NR % ${{ matrix.of }} == ${{ matrix.part }} % ${{ matrix.of }}')
 
   hands:
     name: Operating a real Windows program
@@ -60,6 +67,31 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -e ".[windows,vision,dev]"
+      - run: pytest tests/desktop -v
+        env:
+          NEXUS_DESKTOP_TESTS: '1'
+
+  mac:
+    name: Operating real programs of a Mac
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - run: pip install -e ".[mac,vision,documents,dev]"
+      # What was downloaded is asked about once, and nobody is there to answer. And an editor that was ended would come
+      # back with the windows it had.
+      - name: Nothing is asked, and nothing comes back
+        run: |
+          for app in "Google Chrome" "Microsoft Edge"; do sudo xattr -r -d com.apple.quarantine "/Applications/$app.app" || true; done
+          defaults write com.apple.TextEdit ApplePersistenceIgnoreState -bool true
       - run: pytest tests/desktop -v
         env:
           NEXUS_DESKTOP_TESTS: '1'
@@ -158,10 +190,15 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/installer.yml
 
+  image:
+    needs: [service, mac, window]
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/image.yml
+
   # A version that is not out yet is published once everything above has passed.
   publish:
     if: github.ref == 'refs/heads/main'
-    needs: [installer, journeys, start]
+    needs: [installer, image, journeys, start]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -180,10 +217,16 @@ jobs:
         with:
           name: NEXUS-installer
           path: out
-      - name: Publish the installer with its digest
+      - uses: actions/download-artifact@v8
+        if: steps.release.outputs.new == 'true'
+        with:
+          name: NEXUS-image
+          path: out
+      - name: Publish the installer and the image, each with its digest
         if: steps.release.outputs.new == 'true'
         run: |
           cp "$(find out -name '*-setup.exe' | head -1)" NEXUS-Setup.exe
-          sha256sum NEXUS-Setup.exe > NEXUS-Setup.exe.sha256
-          gh release create "${{ steps.release.outputs.tag }}" NEXUS-Setup.exe NEXUS-Setup.exe.sha256 \
+          cp "$(find out -name '*.dmg' | head -1)" NEXUS.dmg
+          for file in NEXUS-Setup.exe NEXUS.dmg; do sha256sum "$file" > "$file.sha256"; done
+          gh release create "${{ steps.release.outputs.tag }}" NEXUS-Setup.exe NEXUS-Setup.exe.sha256 NEXUS.dmg NEXUS.dmg.sha256 \
             --target "$GITHUB_SHA" --title "NEXUS ${{ steps.release.outputs.tag }}" --notes-file docs/RELEASE_NOTES.md
