@@ -1,6 +1,6 @@
 """What it takes to operate an application the way assistive technology does.
 
-Windows describes its buttons and fields to screen readers. NEXUS reads the same description, so
+Windows and macOS describe their buttons and fields to screen readers. NEXUS reads the same description, so
 it needs no video of the screen and no model to find a button.
 """
 
@@ -251,7 +251,7 @@ class NoHands(Hands):
     reach = False
 
     def windows(self) -> list[Window]:
-        raise HandsError("Operating other applications works on Windows only, for now.")
+        raise HandsError("Operating other applications works on Windows and on a Mac, and not here yet.")
 
     def controls(self, window: int) -> list[Control]:
         return []

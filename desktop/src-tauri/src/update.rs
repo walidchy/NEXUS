@@ -8,6 +8,26 @@ use std::{
     path::Path,
 };
 
+/// Waits until NEXUS has ended, puts the new one in its place, and starts it. The old one is kept until that is done. Where
+/// it may not be replaced, the old one starts again, and the image opens beside it for the user to drag it over.
+/// `scripts/macos/check_update.py` runs these very lines.
+#[cfg(target_os = "macos")]
+const REPLACE: &str = r#"
+image=$1 place=$2 inside=$(mktemp -d) replaced=
+while kill -0 "$3" 2>/dev/null; do sleep 0.2; done
+rm -rf "$place.new" "$place.old"
+if hdiutil attach "$image" -nobrowse -readonly -quiet -mountpoint "$inside"; then
+  if ditto "$inside/NEXUS.app" "$place.new" && mv "$place" "$place.old"; then
+    if mv "$place.new" "$place"; then replaced=yes; else mv "$place.old" "$place"; fi
+  fi
+  hdiutil detach "$inside" -quiet || hdiutil detach "$inside" -force -quiet
+fi
+rm -rf "$place.new"
+[ -e "$place" ] && rm -rf "$place.old"
+open "$place"
+[ "$replaced" ] || open "$image"
+"#;
+
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 
@@ -30,9 +50,34 @@ fn start(installer: &Path) -> Result<(), String> {
         .map_err(|error| format!("The update could not be started: {error}"))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn start(installer: &Path) -> Result<(), String> {
+    let failed = |error: std::io::Error| format!("The update could not be started: {error}");
+    let own = std::env::current_exe().map_err(failed)?;
+    // `NEXUS.app/Contents/MacOS/NEXUS`
+    let place = own
+        .ancestors()
+        .nth(3)
+        .filter(|place| place.extension().is_some_and(|end| end == "app"))
+        .ok_or("Only a NEXUS that was installed can be updated.")?;
+    if place.starts_with("/Volumes") || place.to_string_lossy().contains("/AppTranslocation/") {
+        return Err(
+            "Move NEXUS into the folder Applications first. Then it can be updated.".into(),
+        );
+    }
+    std::process::Command::new("/bin/sh")
+        .args(["-c", REPLACE, "nexus-update"])
+        .arg(installer)
+        .arg(place)
+        .arg(std::process::id().to_string())
+        .spawn()
+        .map(|_| ())
+        .map_err(failed)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn start(_: &Path) -> Result<(), String> {
-    Err("Updates are only installed on Windows.".into())
+    Err("Updates are installed on Windows and on a Mac, and not here yet.".into())
 }
 
 fn digest(file: &Path) -> Result<String, String> {

@@ -21,6 +21,7 @@ from starlette.types import ASGIApp
 
 from nexus.application.bus import Bus
 from nexus.domain.clock import now, stamp
+from nexus.infrastructure import hardware
 from nexus.infrastructure.database.repositories import Notifications, Phones, SettingsTable
 from nexus.phone.door import Door
 from nexus.phone.gate import Gate
@@ -247,7 +248,7 @@ class PhoneLink:
         self._came: dict[str, list[Path]] = {}
         self._soon: dict[str, asyncio.TimerHandle] = {}
         self._network, self._listen, self._tray = network or Network(), listen, tray
-        self.computer = computer or socket.gethostname()
+        self.computer = computer or hardware.name()
         self._kept = Kept.model_validate(table.get("phone") or {})
         self._identity: Identity | None = None
         self._kept_safely = True

@@ -2,6 +2,7 @@
 
 import copy
 import os
+import sys
 from pathlib import Path
 from typing import Any, Literal
 
@@ -122,6 +123,10 @@ class YourDay(_Section):
     place: Home = Field(default_factory=Home)
 
 
+# On a Mac, Control and Option with the space bar change the language of the keyboard.
+_HELD = "Option+Shift" if sys.platform == "darwin" else "Ctrl+Alt"
+
+
 class Settings(_Section):
     interface: Interface = Field(default_factory=Interface)
     model: ModelChoice = Field(default_factory=ModelChoice)
@@ -130,9 +135,9 @@ class Settings(_Section):
     alerts: Alerts = Field(default_factory=Alerts)
     retention: Retention = Field(default_factory=Retention)
     editor: str = "auto"
-    shortcut: str = Field(default="Ctrl+Alt+Space", max_length=40)
+    shortcut: str = Field(default=f"{_HELD}+Space", max_length=40)
     # The emergency stop, from any application: every plan ends, and NEXUS stops talking.
-    stop_shortcut: str = Field(default="Ctrl+Alt+Backspace", max_length=40)
+    stop_shortcut: str = Field(default=f"{_HELD}+Backspace", max_length=40)
     start_with_system: bool = False
     project_roots: list[str] = Field(default_factory=list, max_length=20)
     file_roots: list[str] = Field(default_factory=list, max_length=40)

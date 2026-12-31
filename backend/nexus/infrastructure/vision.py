@@ -9,13 +9,14 @@ import base64
 import contextlib
 import io
 import math
+import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from nexus.application.bus import Bus
-from nexus.infrastructure import hardware
+from nexus.infrastructure import hardware, permissions
 
 if TYPE_CHECKING:
     from nexus.infrastructure.hands import Control, Drawn, Hands
@@ -89,6 +90,8 @@ class ScreenCamera:
                 first = next(iter(self._hands.windows()), None)
                 if first is not None and (drawn := self._hands.picture(first.id)) is not None:
                     return drawn.points, first.title
+        if sys.platform == "darwin":
+            return _read_from_a_mac(), first.title if first is not None else front_window()
         try:
             import mss
             import numpy as np
@@ -103,8 +106,21 @@ class ScreenCamera:
         return picture, first.title if first is not None else front_window()
 
 
+def _by_the_mac() -> bytes:
+    """macOS lets a program see the screen when the user has allowed it, and has a small program of its own for it."""
+    if not permissions.sees():
+        permissions.remind("screen")
+        raise VisionError(permissions.SCREEN)
+    if (drawn := permissions.picture()) is None:
+        raise VisionError("The screen could not be captured on this computer.")
+    return drawn
+
+
 def picture_of_the_screen(path: Path) -> None:
     """All screens in one picture, in a file the user asked for."""
+    if sys.platform == "darwin":
+        path.write_bytes(_by_the_mac())
+        return
     try:
         import mss
         import mss.tools
@@ -119,8 +135,12 @@ def picture_of_the_screen(path: Path) -> None:
 
 
 def front_window() -> str | None:
-    import sys
+    if sys.platform == "darwin":
+        with contextlib.suppress(ImportError):
+            import AppKit
 
+            program = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+            return str(program.localizedName()) if program is not None else None
     if sys.platform != "win32":
         return None
     import ctypes
@@ -131,6 +151,15 @@ def front_window() -> str | None:
     text = ctypes.create_unicode_buffer(size + 1)
     user.GetWindowTextW(handle, text, size + 1)
     return text.value or None
+
+
+def _read_from_a_mac() -> Any:
+    """The first screen as an array."""
+    import numpy as np
+    from PIL import Image
+
+    with Image.open(io.BytesIO(_by_the_mac())) as drawn:
+        return np.asarray(drawn.convert("RGB"), dtype=np.uint8)[:, :, ::-1]
 
 
 class Reader(Protocol):

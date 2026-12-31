@@ -22,7 +22,7 @@ class MachineReport(Tool[ReportParams]):
     summary = (
         "Read what this computer is and how it does. `topic` is machine, cpu, memory, disk, battery, network, uptime, "
         "slow to find why it is slow, nexus to find why you yourself are slow to answer and whether that is the user's "
-        "connection or computer, or system for its version of Windows, processor and graphics card."
+        "connection or computer, or system for its version, processor and graphics card."
     )
     params = ReportParams
     offered = True

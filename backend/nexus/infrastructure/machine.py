@@ -1,8 +1,8 @@
 """Readings of this computer through psutil. Nothing here decides anything."""
 
 import contextlib
+import ctypes
 import os
-import platform
 import socket
 import sys
 import threading
@@ -12,6 +12,8 @@ from typing import Any, Literal
 
 import psutil
 from pydantic import BaseModel
+
+from nexus.infrastructure import hardware
 
 
 class Vitals(BaseModel):
@@ -89,9 +91,23 @@ def own_processes() -> dict[int, tuple[PartName, psutil.Process]]:
         parent = me.parent()
         if parent and _called(parent) in _WINDOW:
             below = {me.pid, *(one.pid for one in _children(me, recursive=True))}
-            family = (parent, *_children(parent, recursive=True))
+            family = (parent, *_children(parent, recursive=True), *_pages_of(parent))
             found |= {one.pid: ("window", one) for one in family if one.pid not in below}
     return found
+
+
+def _pages_of(window: psutil.Process) -> list[psutil.Process]:
+    """On a Mac the system starts what draws the pages of a window, and only it knows for which window that was."""
+    if sys.platform != "darwin":
+        return []
+    responsible = getattr(ctypes.CDLL(None), "responsibility_get_pid_responsible_for_pid", None)
+    if responsible is None:
+        return []
+    return [
+        process
+        for process in psutil.process_iter(["name"])
+        if (process.info["name"] or "").startswith("com.apple.WebKit") and responsible(process.pid) == window.pid
+    ]
 
 
 def _children(process: psutil.Process, recursive: bool = False) -> list[psutil.Process]:
@@ -135,9 +151,9 @@ class Machine:
     @staticmethod
     def describe() -> dict[str, Any]:
         return {
-            "host": socket.gethostname(),
-            "system": f"{platform.system()} {platform.release()}",
-            "processor": platform.processor() or platform.machine(),
+            "host": hardware.name(),
+            "system": hardware.system(),
+            "processor": hardware.made_of()["processor"],
             "cores": psutil.cpu_count(logical=False) or psutil.cpu_count() or 1,
             "threads": psutil.cpu_count() or 1,
             "memory": psutil.virtual_memory().total,
@@ -145,7 +161,10 @@ class Machine:
 
     @staticmethod
     def drive() -> str:
-        return Path(sys.executable).anchor if sys.platform == "win32" else "/"
+        """Where the files of the user are. macOS keeps itself apart from them, in a place that is never full."""
+        if sys.platform == "win32":
+            return Path(sys.executable).anchor
+        return "/System/Volumes/Data" if sys.platform == "darwin" else "/"
 
     def vitals(self) -> Vitals:
         cores = psutil.cpu_percent(percpu=True)
@@ -292,6 +311,15 @@ class Machine:
             if known is None or (known.process is None and name):
                 found[link.laddr.port] = PortView(port=link.laddr.port, address=link.laddr.ip, pid=pid, process=name)
         return sorted(found.values(), key=lambda row: row.port)
+
+    @staticmethod
+    def inside(folder: str) -> list[psutil.Process]:
+        """Processes whose program lies in this folder."""
+        return [
+            process
+            for process in psutil.process_iter(["exe"])
+            if (process.info["exe"] or "").startswith(f"{folder.rstrip('/')}/")
+        ]
 
     @staticmethod
     def find(name: str) -> list[psutil.Process]:

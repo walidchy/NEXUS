@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What macOS tells the user when NEXUS asks for something the first time. -->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>NEXUS listens for its name and for what you say to it. The sound stays on this Mac, unless you choose a service that hears for it.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>NEXUS asks other programs for what you told it to do, such as the Finder to empty the trash.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>NEXUS works with the files on your desktop when you ask it to.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>NEXUS works with your documents when you ask it to.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>NEXUS works with your downloads when you ask it to, and puts there what comes from your phone.</string>
+  <key>NSRemovableVolumesUsageDescription</key>
+  <string>NEXUS works with the files on this disk when you ask it to.</string>
+  <key>NSNetworkVolumesUsageDescription</key>
+  <string>NEXUS works with the files on this disk when you ask it to.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Your phone reaches NEXUS over your own network, once you have turned Phone Link on.</string>
+</dict>
+</plist>

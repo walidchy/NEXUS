@@ -3,11 +3,15 @@
 Programs the user asked for are not tied: they belong to the user and are stopped by name.
 """
 
+import contextlib
 import ctypes
 import subprocess
 import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
+
+import psutil
 
 
 def before_start() -> Callable[[], None] | None:
@@ -20,6 +24,20 @@ def before_start() -> Callable[[], None] | None:
         library.prctl(1, 15, 0, 0, 0)  # PR_SET_PDEATHSIG, SIGTERM
 
     return tie
+
+
+def sweep(program: Path) -> int:
+    """macOS has no way to tie a child to its parent. After a crash the first process of the system adopts it, and there it
+    is found and ended before the next one starts. Says how many there were."""
+    if sys.platform != "darwin":
+        return 0
+    left = 0
+    for process in psutil.process_iter(["ppid"]):
+        with contextlib.suppress(psutil.Error):
+            if process.info["ppid"] == 1 and process.exe() == str(program):
+                process.kill()
+                left += 1
+    return left
 
 
 class Leash:

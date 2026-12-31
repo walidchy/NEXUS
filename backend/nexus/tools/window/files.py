@@ -51,11 +51,17 @@ def free(file: Path) -> Path:
     return next(name for number in count(2) if not there(name := file.with_stem(f"{file.stem} ({number})")))
 
 
+def _otherwise(file: Path) -> Path | None:
+    """The newest one that is called like it but for the ending. TextEdit makes “list.rtf” of “list.txt”, and does not ask."""
+    alike = [one for one in file.parent.glob(f"{glob.escape(file.stem)}.*") if one.is_file()]
+    return max(alike, key=lambda one: one.stat().st_mtime, default=None)
+
+
 def comes(file: Path, began: float, seconds: float) -> Path | None:
     """The file that a program was told to save, once it is in its place."""
     until = time.monotonic() + seconds
     while True:
-        found = there(file)
+        found = there(file) or _otherwise(file)
         # The clock of a disk may be coarser than that of the computer.
         if found and found.stat().st_mtime >= began - 2:
             return found

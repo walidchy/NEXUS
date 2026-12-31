@@ -103,6 +103,8 @@ def test_what_is_sent_arrives_whole_and_is_found_among_the_sent_ones(office: Pos
     assert sent["In-Reply-To"] == asked.message_id
     assert sent.get_content().replace("\r\n", "\n").replace("\n..\n", "\n.\n").strip() == text
     assert len(office.folders[office.sent]) == 1, "once, whoever puts it there"
+    greeting = next(line for line in office.said if line.upper().startswith("EHLO"))
+    assert greeting.split()[1:] == ["[127.0.0.1]"], "the name of the computer is nobody's business"
 
 
 def test_an_address_nobody_has_is_told_and_nothing_is_kept(office: PostOffice) -> None:

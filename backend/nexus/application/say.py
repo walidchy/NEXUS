@@ -7,6 +7,7 @@ verified, so they are written in the past or the present.
 from datetime import date, datetime
 
 from nexus.domain.clock import now
+from nexus.domain.language.known import HERE
 from nexus.domain.language.types import Language
 
 EN, FR, ARY = Language.ENGLISH, Language.FRENCH, Language.DARIJA
@@ -1233,13 +1234,17 @@ _ROLES = {
 }
 
 
+_ON_A_MAC = HERE == "darwin"
+
+
 def say(key: str, language: Language, **values: object) -> str:
     """A value that is written differently in each language comes as one text per language."""
     told = {
         name: value[language.value] if isinstance(value, dict) and language.value in value else value
         for name, value in values.items()
     }
-    return PHRASES[key][_INDEX[language]].format(**told).strip()
+    said = PHRASES[key][_INDEX[language]].format(**told).strip()
+    return said.replace("recycle bin", "trash") if _ON_A_MAC else said
 
 
 def role(name: str, language: Language) -> str:

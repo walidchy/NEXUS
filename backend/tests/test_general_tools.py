@@ -346,7 +346,8 @@ async def test_outside_the_users_folder_a_change_is_shown_first_unless_the_user_
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the folders of the system are named differently there")
 async def test_the_folders_of_the_system_are_read_and_never_written(free: Nexus) -> None:
-    assert free.box.places.locate("/etc/hostname").as_posix() == "/etc/hostname"
+    # On a Mac this folder is a link to another one of the system.
+    assert free.box.places.locate("/etc/hostname") == Path("/etc/hostname").resolve()
     with pytest.raises(Forbidden, match="This is a folder of the system"):
         free.box.places.locate("/etc/hostname", change=True)
     step = await use(free, "files.write", path="/usr/local/bin/tool", text="x")

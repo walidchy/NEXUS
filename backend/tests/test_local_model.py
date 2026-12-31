@@ -20,7 +20,7 @@ from nexus.providers.local import BESIDE, LocalModel
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the pretend engine is a script with a first line")
 
 ENGINE = """#!{python}
-import http.server, json, os, sys
+import http.server, json, os, socketserver, sys
 port = int(sys.argv[sys.argv.index("--port") + 1])
 kept = sys.argv[sys.argv.index("--slot-save-path") + 1] if "--slot-save-path" in sys.argv else ""
 log = open({log!r}, "a", buffering=1)
@@ -49,7 +49,11 @@ class Engine(http.server.BaseHTTPRequestHandler):
         piece = json.dumps({{"choices": [{{"delta": {{"content": "Yes."}}, "finish_reason": "stop"}}]}})
         self.answer(200, f"data: {{piece}}\\n\\ndata: [DONE]\\n\\n".encode(), "text/event-stream")
 
-http.server.ThreadingHTTPServer(("127.0.0.1", port), Engine).serve_forever()
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):  # without the name of the computer, for which a Mac asks the network for half a minute
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address
+Server(("127.0.0.1", port), Engine).serve_forever()
 """
 TOOLS: list[Offer] = [{"name": "time.now", "description": "The clock.", "parameters": {}}]
 OPENING: list[Turn] = [

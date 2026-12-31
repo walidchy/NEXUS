@@ -5,6 +5,7 @@ detectors in memory. Nothing in this file writes to a disk.
 """
 
 import logging
+import sys
 import threading
 from collections.abc import Callable
 from math import gcd
@@ -12,6 +13,8 @@ from typing import Any, Protocol
 from weakref import WeakSet
 
 import numpy as np
+
+from nexus.infrastructure import permissions
 
 log = logging.getLogger(__name__)
 RATE = 16_000
@@ -102,6 +105,8 @@ class SystemMicrophone:
     ) -> bool:
         library = _library()
         self.close()
+        if why := permissions.may_hear():
+            raise SoundError(why)
         if self._stream is None:
             # A headset plugged in after the start is only seen after this, and it takes every open line with it.
             for line in list(_LINES):
@@ -215,7 +220,11 @@ def _reason(error: Exception) -> str:
     if "no default input" in text or "querying device -1" in text or "invalid number of channels" in text:
         return "No microphone is connected."
     if "access" in text or "denied" in text or "unanticipated host error" in text:
-        return "Windows does not let NEXUS use the microphone. Allow it in Settings, Privacy, Microphone."
+        return (
+            permissions.MICROPHONE
+            if sys.platform == "darwin"
+            else "Windows does not let NEXUS use the microphone. Allow it in Settings, Privacy, Microphone."
+        )
     log.warning("The microphone did not open: %s", error)
     return "The microphone could not be opened. Another program may be using it alone."
 
