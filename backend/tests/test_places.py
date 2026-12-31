@@ -78,6 +78,32 @@ def test_windows_knows_where_they_are() -> None:
     assert found["desktop"].is_dir() and found["documents"].is_dir() and found["downloads"].name
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has other folders")
+@pytest.mark.parametrize(
+    ("place", "closed"),
+    [
+        ("/Library/Fonts/some.ttf", True),
+        ("/private/etc/hosts", True),
+        ("/private/var/db/some", True),
+        # What lasts for a moment lies among them, and is the user's.
+        ("/private/var/folders/x1/y2z3/T/draft.txt", False),
+        ("/private/tmp/draft.txt", False),
+    ],
+)
+def test_the_temporary_folder_of_a_mac_is_none_of_the_system(place: str, closed: bool) -> None:
+    assert module._of_the_system(Path(place)) is closed
+
+
+def test_the_files_of_icloud_lie_among_the_data_of_programs(tmp_path: Path) -> None:
+    places = Places([], home=tmp_path)
+    icloud = places.home / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
+    assert places.locate(str(icloud / "plan.txt"), change=True) == icloud / "plan.txt"
+    for closed in ("Library/Mail/box", "Library/Application Support/Some/x", ".config/x", "Library"):
+        with pytest.raises(module.Forbidden, match="private data"):
+            places.locate(str(places.home / closed))
+    assert places.locate(str(places.home)) == places.home
+
+
 async def test_a_model_knows_what_is_only_turned_off(desk: Desk) -> None:
     """Asked to write to somebody in a window, it said that it had no way to do that, to a user who had never seen the switch."""
     box = desk.nexus.box

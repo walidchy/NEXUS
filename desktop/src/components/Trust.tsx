@@ -1,5 +1,6 @@
 import { Button, cx, RISKS } from '@/components/ui'
 import { place } from '@/lib/format'
+import { useSystem } from '@/lib/system'
 import type { Plan, Settings, Step } from '@/lib/types'
 import { answer, change, useStore } from '@/state/store'
 
@@ -74,4 +75,12 @@ export function TrustOffer({ plan, step, className }: { plan: Plan; step: Step; 
 }
 
 /** What no choice changes. */
-export const ALWAYS = 'Whatever you choose, NEXUS never touches what Windows needs to run, never reads keys or saved passwords, never takes what it reads on a page or in a file for an order, and writes down everything it does. Ctrl+Alt+Backspace stops it at once.'
+export function Always({ className }: { className?: string }) {
+  const { name } = useSystem()
+  const stop = useStore((state) => state.settings?.stop_shortcut)
+  return (
+    <p className={cx('text-note text-pretty text-soft', className)}>
+      Whatever you choose, NEXUS never touches what {name} needs to run, never reads keys or saved passwords, never takes what it reads on a page or in a file for an order, and writes down everything it does.{stop && ` ${stop} stops it at once.`}
+    </p>
+  )
+}

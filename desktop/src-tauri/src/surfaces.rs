@@ -17,10 +17,13 @@ use tauri::{
     WebviewWindowBuilder, Window, window::Color,
 };
 
-use crate::service::{Service, View};
+use crate::{
+    beside,
+    service::{Service, View},
+};
 
 pub const MAIN: &str = "main";
-const OVERLAY: &str = "overlay";
+pub const OVERLAY: &str = "overlay";
 const OVERLAY_SIZE: (f64, f64) = (760.0, 580.0);
 
 /// Windows are made on a thread of their own: on Windows, making one inside an event stops the program.
@@ -143,18 +146,40 @@ fn open_main(app: &AppHandle) -> tauri::Result<()> {
         appear(&window)?;
         return window.set_focus();
     }
-    let window = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
+    in_the_dock(app, true);
+    let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .title("NEXUS")
         .inner_size(1320.0, 840.0)
         .min_inner_size(900.0, 620.0)
         .center()
-        .decorations(false)
-        .background_color(Color(7, 9, 11, 255))
-        .build()?;
+        .background_color(Color(7, 9, 11, 255));
+    // The page draws the bar on top. On a Mac the three buttons of the system stay in it, where everybody looks for them.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(LogicalPosition::new(16.0, 22.0))
+        .accept_first_mouse(true);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    let window = builder.build()?;
     tell(app);
     // Called by voice while somebody works in another program, it would open behind that one.
     window.set_focus()
 }
+
+/// On a Mac NEXUS stands in the Dock while its window is open. Closed, it goes on in the bar at the top, and nowhere else.
+#[cfg(target_os = "macos")]
+pub fn in_the_dock(app: &AppHandle, there: bool) {
+    let _ = app.set_activation_policy(if there {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn in_the_dock(_: &AppHandle, _: bool) {}
 
 /// By voice, for whoever chose the whole window: it comes with the page on which NEXUS is seen to hear, and the small
 /// one, which shows the same, goes.
@@ -205,9 +230,11 @@ pub fn floating(app: &AppHandle, name: &str, page: &str) -> tauri::Result<Webvie
         .skip_taskbar(true)
         .resizable(false)
         .shadow(false)
+        .transparent(true)
         .visible(false);
-    #[cfg(not(target_os = "macos"))]
-    let builder = builder.transparent(true);
+    // Whichever desktop the user is on.
+    #[cfg(target_os = "macos")]
+    let builder = builder.visible_on_all_workspaces(true);
     let window = builder.build()?;
     // Made hidden, its page would be drawn all the same.
     vanish(&window)?;
@@ -222,6 +249,7 @@ fn toggle_overlay(app: &AppHandle) -> tauri::Result<()> {
     }
     place(app, &window)?;
     appear(&window)?;
+    beside::watch(&window);
     window.set_focus()?;
     window.emit("overlay", ())
 }
@@ -233,73 +261,23 @@ fn call_overlay(app: &AppHandle) -> tauri::Result<()> {
         place(app, &window)?;
         window.set_focusable(false)?;
         appear(&window)?;
+        beside::watch(&window);
         window.set_focusable(true)?;
     }
     window.emit("called", ())
-}
-
-/// The small window is always as large as it may ever have to be, and most of it is empty. What is empty is no part of
-/// it: a click there is for the program below, and a mouse that lies there does not hold the window.
-pub fn fit(window: &WebviewWindow, height: f64) -> tauri::Result<()> {
-    if window.label() != OVERLAY {
-        return Ok(());
-    }
-    let size = window.inner_size()?;
-    let used = LogicalSize::new(0.0, height)
-        .to_physical::<u32>(window.scale_factor()?)
-        .height;
-    shape(
-        window,
-        size.width,
-        size.height.saturating_sub(used),
-        size.height,
-    )
-}
-
-/// Gives the window this shape: its whole width, from one height to another. Outside of it Windows draws nothing and
-/// looks for the window below.
-#[cfg(windows)]
-fn shape(window: &WebviewWindow, width: u32, top: u32, bottom: u32) -> tauri::Result<()> {
-    let own = window.hwnd()?;
-    let failed = |error: winsafe::co::ERROR| std::io::Error::other(error.to_string());
-    let points = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
-    let mut done = Ok(());
-    // Windows is asked for its windows because only it can make a handle that is safe to use.
-    let _ = winsafe::EnumWindows(|found| {
-        if found.ptr() != own.0 {
-            return true;
-        }
-        done = winsafe::HRGN::CreateRectRgn(winsafe::RECT {
-            left: 0,
-            top: points(top),
-            right: points(width),
-            bottom: points(bottom),
-        })
-        .and_then(|mut area| {
-            found.SetWindowRgn(&area, true)?;
-            // It belongs to the window from now on.
-            let _ = area.leak();
-            Ok(())
-        });
-        false
-    });
-    done.map_err(|error| failed(error).into())
-}
-
-#[cfg(not(windows))]
-fn shape(_: &WebviewWindow, _: u32, _: u32, _: u32) -> tauri::Result<()> {
-    Ok(())
 }
 
 fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     window.set_size(LogicalSize::new(OVERLAY_SIZE.0, OVERLAY_SIZE.1))?;
     if let Some(screen) = window.current_monitor()?.or(app.primary_monitor()?) {
         let scale = screen.scale_factor();
-        let size = screen.size().to_logical::<f64>(scale);
-        let origin = screen.position().to_logical::<f64>(scale);
+        // Without the taskbar, or the Dock.
+        let free = screen.work_area();
+        let size = free.size.to_logical::<f64>(scale);
+        let origin = free.position.to_logical::<f64>(scale);
         window.set_position(LogicalPosition::new(
             origin.x + (size.width - OVERLAY_SIZE.0) / 2.0,
-            origin.y + size.height - OVERLAY_SIZE.1 - 64.0,
+            origin.y + size.height - OVERLAY_SIZE.1 - 16.0,
         ))?;
     }
     Ok(())

@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import logging
 import re
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,7 +27,7 @@ from nexus.infrastructure.shell import Shell
 log = logging.getLogger(__name__)
 
 REPOSITORY = "walidchy/NEXUS"
-INSTALLER = "NEXUS-Setup.exe"
+INSTALLER = "NEXUS.dmg" if sys.platform == "darwin" else "NEXUS-Setup.exe"
 _LATEST = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
 # Where a release may send a download. Anything else is refused before a byte is read.
 _HOSTS = ("github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
@@ -150,7 +151,8 @@ class Updates:
         if self.view.state not in {"available", "failed"} or not self._assets:
             raise UpdateError("Look for an update first.")
         async with self._busy:
-            target = self._folder / f"NEXUS-Setup-{self.view.latest}.exe"
+            name = Path(INSTALLER)
+            target = self._folder / f"{name.stem}-{self.view.latest}{name.suffix}"
             self._folder.mkdir(parents=True, exist_ok=True)
             self._change(state="downloading", done=0, problem="")
             try:

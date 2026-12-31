@@ -53,6 +53,8 @@ class MacHost(Host):
 
     def __init__(self) -> None:
         if sys.platform == "darwin":
+            # Started from the Dock it has no language, and what the clipboard is given in Arabic comes out as signs.
+            os.environ.setdefault("LANG", "en_US.UTF-8")
             _on_the_path(_OF_HOMEBREW)
             threading.Thread(target=_as_the_shell_has_it, name="the path of the shell", daemon=True).start()
 

@@ -1,6 +1,9 @@
 """What the hands for a Mac make of real programs. It prints everything, and stops at nothing."""
-import subprocess, sys, time, traceback
+import faulthandler, subprocess, sys, time, traceback
 from pathlib import Path
+
+faulthandler.dump_traceback_later(45, repeat=True)
+PART = sys.argv[2] if len(sys.argv) > 2 else ""
 
 sys.path.insert(0, "backend")
 OUT = Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
@@ -15,8 +18,9 @@ from nexus.infrastructure.hands.base import find_control, CLICKABLE, WRITABLE
 
 hands, host = MacHands(), MacHost()
 
-def step(name):
+def step(name, part=""):
     def run(work):
+        if PART and part != PART: return
         began = time.monotonic()
         try:
             print(f"\n=== {name}", flush=True); said = work()
@@ -38,58 +42,58 @@ def told(controls, most=70):
         print("     ", c.id, c.role, repr(c.name[:60]), f"{c.left},{c.top} {c.width}x{c.height}", repr(c.value[:60]) if c.value else "", c.state, "beyond" if c.beyond else "", "off" if not c.enabled else "", "long" if c.long else "", c.key[:30])
     return len(controls)
 
-@step("programs")
+@step("programs", "base")
 def _():
     found = host.applications()
     print("   ", [(a.name, a.file, a.package) for a in found][:90]); return len(found)
 
-@step("the path of the shell")
+@step("the path of the shell", "base")
 def _():
     import os; time.sleep(3); return os.environ["PATH"]
 
-@step("windows now")
+@step("windows now", "base")
 def _(): return windows()
 
-@step("TextEdit opens")
+@step("TextEdit opens", "textedit")
 def _():
     file = OUT / "letter.txt"; file.write_text("Dear Sara,\n")
     subprocess.run(["open", "-a", "TextEdit", str(file)]); w = the("TextEdit"); time.sleep(1); shot("textedit"); return w
 
-@step("TextEdit is read")
+@step("TextEdit is read", "textedit")
 def _(): return told(hands.look(the("TextEdit").id))
 
-@step("TextEdit is written to")
+@step("TextEdit is written to", "textedit")
 def _():
     w = the("TextEdit"); field = next(c for c in hands.look(w.id) if c.role in WRITABLE)
     hands.fill(w.id, "Thursday is fine. Ça va très bien, à jeudi.\nSee you!", field, after=True); time.sleep(0.5); shot("written")
     return next(c for c in hands.look(w.id) if c.role in WRITABLE).value
 
-@step("TextEdit keeps it")
+@step("TextEdit keeps it", "textedit")
 def _():
     w = the("TextEdit"); hands.keys(w.id, "ctrl+s"); time.sleep(1); return (OUT / "letter.txt").read_text()
 
-@step("a menu of TextEdit")
+@step("a menu of TextEdit", "textedit")
 def _():
     w = the("TextEdit"); menu = find_control(hands.look(w.id), "Format", frozenset({"menuitem"})); hands.press(w.id, menu); time.sleep(0.5); shot("menu")
     n = told([c for c in hands.look(w.id) if c.role == "menuitem"]); hands.keys(w.id, "esc"); return n
 
-@step("a picture of TextEdit")
+@step("a picture of TextEdit", "textedit")
 def _():
     from PIL import Image
     drawn = hands.picture(the("TextEdit").id); Image.fromarray(drawn.points[:, :, ::-1]).save(OUT / "picture.png"); return drawn.points.shape, drawn.left, drawn.top, drawn.frame
 
-@step("TextEdit is closed")
+@step("TextEdit is closed", "textedit")
 def _():
     hands.close(the("TextEdit").id); time.sleep(1.5); return windows()
 
-@step("Calculator")
+@step("Calculator", "calculator")
 def _():
     subprocess.run(["open", "-a", "Calculator"]); w = the("Calculator"); time.sleep(1); told(hands.look(w.id))
     for name in ("7", "Multiply", "6", "Equals"):
         hands.press(w.id, find_control(hands.look(w.id), name, CLICKABLE)); time.sleep(0.2)
     shot("calculator"); return [c.name for c in hands.look(w.id) if c.role == "text"]
 
-@step("Calculator by mouse")
+@step("Calculator by mouse", "calculator")
 def _():
     w = the("Calculator"); eight = find_control(hands.look(w.id), "8", CLICKABLE); hands.point(w.id, "click", eight.center); time.sleep(0.4)
     print("    beneath:", [(c.role, c.name) for c in hands.beneath(w.id, eight.center)]); shot("calculator2"); return [c.name for c in hands.look(w.id) if c.role == "text"]
@@ -102,15 +106,18 @@ PAGE = """<!doctype html><title>Order - Shop</title><body style="font:18px sans-
 <a href="#more">More about tea</a><input type=password aria-label=Password><div style="height:1800px"></div><button>Far down</button>"""
 page = OUT / "order.html"; page.write_text(PAGE)
 
-for app, file in (("Safari", "Safari"), ("Google Chrome", "Google Chrome")):
-    @step(f"{app} opens a page")
+for app, file in (("Safari", "Safari"), ("Google Chrome", "Google Chrome"), ("Firefox", "firefox"), ("Microsoft Edge", "Microsoft Edge")):
+    @step(f"{app} opens a page", app)
     def _():
-        subprocess.run(["open", "-a", app, str(page)]); w = the(file); time.sleep(4); shot(app); return windows()
+        print("    open", flush=True); subprocess.run(["open", "-a", app, str(page)], timeout=40)
+        print("    opened", flush=True); w = the(file); print("    there", w, flush=True); ends = time.monotonic() + 25
+        while time.monotonic() < ends and not any(c.name == "Keep" for c in hands.look(w.id)): time.sleep(0.5)
+        shot(app); return windows()
 
-    @step(f"{app} is read")
+    @step(f"{app} is read", app)
     def _(): return told(hands.look(the(file).id), 120)
 
-    @step(f"{app}: the form")
+    @step(f"{app}: the form", app)
     def _():
         w = the(file)
         def one(name, roles): return find_control(hands.look(w.id), name, roles)
@@ -118,19 +125,35 @@ for app, file in (("Safari", "Safari"), ("Google Chrome", "Google Chrome")):
         hands.press(w.id, one("As a gift", CLICKABLE)); hands.fill(w.id, "Large", one("Size", frozenset({"combobox"})))
         shot(app + "-form"); hands.press(w.id, one("Keep", CLICKABLE)); time.sleep(0.7); shot(app + "-kept"); return windows()
 
-    @step(f"{app}: far down")
+    @step(f"{app}: far down", app)
     def _():
         w = the(file); far = find_control(hands.look(w.id), "Far down", CLICKABLE); print("   ", far); hands.press(w.id, far); hands.scroll(w.id, 1); time.sleep(0.5); shot(app + "-down"); return True
 
-    @step(f"{app}: tabs")
+    @step(f"{app}: tabs", app)
     def _():
         w = the(file); hands.keys(w.id, "ctrl+t"); time.sleep(1.5); n = [(c.name, c.state) for c in hands.controls(w.id) if c.role == "tab"]; hands.keys(w.id, "ctrl+w"); time.sleep(1); return n, windows()
 
-    @step(f"{app} is closed")
+    @step(f"{app} is closed", app)
     def _():
         hands.close(the(file).id); time.sleep(2); return windows()
 
-@step("the sound")
+@step("the sound", "base")
 def _():
     import asyncio
     return asyncio.run(host.set_volume("set", 40)), asyncio.run(host.set_volume("up", 10))
+
+
+@step("the Finder", "finder")
+def _():
+    folder = OUT / "Papers"; folder.mkdir(exist_ok=True); (folder / "plan.txt").write_text("x"); (folder / "tea.txt").write_text("y")
+    subprocess.run(["open", str(folder)], timeout=20); w = the("Finder"); time.sleep(1.5); shot("finder"); told(hands.look(w.id), 60); return w
+
+@step("System Settings", "settings")
+def _():
+    subprocess.run(["open", "-a", "System Settings"], timeout=20); w = the("System Settings"); time.sleep(3); shot("settings"); return told(hands.look(w.id), 80)
+
+@step("Notes", "notes")
+def _():
+    subprocess.run(["open", "-a", "Notes"], timeout=20); w = the("Notes"); time.sleep(4); shot("notes"); return told(hands.look(w.id), 80)
+
+print("\nwindows at the end:", windows())

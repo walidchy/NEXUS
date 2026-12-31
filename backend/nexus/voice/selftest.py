@@ -178,6 +178,20 @@ def _picture() -> str:
     return f"1920 by 1080 points are shown as {look.width} by {look.height}"
 
 
+def _others() -> str:
+    """What reads and presses in the windows of other programs is in this build. Whether the user lets it is not asked."""
+    from nexus.infrastructure.hands import current_hands
+
+    hands = current_hands()
+    if not hands.reach:
+        raise ValueError("NEXUS cannot work in the windows of other programs on this system")
+    if sys.platform == "darwin":
+        from nexus.infrastructure.hosts import macos_control
+
+        assert macos_control
+    return f"{len(hands.windows())} windows are open"
+
+
 def _brain() -> str:
     """What a model works with is in this build: its tools, and the time zones, which Windows does not have."""
     from zoneinfo import ZoneInfo
@@ -232,11 +246,12 @@ def run() -> list[Check]:
         _tried("End of a sentence", True, _ending),
         _tried("Cost of waiting for a call", False, _cost),
         _tried("Its own voice taken away", True, _own_voice),
-        # On Windows the sound system comes with NEXUS. Elsewhere it belongs to the computer.
-        _tried("Sound system", sys.platform == "win32", _system),
+        # On Windows and on a Mac the sound system comes with NEXUS. Elsewhere it belongs to the computer.
+        _tried("Sound system", sys.platform != "linux", _system),
         _tried("Microphone", False, _devices),
         _tried("Phone Link", True, _phone),
         _tried("Tools and time zones", True, _brain),
         _tried("Calendar and mail", True, _day),
         _tried("Picture of a window", True, _picture),
+        _tried("Other programs", sys.platform == "darwin", _others),
     ]
