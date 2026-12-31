@@ -1,16 +1,15 @@
-name: The first call of the small window
+name: The published image on a Mac
 on:
   push:
     branches: ['look/mac-small']
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: look-mac-small
   cancel-in-progress: true
 jobs:
   small:
-    name: The first call
+    name: Fetched from Releases
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -18,21 +17,27 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - run: pip install -q -e "backend[mac,vision]" psutil
-      - name: The image of the run in the message
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MESSAGE: ${{ github.event.head_commit.message }}
+      - run: pip install -q psutil pyobjc-framework-Cocoa pyobjc-framework-Quartz
+      - name: Fetch it as anybody would
         run: |
-          run=$(sed -n 's/.*\[image \([0-9]*\)\].*/\1/p' <<< "$MESSAGE" | head -1)
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n image -D image
-          hdiutil attach image/*.dmg -nobrowse -readonly -mountpoint /tmp/nexus-image
-          ditto /tmp/nexus-image/NEXUS.app /Applications/NEXUS.app
-      - run: mkdir -p out && python look/gate3.py 2>&1 | tee out/gate.log
-        timeout-minutes: 12
+          mkdir -p image out
+          curl -sfL -o image/NEXUS.dmg https://github.com/walidchy/NEXUS/releases/latest/download/NEXUS.dmg
+          curl -sfL -o image/NEXUS.dmg.sha256 https://github.com/walidchy/NEXUS/releases/latest/download/NEXUS.dmg.sha256
+          (cd image && shasum -a 256 -c NEXUS.dmg.sha256)
+      - run: python scripts/macos/check_install.py image/NEXUS.dmg 2>&1 | tee out/install.log
+        shell: bash
+      - run: |
+          /Applications/NEXUS.app/Contents/Resources/service/nexus-service version | tee out/version.log
+          plutil -extract CFBundleShortVersionString raw /Applications/NEXUS.app/Contents/Info.plist | tee -a out/version.log
+          /Applications/NEXUS.app/Contents/Resources/service/nexus-service selftest | tee out/selftest.log
+        shell: bash
+      - run: python scripts/macos/check_update.py image/NEXUS.dmg 2>&1 | tee out/update.log
+        shell: bash
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: small
-          path: out
+          path: |
+            out
+            check-*
           retention-days: 3
