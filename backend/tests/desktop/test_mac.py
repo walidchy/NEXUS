@@ -24,6 +24,7 @@ from nexus.tools.window import view
 from tests.desktop.help import on_a_mac, showing
 
 pytestmark = on_a_mac
+OF_THE_USER = str(Path.home())  # as it is now: a test has a home of its own
 # As it is written by whoever writes in Darija with Latin letters. macOS made “China” of the first word on the second line.
 WORDS = "wach labas 3lik, teh adn i dont kno. milk\nchno derti lyoum, é à ç خبز"
 
@@ -177,7 +178,8 @@ async def test_the_programs_of_this_mac_are_found_and_the_sound_is_set() -> None
 
 
 def test_keys_lie_in_one_entry_of_the_real_keychain(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Under a name of its own, so that nothing of a user is touched."""
+    """Under a name of its own, so that nothing of a user is touched. macOS looks for the keychain in the home of the user."""
+    monkeypatch.setenv("HOME", OF_THE_USER)
     monkeypatch.setattr(keychain, "SERVICE", "NEXUS on trial")
     chain = keychain.MacKeychain()
     try:
