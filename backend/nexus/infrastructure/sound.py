@@ -229,7 +229,7 @@ def _reason(error: Exception) -> str:
         return "No microphone is connected."
     if "access" in text or "denied" in text or "unanticipated host error" in text:
         return (
-            permissions.MICROPHONE
+            permissions.refused("microphone")
             if sys.platform == "darwin"
             else "Windows does not let NEXUS use the microphone. Allow it in Settings, Privacy, Microphone."
         )
