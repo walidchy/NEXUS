@@ -38,6 +38,7 @@ from ApplicationServices import (
 )
 from Foundation import CFPreferencesAppSynchronize, CFPreferencesCopyAppValue, NSBundle
 
+from nexus.domain.language.known import called
 from nexus.infrastructure.hands.base import Control, Drawn, Hands, HandsError, Way, Window
 
 assert sys.platform == "darwin"
@@ -71,7 +72,7 @@ _CLOSED = frozenset({"AXButton", "AXCheckBox", "AXRadioButton", "AXTextField", "
 _ASKED = (
     *("AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue", "AXEnabled", "AXPosition", "AXSize"),
     *("AXChildren", "AXVisibleRows", "AXIdentifier", "AXDOMIdentifier", "AXPlaceholderValue", "AXHelp"),
-    *("AXSelected", "AXExpanded", "AXTitleUIElement"),
+    *("AXSelected", "AXExpanded", "AXHasPopup", "AXTitleUIElement"),
 )
 _A_POINT, _A_SIZE, _AN_ERROR = 1, 2, 5
 # The program answers nothing while a menu of its is open, and the menu is open all the same.
@@ -99,6 +100,13 @@ _HELD = {
     "shift": Quartz.kCGEventFlagMaskShift,
     "alt": Quartz.kCGEventFlagMaskAlternate,
 }
+# What these do on Windows, others do on a Mac.
+_ELSEWHERE = {
+    **{"ctrl+y": "ctrl+shift+z", "f5": "ctrl+r", "ctrl+f5": "ctrl+shift+r", "alt+f4": "ctrl+q", "ctrl+f4": "ctrl+w"},
+    **{"ctrl+home": "ctrl+up", "ctrl+end": "ctrl+down", "alt+left": "ctrl+left", "alt+right": "ctrl+right"},
+}
+# One page back, and one forward: in every browser and in the Finder.
+_IN_THE_MENU = {"alt+left": "[", "alt+right": "]"}
 _ON_SCREEN = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
 _ALL = Quartz.kCGWindowListOptionAll | Quartz.kCGWindowListExcludeDesktopElements
 _A_MENU = 101  # the layer on which macOS shows menus
@@ -142,9 +150,13 @@ class MacHands(Hands):
                 continue
             title = one.get("kCGWindowName")
             if not title and AXIsProcessTrusted():
-                # Its name is told only to who may see the screen. The program itself tells it to who may work in it.
+                # Its name is told only to who may see the screen. The program itself tells it to who may work in it, and
+                # many have none: then it is that of the program.
                 if process not in titles:
-                    titles[process] = {_number(it): _text(_get(it, "AXTitle")) for it in _windows_of(process)}
+                    titles[process] = {
+                        _number(it): _text(_get(it, "AXTitle")) or one["kCGWindowOwnerName"]
+                        for it in _windows_of(process)
+                    }
                 title = titles[process].get(number)
             if title:
                 found.append(Window(number, str(title), self._program(process)))
@@ -208,11 +220,14 @@ class MacHands(Hands):
             time.sleep(0.5)
 
     def _program(self, process: int) -> str:
-        """The name of its file, as in the list of processes: `Google Chrome`."""
+        """The name by which NEXUS knows the program, in small letters: `google chrome`."""
         if process not in self._names:
-            self._names[process] = ""
+            running = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(process)
+            package = str(running.bundleIdentifier() or "") if running is not None else ""
+            name = ""
             with contextlib.suppress(psutil.Error):
-                self._names[process] = str(psutil.Process(process).name())
+                name = str(psutil.Process(process).name())
+            self._names[process] = called(package, name)
         return self._names[process]
 
     def show(self, window: int, state: str) -> None:
@@ -257,7 +272,7 @@ class MacHands(Hands):
         """Its red button. A program goes on without a window on a Mac, so with the last one it is told to quit, as its
         menu does: it may still ask to save. Only the Finder is always there."""
         element, process = self._element(window), _process(window)
-        if len(_windows_of(process)) == 1 and self._program(process) != "Finder":
+        if len(_windows_of(process)) == 1 and self._program(process) != "finder":
             running = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(process)
             if running is not None and running.terminate():
                 return
@@ -382,16 +397,26 @@ class MacHands(Hands):
 
     def _choose(self, element: Any, text: str) -> None:
         """Put a list to this entry: it is opened, and the entry pressed."""
+        wanted = text.strip().casefold()
         AXUIElementSetMessagingTimeout(element, 0.7)
         AXUIElementPerformAction(element, "AXPress")
-        until = time.monotonic() + 2
-        while time.monotonic() < until:
+        until, told = time.monotonic() + 1, False
+        while time.monotonic() < until and not told:
             for menu in _get(element, "AXChildren") or ():
                 for entry in _get(menu, "AXChildren") or ():
-                    if _text(_get(entry, "AXTitle")).strip().casefold() == text.strip().casefold():
+                    told = True
+                    if _text(_get(entry, "AXTitle")).strip().casefold() == wanted:
                         AXUIElementPerformAction(entry, "AXPress")
                         return
             time.sleep(0.1)
+        if not told:
+            # The list of a page says nothing of its entries. It goes to the one whose first letters are typed.
+            self._type(text.strip())
+            time.sleep(0.2)
+            self._tap(_KEYS["enter"])
+            time.sleep(0.3)
+            if _text(_get(element, "AXValue")).strip().casefold() == wanted:
+                return
         self._tap(_KEYS["esc"])
         raise HandsError(f"This list has no “{text}”.")
 
@@ -438,13 +463,31 @@ class MacHands(Hands):
     def keys(self, window: int, combination: str) -> None:
         """`ctrl+s` is Command and S here. Only the way from one tab to the next is Control on a Mac, too."""
         self._front(window)
-        parts = combination.casefold().split("+")
+        said = combination.casefold()
+        if said in _IN_THE_MENU and self._from_the_menu(_process(window), _IN_THE_MENU[said]):
+            return
+        if said == "f11":
+            both = Quartz.kCGEventFlagMaskControl | Quartz.kCGEventFlagMaskCommand
+            self._tap(_place_of("f"), both)
+            return
+        parts = _ELSEWHERE.get(said, said).split("+")
         held = 0
         for part in parts[:-1]:
             control = part == "ctrl" and parts[-1] == "tab"
             held |= Quartz.kCGEventFlagMaskControl if control else _HELD.get(part, 0)
         self._tap(_place_of(parts[-1]), held)
         time.sleep(0.05)
+
+    @staticmethod
+    def _from_the_menu(process: int, sign: str) -> bool:
+        """Press what the menu of this program does with Command and this sign. On many keyboards no key has the sign."""
+        bar = _get(AXUIElementCreateApplication(process), "AXMenuBar")
+        for item in (_get(bar, "AXChildren") or ())[1:] if bar is not None else ():
+            for entry in (one for menu in _get(item, "AXChildren") or () for one in _get(menu, "AXChildren") or ()):
+                # Nothing else is held with it: 0 is Command alone.
+                if _get(entry, "AXMenuItemCmdChar") == sign and not _get(entry, "AXMenuItemCmdModifiers"):
+                    return bool(_get(entry, "AXEnabled")) and not AXUIElementPerformAction(entry, "AXPress")
+        return False
 
     def scroll(self, window: int, amount: int) -> None:
         self._front(window)
@@ -644,17 +687,18 @@ def _named(element: Any, told: dict[str, Any], role: str) -> str:
 
 
 def _written_in(element: Any) -> str:
-    """The words inside of a row, a link or a button, as far as they are few."""
-    found, waiting, looked = list[str](), [element], 0
+    """The words inside of a row, a link or a button, as far as they are few. A sign beside them has a name too, which is
+    only told where there are no words."""
+    found, signs, waiting, looked = list[str](), list[str](), [element], 0
     while waiting and looked < 24 and len(found) < 6:
         told, looked = _tell(waiting.pop(0)), looked + 1
         words = told.get("AXRole") in {"AXStaticText", "AXTextField"}
         said = _text(told.get("AXValue" if words else "AXDescription")).strip()
         if said and (words or looked > 1):
-            found.append(said)
+            (found if words else signs).append(said)
         else:
             waiting += told.get("AXChildren") or ()
-    return " ".join(found)
+    return " ".join(found or signs)
 
 
 def _described(
@@ -699,7 +743,10 @@ def _stands(role: str, own: str, told: dict[str, Any]) -> str:
         return "open" if value else "closed"
     if own in {"AXPopUpButton", "AXMenuButton"}:
         return "closed"
-    return ("open" if told["AXExpanded"] else "closed") if role == "button" and "AXExpanded" in told else ""
+    if role != "button":
+        return ""
+    # A page says of every button that it is not open. Of one that opens nothing, that means nothing.
+    return "open" if told.get("AXExpanded") else "closed" if told.get("AXHasPopup") else ""
 
 
 def _choices(told: dict[str, Any]) -> tuple[str, ...]:

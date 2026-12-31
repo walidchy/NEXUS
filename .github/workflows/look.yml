@@ -27,6 +27,8 @@ jobs:
           sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access" 2>&1 | head -40 || true
           ls /Applications /System/Applications
           defaults read com.apple.HIToolbox AppleCurrentKeyboardLayoutInputSourceID || true
+      - name: These programs have been asked about
+        run: for app in "Google Chrome" Firefox "Microsoft Edge"; do sudo xattr -r -d com.apple.quarantine "/Applications/$app.app" || true; done
       - name: base
         if: ${{ !cancelled() }}
         continue-on-error: true

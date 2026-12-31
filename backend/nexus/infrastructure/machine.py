@@ -313,6 +313,15 @@ class Machine:
         return sorted(found.values(), key=lambda row: row.port)
 
     @staticmethod
+    def inside(folder: str) -> list[psutil.Process]:
+        """Processes whose program lies in this folder."""
+        return [
+            process
+            for process in psutil.process_iter(["exe"])
+            if (process.info["exe"] or "").startswith(f"{folder.rstrip('/')}/")
+        ]
+
+    @staticmethod
     def find(name: str) -> list[psutil.Process]:
         """Processes of the current user whose program has this name."""
         wanted = name.casefold().removesuffix(".exe").replace(" ", "")

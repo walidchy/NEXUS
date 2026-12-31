@@ -71,6 +71,8 @@ class _Running:
     titles: frozenset[str]
     files: tuple[str, ...]
     said: str = ""
+    # On a Mac a program is a folder, and whatever runs from inside of it belongs to it.
+    folder: str = ""
 
 
 class CloseParams(Params):
@@ -219,7 +221,8 @@ def _running(said: str, box: Toolbox) -> _Running:
     files = dict.fromkeys(_stem(file) for file in (*(known.files if known else ()), own, said) if file)
     where = None if app or known else _site(said)
     name = app.name if app else known.name if known else where.name if where else said
-    return _Running(name, frozenset(fold(called) for called in names), tuple(files), said)
+    folder = app.path if app and app.path.endswith(".app") else ""
+    return _Running(name, frozenset(fold(called) for called in names), tuple(files), said, folder)
 
 
 def _site(said: str) -> Site | None:
@@ -250,7 +253,11 @@ def _windows_of(program: _Running, box: Toolbox) -> list[Window]:
 
 
 def _processes_of(program: _Running, box: Toolbox) -> list[psutil.Process]:
-    found = {process.pid: process for file in program.files for process in box.monitor.machine.find(file)}
+    machine = box.monitor.machine
+    inside = machine.inside(program.folder) if program.folder else []
+    found = {
+        process.pid: process for process in (*inside, *(one for file in program.files for one in machine.find(file)))
+    }
     return [process for process in found.values() if _stem(_name(process)) not in PROTECTED]
 
 

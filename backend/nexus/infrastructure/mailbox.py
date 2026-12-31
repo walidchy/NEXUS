@@ -24,6 +24,9 @@ from nexus.domain.language.text import plain
 from nexus.infrastructure.web import readable
 
 _SECONDS = 15.0
+# How NEXUS greets a server that takes a message. Left to itself, Python looks up the name of the computer, which is
+# nobody's business, and for which a Mac asks the network for half a minute.
+_NOBODY = "[127.0.0.1]"
 # The beginning of a message, for a list of them: its sender, its subject and its first words are all in there.
 _HEAD, _WHOLE = 24_000, 6_000_000
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -202,9 +205,9 @@ class Mailbox:
         host, port, context = self.server.smtp, self.server.smtp_port, self.context or verified()
         try:
             with (
-                smtplib.SMTP_SSL(host, port, timeout=_SECONDS, context=context)
+                smtplib.SMTP_SSL(host, port, _NOBODY, timeout=_SECONDS, context=context)
                 if port != 587
-                else smtplib.SMTP(host, port, timeout=_SECONDS)
+                else smtplib.SMTP(host, port, _NOBODY, timeout=_SECONDS)
             ) as post:
                 if port == 587:
                     post.starttls(context=context)

@@ -33,7 +33,7 @@ def shot(name): subprocess.run(["screencapture", "-x", str(OUT / f"{name}.png")]
 def windows(): return [(w.id, w.app, w.title) for w in hands.windows()]
 def the(app):
     for _ in range(60):
-        found = [w for w in hands.windows() if w.app == app]
+        found = [w for w in hands.windows() if w.app == app.casefold()]
         if found: return found[0]
         time.sleep(0.25)
     raise RuntimeError(f"{app} has no window: {windows()}")
@@ -41,6 +41,21 @@ def told(controls, most=70):
     for c in controls[:most]:
         print("     ", c.id, c.role, repr(c.name[:60]), f"{c.left},{c.top} {c.width}x{c.height}", repr(c.value[:60]) if c.value else "", c.state, "beyond" if c.beyond else "", "off" if not c.enabled else "", "long" if c.long else "", c.key[:30])
     return len(controls)
+
+def raw(element, deep=0, most=[0]):
+    from nexus.infrastructure.hands import macos as m
+    if deep == 0: most[0] = 0
+    most[0] += 1
+    if most[0] > 260 or deep > 14: return
+    told = m._tell(element); area = m._area(told)
+    failed, actions = m.AXUIElementCopyActionNames(element, None)
+    print("     ", "  " * deep, told.get("AXRole"), told.get("AXSubrole") or "", {k[2:]: str(v)[:50] for k, v in told.items() if k in ("AXTitle", "AXDescription", "AXValue", "AXHelp", "AXIdentifier", "AXSelected")}, tuple(int(x) for x in area) if area else None, [a[2:] for a in actions or ()])
+    for child in told.get("AXVisibleRows") or told.get("AXChildren") or (): raw(child, deep + 1)
+
+def quartz():
+    import Quartz
+    for one in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements, 0):
+        print("      Q", one["kCGWindowNumber"], one["kCGWindowOwnerName"], repr(one.get("kCGWindowName")), one["kCGWindowLayer"], dict(one["kCGWindowBounds"]), one.get("kCGWindowAlpha"))
 
 @step("programs", "base")
 def _():
@@ -122,12 +137,19 @@ for app, file in (("Safari", "Safari"), ("Google Chrome", "Google Chrome"), ("Fi
         w = the(file)
         def one(name, roles): return find_control(hands.look(w.id), name, roles)
         hands.fill(w.id, "Walid", one("Full name", WRITABLE)); hands.fill(w.id, "Two lines\nof it", one("Note", WRITABLE))
+        print("    password:", [(c.name, c.password) for c in hands.look(w.id) if c.password], flush=True)
         hands.press(w.id, one("As a gift", CLICKABLE)); hands.fill(w.id, "Large", one("Size", frozenset({"combobox"})))
         shot(app + "-form"); hands.press(w.id, one("Keep", CLICKABLE)); time.sleep(0.7); shot(app + "-kept"); return windows()
 
     @step(f"{app}: far down", app)
     def _():
         w = the(file); far = find_control(hands.look(w.id), "Far down", CLICKABLE); print("   ", far); hands.press(w.id, far); hands.scroll(w.id, 1); time.sleep(0.5); shot(app + "-down"); return True
+
+    @step(f"{app}: back", app)
+    def _():
+        w = the(file); link = find_control(hands.look(w.id), "More about tea", CLICKABLE); hands.press(w.id, link); time.sleep(0.7)
+        def where(): return next((c.value for c in hands.look(w.id) if c.role == "edit" and "order.html" in c.value), "")
+        there = where(); hands.keys(w.id, "alt+left"); time.sleep(0.8); back = where(); hands.keys(w.id, "alt+right"); time.sleep(0.8); return there, back, where()
 
     @step(f"{app}: tabs", app)
     def _():
@@ -146,11 +168,12 @@ def _():
 @step("the Finder", "finder")
 def _():
     folder = OUT / "Papers"; folder.mkdir(exist_ok=True); (folder / "plan.txt").write_text("x"); (folder / "tea.txt").write_text("y")
-    subprocess.run(["open", str(folder)], timeout=20); w = the("Finder"); time.sleep(1.5); shot("finder"); told(hands.look(w.id), 60); return w
+    subprocess.run(["open", str(folder)], timeout=20); w = the("Finder"); time.sleep(1.5); shot("finder"); told(hands.look(w.id), 60); raw(hands._element(w.id)); return w
 
 @step("System Settings", "settings")
 def _():
-    subprocess.run(["open", "-a", "System Settings"], timeout=20); w = the("System Settings"); time.sleep(3); shot("settings"); return told(hands.look(w.id), 80)
+    subprocess.run(["open", "-a", "System Settings"], timeout=20); time.sleep(6); shot("settings"); quartz(); print("   ", windows(), flush=True)
+    w = the("System Settings"); told(hands.look(w.id), 80); raw(hands._element(w.id)); return w
 
 @step("Notes", "notes")
 def _():

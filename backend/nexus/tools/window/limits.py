@@ -35,6 +35,7 @@ _CONSOLES = frozenset(
         *("cmd", "powershell", "pwsh", "windowsterminal", "wt", "conhost", "bash", "powershell_ise", "mintty"),
         *("git-bash", "wsl", "wslhost", "ubuntu", "debian", "putty", "kitty", "alacritty", "wezterm-gui", "hyper"),
         *("tabby", "warp", "python", "pythonw", "py", "node", "regedit"),
+        *("terminal", "iterm2", "ghostty", "script editor", "automator"),
     ]
 )
 _PASSWORDS_TITLE = re.compile(r"\b(passwords?|mots? de passe)\b|كلمات? المرور")
@@ -50,6 +51,29 @@ _RUN = frozenset(
         *("rubymine64", "datagrip64", "studio64", "eclipse", "netbeans64", "mstsc", "msrdc", "teamviewer"),
         *("anydesk", "rustdesk", "vncviewer", "vmware", "vmplayer", "vmconnect", "virtualbox", "virtualboxvm"),
         *("dbeaver", "ssms", "pgadmin4", "mysqlworkbench"),
+        *(
+            "finder",
+            "spotlight",
+            "launchpad",
+            "shortcuts",
+            "script editor",
+            "automator",
+            "terminal",
+            "iterm2",
+            "ghostty",
+        ),
+        *(
+            "xcode",
+            "intellij idea",
+            "pycharm",
+            "webstorm",
+            "phpstorm",
+            "android studio",
+            "sublime text",
+            "disk utility",
+        ),
+        *("screen sharing", "windows app", "microsoft remote desktop", "vmware fusion", "prl_client_app", "utm"),
+        *("tableplus", "sequel ace", "pgadmin 4"),
     ]
 )
 _TALK = frozenset(
@@ -58,6 +82,8 @@ _TALK = frozenset(
         *("msteams", "skype", "viber", "messenger", "zoom", "outlook", "olk", "hxoutlook", "hxtsr"),
         *("thunderbird", "mailspring", "mailclient", "betterbird", "wechat", "weixin", "line", "element"),
         *("beeper", "phoneexperiencehost", "yourphone", "instagram"),
+        *("messages", "mail", "facetime", "microsoft teams", "microsoft outlook", "zoom.us", "spark", "airmail"),
+        *("mimestream", "canary mail", "superhuman"),
     ]
 )
 _PROTECT = frozenset(
@@ -65,6 +91,7 @@ _PROTECT = frozenset(
         *("sechealthui", "securityhealthsystray", "useraccountcontrolsettings", "wf", "secpol", "gpedit"),
         *("certmgr", "mrt", "avastui", "avgui", "avgnt", "mbam", "avp", "avpui", "seccenter", "bdagent"),
         *("nortonui", "norton", "mcuicnt", "egui", "netlimiter", "glasswire", "veracrypt"),
+        *("little snitch", "lulu", "malwarebytes"),
     ]
 )
 # Their windows say in the title whose page or program is shown. Of other programs the title is mostly the name of a file.
@@ -72,6 +99,15 @@ _SHOW_OTHERS = frozenset(
     [
         *("chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "iexplore"),
         *("librewolf", "zen", "chromium", "applicationframehost", "msedgewebview2", "electron"),
+        *(
+            "safari",
+            "google chrome",
+            "microsoft edge",
+            "brave browser",
+            "orion",
+            "system settings",
+            "system preferences",
+        ),
     ]
 )
 _TALK_TITLE = re.compile(
@@ -81,6 +117,7 @@ _TALK_TITLE = re.compile(
 )
 _PROTECT_TITLE = re.compile(
     r"\b(windows security|securite windows|(?:account|security) settings|(?:google|microsoft) account|compte (?:google|microsoft)|"
+    r"privacy (?:&|and) security|confidentialite et securite|touch id|filevault|full disk access|acces complet au disque|"
     r"passwords?|mots? de passe)\b|كلمات? المرور"
 )
 
@@ -88,7 +125,8 @@ _PROTECTS = re.compile(
     r"\b(firewall|pare-feu|anti-?virus|virus|malware|ransomware|windows security|securite windows|smartscreen|tamper protection|"
     r"real-time protection|protection en temps reel|user account control|controle de compte|bitlocker|device encryption|"
     r"chiffrement|sign-in options|options de connexion|passwords?|passwort|mots? de passe|passkeys?|two-factor|2fa|"
-    r"privacy (?:&|and) security|confidentialite et securite|macro security)\b|جدار الحماية|كلمات? المرور|الحماية من الفيروسات"
+    r"privacy (?:&|and) security|confidentialite et securite|macro security|filevault|gatekeeper|lockdown mode|"
+    r"mode isolement|full disk access|acces complet au disque)\b|جدار الحماية|كلمات? المرور|الحماية من الفيروسات"
 )
 _PAYS = re.compile(
     r"\b(pay|buy|purchase|check ?out|proceed to checkout|place (?:your |the |my )?order|order now|donate|send money|"
@@ -107,9 +145,12 @@ _SIGNS_IN = re.compile(
 
 
 # A file that is a program. A press on it in the Explorer starts it, and so does one where a browser lists what it fetched.
-_A_PROGRAM = re.compile(r"\.(?:exe|msi|msix|msixbundle|appx|appxbundle|bat|cmd|com|scr|hta|vbs|vbe|wsf|reg|jar)\b")
-# The same in the Explorer alone. On a page and in an editor, a name like this is a text to read.
-_A_SCRIPT = re.compile(r"\.(?:js|jse|ps1|py|pyw|lnk|url)\b")
+_A_PROGRAM = re.compile(
+    r"\.(?:exe|msi|msix|msixbundle|appx|appxbundle|bat|cmd|com|scr|hta|vbs|vbe|wsf|reg|jar|dmg|pkg|mpkg|command|scpt|"
+    r"applescript|workflow)\b"
+)
+# The same in the Explorer or the Finder alone. On a page and in an editor, a name like this is a text to read.
+_A_SCRIPT = re.compile(r"\.(?:js|jse|ps1|py|pyw|lnk|url|app|tool|terminal|sh)\b")
 
 
 def full(box: Toolbox) -> bool:
@@ -193,7 +234,7 @@ def final(name: str) -> str | None:
 def starts(window: Window, name: str) -> bool:
     """Whether a press on this starts a program from a file, by its name. Where it came from, nobody has looked at."""
     program, said = window.app.casefold(), fold(name)
-    if program == "explorer":
+    if program in {"explorer", "finder"}:
         return bool(_A_PROGRAM.search(said) or _A_SCRIPT.search(said))
     return program in _SHOW_OTHERS and bool(_A_PROGRAM.search(said))
 

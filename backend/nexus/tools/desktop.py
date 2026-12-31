@@ -36,24 +36,18 @@ KEEPS_SECRETS = frozenset(
         "consent",
         "credentialuibroker",
         "lockapp",
+        # Of a Mac: its own places for passwords, and the windows in which macOS asks for one.
+        *("keychain access", "passwords", "strongbox", "securityagent", "coreauthuiagent", "loginwindow"),
     ]
 )
 # Applications that hold passwords or decide about security are operated only with full access, and the first not at all.
 GUARDED = frozenset(
     [
-        "keepass",
-        "keepassxc",
-        "1password",
-        "bitwarden",
-        "lastpass",
-        "dashlane",
-        "consent",
-        "credentialuibroker",
+        *KEEPS_SECRETS,
         "securityhealthhost",
         "regedit",
         "taskmgr",
         "mmc",
-        "lockapp",
         "cmd",
         "powershell",
         "pwsh",
@@ -61,6 +55,7 @@ GUARDED = frozenset(
         "wt",
         "conhost",
         "bash",
+        *("terminal", "iterm2", "ghostty", "activity monitor", "disk utility", "directory utility"),
     ]
 )
 

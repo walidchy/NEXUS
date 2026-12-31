@@ -83,7 +83,7 @@ def brief(box: Toolbox) -> str:
         "read or show keys, saved passwords or tokens, never run hidden or downloaded code, and never wipe a disk.",
         "",
         f"This computer: {system}, shell: {shell_name()}. The user's folder is {box.places.home}; Desktop, Documents, "
-        f"Downloads and Pictures are inside it.{_elsewhere(box)} Write a path from there, like Desktop/todo.txt, or in full. "
+        f"Downloads and Pictures are inside it.{_elsewhere(box)}{_its_keys()} Write a path from there, like Desktop/todo.txt, or in full. "
         "In an answer, give paths and commands exactly.",
     ]
     return str(redact("\n".join(lines)))
@@ -147,7 +147,7 @@ def brief_for_a_small_model(box: Toolbox) -> str:
         "- Ask the user only when you cannot continue without their answer.",
         "",
         f"This computer: {system}, shell: {shell_name()}. The user's folder is {home}; "
-        f"Desktop, Documents, Downloads and Pictures are inside it.{_elsewhere(box)} Write a path from there, "
+        f"Desktop, Documents, Downloads and Pictures are inside it.{_elsewhere(box)}{_its_keys()} Write a path from there, "
         f"like Desktop/todo.txt or Documents/notes.txt, or in full. In an answer, give paths and commands exactly.",
     ]
     return str(redact("\n".join(lines)))
@@ -250,6 +250,10 @@ def in_darija(asked: str) -> str:
     """For a model that was taught little of it: what the letters stand for, and the words one by one."""
     words = meanings(with_digits(asked))
     return f"{_DARIJA} Word by word: {words}." if words else _DARIJA
+
+
+def _its_keys() -> str:
+    return " In window_press, ctrl is its Command key." if _system() == "macOS" else ""
 
 
 def _system() -> str:

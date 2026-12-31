@@ -15,7 +15,7 @@ USUAL = {
     "downloads": "Downloads",
     "pictures": "Pictures",
     "music": "Music",
-    "videos": "Videos",
+    "videos": "Movies" if sys.platform == "darwin" else "Videos",
 }
 _KNOWN_TO_WINDOWS = {
     "desktop": UUID("B4BFCC3A-DB2C-424C-B029-7FE99A87C641"),
@@ -31,8 +31,6 @@ _THE_USER = UUID("5E6C858F-0E22-4760-9AFE-EA3317B67173")
 def usual_folders(home: Path) -> dict[str, Path]:
     """The folders of the user whose own folder this is, by their English names in small letters."""
     folders = {name: home / title for name, title in USUAL.items()}
-    if sys.platform == "darwin":
-        folders["videos"] = home / "Movies"
     if sys.platform == "win32" and _place_of(_THE_USER) == home:
         folders |= {name: place for name, known in _KNOWN_TO_WINDOWS.items() if (place := _place_of(known))}
     return folders
