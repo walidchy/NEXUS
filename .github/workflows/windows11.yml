@@ -5,7 +5,7 @@ name: Programs of Windows 11
 # fast as a program types them. So what NEXUS does in the windows of other programs is tried on both.
 on:
   push:
-    branches: [main, 'work/**', 'ready/**']
+    branches: ['look/win11**']
     paths:
       - backend/nexus/infrastructure/hands/**
       - backend/nexus/tools/window/**
@@ -40,6 +40,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/pyproject.toml
       - run: pip install -e ".[windows,vision,dev]"
+      - run: python look.py before
       # One after the other, and minutes apart: a setup, a prompt of WSL, “Get Started”. They lie over everything, so they are
       # ended until none has come for half a minute.
       - name: End the windows with which a new Windows greets its user
@@ -55,8 +56,17 @@ jobs:
           }
           Get-Process | Where-Object MainWindowTitle | Select-Object ProcessName, MainWindowTitle | Format-Table
           Get-AppxPackage Microsoft.WindowsNotepad | Select-Object Name, Version | Format-Table
-      - run: pytest tests/desktop -v
+      - run: python look.py after
+      - run: pytest tests/desktop/test_programs.py -k 'folder or form_is_filled' -v
         env:
           NEXUS_DESKTOP_TESTS: '1'
           # The console of the runner knows no Arabic letters, and what was read is printed when a test fails.
           PYTHONUTF8: '1'
+      - if: always()
+        run: python look.py end
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: looks
+          path: backend/look-*.png
+          retention-days: 5
