@@ -136,8 +136,8 @@ export function Center() {
   return (
     <section className={cx('group/center relative min-w-0 flex-1 overflow-hidden', immersive ? 'h-full' : '-mt-11 h-[calc(100%+2.75rem)]')} aria-label="Command center">
       {/* The core makes room for a plan by moving aside, and its dial with it. Its picture keeps its size, so nothing is
-          drawn again for it. */}
-      <div className={cx('absolute inset-x-0 top-0 bottom-38 transition-transform duration-(--move)', card && !immersive && 'lg:-translate-x-48')}>
+          drawn again for it. In a narrow window the words of the bar on top reach its middle, and the dial stays below them. */}
+      <div className={cx('absolute inset-x-0 top-0 bottom-38 transition-transform duration-(--move)', !immersive && 'max-xl:top-9', card && !immersive && 'lg:-translate-x-48')}>
         <Core phase={phase} plan={plan} kept={kept} picked={picked} onPick={(step) => setPicked((before) => (before === step ? null : step))} />
         <Dial marks={marks} moment={moment} bare={Boolean(card) && !immersive} words={height - BELOW} />
       </div>

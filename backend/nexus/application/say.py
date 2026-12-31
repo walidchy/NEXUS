@@ -348,7 +348,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "service.locked": (
         "macOS asks for the password of this Mac before I may use the key of {name}. Type it there and choose Allow.",
         "macOS demande le mot de passe de ce Mac avant que je puisse utiliser la clé de {name}. Tape-le et choisis Autoriser.",
-        "macOS katsewel 3la l-mot de passe dyal had l-Mac 9bel ma nkhdem b l-key dyal {name}. Ktbo temma w khtar Allow.",
+        "Had l-PC kaysewel 3la l-mot de passe dyalo 9bel ma nkhdem b l-key dyal {name}. Kteb l-mot de passe temma w khtar Allow.",
     ),
     "service.busy": (
         "{name} is too busy right now.",
@@ -841,7 +841,7 @@ PHRASES: dict[str, tuple[str, str, str]] = {
     "fact.day.locked": (
         "macOS asks for the password of this Mac before I may use that key. Type it there, choose Allow, and ask me again.",
         "macOS demande le mot de passe de ce Mac avant que je puisse utiliser cette clé. Tape-le, choisis Autoriser et redemande-moi.",
-        "macOS katsewel 3la l-mot de passe dyal had l-Mac 9bel ma nkhdem b had l-key. Ktbo temma, khtar Allow, w 3awed gouliya.",
+        "Had l-PC kaysewel 3la l-mot de passe dyalo 9bel ma nkhdem b had l-key. Kteb l-mot de passe temma, khtar Allow, w 3awed gouliya.",
     ),
     # It ends with the question: what is said next is taken for the answer.
     "fact.weather.which_city": (

@@ -93,9 +93,19 @@ jobs:
           run=$(sed -n 's/.*\[image \([0-9]*\)\].*/\1/p' <<< "$MESSAGE" | head -1)
           gh run download "${run:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" -n image -D image
           ls -la image
+      - name: What the opened image looks like
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p out
+          open image/*.dmg; sleep 9; screencapture -x out/opened-image.png
+          ls -la /Volumes/NEXUS* || true
+          for one in /Volumes/NEXUS*; do hdiutil detach "$one" -force; done
       - name: Install it and start it
         if: ${{ !cancelled() }}
         run: python scripts/macos/check_install.py image/*.dmg
+      - name: The first call of the small window, many times
+        if: ${{ !cancelled() }}
+        run: python look/small.py 9
       - if: ${{ !cancelled() }}
         run: sudo xattr -r -d com.apple.quarantine "/Applications/Google Chrome.app" || true
       - name: Ten orders of an ordinary day
