@@ -221,6 +221,47 @@ def test_a_sentence_that_means_what_it_says_is_left_alone(said: str) -> None:
     assert put_right(said, ("Google Chrome", "Spotify")) == said
 
 
+@pytest.mark.parametrize(
+    ("heard", "meant"),
+    [
+        ("Closing.", "Close it."),
+        ("Closy.", "Close it."),
+        ("closet", "close it"),
+        ("Jarvis, closing.", "Jarvis, close it."),
+        ("Can you closing, please?", "Can you close it, please?"),
+        ("Opening.", "Open it."),
+        ("Opni.", "Open it."),
+        ("Posi.", "Pause it."),
+        ("Posey.", "Pause it."),
+        ("Playing.", "Play it."),
+        ("Stoppy.", "Stop it."),
+    ],
+)
+def test_two_short_words_that_were_written_as_one_are_two_again(heard: str, meant: str) -> None:
+    """The last sound of “it” is not heard with a French accent, and “Close it” was passed over as talk in the room."""
+    assert put_right(heard) == meant
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Close.",
+        "Stop.",
+        "Play.",
+        "Open.",
+        "Closed.",
+        "Stop playing.",
+        "I'm closing.",
+        "Please.",
+        "Safi.",
+        "Post.",
+        "PC.",
+    ],
+)
+def test_one_word_that_means_something_stays_one(said: str) -> None:
+    assert put_right(said) == said
+
+
 def test_only_what_is_open_is_closed_for_a_word_that_is_a_little_like_it() -> None:
     assert put_right("Close clone.", ("Google Chrome",)) == "Close Google Chrome."
     assert put_right("Close clone.") == "Close clone."

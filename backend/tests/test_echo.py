@@ -1,5 +1,6 @@
 """Its own voice out of its microphone, in measured rooms with a loudspeaker that distorts and two clocks (`tests/air.py`)."""
 
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -36,12 +37,24 @@ def says(what: str, room: str, at: float, long: int, louder: float = 1.0) -> Wav
     return whole
 
 
+def stumbles(voice: Wave, at: float, waits: float) -> tuple[Wave, list[Wave]]:
+    """A sound card that has to wait for its next piece, as on a busy computer: what is in the air then, and what was
+    handed over from one block of the microphone to the next. That goes in pieces of 20 ms."""
+    begin, hole, piece = int(at * RATE), int(waits * RATE), RATE // 50
+    air = np.concatenate([voice[:begin], np.zeros(hole, np.float32), voice[begin:]])[: len(voice)]
+    ends = np.arange(BLOCK, len(voice) + 1, BLOCK)
+    upto = np.where(ends <= begin, ends, np.maximum(begin, ends - hole)) // piece * piece
+    return air, [voice[a:b] for a, b in pairwise([0, *upto.tolist()])]
+
+
 class Heard:
-    def __init__(self, played: Wave, heard: Wave, echo: Echo | None = None) -> None:
+    def __init__(self, played: Wave, heard: Wave, echo: Echo | None = None, given: list[Wave] | None = None) -> None:
         self.echo, hum = echo or Echo(), np.random.default_rng(3).normal(0, 0.0007, len(heard))
         blocks = np.round(np.clip(heard + hum, -1, 1) * 32767).astype(np.int16)[: len(heard) // BLOCK * BLOCK]
+        given = given or [played[at : at + BLOCK] for at in range(0, len(blocks), BLOCK)]
         left = [
-            self.echo.clean(blocks[at : at + BLOCK], played[at : at + BLOCK]) for at in range(0, len(blocks), BLOCK)
+            self.echo.clean(blocks[at : at + BLOCK], far)
+            for at, far in zip(range(0, len(blocks), BLOCK), given, strict=False)
         ]
         self.before = blocks.astype(np.float32) / 32768
         self.left = np.concatenate([one.sound for one in left]).astype(np.float32) / 32768
@@ -127,6 +140,42 @@ def test_a_line_that_is_opened_anew_has_another_delay_and_is_found_again() -> No
     again = Heard(voice, comes_back(voice, "meeting", late=0.19), echo)
     assert again.quieter(since=1.5) > 22
     assert again.other.max() < 0.9
+
+
+@pytest.mark.parametrize("waits", [0.02, 0.05, 0.2])
+@pytest.mark.parametrize("room", ROOMS)
+def test_its_voice_stays_its_own_when_the_sound_card_has_to_wait(room: str, waits: float) -> None:
+    """On a busy computer the next piece came too late now and then. All that was said after it came back later than what
+    was known, and for two seconds NEXUS took its own voice for somebody else's, and stopped."""
+    voice = spoken(9.0)
+    air, given = stumbles(voice, 5.0, waits)
+    heard = Heard(voice, comes_back(air, room), given=given)
+    assert heard.other.max() < 0.9
+    assert heard.quieter(since=5.6) > 20, "and it is taken away as before"
+
+
+@pytest.mark.parametrize("room", ROOMS)
+def test_its_voice_stays_its_own_when_the_microphone_loses_a_piece(room: str) -> None:
+    voice, lost = spoken(9.0), 5 * RATE // BLOCK * BLOCK
+    back = comes_back(voice, room)
+    given = [voice[at : at + BLOCK] for at in range(0, len(voice) // BLOCK * BLOCK, BLOCK)]
+    index = lost // BLOCK
+    given[index : index + 2] = [np.concatenate(given[index : index + 2])]
+    heard = Heard(voice, np.concatenate([back[:lost], back[lost + BLOCK :]]), given=given)
+    assert heard.other.max() < 0.9
+    assert heard.quieter(since=5.6) > 20
+
+
+@pytest.mark.parametrize("room", ROOMS)
+def test_a_word_soon_after_the_sound_card_had_to_wait_is_noticed(room: str) -> None:
+    voice, at = spoken(9.0), 5.6
+    air, given = stumbles(voice, 5.0, 0.05)
+    heard = Heard(voice, comes_back(air, room) + says("stop", room, at, len(voice)), given=given)
+    begin = int(at * RATE / BLOCK)
+    assert heard.other[:begin].max() < 0.9
+    noticed = np.flatnonzero(heard.other[begin:] > 0.9)
+    assert len(noticed), "nobody heard it"
+    assert (noticed[0] + 1) * BLOCK / RATE < 0.6
 
 
 def test_while_nothing_is_played_the_microphone_is_not_touched() -> None:

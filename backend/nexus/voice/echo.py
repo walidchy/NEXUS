@@ -101,7 +101,7 @@ def _cut(sound: Wave, begin: int, stop: int) -> Wave:
 class Lateness:
     """Compares the last half second of the microphone with what was played up to 0.8 s before it."""
 
-    _NEAR, _MOST, _SIZE = 2048, 3200, 8192
+    _NEAR, MOST, _SIZE = 2048, 3200, 8192
     _KEEP = 0.75
 
     def __init__(self) -> None:
@@ -120,7 +120,7 @@ class Lateness:
     def look(self, played: Played, now: float) -> tuple[int, float] | None:
         """How many samples ago what is heard now was played, and how far that stands out from every other answer.
         `now` is the place in what was played that belongs to the end of what was heard."""
-        far = played.slow(now, self._NEAR + self._MOST)
+        far = played.slow(now, self._NEAR + self.MOST)
         if float(far @ far) < 1e-7 * len(far):
             return None
         cross = np.fft.rfft(self._near, self._SIZE) * np.conj(np.fft.rfft(far, self._SIZE))
@@ -129,7 +129,7 @@ class Lateness:
         self._sum = np.asarray(self._KEEP * self._sum + (1 - self._KEEP) * cross, np.complex64)
         like = np.abs(np.fft.irfft(self._sum))
         # The microphone's piece ends where the played one does, so being on time is a turn by the difference in length.
-        like = like[(np.arange(self._MOST) - self._MOST) % self._SIZE]
+        like = like[(np.arange(self.MOST) - self.MOST) % self._SIZE]
         best = int(np.argmax(like))
         return best * _SLOW, float(like[best] / (np.median(like) + 1e-12))
 
@@ -163,10 +163,29 @@ class Filter:
         self._rest = np.full(HOP + 1, 1e-3, np.float32)
         self._doubt = np.full(shape, self._START, np.float32)
         self._turn = 0
+        self.keep()
 
     def doubt(self) -> None:
         """Something has changed: learn quickly again, from what is known already."""
         np.maximum(self._doubt, self._START, out=self._doubt)
+
+    def keep(self) -> None:
+        """What is known now is right."""
+        self._known = self.way.copy(), self._rest.copy(), self._doubt.copy()
+
+    def back(self, far: Wave) -> Wave:
+        """What comes back of a sound by the way that was right. The first `PARTS` steps of it only ring in the rest."""
+        spectra, steps = _in_steps(far), len(far) // HOP - self.PARTS
+        there = self.PARTS - 1 + np.arange(steps)[:, None] - np.arange(self.PARTS)
+        return np.asarray(np.fft.irfft((self._known[0] * spectra[there]).sum(axis=1))[:, HOP:], np.float32).reshape(-1)
+
+    def again(self, far: Wave) -> None:
+        """Go on from what was right. It was another part of what was played that came along the way: the last `PARTS + 1`
+        steps of it."""
+        way, rest, doubt = self._known
+        self.way, self._rest, self._doubt = way.copy(), rest.copy(), doubt.copy()
+        self._far = _in_steps(far)[::-1].copy()
+        self._last = far[-HOP:].copy()
 
     def step(self, far: Wave, near: Wave) -> tuple[Wave, Wave, float]:
         """What is left of `near`, what was taken away, and how many samples the two clocks ran apart in this step."""
@@ -197,6 +216,12 @@ class Filter:
         self._doubt *= self._STAYS * np.maximum(1 - 0.5 * gain * loud, 0)
         self._doubt += (1 - self._STAYS) * known + 1e-9
         return left, own, turned
+
+
+def _in_steps(sound: Wave) -> _Spectrum:
+    """The spectrum of each step of a sound together with the one before it. The first has none before it."""
+    steps = sound.reshape(-1, HOP)
+    return np.fft.rfft(np.concatenate([steps[:-1], steps[1:]], axis=1)).astype(np.complex64)
 
 
 def _power(spectrum: Any) -> Any:
@@ -240,6 +265,15 @@ class Apart:
 
     def forget(self) -> None:
         self._kept = np.zeros(self._parts["keep_b"].shape, np.float32)
+        self.keep()
+
+    def keep(self) -> None:
+        """What it heard up to now was what it seemed to be."""
+        self._calm = self._kept
+
+    def again(self) -> None:
+        """What it heard since then was not."""
+        self._kept = self._calm
 
     def hear(self, seen: Wave) -> tuple[Wave, Wave]:
         """Rows of `looks`, one after the other. For each, how much of each band is somebody else, and how likely it is
@@ -286,6 +320,11 @@ class Echo:
     _NOBODY_KNOWS = RATE
     # Samples the filter needs after the time was found, before what it leaves says anything about who speaks.
     _SETTLES = RATE // 2
+    _WAITS = RATE // 2  # samples in which nothing at all is played, before the line counts as closed
+    # How much of a block may be left before it is asked whether its voice only comes at another time, how much of the block
+    # the way that is known has to explain then (a wrong time explains less than a quarter), and how much more may be left
+    # than was heard, before it is clear that something was taken away that is not there.
+    _LOST, _EXPLAINS, _PHANTOM = 0.35, 0.35, 1.2
 
     def __init__(self, folder: Path = MODELS) -> None:
         self._folder = folder
@@ -298,7 +337,13 @@ class Echo:
         self._seen: list[int | None] = []
         self._looked = 0
         self._heard = self._left = 1e-9
+        self._loudest = 1e-9  # lately
+        # Of the latest block: whether the filter explains it, whether its voice came at another time from there on, and
+        # whether something was taken away that is not there. And how the clocks ran when it last explained one.
+        self._explains = self._again = self._phantom = False
+        self._ran = 0.0
         self._open, self._silent = False, RATE * 60
+        self._none = 0  # samples of the microphone since something was played last, or silence
         self._new = 0  # samples of the microphone since the loudspeaker was opened anew
         self._found_at = 0  # and how many of them had come when the time of the echo was found
         self._before = np.zeros((3, HOP), np.float32)
@@ -320,7 +365,16 @@ class Echo:
             return Left(block)
         near = np.asarray(block / 32768, np.float32)
         spectra, seen = self.look(near)
+        if self._again:
+            # What was made of the moments before was made of a voice at the wrong time.
+            self._tells.again()
+            self._chances[:] = 0
         shares, chances = self._tells.hear(seen)
+        if self._explains:
+            self._tells.keep()
+        elif self._again or self._phantom:
+            self._tells.again()
+            chances = np.zeros_like(chances)
         halves = np.fft.irfft(spectra * (shares @ BANDS.T)).astype(np.float32) * SHAPE
         sound = halves[:, :HOP] + np.concatenate([self._half[None], halves[:-1, HOP:]])
         self._half = halves[-1, HOP:]
@@ -339,8 +393,10 @@ class Echo:
 
     def keep_time(self, count: int, far: Wave) -> bool:
         """`count` samples of the microphone came with what was played meanwhile. Returns whether there is work."""
-        if not len(far):
-            self._open = False
+        self._none = 0 if len(far) else self._none + count
+        if self._none:
+            # The line was closed. Or the sound card waits for its next piece, and goes on with it in a moment.
+            self._open = self._open and self._none < self._WAITS
             if not self.at_work:
                 return False
             far = np.zeros(count, np.float32)
@@ -402,21 +458,66 @@ class Echo:
     def _take_away(self, near: Wave) -> tuple[Wave, Wave, Wave]:
         """What is left of a block, what was taken out of it, and what was played, each as `(hops, 256)`."""
         count, hops = len(near), near.reshape(-1, HOP)
+        heard = float((near**2).mean())
+        self._loudest = max(0.995 * self._loudest, heard)
         self._late.hear(near)
         self._find(count)
-        left, own, played = hops.copy(), np.zeros_like(hops), np.zeros_like(hops)
+        self._explains = self._again = self._phantom = False
         if self._late_by is None:
             at = self._now - self._guess + self._MARGIN
-            played[:] = self._played.read(at, count).reshape(-1, HOP)
+            left, own, played = hops, np.zeros_like(hops), self._played.read(at, count).reshape(-1, HOP)
         else:
-            for index, hop in enumerate(hops):
-                played[index] = self._played.read(self._at, HOP)
-                self._at += HOP * (1 + self._apart)
-                left[index], own[index], turned = self._filter.step(played[index], hop)
-                self._apart = float(
-                    np.clip(self._apart + self._FOLLOWS * turned / HOP, -self._MOST_APART, self._MOST_APART)
-                )
+            left, own, played = self._filtered(hops)
+            # In a pause there is nothing to find.
+            lost = heard > 1e-3 * self._loudest and float((left**2).mean()) > self._LOST * heard
+            self._again = lost and self._comes_later(near)
+            if self._again:
+                left, own, played = self._filtered(hops)
+            rest = float((left**2).mean())
+            self._explains, self._phantom = rest <= self._LOST * heard, rest > self._PHANTOM * heard
+            if self._explains:
+                self._filter.keep()
+                self._ran = self._apart
+            elif self._phantom:
+                left, own = hops, np.zeros_like(hops)
         self._now += count * (1 + self._apart)
-        self._heard = 0.7 * self._heard + 0.3 * float((near**2).mean())
+        self._heard = 0.7 * self._heard + 0.3 * heard
         self._left = 0.7 * self._left + 0.3 * float((left**2).mean())
         return left, own, played
+
+    def _filtered(self, hops: Wave) -> tuple[Wave, Wave, Wave]:
+        left, own, played = np.zeros((3, *hops.shape), np.float32)
+        for index, hop in enumerate(hops):
+            played[index] = self._played.read(self._at, HOP)
+            self._at += HOP * (1 + self._apart)
+            left[index], own[index], turned = self._filter.step(played[index], hop)
+            self._apart = float(
+                np.clip(self._apart + self._FOLLOWS * turned / HOP, -self._MOST_APART, self._MOST_APART)
+            )
+        return left, own, played
+
+    def _comes_later(self, near: Wave) -> bool:
+        """A block is not what was expected. Either somebody speaks, or the sound card had to wait for its next piece, as
+        it does on a busy computer, and everything comes later from then on. NEXUS took its own voice for somebody
+        else's then, for two seconds, and stopped. The way through the room is still the same: if it explains this block at
+        another time, that is the time, and the filter goes back to where the block began."""
+        count, rings = len(near), Filter.PARTS * HOP
+        begin = self._at - count * (1 + self._apart)
+        # In whole steps, how much sooner than expected it may come, which is not before it was played, and how much later.
+        since = int(self._played.end - begin) - count
+        sooner, later = (max(0, far) // HOP * HOP for far in (since, Lateness.MOST * _SLOW - since))
+        own = self._filter.back(self._played.read(begin - later - rings, rings + later + count + sooner))
+        size = 1 << int(np.ceil(np.log2(len(own))))
+        same = np.fft.irfft(np.fft.rfft(own, size) * np.conj(np.fft.rfft(near, size)), size)[: later + sooner]
+        until = np.cumsum(np.concatenate([[0.0], own.astype(np.float64) ** 2]))
+        loud = (until[count:] - until[:-count])[: later + sooner]
+        explained = np.maximum(same, 0) ** 2 / (loud + 1e-3 * loud.max() + 1e-9) / (float(near @ near) + 1e-9)
+        best = int(np.argmax(explained))
+        if explained[best] < self._EXPLAINS or abs(best - later) < 16:
+            return False
+        self._now, self._at, self._apart = float(self._played.end - count), begin + best - later, self._ran
+        self._late_by = self._guess = int(self._now - self._at + self._MARGIN)
+        self._filter.again(self._played.read(self._at - rings - HOP, rings + HOP))
+        self._late.forget()
+        self._seen = []
+        return True

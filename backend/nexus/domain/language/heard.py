@@ -52,6 +52,14 @@ _NO_NAME = frozenset(
     )
 )
 _ENDS = JOINERS | frozenset(keys("in on with for please now to at from dans sur avec pour stp maintenant"))
+# What is asked of the thing at hand in two short words, by its sound, when the hearing makes one of them: “closing”, “closy”.
+_OF_IT = {
+    "Close": re.compile(r"klo[sz][ei]t?"),
+    "Open": re.compile(r"op[ei]?n[ei]t?"),
+    "Pause": re.compile(r"po[sz][ei]t?"),
+    "Play": re.compile(r"pleit?"),
+    "Stop": re.compile(r"st[ou]p[ei]t?"),
+}
 _ASKS_FOR_A_PLACE = re.compile(
     r"(?i)\b(?:weather|temperature|forecast|rain(?:ing)?|snow(?:ing)?|météo|meteo|température|temps)\b"
     r"(?:(?!\b(?:in|at|for|à|a|de|sur)\b)[^.?!])*\b(?:in|at|for|à|a|de|sur)\s+(?P<place>[^\W\d_][^.?!,]*?)"
@@ -111,7 +119,7 @@ def as_meant(
     """The sentence with the name in it that was probably said. The same sentence, where nothing speaks for another one.
 
     `open_now` tells the labels of the names that stand on the screen, and `home` is where the user lives."""
-    return _to_a_name(text, names, open_now) or _in_a_place(text, home) or text
+    return _to_a_name(text, names, open_now) or _in_a_place(text, home) or _of_it(text) or text
 
 
 def asks_for_a_name(text: str) -> bool:
@@ -208,6 +216,17 @@ def _in_a_place(text: str, home: str) -> str | None:
     if far[0][0] > _NEAR or far[1][0] - far[0][0] < _APART or len(said) < 4:
         return None
     return text[: found.start("place")] + far[0][1] + text[found.start("place") + len(place) :]
+
+
+def _of_it(text: str) -> str | None:
+    """“Closing.”, “Posi.”, “Opni.”: “close it”, “pause it” and “open it” with a French accent, which leaves out the last
+    sound. Nobody says such a word by itself."""
+    said = [word for word in words(text) if not word.is_break and word.key not in _BEFORE]
+    if len(said) != 1:
+        return None
+    sound = _letters(said[0].text).removesuffix("ng")
+    verb = next((verb for verb, way in _OF_IT.items() if way.fullmatch(sound)), None)
+    return _with(text, said, f"{verb if said[0].text[0].isupper() else verb.casefold()} it") if verb else None
 
 
 def _with(text: str, instead_of: Sequence[Word], said: str) -> str:

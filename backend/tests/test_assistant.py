@@ -167,6 +167,8 @@ class FakeEngine:
         # Cleared, the hearing reads until a test lets it end.
         self.may_end = asyncio.Event()
         self.may_end.set()
+        # What a word is put right to that was heard wrong.
+        self.meant: dict[str, str] = {}
 
     def status(self) -> dict[str, Any]:
         return {"available": True, "ears": self.ears, "voice": self.voice}
@@ -192,7 +194,7 @@ class FakeEngine:
         await asyncio.sleep(self.reading)
         await self.may_end.wait()
         said = self.next.pop(0) if self.next else ""
-        return Understood(said, "ary" if is_arabic(said) else "en", len(samples) / RATE)
+        return Understood(self.meant.get(said, said), "ary" if is_arabic(said) else "en", len(samples) / RATE, said)
 
     async def ending(self, samples: np.ndarray) -> float | None:
         return self.endings.pop(0) if self.endings else 1.0
@@ -276,11 +278,15 @@ class Room:
             await asyncio.sleep(0.004)
 
     async def hear(self, *kinds: int) -> None:
-        """One block after the other, 80 ms apart on the clock of the test."""
+        """One block after the other, 80 ms apart on the clock of the test. Each is done with before the next one comes, on
+        a busy machine too: the assistant waits for a block again."""
+        blocks = self.assistant._blocks
         for kind in kinds:
             self.clock.now += BLOCK / RATE
             await self.microphone.say(block(kind))
-            while not self.assistant._blocks.empty():
+            for _ in range(1000):
+                if blocks.empty() and blocks._getters:  # type: ignore[attr-defined]
+                    break
                 await asyncio.sleep(0.001)
             await asyncio.sleep(0.004)
 
@@ -493,7 +499,7 @@ async def test_the_conversation_goes_on_without_the_wake_phrase(room: Room) -> N
     room.clock.now += 46
     await room.quiet(0.5)
     assert room.mode is Mode.SLEEPING, "and rests when nobody speaks any more"
-    assert room.shell.did("dismiss") == [(False, True)], "the large window stays where the user left it"
+    assert room.shell.did("dismiss") == [(False, False)], "the large window stays, and so does a small one in use"
 
 
 async def test_a_call_goes_on_where_the_talk_was_and_begins_a_new_one_after_half_a_day(room: Room) -> None:
@@ -1087,6 +1093,7 @@ async def test_a_word_that_nobody_knows_leaves_it_silent(room: Room) -> None:
         ("Downloads is open.", "Download."),
         ("I opened Chrome.", "Open Chrome."),
         ("Turned on dark mode.", "Turn on dark mode."),
+        ("It is in the cart.", "It it is."),
     ],
 )
 async def test_a_number_is_its_own_word_too(room: Room, said: str, read: str) -> None:
@@ -1179,6 +1186,50 @@ async def test_a_yes_is_enough_where_a_window_takes_its_time(room: Room, monkeyp
     await room.ask("Yes.")
     assert hands.done == [("press", "Send")]
     assert room.engine.spoken[spoken:] == ["Your draft is on its way."]
+
+
+async def test_its_own_word_that_would_be_put_right_is_still_its_own(room: Room) -> None:
+    """“Closing” is “close it” from everybody else."""
+    from tests.fakes import ScriptedModel
+
+    room.engine.meant["Closing."] = "Close it."
+    room.nexus.mind.model = ScriptedModel("Closing it takes a moment, because it has a lot to save before.")
+    await awake(room)
+    room.loudspeaker.takes = 30
+    room.engine.next.append("tell me why that takes so long")
+    await room.hear(SPEECH, SPEECH, 0)
+    await room.until(Mode.SPEAKING)
+    await over_it(room, "Closing.")
+    assert (room.mode, len(asked(room))) == (Mode.SPEAKING, 1)
+
+
+async def test_a_yes_over_an_answer_that_asks_nothing_changes_nothing(room: Room) -> None:
+    """On a busy computer the beginning of its own answer came back as “Yeah”, and that was sent to the model."""
+    await speaking(room)
+    await over_it(room, "Yeah.")
+    assert room.mode is Mode.SPEAKING and asked(room) == ["why is my computer slow?"]
+
+
+async def test_a_yes_over_the_question_of_a_model_is_its_answer(room: Room) -> None:
+    from tests.fakes import ScriptedModel
+
+    room.nexus.mind.model = ScriptedModel("It is a long one. Shall I read all of it?", "Here it is.")
+    await awake(room)
+    room.loudspeaker.takes = 30
+    room.engine.next.append("tell me about that letter from the bank")
+    await room.hear(SPEECH, SPEECH, 0)
+    await room.until(Mode.SPEAKING)
+    await over_it(room, "Yes.")
+    assert (room.mode, len(asked(room))) == (Mode.SPEAKING, 1), "it had only begun"
+    room.loudspeaker.skip()
+    async with asyncio.timeout(5):
+        while not room.assistant.view.said.endswith("all of it?"):
+            await asyncio.sleep(0.005)
+    room.loudspeaker.takes = 0.0
+    room.assistant._went_on = 0
+    await over_it(room, "Yes.")
+    await room.answered()
+    assert asked(room)[-1] == "Yes." and room.engine.spoken[-1] == "Here it is."
 
 
 async def the_question(room: Room) -> None:
