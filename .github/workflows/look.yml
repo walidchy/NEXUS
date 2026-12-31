@@ -26,10 +26,10 @@ jobs:
       - run: pip install -q -e ".[voice,documents,vision,mac,dev]"
       - run: python ../scripts/packs.py models ears-darija voice
       - run: |
-          ls -la models/engine | head -40
-          models/engine/llama-server --version 2>&1 | head
-          models/engine/llama-server --list-devices 2>&1 | head -20
-          xattr -l models/engine/llama-server; codesign -dv models/engine/llama-server 2>&1 | head -5
+          ls -la models/engine/engine | head -70
+          models/engine/engine/llama-server --version 2>&1 | head
+          models/engine/engine/llama-server --list-devices 2>&1 | head -20
+          xattr -l models/engine/engine/llama-server; codesign -dv models/engine/engine/llama-server 2>&1 | head -5
       - run: pytest tests/test_hearing.py -k real -v -s
         env:
           NEXUS_TEST_MODELS: ${{ github.workspace }}/backend/models
@@ -57,7 +57,7 @@ jobs:
       - name: One word, by itself
         run: |
           sysctl -n machdep.cpu.brand_string hw.memsize hw.perflevel0.physicalcpu hw.perflevel1.physicalcpu || true
-          engine=home/models/engine/llama-server
+          engine=home/models/engine/engine/llama-server
           "$engine" --list-devices 2>&1 | tail -5
           for layers in auto 0; do
             echo "== layers on the graphics: $layers"
