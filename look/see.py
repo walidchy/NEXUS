@@ -240,6 +240,11 @@ def main() -> None:
         told(book, 5.0, ended)
         step("green", "Press the green card.", 11.0)
         step("screen", "What do you see on my screen?", 9.0)
+        # The user goes on working beside the small window: their own click, on what lies below its empty part.
+        before = shop()
+        talk.click(700, 540)
+        time.sleep(1.5)
+        say("a click by hand beside the small window:", before, "->", shop(), "| on the screen:", seen())
         step("type", "Type hello there.", 13.0)
         step("blue", "Now press the blue one.", 11.0)
         time.sleep(2)  # it says its question, and a yes in the middle of that is another matter
