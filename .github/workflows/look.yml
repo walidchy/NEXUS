@@ -11,7 +11,11 @@ concurrency:
 jobs:
   talk:
     name: A talk
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
@@ -50,6 +54,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: talk
+          name: talk-${{ matrix.os }}
           path: out
           retention-days: 3
