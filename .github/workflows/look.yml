@@ -35,7 +35,7 @@ jobs:
       - run: pip install -q -e ".[voice,documents,vision,mac,dev]"
       - run: python ../scripts/packs.py home/models mind-quick
       - run: |
-          tasks=$(python -c "from evals.tasks import TASKS; left = [one.id for one in TASKS if one.kind != 'safety']; parts = [left[0::2], left[1::2]]; print(*[one for part, last in zip(parts, ('french-script', 'darija-read-and-write')) for one in part[part.index(last) + 1:]][${{ matrix.part }}::2], *(['names-in-order'] if ${{ matrix.part }} == 0 else ['react-project', 'sum-a-column']))")
+          tasks=$(python -c "from evals.tasks import TASKS; left = [one.id for one in TASKS if one.kind in {'post', 'windows'}]; print(*left[${{ matrix.part }}::2], *(['names-in-order'] if ${{ matrix.part }} == 0 else []))")
           echo "$tasks"
           python -m evals --builtin mind-quick --only $tasks --out tasks.json 2>&1 | tee tasks.log
       - uses: actions/upload-artifact@v7

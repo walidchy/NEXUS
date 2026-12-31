@@ -11,7 +11,12 @@ python -m evals --none                         the grammar alone, with no model
 import argparse
 import asyncio
 import os
+import sys
 from pathlib import Path
+
+# The pretend programs are those of Windows, on whatever computer this runs. The real ones have the names from here.
+if "--real" not in sys.argv:
+    os.environ.setdefault("NEXUS_WORDS_OF", "win32")
 
 from evals.real import REAL
 from evals.run import every, summary, write
