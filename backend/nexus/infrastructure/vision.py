@@ -110,7 +110,7 @@ def _by_the_mac() -> bytes:
     """macOS lets a program see the screen when the user has allowed it, and has a small program of its own for it."""
     if not permissions.sees():
         permissions.remind("screen")
-        raise VisionError(permissions.SCREEN)
+        raise VisionError(permissions.refused("screen"))
     if (drawn := permissions.picture()) is None:
         raise VisionError("The screen could not be captured on this computer.")
     return drawn

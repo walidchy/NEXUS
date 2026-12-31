@@ -12,16 +12,19 @@ vi.mock('@/core/Core', () => ({ Core: () => null }))
 
 const asked: string[] = []
 let given: Allowance['id'][] = []
+let others: Partial<Allowance> = {}
 const ALL: Allowance['id'][] = ['microphone', 'accessibility', 'screen']
+const CALLED: Record<Allowance['id'], string> = { microphone: 'Microphone', accessibility: 'Accessibility', screen: 'Screen Recording' }
 
 beforeEach(() => {
   asked.length = 0
   sessionStorage.setItem('nexus', JSON.stringify({ base: 'http://127.0.0.1:5000', token: 't' }))
   given = []
+  others = {}
   vi.stubGlobal('fetch', vi.fn((url: string, options?: RequestInit) => {
     const path = new URL(url, location.href).pathname
     if (options?.method && options.method !== 'GET') asked.push(`${options.method} ${path}`)
-    const body = path.includes('/permissions') ? ALL.map((id) => ({ id, given: given.includes(id) })) : path.endsWith('/downloads') ? [] : {}
+    const body = path.includes('/permissions') ? ALL.map((id) => ({ id, given: given.includes(id), called: CALLED[id], some: false, by_hand: false, ...(id === 'accessibility' ? others : {}) })) : path.endsWith('/downloads') ? [] : {}
     return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }))
   }))
   useStore.setState({ link: 'live', firstRun: false, bar: true, machine: { system: 'macOS 15.8', host: 'Sara’s MacBook Air' } as MachineFacts })
@@ -64,6 +67,29 @@ describe('what macOS asks', () => {
     const calls = vi.mocked(fetch).mock.calls.length
     await act(() => vi.advanceTimersByTimeAsync(10_000))
     expect(vi.mocked(fetch).mock.calls).toHaveLength(calls)
+  })
+})
+
+describe('from macOS 27.3 on', () => {
+  const steps = () => screen.queryByRole('list', { name: 'How to allow it: System & App Protection Override' })
+
+  it('says what is to be done by hand, until it is done', async () => {
+    others = { called: 'System & App Protection Override', by_hand: true }
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    render(<Allowed />)
+    expect(await screen.findByText(/macOS calls this System & App Protection Override\.$/)).toBeTruthy()
+    expect(steps()?.children).toHaveLength(4)
+    given = ['accessibility']
+    await act(() => vi.advanceTimersByTimeAsync(2100))
+    expect(steps()).toBeNull()
+  })
+
+  it('leaves a choice of a few programs as it is, and lets it be changed', async () => {
+    others = { called: 'System & App Protection Override', by_hand: true, some: true }
+    render(<Allowed />)
+    expect(await screen.findByRole('button', { name: 'Change' })).toBeTruthy()
+    expect(screen.getByText(/You allowed it a few programs\.$/)).toBeTruthy()
+    expect(steps()).toBeNull()
   })
 })
 

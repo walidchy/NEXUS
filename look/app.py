@@ -162,6 +162,14 @@ def _(): return told(hands.look(nexus().id))
 def _():
     w = nexus(); field = next(c for c in hands.look(w.id) if c.role in WRITABLE); hands.fill(w.id, "press 7 in calculator", field); hands.keys(w.id, "enter"); time.sleep(6); shot("press"); return told(hands.look(w.id))
 
+@step("What stands in the Calculator")
+def _(): return [c.name for w in hands.windows() if w.app == "calculator" for c in hands.look(w.id) if c.role == "text"][:4]
+
+@step("What the service itself says of its rights")
+def _():
+    import re
+    log = Path.home() / "Library/Application Support/NEXUS"; print("   ", sorted(one.name for one in log.iterdir()))
+
 @step("The side bar and the pages")
 def _():
     w = nexus(); n = 0
@@ -192,6 +200,8 @@ def _():
 def _():
     seen = Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, 0)
     signs = [one for one in seen if one["kCGWindowOwnerName"] == "NEXUS" and one["kCGWindowLayer"] == 25]; print("   ", [(dict(o["kCGWindowBounds"])) for o in signs])
+    if not signs:  # from macOS 26 on all signs are drawn by one program of the system
+        signs = sorted((one for one in seen if one["kCGWindowOwnerName"] == "Control Center" and str(one.get("kCGWindowName")).startswith("Item-")), key=lambda one: one["kCGWindowBounds"]["X"])
     at = signs[0]["kCGWindowBounds"]; hands._click((int(at["X"] + at["Width"] / 2), int(at["Y"] + at["Height"] / 2))); time.sleep(1.2); shot("menu"); quartz(6)
     hands._tap(53); time.sleep(0.5)
 

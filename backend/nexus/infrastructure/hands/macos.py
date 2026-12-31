@@ -1,7 +1,7 @@
 """macOS: the accessibility layer describes the controls, Quartz moves and types.
 
-macOS asks the user first, once for each: “Accessibility” lets NEXUS read a window and press in it, “Screen Recording” lets
-it see one as a picture. Both are given to NEXUS as the user knows it, and the service works in its name.
+macOS lets its user decide whether NEXUS may read a window and press in it, and whether it may see one as a picture. Both
+are given to NEXUS as the user knows it, and the service works in its name: `permissions.py`.
 
 Places are counted in points, from the upper left corner of the first screen.
 """
@@ -23,7 +23,6 @@ import objc
 import psutil
 import Quartz
 from ApplicationServices import (
-    AXIsProcessTrusted,
     AXUIElementCopyActionNames,
     AXUIElementCopyAttributeValue,
     AXUIElementCopyElementAtPosition,
@@ -166,7 +165,7 @@ class MacHands(Hands):
         titles: dict[int, dict[int, str]] = {}
         for one in shown:
             process, number, title = one["kCGWindowOwnerPID"], one["kCGWindowNumber"], one.get("kCGWindowName")
-            if (not title or of_each[process] > 1) and AXIsProcessTrusted():
+            if (not title or of_each[process] > 1) and permissions.works_in_others(process):
                 if process not in titles:
                     called = one["kCGWindowOwnerName"]
                     titles[process] = {_number(it): _titled(it, called) for it in _windows_of(process)}
@@ -184,7 +183,7 @@ class MacHands(Hands):
     def _out_of_sight(self, own: set[int]) -> list[Window]:
         """The windows that lie in the Dock. They are looked for once in a second at most."""
         at, found = self._minimised
-        if time.monotonic() - at < 1.0 or not AXIsProcessTrusted():
+        if time.monotonic() - at < 1.0 or not permissions.works_in_others():
             return found
         hidden = Quartz.CGWindowListCopyWindowInfo(_ALL, Quartz.kCGNullWindowID) or ()
         processes = {
@@ -216,8 +215,10 @@ class MacHands(Hands):
 
     def _element(self, window: int) -> Any:
         """This window, or this sheet, as the accessibility layer has it."""
-        _allowed()
         process = _process(window)
+        if not permissions.works_in_others(process):
+            permissions.remind("accessibility")
+            raise HandsError(permissions.refused("accessibility"))
         self._wake(process)
         waiting = _windows_of(process)
         while waiting:
@@ -709,7 +710,6 @@ class MacHands(Hands):
     # -- by sight -----------------------------------------------------------------------------
 
     def beneath(self, window: int, at: tuple[int, int]) -> list[Control]:
-        _allowed()
         self._front(window)
         program = AXUIElementCreateApplication(_process(window))
         failed, element = AXUIElementCopyElementAtPosition(program, float(at[0]), float(at[1]), None)
@@ -742,7 +742,7 @@ class MacHands(Hands):
 
         if not permissions.sees():
             permissions.remind("screen")
-            raise HandsError(permissions.SCREEN)
+            raise HandsError(permissions.refused("screen"))
         frame = _frame(window)
         if min(frame.right - frame.left, frame.bottom - frame.top) < 50:
             return None
@@ -768,12 +768,6 @@ class MacHands(Hands):
     def interrupted(self) -> bool:
         pressed = Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateHIDSystemState, _KEYS["esc"])
         return super().interrupted() or bool(pressed)
-
-
-def _allowed() -> None:
-    if not AXIsProcessTrusted():
-        permissions.remind("accessibility")
-        raise HandsError(permissions.OTHERS)
 
 
 # -- the accessibility layer ------------------------------------------------------------------
