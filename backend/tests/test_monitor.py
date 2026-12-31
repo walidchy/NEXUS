@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import psutil
@@ -158,6 +159,15 @@ def test_a_helper_on_a_mac_has_the_name_of_its_program(monkeypatch: pytest.Monke
     assert {name: machine._program(name, 7) for name in named} == named
     monkeypatch.setattr(machine.sys, "platform", "win32")
     assert machine._program("Steam Helper", 7) == "Steam Helper"
+
+
+@pytest.mark.parametrize(("answer", "whose"), [(700, 700), (-1, 7), (0, 7)])
+def test_nobody_is_responsible_for_a_process_that_has_just_ended(
+    monkeypatch: pytest.MonkeyPatch, answer: int, whose: int
+) -> None:
+    system = SimpleNamespace(responsibility_get_pid_responsible_for_pid=lambda pid: answer)
+    monkeypatch.setattr(machine.ctypes, "CDLL", lambda name: system)
+    assert machine._responsible(7) == whose
 
 
 def test_what_nexus_takes_is_a_share_of_the_whole_computer(monkeypatch: pytest.MonkeyPatch) -> None:

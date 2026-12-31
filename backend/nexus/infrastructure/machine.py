@@ -110,9 +110,10 @@ def _pages_of(window: psutil.Process) -> list[psutil.Process]:
 
 
 def _responsible(pid: int) -> int:
-    """The process that macOS holds responsible for this one."""
+    """The process that macOS holds responsible for this one, or itself: nobody is for one that has just ended."""
     asked = getattr(ctypes.CDLL(None), "responsibility_get_pid_responsible_for_pid", None)
-    return int(asked(pid)) if asked else pid
+    found = int(asked(pid)) if asked else 0
+    return found if found > 0 else pid
 
 
 def _program(name: str, pid: int) -> str:
